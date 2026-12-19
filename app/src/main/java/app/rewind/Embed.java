@@ -21,12 +21,16 @@ final class Embed {
      * and button. Each box found by what it holds (:has) is its own rule. Twitch's pages only; the ad itself plays.
      */
     static final String TWITCH_AD_OVERLAY = "(function(){var h=location.hostname;if(h!=='player.twitch.tv'&&h!=='www.twitch.tv')return;"
-            + "var s=document.createElement('style');s.textContent=h==='player.twitch.tv'"
+            + addStyle("h==='player.twitch.tv'"
             + "?'body *{visibility:hidden!important}body video{visibility:visible!important}'"
             + ":'button[aria-label=\"Learn more about this ad\"],button[aria-label=\"Install this app\"],"
             + "[data-a-target=\"video-ad-label\"],[data-a-target=\"video-ad-countdown\"],[data-a-target=\"ad-countdown-progress-bar\"]{display:none!important}'"
-            + "+':has(> [data-a-target=\"video-ad-label\"]){display:none!important}:has(> [data-a-target=\"video-ad-countdown\"]){display:none!important}';"
-            + "document.documentElement.appendChild(s);})();";
+            + "+':has(> [data-a-target=\"video-ad-label\"]){display:none!important}:has(> [data-a-target=\"video-ad-countdown\"]){display:none!important}'") + "})();";
+
+    /** Gives a page (from its very start) a style sheet; {@code css}: an expression for its text. */
+    private static String addStyle(String css) {
+        return "var s=document.createElement('style');s.textContent=" + css + ";document.documentElement.appendChild(s);";
+    }
 
     // Pass the helper only for visible monitors. Never let an unavailable metric break player polling.
     static final String VIDEO_HEALTH = "function(v){var h={};try{if(!v)return h;"
@@ -42,7 +46,8 @@ final class Embed {
      * TV's WebView says no to any frame rate over 30 (its decoder plays 1080p60 smoothly), so YouTube dropped 720p60 and
      * 1080p60 and live streams stayed at 480p. A no that's only down to a frame rate (up to 60) is asked again without it.
      * It also answers the embed page's {rwHealth} message with the video's Stream health (resolution, buffer, dropped
-     * frames), which the page can't read across frames.
+     * frames), which the page can't read across frames. And no focus ring: YouTube's player keeps a hidden "Show player
+     * controls" button in its corner, which can take the focus and left a small blue square over the picture.
      */
     static final String YOUTUBE_FRAME = "(function(){var h=location.hostname;if(!/(^|\\.)youtube(-nocookie)?\\.com$/.test(h))return;"
             + "var M=window.MediaSource;if(M&&M.isTypeSupported&&!M.isTypeSupported.__rw){var o=M.isTypeSupported.bind(M);"
@@ -61,7 +66,8 @@ final class Embed {
             + "window.addEventListener('message',function(e){if(e.source!==window.parent||!e.data)return;"
             // The embed page says it again each time playback starts: only a new choice undoes giving up on a stall.
             + "if(typeof e.data.rwQuality==='number'){if(e.data.rwQuality!==Wq){Wq=e.data.rwQuality;gave=false;}pin();return;}if(e.data.rwHealth!==1)return;"
-            + "var v=document.querySelector('video');e.source.postMessage({rwYt:H(v)},'*');});})();";
+            + "var v=document.querySelector('video');e.source.postMessage({rwYt:H(v)},'*');});"
+            + addStyle("':focus-visible{outline:none!important;box-shadow:none!important}'") + "})();";
 
     /** Adds a script to a player's WebView, run first in every frame of every page it loads (where the WebView can). */
     static void everyFrame(android.webkit.WebView w, String js) {

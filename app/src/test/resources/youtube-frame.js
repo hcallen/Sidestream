@@ -13,9 +13,10 @@ function frame(hostname, opts = {}) {
             return !/codecs="bogus"/.test(t);
         }
     };
-    const listeners = [], docListeners = {}, timers = [];
+    const listeners = [], docListeners = {}, timers = [], styles = [];
     const page = {location: {hostname}, window: {}, document: {querySelector: q => q === 'video' ? opts.video || null : null,
         getElementById: id => id === 'movie_player' ? opts.player || null : null,
+        createElement: tag => ({tag, textContent: ''}), documentElement: {appendChild: el => styles.push(el.tag + ' ' + el.textContent)},
         addEventListener: (type, fn, capture) => { if (capture) docListeners[type] = fn; }},
         setTimeout: (fn, ms) => { timers.push({fn, ms}); return timers.length; }, clearTimeout: id => { if (timers[id - 1]) timers[id - 1].fn = null; },
         Date: {now: () => clock}};
@@ -23,7 +24,7 @@ function frame(hostname, opts = {}) {
     page.window.parent = opts.parent || page.window;
     page.window.addEventListener = (type, fn) => { if (type === 'message') listeners.push(fn); };
     vm.runInNewContext(process.argv[2], page);
-    return {MS: page.window.MediaSource, asked, listeners, docListeners, timers};
+    return {MS: page.window.MediaSource, asked, listeners, docListeners, timers, styles};
 }
 const yt = frame('www.youtube.com');
 const avc1080p60 = 'video/mp4; codecs="avc1.4D402A"; width=1920; height=1080; framerate=60';
@@ -114,3 +115,9 @@ assert.deepEqual(yp.ranges.at(-1), ['hd720', 'hd720']);
 const yp2 = ytPlayer(['hd720', 'auto']);
 frame('www.youtube.com', {parent, video, player: yp2}).docListeners.playing();
 assert.equal(yp2.ranges.length, 0);
+
+// No focus ring in the embedded player: its hidden "Show player controls" button can take the focus, and drew a small
+// blue square (a box-shadow) in the picture's corner. YouTube's own pages and other sites' frames keep theirs.
+assert.deepEqual(f.styles, ['style :focus-visible{outline:none!important;box-shadow:none!important}']);
+assert.deepEqual(frame('www.youtube.com', {video}).styles, []);
+assert.deepEqual(frame('player.twitch.tv', {parent, video}).styles, []);

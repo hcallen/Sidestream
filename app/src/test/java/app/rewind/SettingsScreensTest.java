@@ -258,6 +258,15 @@ public class SettingsScreensTest {
         assertArrayEquals("one too wide for any line still gets one", new int[]{0, 1}, Flow.lines(new int[]{300, 100}, 200, 18));
     }
 
+    /** Every line of a legend is in the middle under its chart, on the TV and on the phone page. */
+    @Test public void aLegendIsCentred() throws Exception {
+        assertArrayEquals("40 left on each side", new int[]{40, 150, 260}, Flow.starts(new int[]{100, 100, 100}, new int[]{0, 0, 0}, 400, 10));
+        assertArrayEquals("the second line on its own", new int[]{20, 130, 75}, Flow.starts(new int[]{100, 100, 100}, new int[]{0, 0, 1}, 250, 10));
+        assertArrayEquals("too wide: from the edge", new int[]{0}, Flow.starts(new int[]{300}, new int[]{0}, 200, 10));
+        assertTrue(Sources.method(Sources.main("Flow"), "    protected void onLayout(boolean changed, int l, int t, int r, int b)").contains("getPaddingLeft() + start[i]"));
+        assertTrue(WebPage.PAGE.contains(".st-legend{display:flex;flex-wrap:wrap;justify-content:center;"));
+    }
+
     private static Map<String, Object> progress() {
         Map<String, Object> p = new HashMap<>();
         p.put("KICK:1", "{\"category\":\"Chess\"}");

@@ -159,7 +159,7 @@ public class StatsActivity extends Activity {
         col.addView(row);
         if (st.keys.isEmpty()) return;
         Flow legend = new Flow(this, Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 6));
-        legend.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), 0, Ui.dp(this, 8)); // clear of a bar right under it
+        legend.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8)); // clear of a bar right under it
         for (int k = 0; k < st.keys.size(); k++) {
             LinearLayout part = new LinearLayout(this);
             part.setGravity(Gravity.CENTER_VERTICAL);
