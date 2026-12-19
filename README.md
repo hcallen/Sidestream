@@ -191,7 +191,7 @@ To sign with a key kept elsewhere, point `REWIND_KEYSTORE` at the keystore file 
 
 Sidestream stores follows, history, stats, settings and keys on your TV. The companion page runs on your home network. Sidestream adds no ads, analytics or telemetry.
 
-Sidestream connects directly to streaming services, emote providers (7TV, BetterTTV and FrankerFaceZ) and GitHub for updates. Streaming services see your IP address and viewing activity and may show ads.
+Sidestream connects directly to streaming services, emote providers (7TV, BetterTTV and FrankerFaceZ) and GitHub for updates. Streaming services see your IP address and viewing activity. They may also show ads.
 
 ## License
 
