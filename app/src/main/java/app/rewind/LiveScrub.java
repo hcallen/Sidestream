@@ -84,7 +84,8 @@ final class LiveScrub {
 
     /** The furthest back the stream's recording reaches. */
     private long earliest() {
-        return channel.service == Service.YOUTUBE ? Math.max(0, liveEdge() - Replays.YOUTUBE_WINDOW_MS + 60_000) : 0;
+        long window = Replays.windowMs(channel.service);
+        return window > 0 ? Math.max(0, liveEdge() - window + 60_000) : 0;
     }
 
     private long liveEdge() {

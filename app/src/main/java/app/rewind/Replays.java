@@ -13,6 +13,13 @@ import java.util.Map;
 final class Replays {
     /** How far back YouTube lets you go in a stream longer than this. */
     static final long YOUTUBE_WINDOW_MS = 12 * 3_600_000L;
+    /** Rumble's live playlists hold the last 4 h at most (25 real streams, on for up to years, 2026-12-19). */
+    private static final long RUMBLE_WINDOW_MS = 4 * 3_600_000L;
+
+    /** How far back a stream can be watched while it's on; 0: all of it (Kick's and Twitch's recordings). */
+    static long windowMs(Service s) {
+        return s == Service.YOUTUBE ? YOUTUBE_WINDOW_MS : s == Service.RUMBLE ? RUMBLE_WINDOW_MS : 0;
+    }
     /** What a choice that can't work says. */
     static final String NOT_AVAILABLE = "Replay not available";
     private static final long SAVED_TTL_MS = 10 * 60_000L;
@@ -59,18 +66,22 @@ final class Replays {
         return !v.live || v.service.liveRecordings() && reachable(v.service, saved, v.startedAt, fromMs, now);
     }
 
-    /** Whether a stream with saved progress {@code p} can actually be resumed from that place. */
+    /**
+     * Whether a stream with saved progress {@code p} can actually be resumed from that place: not once it's further
+     * back than the service keeps a live stream, also while it's not known yet if this one is kept ({@code saved} null).
+     */
     static boolean canContinue(Video v, Store.Progress p, Boolean saved, long now) {
         if (v == null || p == null || !p.resumable()) return false;
         if (!v.live) return true;
-        return canPlay(v, saved, p.positionMs, now);
+        if (!canPlay(v, saved, p.positionMs, now)) return false;
+        long window = windowMs(v.service);
+        long began = v.startedAt > 0 || p.updatedAt <= 0 ? v.startedAt : p.updatedAt - p.durationMs;
+        return window == 0 || began <= 0 || now - began - p.positionMs <= window;
     }
 
     static boolean canContinue(Video v, Store.Progress p) {
-        if (v == null || p == null || !p.resumable()) return false;
-        if (!v.live) return true;
         fillStartedAt(v);
-        return canPlay(v, knownSaved(v), p.positionMs, System.currentTimeMillis());
+        return canContinue(v, p, knownSaved(v), System.currentTimeMillis());
     }
 
     static boolean canContinue(Channel c, Store.Progress p) {

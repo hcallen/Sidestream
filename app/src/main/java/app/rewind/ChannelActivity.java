@@ -230,7 +230,7 @@ public class ChannelActivity extends Activity implements Screens.Told {
                 Replays.fillStartedAt(rec);
                 Store.Progress p = store.get(rec);
                 long now = System.currentTimeMillis();
-                boolean canResume = p != null && p.resumable() && Replays.canPlay(rec, liveSaved, p.positionMs, now);
+                boolean canResume = Replays.canContinue(rec, p, liveSaved, now);
                 boolean canStart = Replays.canPlay(rec, liveSaved, 0, now);
                 if (canResume || canStart) {
                     TextView start = Ui.button(this, canResume ? I18n.f("Resume at %s", Ui.clock(p.positionMs)) : "From the start");

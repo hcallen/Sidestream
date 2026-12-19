@@ -349,7 +349,12 @@ final class Ui {
 
     static LinearLayout liveCard(Context c, int width, ImageLoader images, Channel ch, Store store) {
         return streamCard(c, width, images, ch.service, ch.thumbUrl(), ch.liveTitle, J.first(ch.name, ch.login),
-                liveDetails(ch), true, 0, 0, Replays.canContinue(ch, store.liveProgressFor(ch)));
+                liveDetails(ch), true, 0, 0, liveStarted(store, ch));
+    }
+
+    /** Whether you've started the stream this channel has on now, and can resume it: its tiles say "In progress". */
+    static boolean liveStarted(Store store, Channel ch) {
+        return Replays.canContinue(ch, store.liveProgressFor(ch));
     }
 
     /** The line under a live stream's title. */
@@ -446,16 +451,16 @@ final class Ui {
     }
 
     /** Round channel card with the service's favicon badge under the picture. */
-    static LinearLayout channelCard(Context c, ImageLoader images, Service s, String name, String avatar, boolean live, String status) {
-        LinearLayout card = channelCard(c, images, name, avatar, live, status);
+    static LinearLayout channelCard(Context c, ImageLoader images, Channel ch, String status, Store store) {
+        LinearLayout card = channelCard(c, images, ch.name, ch.avatar, ch.live, status);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(c, 6);
-        card.addView(ServiceIcons.badge(c, s, 20, false), 1, lp);
-        return card;
+        card.addView(ServiceIcons.badge(c, ch.service, 20, false), 1, lp);
+        return inProgress(card, liveStarted(store, ch));
     }
 
     /** Round avatar (or initial) with a name and a status line. */
-    static LinearLayout channelCard(Context c, ImageLoader images, String name, String avatar, boolean live, String status) {
+    private static LinearLayout channelCard(Context c, ImageLoader images, String name, String avatar, boolean live, String status) {
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -586,7 +591,7 @@ final class Ui {
     /** Subtitle under a past-stream card, including where you left off. */
     static String videoSubtitle(Context c, Video v, Store.Progress p) {
         if (v.live) {
-            return p != null && p.resumable() ? join("Live now", I18n.f("you're at %s", clock(p.positionMs))) : join("Live now · joins where it is now", v.category);
+            return Replays.canContinue(v, p) ? join("Live now", I18n.f("you're at %s", clock(p.positionMs))) : join("Live now · joins where it is now", v.category);
         }
         if (p != null && p.finished()) return join("Watched", when(c, v.startedAt), v.category);
         if (p != null && p.resumable()) return join(I18n.f("%s left", clock(p.durationMs - p.positionMs)), when(c, v.startedAt));
@@ -829,7 +834,7 @@ final class Ui {
     /** The same choices for a live tile and a video's long-press menu: unavailable live options stay shown greyed out. */
     static void replayRows(java.util.List<Sheet.Row> rows, Activity a, Video v, Store.Progress p, Boolean saved, long now, Runnable live) {
         if (v.live) rows.add(new Sheet.Row("🔴  Watch live", "Where the stream is now", live, false));
-        if (p != null && p.resumable()) rows.add(replayRow(resumeRow(a, v, p, null), !Replays.canPlay(v, saved, p.positionMs, now)));
+        if (p != null && p.resumable()) rows.add(replayRow(resumeRow(a, v, p, null), !Replays.canContinue(v, p, saved, now)));
         rows.add(replayRow(startOverRow(a, v, null), !Replays.canPlay(v, saved, 0, now)));
     }
 
@@ -872,20 +877,35 @@ final class Ui {
         return true;
     }
 
-    /** Puts an "In progress" badge in the top-right corner of a card's picture: a stream you've started. */
+    /** Puts an "In progress" badge in the top-right corner of a card's picture, or on top of a round one (a stream you've started), or takes it away. */
     static <T extends View> T inProgress(T card, boolean on) {
-        if (!on || !(card instanceof ViewGroup) || ((ViewGroup) card).getChildCount() == 0) return card;
+        if (!(card instanceof ViewGroup) || ((ViewGroup) card).getChildCount() == 0) return card;
         View first = ((ViewGroup) card).getChildAt(0);
         if (!(first instanceof FrameLayout)) return card;
+        View there = first.findViewWithTag(IN_PROGRESS);
+        if (on == (there != null)) return card;
+        if (!on) {
+            ((FrameLayout) first).removeView(there);
+            return card;
+        }
         Context c = card.getContext();
         TextView t = text(c, "In progress", 9, INK, true);
+        t.setTag(IN_PROGRESS);
         t.setBackground(rounded(ACCENT, dp(c, 4)));
         t.setPadding(dp(c, 6), dp(c, 1), dp(c, 6), dp(c, 1));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
         lp.setMargins(0, dp(c, 4), dp(c, 4), 0);
+        ViewGroup.LayoutParams size = first.getLayoutParams();
+        if (size.width > 0 && size.width == size.height) { // a channel's round picture has no corner: on its top edge, clear of the face
+            lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            lp.setMargins(0, -first.getPaddingTop(), 0, 0);
+            ((FrameLayout) first).setClipToPadding(false);
+        }
         ((FrameLayout) first).addView(t, lp);
         return card;
     }
+
+    private static final String IN_PROGRESS = "in-progress";
 
     /** Started and not finished. */
     static boolean started(Store.Progress p) {

@@ -625,13 +625,23 @@ public class SearchActivity extends Activity {
         Ui.channelSheet(this, store, c, Ui.whenHidden(store, c, gone));
     }
 
+    /** Not every search says who's live: a channel the last check found live (by lower-case key) shows as that check has it. */
+    static List<Channel> asLive(List<Channel> found, Map<String, Channel> liveNow) {
+        List<Channel> out = new ArrayList<>();
+        for (Channel c : found) {
+            Channel known = c.live ? null : liveNow.get(LiveState.key(c));
+            out.add(known == null ? c : known);
+        }
+        return out;
+    }
+
     private void showChannels(String q, List<Channel> res, String title) {
         channelTitle.setText(title);
         channelGrid.removeAllViews();
         int w = Math.min(Ui.CHANNEL_W + 20, tileWidthDp(CHANNEL_COLUMNS));
-        for (Channel c : res) {
+        for (Channel c : asLive(res, LiveState.liveNow())) {
             String st = c.live ? "LIVE" : (c.followers > 0 ? I18n.f("%s followers", Ui.count(c.followers)) : "");
-            LinearLayout card = Ui.channelCard(this, images, c.service, c.name, c.avatar, c.live, st);
+            LinearLayout card = Ui.channelCard(this, images, c, st, store);
             card.setOnClickListener(v -> {
                 store.addSearch(q);
                 ChannelActivity.open(this, c);
@@ -652,8 +662,18 @@ public class SearchActivity extends Activity {
         return at + 1 < count ? at + 1 : at - 1;
     }
 
+    /** Each tile's channel, to put its "In progress" badge right on coming back from a stream. */
+    private final java.util.WeakHashMap<View, Channel> tiles = new java.util.WeakHashMap<>();
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        for (java.util.Map.Entry<View, Channel> e : tiles.entrySet()) Ui.inProgress(e.getKey(), Ui.liveStarted(store, e.getValue()));
+    }
+
     /** A channel's tile into a grid of results: found again by its channel, with the hold-OK menu (hidden: the tile goes). */
     private void addTile(GridLayout grid, LinearLayout card, Channel c, int widthDp) {
+        tiles.put(card, c);
         card.setTag(c.key()); // focus stays on it while more results arrive
         card.setOnLongClickListener(v -> {
             tileOptions(c, () -> {

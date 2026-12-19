@@ -839,6 +839,7 @@ public class MainActivity extends Activity implements Screens.Told {
                 if (refreshReplay) {
                     fillFollowing(true);
                     fillGroups(Ui.shownFollowed(store));
+                    fillRecent();
                 }
             });
         });
@@ -1123,13 +1124,13 @@ public class MainActivity extends Activity implements Screens.Told {
         to.add(c.avatar);
         to.add(c.live ? "live" : "");
         to.add(status);
+        to.add(Ui.liveStarted(store, c) ? "started" : "");
     }
 
     private void drawnFromLive(List<Object> to, Channel c) {
         drawnFrom(to, c, Ui.liveDetails(c));
         to.add(c.liveTitle);
         to.add(c.thumbUrl());
-        to.add(Replays.canContinue(c, store.liveProgressFor(c)) ? "started" : "");
     }
 
     /** A stream tile's part: {@code listed} when it's an object a list keeps (the tile acts on that very one). */
@@ -1171,7 +1172,7 @@ public class MainActivity extends Activity implements Screens.Told {
 
     private void addChannelCard(LinearLayout row, Channel c) {
         String st = channelStatus(c);
-        LinearLayout card = Ui.channelCard(this, images, c.service, c.name, c.avatar, c.live, st);
+        LinearLayout card = Ui.channelCard(this, images, c, st, store);
         card.setOnClickListener(v -> ChannelActivity.open(this, c));
         card.setOnLongClickListener(v -> {
             followedOptions(c);
@@ -1546,7 +1547,7 @@ public class MainActivity extends Activity implements Screens.Told {
         if (!same) recentRow.removeAllViews();
         if (!same) for (Channel c : cards) {
             String st = c.live ? Ui.join("LIVE", c.viewers > 0 ? Ui.count(c.viewers) : null) : "";
-            LinearLayout card = Ui.channelCard(this, images, c.service, c.name, c.avatar, c.live, st);
+            LinearLayout card = Ui.channelCard(this, images, c, st, store);
             card.setOnClickListener(v -> ChannelActivity.open(this, c));
             card.setOnLongClickListener(v -> {
                 Ui.channelSheet(this, store, c, () -> {

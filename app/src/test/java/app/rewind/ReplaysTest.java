@@ -197,4 +197,118 @@ public class ReplaysTest {
         assertEquals("Replay not available", Replays.NOT_AVAILABLE);
         assertFalse(ui.contains("recording isn't available") || DriftTest.src("LiveScrub.java").contains("recording isn't available"));
     }
+
+    private static Store.Progress place(long positionMs, long durationMs, long at) {
+        Store.Progress p = new Store.Progress();
+        p.live = true;
+        p.positionMs = positionMs;
+        p.durationMs = durationMs;
+        p.updatedAt = at;
+        return p;
+    }
+
+    /** A 24/7 YouTube stream watched days ago: no badge, also before Sidestream has looked up whether it can be rewound. */
+    @Test
+    public void aPlaceYouTubeNoLongerKeepsIsNotInProgress() {
+        Video v = new Video();
+        v.service = Service.YOUTUBE;
+        v.live = true;
+        v.startedAt = NOW - 1000 * H;
+        assertFalse("20 h behind", Replays.canContinue(v, place(980 * H, 980 * H, NOW - 20 * H), null, NOW));
+        assertTrue("11 h behind", Replays.canContinue(v, place(989 * H, 989 * H, NOW - 11 * H), null, NOW));
+        assertFalse("rewinding turned off since", Replays.canContinue(v, place(989 * H, 989 * H, NOW - 11 * H), false, NOW));
+        v.startedAt = 0; // not known: from when the place was saved
+        assertFalse("left at its live end 20 h ago", Replays.canContinue(v, place(5 * H, 5 * H, NOW - 20 * H), null, NOW));
+        assertFalse("13 h behind when left", Replays.canContinue(v, place(H, 14 * H, NOW), null, NOW));
+        assertTrue("left an hour ago", Replays.canContinue(v, place(5 * H, 5 * H, NOW - H), null, NOW));
+        v.service = Service.TWITCH; // keeps the whole stream
+        v.startedAt = NOW - 30 * H;
+        assertTrue(Replays.canContinue(v, place(H, H, NOW - 29 * H), null, NOW));
+        v.service = Service.ODYSEE; // keeps nothing while live
+        assertFalse(Replays.canContinue(v, place(29 * H, 29 * H, NOW - H), null, NOW));
+        v.service = Service.YOUTUBE;
+        v.live = false; // ended: its recording plays whole
+        assertTrue(Replays.canContinue(v, place(H, 14 * H, NOW - 99 * H), null, NOW));
+    }
+
+    /** Rumble's live playlist holds 4 h however long the stream has been on. */
+    @Test
+    public void aPlaceRumbleNoLongerKeepsIsNotInProgress() throws Exception {
+        Video v = new Video();
+        v.service = Service.RUMBLE;
+        v.live = true;
+        v.startedAt = NOW - 100 * H;
+        Store.Progress gone = place(95 * H, 95 * H, NOW - 5 * H), kept = place(97 * H, 97 * H, NOW - 3 * H);
+        assertFalse("5 h behind", Replays.canContinue(v, gone, null, NOW));
+        assertTrue("3 h behind", Replays.canContinue(v, kept, null, NOW));
+        assertEquals(0f, Ui.tileProgress(v, gone, null, NOW), 0f);
+        assertTrue(Ui.tileProgress(v, kept, null, NOW) > 0f);
+        java.util.List<Sheet.Row> rows = new java.util.ArrayList<>();
+        Ui.replayRows(rows, null, v, gone, null, NOW, () -> { });
+        assertEquals("▶  Resume", rows.get(1).title);
+        assertEquals(Replays.NOT_AVAILABLE, rows.get(1).off);
+        assertNull("from the start opens at the earliest point", rows.get(2).off);
+        v.live = false; // ended: its recording plays whole
+        assertTrue(Replays.canContinue(v, gone, null, NOW));
+        assertEquals("Kick keeps it all", 0, Replays.windowMs(Service.KICK));
+        assertEquals("Twitch too", 0, Replays.windowMs(Service.TWITCH));
+        assertTrue("the live bar goes back no further", Sources.main("LiveScrub").contains("Replays.windowMs(channel.service)"));
+    }
+
+    @Test
+    public void aLiveChannelsTileFollowsTheSameRule() {
+        long now = System.currentTimeMillis();
+        Channel c = new Channel();
+        c.service = Service.YOUTUBE;
+        c.live = true;
+        c.liveVideoId = "never-looked-up";
+        Store.Progress p = place(970 * H, 970 * H, now - 30 * H);
+        p.video = new Video();
+        p.video.service = Service.YOUTUBE;
+        p.video.id = c.liveVideoId;
+        p.video.startedAt = now - 1000 * H;
+        assertFalse("30 h behind", Replays.canContinue(c, p));
+        p.positionMs = p.durationMs = 998 * H;
+        assertTrue("2 h behind", Replays.canContinue(c, p));
+        c.live = false;
+        assertFalse("not on now", Replays.canContinue(c, p));
+    }
+
+    /** Every channel tile gets the badge from the one rule, and is drawn again when that changes. */
+    @Test
+    public void everyChannelTileCanSayInProgress() throws Exception {
+        String ui = Sources.main("Ui");
+        assertTrue(Sources.method(ui, "    static LinearLayout liveCard(").contains("liveStarted(store, ch)"));
+        assertTrue(Sources.method(ui, "    static LinearLayout channelCard(").contains("inProgress(card, liveStarted(store, ch))"));
+        assertTrue("the plain one isn't for others", ui.contains("private static LinearLayout channelCard(Context c, ImageLoader images, String name"));
+        String home = Sources.main("MainActivity");
+        assertTrue(Sources.method(home, "    private void drawnFrom(List<Object> to, Channel c, String status)").contains("Ui.liveStarted(store, c)"));
+        String search = Sources.main("SearchActivity");
+        assertTrue(Sources.method(search, "    private void showChannels(").contains("asLive(res, LiveState.liveNow())"));
+        assertTrue(Sources.method(search, "    private void addTile(").contains("tiles.put(card, c)"));
+        assertTrue(Sources.method(search, "    protected void onResume()").contains("Ui.inProgress(e.getKey(), Ui.liveStarted(store, e.getValue()))"));
+    }
+
+    private static Channel found(String id, boolean live) {
+        Channel c = new Channel();
+        c.service = Service.YOUTUBE;
+        c.id = id;
+        c.live = live;
+        return c;
+    }
+
+    /** YouTube's channel search doesn't say who's live; the last live check does. */
+    @Test
+    public void searchShowsAChannelKnownToBeLiveAsLive() {
+        Channel quiet = found("UCquiet", false), on = found("UCOn", false), already = found("UCalready", true);
+        Channel checked = found("UCOn", true), older = found("UCalready", true);
+        java.util.Map<String, Channel> liveNow = new java.util.HashMap<>();
+        liveNow.put("youtube:ucon", checked);
+        liveNow.put("youtube:ucalready", older);
+        java.util.List<Channel> shown = SearchActivity.asLive(java.util.Arrays.asList(quiet, on, already), liveNow);
+        assertEquals(3, shown.size());
+        assertTrue("not known to be live", shown.get(0) == quiet);
+        assertTrue("as the check found it", shown.get(1) == checked);
+        assertTrue("the search's own answer is newer", shown.get(2) == already);
+    }
 }
