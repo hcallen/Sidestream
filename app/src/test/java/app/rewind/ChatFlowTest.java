@@ -477,9 +477,9 @@ public class ChatFlowTest {
         assertEquals(from + ChatSource.WINDOW_MS, ChatPanel.afterFailure(from, ChatPanel.GIVE_UP));
         assertTrue(ChatPanel.GIVE_UP >= 3);
         String s = DriftTest.src("ChatPanel.java");
-        assertTrue(s.contains("fetchedUntil = afterFailure(from, ++failures);"));
+        assertTrue(s.contains("read.until = afterFailure(from, ++failures);"));
         assertTrue(s.contains("retryAt = android.os.SystemClock.uptimeMillis() + retry.next();")); // …and not at once, over and over
-        assertTrue(s.contains("fetchedUntil = ChatSource.next(from, list.isEmpty(), last);"));
+        assertTrue(s.contains("until = ChatSource.next(from, list.isEmpty(), last);"));
     }
 
     /** An empty answer covers only its own few seconds: a slow chat's lines aren't stepped over (it used to skip 15 s). */

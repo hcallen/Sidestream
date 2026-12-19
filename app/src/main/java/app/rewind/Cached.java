@@ -1,10 +1,12 @@
 package app.rewind;
 
 import java.io.IOException;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Something fetched and kept for a while (a service's list of who's live). One fetch at a time: screens asking
- * together (home, Search, the pop-ups) wait for the same answer instead of each starting their own.
+ * together (home, Search, the pop-ups) wait for the same answer instead of each starting their own. One that is
+ * cancelled while it waits stops waiting, so it doesn't keep a shared thread ({@link Workers}) for nothing.
  */
 final class Cached<T> {
     interface Fetch<T> {
@@ -22,7 +24,7 @@ final class Cached<T> {
     }
 
     private final long keepMs;
-    private final Object fetching = new Object();
+    private final ReentrantLock fetching = new ReentrantLock();
     private volatile Held<T> held;
     /** How many times {@link #forget} was called: a fetch it overtook isn't kept. */
     private volatile int changes;
@@ -42,13 +44,20 @@ final class Cached<T> {
     T get(Fetch<T> fetch) throws IOException {
         T v = peek();
         if (v != null) return v;
-        synchronized (fetching) {
+        try {
+            fetching.lockInterruptibly();
+        } catch (InterruptedException e) {
+            throw Workers.cancelled();
+        }
+        try {
             v = peek(); // someone else fetched it while this waited
             if (v != null) return v;
             int before = stamp();
             v = fetch.get();
             put(v, before); // not one that changed while it was fetched
             return v;
+        } finally {
+            fetching.unlock();
         }
     }
 

@@ -539,6 +539,22 @@ final class Sheet extends FrameLayout {
         popup.showAtLocation(root, Gravity.TOP | Gravity.LEFT, dropdownLeft(pos[0], width, root.getWidth()),
                 above ? pos[1] - gap - height : top);
         options.getChildAt(selected).requestFocus();
+        opened(a, popup);
+    }
+
+    /** The last list opened under a pill, and the screen it's on. */
+    private static java.lang.ref.WeakReference<android.widget.PopupWindow> dropdown = new java.lang.ref.WeakReference<>(null);
+    private static java.lang.ref.WeakReference<Activity> dropdownOn = new java.lang.ref.WeakReference<>(null);
+
+    static void opened(Activity a, android.widget.PopupWindow list) {
+        dropdown = new java.lang.ref.WeakReference<>(list);
+        dropdownOn = new java.lang.ref.WeakReference<>(a);
+    }
+
+    /** The list open under a pill on this screen, or null. It's a window of its own: keys sent to the screen go behind it. */
+    static View openDropdown(Activity a) {
+        android.widget.PopupWindow p = dropdown.get();
+        return p != null && dropdownOn.get() == a && p.isShowing() ? p.getContentView() : null;
     }
 
     private void selectChip(int idx) {
@@ -665,6 +681,18 @@ final class Sheet extends FrameLayout {
 
     /** What had focus when the menu opened: focus goes back there when it closes (if it's still on screen). */
     private View from;
+
+    /**
+     * The screen redrew {@code in} under its menu: when what had focus there is gone, the same one drawn again (by its
+     * tag) gets it as the menu closes, or {@code otherwise} when that's gone too.
+     */
+    static void returnTo(Activity a, View in, View otherwise) {
+        Sheet s = current(a);
+        if (s == null || (s.from != null && s.from.isAttachedToWindow() && s.from.isShown())) return;
+        Object tag = s.from == null ? null : s.from.getTag();
+        View again = tag == null ? null : in.findViewWithTag(tag);
+        s.from = again != null ? again : otherwise;
+    }
 
     void dismiss() {
         if (getParent() == null) return;

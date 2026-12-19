@@ -246,7 +246,7 @@ public class RendererGoneTest {
     @Test
     public void liveChatCarriesOnInANewPage() throws Exception {
         String lc = Sources.main("LiveChat");
-        assertTrue(Sources.method(lc, "    private void makePage() {").contains("setWebViewClient(new RewindWebClient(this::pageGone))"));
+        assertTrue(Sources.method(lc, "    private void makePage() {").contains("setWebViewClient(new RewindWebClient(this::pageGone) {"));
         String gone = Sources.method(lc, "    private void pageGone(");
         assertTrue(gone.contains("if (dead != web) return;"));
         int freed = gone.indexOf("web = null;"), again = gone.indexOf("show(currentChannel, here);");

@@ -149,6 +149,20 @@ final class PhoneGuard {
         return body.toByteArray();
     }
 
+    static final int TOO_LARGE = -1;
+
+    /** How long a request says its body is: {@link #TOO_LARGE} over {@code max}. Throws NumberFormatException when it's no length. */
+    static int bodyLength(String said, int max) {
+        long n = Long.parseLong(said.trim());
+        if (n < 0) throw new NumberFormatException("under 0");
+        return n > max ? TOO_LARGE : (int) n;
+    }
+
+    /** Whether a request failed because of what it sent (broken JSON, a bad % code): it's told so, not just cut off. */
+    static boolean badRequest(Exception e) {
+        return e instanceof IllegalArgumentException || e instanceof org.json.JSONException;
+    }
+
     /** What's asked of the page ("", "/now"…), under either of its path names; null for anything else. */
     static String route(String path) {
         for (String key : new String[]{PhoneLink.KEY, PhoneLink.FIRST_KEY}) {

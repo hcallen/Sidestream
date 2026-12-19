@@ -5,8 +5,10 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -27,59 +29,92 @@ final class VaughnProvider extends Provider {
     }
 
     /** Who's live, kept for a minute; one fetch at a time (it opens Vaughn's page and asks about every channel on it). */
-    private static final Cached<List<Channel>> LIVE = new Cached<>(60_000);
+    private final Cached<List<Channel>> live = new Cached<>(60_000);
+
+    /** Where the names and channels come from: Vaughn, unless a test stands in for it. */
+    interface Web {
+        /** The channels its own pages list as live. */
+        List<String> liveNames() throws IOException;
+
+        /** One channel; with {@code skipMature}, null for one Vaughn marks as for adults. */
+        Channel channel(String name, boolean skipMature) throws IOException;
+    }
+
+    Web web = new Web() {
+        @Override
+        public List<String> liveNames() throws IOException {
+            return VaughnWeb.channelNames(SITE + "/", 20_000);
+        }
+
+        @Override
+        public Channel channel(String name, boolean skipMature) throws IOException {
+            return load(name, skipMature);
+        }
+    };
 
     /** Live streams about what was typed: its name or title mentions it (and the channel of that exact name). */
     @Override
     List<Channel> liveInCategory(String q) throws IOException {
-        String want = q.trim().toLowerCase(java.util.Locale.ROOT);
+        String want = q.trim().toLowerCase(Locale.ROOT);
+        if (want.isEmpty()) return new ArrayList<>();
+        return withExact(want, c -> c.live, c -> c.id.toLowerCase(Locale.ROOT).contains(want) || c.liveTitle.toLowerCase(Locale.ROOT).contains(want));
+    }
+
+    /**
+     * The channel of exactly that name first, then the other live ones {@code match} takes. The name is only asked
+     * about when it isn't in the live list, and kept when {@code exact} takes it. When only one of the two could be
+     * asked, what it gave; a failure when that is nothing.
+     */
+    private List<Channel> withExact(String name, Predicate<Channel> exact, Predicate<Channel> match) throws IOException {
         List<Channel> out = new ArrayList<>();
-        if (want.isEmpty()) return out;
-        for (Channel c : liveNow()) {
-            if (c.id.toLowerCase(java.util.Locale.ROOT).contains(want) || c.liveTitle.toLowerCase(java.util.Locale.ROOT).contains(want)) out.add(c);
+        boolean have = false;
+        IOException failed = null;
+        try {
+            for (Channel c : liveNow()) {
+                boolean same = c.id.equals(name);
+                have |= same;
+                if (same) out.add(0, c);
+                else if (match.test(c)) out.add(c);
+            }
+        } catch (IOException e) {
+            if (Thread.currentThread().isInterrupted()) throw e; // cancelled: nothing more to ask
+            failed = e;
         }
-        if (want.matches("\\w{2,40}")) {
-            boolean have = false;
-            for (Channel c : out) have |= c.id.equalsIgnoreCase(want);
-            if (!have) {
-                try {
-                    Channel c = channel(want);
-                    if (c.live) out.add(0, c);
-                } catch (IOException ignored) { // no such channel
-                }
+        if (!have && name.matches("\\w{2,40}")) {
+            try {
+                Channel c = channel(name);
+                if (exact.test(c)) out.add(0, c);
+            } catch (NotFound ignored) { // no such channel
+            } catch (IOException e) {
+                failed = e;
             }
         }
+        if (out.isEmpty() && failed != null) throw failed;
         return out;
     }
 
     /** Who's live: the channels Vaughn's own pages list, each checked with the API; the most watched first. */
     @Override
     List<Channel> liveNow() throws IOException {
-        return new ArrayList<>(LIVE.get(this::fetchLive));
+        return new ArrayList<>(live.get(this::fetchLive));
     }
 
-    private List<Channel> fetchLive() {
-        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>(VaughnWeb.channelNames(SITE + "/", 20_000));
+    private List<Channel> fetchLive() throws IOException {
+        List<String> names = web.liveNames();
+        List<java.util.concurrent.Callable<List<Channel>>> asks = new ArrayList<>();
+        for (String name : names.subList(0, Math.min(120, names.size()))) asks.add(() -> {
+            try {
+                Channel c = web.channel(name, true);
+                return c != null && c.live ? Collections.singletonList(c) : Collections.emptyList();
+            } catch (NotFound notAChannel) { // another page of the site
+                return Collections.emptyList();
+            }
+        });
+        List<List<Channel>> got = Workers.atOnce(8, asks, 30_000);
         List<Channel> out = new ArrayList<>();
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(8);
-        try {
-            List<java.util.concurrent.Future<Channel>> fs = new ArrayList<>();
-            int n = 0;
-            for (String name : names) {
-                if (n++ >= 120) break;
-                fs.add(pool.submit(() -> load(name, true)));
-            }
-            for (java.util.concurrent.Future<Channel> f : fs) {
-                try {
-                    Channel c = f.get(20, java.util.concurrent.TimeUnit.SECONDS);
-                    if (c != null && c.live) out.add(c);
-                } catch (Exception ignored) {
-                }
-            }
-        } finally {
-            pool.shutdownNow();
-        }
-        java.util.Collections.sort(out, (x, y) -> Long.compare(y.viewers, x.viewers));
+        for (List<Channel> l : got) if (l != null) out.addAll(l);
+        if (out.isEmpty() && got.contains(null)) throw new IOException("Vaughn didn't answer"); // not "nobody is live"
+        Collections.sort(out, (x, y) -> Long.compare(y.viewers, x.viewers));
         return out;
     }
 
@@ -96,7 +131,7 @@ final class VaughnProvider extends Provider {
 
     @Override
     Channel channel(String id) throws IOException {
-        return load(id, false);
+        return web.channel(id, false);
     }
 
     /** The channel; with {@code skipMature}, null for one Vaughn marks as for adults. */
@@ -105,7 +140,7 @@ final class VaughnProvider extends Provider {
         if (!name.matches("\\w{1,40}")) throw new IOException("Not a Vaughn channel name");
         JSONObject o = Http.getJsonObject(API + name);
         // An unknown name still answers, with nothing filled in.
-        if (o.optInt("status") != 200 || o.isNull("pageviews")) throw new IOException("Channel not found on Vaughn");
+        if (o.optInt("status") != 200 || o.isNull("pageviews")) throw new NotFound("Channel not found on Vaughn");
         if (skipMature && o.optBoolean("is_mature")) return null;
         Channel c = new Channel();
         c.service = Service.VAUGHN;
@@ -161,21 +196,11 @@ final class VaughnProvider extends Provider {
     /** The channel of that exact name, then live channels whose names contain it. */
     @Override
     List<Channel> search(String q) throws IOException {
-        List<Channel> out = new ArrayList<>();
         String name = clean(q);
-        if (!name.matches("[\\w ]{2,40}")) return out;
-        if (name.matches("\\w{2,40}")) {
-            try {
-                out.add(channel(name));
-            } catch (IOException ignored) {
-            }
-        }
+        if (!name.matches("[\\w ]{2,40}")) return new ArrayList<>();
         String want = name.replace(" ", "");
-        for (Channel c : liveNow()) {
-            if (out.size() >= 20) break;
-            if (c.id.contains(want) && !c.id.equals(name)) out.add(c);
-        }
-        return out;
+        List<Channel> out = withExact(name, c -> true, c -> c.id.contains(want));
+        return out.size() > 20 ? new ArrayList<>(out.subList(0, 20)) : out;
     }
 
     /** Where this channel's chat server is (chat-ws-….vaughnsoft.net). */

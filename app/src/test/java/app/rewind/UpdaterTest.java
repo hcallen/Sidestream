@@ -63,4 +63,51 @@ public class UpdaterTest {
                 .put("assets", new JSONArray().put(asset("Rewind.apk", "https://example.com/r.apk", 7)));
         assertEquals("https://example.com/r.apk", Updater.releaseFrom(o, "1.1.1").apkUrl);
     }
+
+    private static long at(String utc) throws Exception {
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US);
+        f.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        return f.parse(utc).getTime();
+    }
+
+    /** Twenty hours used to be enough, so one date could have two checks (just after midnight, then late evening). */
+    @Test public void oneAutomaticCheckADate() throws Exception {
+        java.util.TimeZone utc = java.util.TimeZone.getTimeZone("UTC"), la = java.util.TimeZone.getTimeZone("America/Los_Angeles");
+        assertFalse(Updater.due(at("2026-12-19 00:30"), at("2026-12-19 23:30"), utc));
+        assertTrue(Updater.due(at("2026-12-19 08:00"), at("2026-12-20 07:00"), utc)); // a little earlier the next day still checks
+        assertTrue("never checked", Updater.due(0, at("2026-12-19 08:00"), utc));
+        assertTrue("the clock was set back", Updater.due(at("2027-05-01 08:00"), at("2026-12-19 08:00"), utc));
+        // 07:30 UTC is still the evening before in Los Angeles: the TV's own date counts.
+        assertFalse(Updater.due(at("2026-12-19 20:00"), at("2026-12-20 07:30"), la));
+        assertTrue(Updater.due(at("2026-12-19 20:00"), at("2026-12-20 08:30"), la));
+    }
+
+    /** Opening Sidestream again before GitHub has answered (or after it couldn't) doesn't ask again that day. */
+    @Test public void openingAgainDoesNotCheckAgain() {
+        android.content.Context before = Provider.app;
+        FakePrefs.App app = new FakePrefs.App();
+        Provider.app = app;
+        int[] asked = {0};
+        java.util.concurrent.ExecutorService counts = new java.util.concurrent.AbstractExecutorService() {
+            @Override public void execute(Runnable r) { asked[0]++; } // GitHub never answers
+            @Override public void shutdown() { }
+            @Override public java.util.List<Runnable> shutdownNow() { return new java.util.ArrayList<>(); }
+            @Override public boolean isShutdown() { return false; }
+            @Override public boolean isTerminated() { return false; }
+            @Override public boolean awaitTermination(long t, java.util.concurrent.TimeUnit u) { return true; }
+        };
+        try {
+            Updater.checkDaily(null, counts);
+            Updater.checkDaily(null, counts);
+            assertEquals(1, asked[0]);
+            app.file("settings").edit().putLong("updateCheckedAt", System.currentTimeMillis() - 3 * 86_400_000L).apply();
+            Updater.checkDaily(null, counts);
+            assertEquals("another day", 2, asked[0]);
+            app.file("settings").edit().putLong("updateCheckedAt", 0).putBoolean("updateCheck", false).apply();
+            Updater.checkDaily(null, counts);
+            assertEquals("turned off", 2, asked[0]);
+        } finally {
+            Provider.app = before;
+        }
+    }
 }

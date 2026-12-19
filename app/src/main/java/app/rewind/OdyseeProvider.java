@@ -28,7 +28,27 @@ final class OdyseeProvider extends Provider {
     private static final String COMMENTS = "https://comments.odysee.tv/api/v2";
 
     /** Who is live (one list for everything), kept briefly so a home refresh makes one request. */
-    private static final Cached<List<JSONObject>> LIVE = new Cached<>(30_000);
+    private final Cached<List<JSONObject>> live = new Cached<>(30_000);
+
+    /** Where Odysee's answers come from: the network, unless a test stands in for it. */
+    interface Web {
+        JSONObject post(String url, JSONObject body) throws IOException;
+
+        /** A JSONObject or JSONArray. */
+        Object get(String url) throws IOException;
+    }
+
+    Web web = new Web() {
+        @Override
+        public JSONObject post(String url, JSONObject body) throws IOException {
+            return Http.postJson(url, body);
+        }
+
+        @Override
+        public Object get(String url) throws IOException {
+            return Http.getJson(url);
+        }
+    };
 
     @Override
     Service service() {
@@ -37,11 +57,11 @@ final class OdyseeProvider extends Provider {
 
     // ---------------- requests ----------------
 
-    private static JSONObject rpc(String method, JSONObject params) throws IOException {
+    private JSONObject rpc(String method, JSONObject params) throws IOException {
         try {
             JSONObject body = new JSONObject().put("jsonrpc", "2.0").put("method", method).put("params", params);
             for (int attempt = 0; ; attempt++) {
-                JSONObject r = Http.postJson(RPC + "?m=" + method, body);
+                JSONObject r = web.post(RPC + "?m=" + method, body);
                 JSONObject res = r.optJSONObject("result");
                 if (res != null) return res;
                 // Odysee's server sometimes answers with an error instead: once more, after a moment.
@@ -65,7 +85,7 @@ final class OdyseeProvider extends Provider {
     }
 
     /** Claims by id (streams or channels), keyed by claim id. */
-    private static Map<String, JSONObject> claims(List<String> ids) throws IOException {
+    private Map<String, JSONObject> claims(List<String> ids) throws IOException {
         Map<String, JSONObject> out = new HashMap<>();
         for (int i = 0; i < ids.size(); i += 50) {
             List<String> part = ids.subList(i, Math.min(ids.size(), i + 50));
@@ -85,12 +105,14 @@ final class OdyseeProvider extends Provider {
     }
 
     /** Every live stream on Odysee right now (api.odysee.live's list). */
-    private static List<JSONObject> liveList() throws IOException {
-        return LIVE.get(OdyseeProvider::fetchLive);
+    private List<JSONObject> liveList() throws IOException {
+        return live.get(this::fetchLive);
     }
 
-    private static List<JSONObject> fetchLive() throws IOException {
-        JSONArray a = Http.getJsonObject(LIVE_ALL).optJSONArray("data");
+    private List<JSONObject> fetchLive() throws IOException {
+        Object answer = web.get(LIVE_ALL);
+        if (!(answer instanceof JSONObject)) throw new IOException("Unexpected response");
+        JSONArray a = ((JSONObject) answer).optJSONArray("data");
         List<JSONObject> out = new ArrayList<>();
         for (int i = 0; a != null && i < a.length(); i++) {
             JSONObject o = a.optJSONObject(i);
@@ -254,10 +276,8 @@ final class OdyseeProvider extends Provider {
     Channel channel(String id) throws IOException {
         if (id.startsWith("@")) return byName(id);
         JSONObject ch = claims(Collections.singletonList(id)).get(id);
-        if (ch == null) throw new IOException("Channel not found on Odysee");
-        Channel c = channelOf(ch);
-        markLive(Collections.singletonList(c));
-        return c;
+        if (ch == null) throw new NotFound("Channel not found on Odysee");
+        return withLive(channelOf(ch));
     }
 
     private static final java.util.regex.Pattern SITE_LINK = java.util.regex.Pattern.compile("(?i)^(https?://)?(www\\.)?odysee\\.com/");
@@ -270,12 +290,20 @@ final class OdyseeProvider extends Provider {
             String url = "lbry://" + n.replace(':', '#');
             JSONObject r = rpc("resolve", new JSONObject().put("urls", new JSONArray().put(url)));
             JSONObject ch = r.optJSONObject(url);
-            if (ch == null || ch.has("error") || !"channel".equals(J.str(ch, "value_type"))) throw new IOException("Channel not found on Odysee");
-            Channel c = channelOf(ch);
-            markLive(Collections.singletonList(c));
-            return c;
+            if (ch == null || ch.has("error") || !"channel".equals(J.str(ch, "value_type"))) throw new NotFound("Channel not found on Odysee");
+            return withLive(channelOf(ch));
         } catch (JSONException e) {
             throw new IOException(e);
+        }
+    }
+
+    /** The channel with its live status; {@link LiveUnknown} (with the channel) when Odysee's live list doesn't answer. */
+    private Channel withLive(Channel c) throws LiveUnknown {
+        try {
+            markLive(Collections.singletonList(c));
+            return c;
+        } catch (IOException e) {
+            throw new LiveUnknown(c, e);
         }
     }
 
@@ -363,7 +391,7 @@ final class OdyseeProvider extends Provider {
 
     @Override
     List<Channel> search(String q) throws IOException {
-        Object o = Http.getJson(SEARCH + "?s=" + Http.enc(q) + "&size=20&claimType=channel&nsfw=false");
+        Object o = web.get(SEARCH + "?s=" + Http.enc(q) + "&size=20&claimType=channel&nsfw=false");
         List<String> ids = new ArrayList<>();
         if (o instanceof JSONArray) {
             JSONArray a = (JSONArray) o;
@@ -379,7 +407,10 @@ final class OdyseeProvider extends Provider {
             JSONObject ch = byId.get(id);
             if (ch != null && !restricted(ch)) out.add(channelOf(ch));
         }
-        markLive(out);
+        try {
+            markLive(out);
+        } catch (IOException ignored) { // no live list: the channels are found all the same
+        }
         return out;
     }
 
@@ -399,17 +430,14 @@ final class OdyseeProvider extends Provider {
             JSONObject claim = r.optJSONObject(url);
             if (claim == null || claim.has("error")) return null;
             if ("channel".equals(J.str(claim, "value_type"))) {
-                Channel c = channelOf(claim);
-                markLive(Collections.singletonList(c));
-                return c;
+                return found(() -> withLive(channelOf(claim)));
             }
             JSONObject sc = claim.optJSONObject("signing_channel");
             Channel ch = sc != null ? channelOf(sc) : new Channel();
             Video v = video(claim, ch);
             if (v != null) return v;
             if (sc == null) return null;
-            markLive(Collections.singletonList(ch)); // a live stream's link: its channel
-            return ch;
+            return found(() -> withLive(ch)); // a live stream's link: its channel
         } catch (JSONException e) {
             throw new IOException(e);
         }
@@ -423,11 +451,20 @@ final class OdyseeProvider extends Provider {
             JSONObject p = new JSONObject().put("claim_id", claimId(liveVideoId)).put("page", 1).put("page_size", count)
                     .put("sort_by", 0);
             JSONObject body = new JSONObject().put("jsonrpc", "2.0").put("id", 1).put("method", "comment.List").put("params", p);
-            JSONObject r = Http.postJson(COMMENTS + "?m=comment.List", body).optJSONObject("result");
-            JSONArray items = r == null ? null : r.optJSONArray("items");
-            return items == null ? new JSONArray() : items;
+            return comments(Http.postJson(COMMENTS + "?m=comment.List", body));
         } catch (JSONException e) {
             throw new IOException(e);
         }
+    }
+
+    /**
+     * The comments in an answer (none yet: empty). One without a result is a failed read, not an empty chat: taken as
+     * empty, the next read's old lines and tips would count as said since chat was joined.
+     */
+    static JSONArray comments(JSONObject answer) throws IOException {
+        JSONObject r = answer.optJSONObject("result");
+        if (r == null) throw new IOException("Odysee's chat didn't answer");
+        JSONArray items = r.optJSONArray("items");
+        return items == null ? new JSONArray() : items;
     }
 }

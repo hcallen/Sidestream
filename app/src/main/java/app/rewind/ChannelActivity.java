@@ -20,7 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /** One channel: watch live, follow, and its past streams with where you left off. */
-public class ChannelActivity extends Activity {
+public class ChannelActivity extends Activity implements Screens.Told {
     static final String EXTRA_CHANNEL = "channel";
     private static final int COLUMNS = 3;
 
@@ -95,10 +95,22 @@ public class ChannelActivity extends Activity {
         super.onResume();
         if (videos == null) return;
         fillGrid(); // positions may have changed while watching
-        View f = getCurrentFocus();
-        boolean inHeader = Ui.isInside(f, header);
         fillHeader();
-        if (inHeader) header.findViewWithTag("primary").requestFocus();
+    }
+
+    @Override
+    public void savedChanged() {
+        if (videos != null) fillGrid();
+        if (!drawn.same(header, headerFrom())) fillHeader();
+    }
+
+    /** What of the top can change from outside this page: the same again isn't built again. */
+    private List<Object> headerFrom() {
+        Channel c = channel;
+        Video rec = c.live ? liveVideo(videos) : null;
+        Store.Progress p = rec == null ? null : store.get(rec);
+        return java.util.Arrays.asList(c, rec, store.isFollowed(c) + " " + store.isHidden(c) + " " + store.groupsOf(c).size()
+                + " " + (videos != null) + " " + Stats.time(Stats.channel(c)) + " " + (p == null ? "" : p.positionMs + " " + p.resumable()));
     }
 
     @Override
@@ -123,7 +135,11 @@ public class ChannelActivity extends Activity {
             List<Video> v = null;
             Exception err = null;
             try {
-                c = p.channel(known.id);
+                try {
+                    c = p.channel(known.id);
+                } catch (Provider.LiveUnknown e) { // its past streams are there all the same
+                    c = e.or(known);
+                }
                 if (c.liveVideoId.isEmpty()) c.liveVideoId = known.liveVideoId;
                 v = p.videos(c);
             } catch (Exception e) {
@@ -143,14 +159,13 @@ public class ChannelActivity extends Activity {
                     say(I18n.f("Couldn't load this channel (%s).", msg));
                     return;
                 }
-                boolean headerFocused = getCurrentFocus() == null || Ui.isInside(getCurrentFocus(), header);
                 channel = ch;
                 store.refreshFollowed(ch);
                 store.updateFrom(vs);
                 videos = vs;
                 liveSaved = saved;
                 fillHeader();
-                if (headerFocused) header.findViewWithTag("primary").requestFocus();
+                if (getCurrentFocus() == null) header.findViewWithTag("primary").requestFocus();
                 if (vs == null) {
                     String msg = error == null || error.getMessage() == null ? "" : error.getMessage();
                     say(I18n.f("Couldn't load past streams (%s).", msg));
@@ -168,8 +183,10 @@ public class ChannelActivity extends Activity {
 
     void fillHeader() {
         View curFocus = getCurrentFocus();
-        Object restoreTag = curFocus != null && Ui.isInside(curFocus, header) ? curFocus.getTag() : null;
+        boolean inHeader = Ui.isInside(curFocus, header);
+        Object restoreTag = inHeader ? curFocus.getTag() : null;
         header.removeAllViews();
+        drawn.same(header, headerFrom()); // remembered, for the next change from outside
         Channel c = channel;
         header.addView(Ui.avatarView(this, images, c.name, c.avatar, 96, c.live));
 
@@ -217,6 +234,7 @@ public class ChannelActivity extends Activity {
                 boolean canStart = Replays.canPlay(rec, liveSaved, 0, now);
                 if (canResume || canStart) {
                     TextView start = Ui.button(this, canResume ? I18n.f("Resume at %s", Ui.clock(p.positionMs)) : "From the start");
+                    start.setTag("start");
                     start.setOnClickListener(v -> {
                         if (canResume && canStart) Ui.openFromStart(this, rec, store);
                         else Ui.startVideo(this, rec, canResume ? p.positionMs : 0);
@@ -244,10 +262,10 @@ public class ChannelActivity extends Activity {
         actions.addView(hide, Ui.gap(this));
         info.addView(actions);
         header.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        if (restoreTag != null) {
-            View target = header.findViewWithTag(restoreTag);
-            if (target != null) target.requestFocus();
-        }
+        if (inHeader) { // on the same button, or the first when that one's gone
+            View target = restoreTag == null ? null : header.findViewWithTag(restoreTag);
+            (target != null ? target : header.findViewWithTag("primary")).requestFocus();
+        } else Sheet.returnTo(this, header, header.findViewWithTag("primary")); // its Groups menu is open over it
     }
 
     @Override
@@ -270,11 +288,24 @@ public class ChannelActivity extends Activity {
         return null;
     }
 
+    /** The highlighted past stream by its tile's tag; {@code last} while nothing is highlighted, null when it's on anything else. */
+    static String focusedId(boolean focused, Object tag, String last) {
+        if (!focused) return last;
+        return tag instanceof String && ((String) tag).startsWith("v:") ? ((String) tag).substring(2) : null;
+    }
+
+    /** What the past streams were drawn from: the same again isn't built again. */
+    private final RowKeys<View> drawn = new RowKeys<>();
+
     private void fillGrid() {
         View f = getCurrentFocus();
-        if (f != null && f.getTag() instanceof String && ((String) f.getTag()).startsWith("v:")) {
-            focusId = ((String) f.getTag()).substring(2);
+        focusId = focusedId(f != null, f == null ? null : f.getTag(), focusId);
+        List<Object> from = new java.util.ArrayList<>();
+        for (Video v : videos) {
+            Store.Progress p = store.getFor(v);
+            MainActivity.drawnFrom(from, v, true, p, Ui.videoSubtitle(this, v, p));
         }
+        if (drawn.same(grid, from) && !videos.isEmpty()) return;
         grid.removeAllViews();
         if (videos.isEmpty()) {
             status.setVisibility(channel.service.pastStreams() ? View.VISIBLE : View.GONE);
@@ -302,5 +333,6 @@ public class ChannelActivity extends Activity {
             if (v.id.equals(focusId)) toFocus = card;
         }
         if (toFocus != null) toFocus.requestFocus();
+        Sheet.returnTo(this, grid, grid.getChildAt(0)); // a tile's menu may be open over it
     }
 }

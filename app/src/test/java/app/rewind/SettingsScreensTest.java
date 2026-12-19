@@ -210,7 +210,12 @@ public class SettingsScreensTest {
             String html = Stats.html(Stats.blocks());
             String shown = html.replaceAll("<[^>]*>", "\n");
             for (Service s : Service.values()) assertFalse(s.label + " is written out", shown.contains(s.label));
-            assertTrue(html.contains("<span class=n><img class=sv-ic src='sidestream/favicon/TWITCH' alt='Twitch' title='Twitch'"));
+            assertTrue(html.contains("<span class=n><img class=sv-ic src='/sidestream/favicon/TWITCH' alt='Twitch' title='Twitch'"));
+            // The page answers at both addresses; the icon has to be found from either.
+            java.util.regex.Matcher src = java.util.regex.Pattern.compile("<img class=sv-ic src='([^']*TWITCH)'").matcher(html);
+            assertTrue(src.find());
+            for (String page : new String[]{"http://192.168.1.20:13390/sidestream", "http://192.168.1.20:13390/sidestream/"})
+                assertEquals("http://192.168.1.20:13390/sidestream/favicon/TWITCH", java.net.URI.create(page).resolve(src.group(1)).toString());
             assertTrue("the channel keeps its name after its icon", html.contains("onerror='svErr(this)'>Chess Hall</span>"));
             String legend = html.substring(html.indexOf("<div class=st-legend>"));
             legend = legend.substring(0, legend.indexOf("</div>"));

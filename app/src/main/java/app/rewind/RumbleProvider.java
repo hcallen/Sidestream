@@ -40,8 +40,15 @@ final class RumbleProvider extends Provider {
         return Service.RUMBLE;
     }
 
-    private static String page(String path) throws IOException {
-        return Http.getString(SITE + "/" + path, null);
+    /** Where Rumble's pages come from: rumble.com, unless a test stands in for it. */
+    interface Pages {
+        String page(String path) throws IOException;
+    }
+
+    Pages pages = path -> Http.getString(SITE + "/" + path, null);
+
+    private String page(String path) throws IOException {
+        return pages.page(path);
     }
 
     @Override
@@ -79,7 +86,8 @@ final class RumbleProvider extends Provider {
         try {
             a = items("category/" + slug);
         } catch (IOException e) {
-            return new ArrayList<>();
+            if (missing(e)) return new ArrayList<>(); // Rumble has no such category
+            throw e;
         }
         List<Channel> out = new ArrayList<>();
         for (int i = 0; i < a.length() && out.size() < 20; i++) {
@@ -119,7 +127,7 @@ final class RumbleProvider extends Provider {
     }
 
     /** The JSON list a channel page carries, or an empty list. */
-    private static JSONArray items(String path) throws IOException {
+    private JSONArray items(String path) throws IOException {
         String json = itemsJson(page(path));
         if (json.isEmpty()) return new JSONArray();
         try {
@@ -168,6 +176,12 @@ final class RumbleProvider extends Provider {
         return out;
     }
 
+    /**
+     * Whose page it is (name, picture, followers), for channels with no streams listed: that takes their videos page
+     * too, so it's kept for a few hours rather than read again at every check of who's live.
+     */
+    private final Recent<JSONObject> owners = new Recent<>(200, 6 * 3_600_000L);
+
     @Override
     Channel channel(String path) throws IOException {
         Channel c = new Channel();
@@ -185,10 +199,12 @@ final class RumbleProvider extends Provider {
                 markLive(c, it);
             }
         }
+        if (by == null) by = owners.get(path, System.currentTimeMillis());
         if (by == null) {
             JSONArray vids = items(path + "/videos");
             JSONObject firstVid = vids.length() > 0 ? vids.optJSONObject(0) : null;
             if (firstVid != null) by = firstVid.optJSONObject("by");
+            if (by != null) owners.put(path, by, System.currentTimeMillis());
         }
         if (by != null) {
             c.name = J.first(J.str(by, "name"), c.name);

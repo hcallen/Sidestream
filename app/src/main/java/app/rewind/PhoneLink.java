@@ -162,12 +162,11 @@ final class PhoneLink {
             String low = h.toLowerCase(java.util.Locale.ROOT);
             if (low.startsWith("content-length:")) {
                 try {
-                    long parsed = Long.parseLong(h.substring(15).trim());
-                    if (parsed < 0 || parsed > MAX_BODY_BYTES) {
-                        send(out, "413 Payload Too Large", "text/plain", "Invalid Content-Length");
+                    len = PhoneGuard.bodyLength(h.substring(15), MAX_BODY_BYTES);
+                    if (len == PhoneGuard.TOO_LARGE) {
+                        send(out, "413 Payload Too Large", "text/plain", "That's too large (8 MB at most)");
                         return;
                     }
-                    len = (int) parsed;
                 } catch (NumberFormatException e) {
                     send(out, "400 Bad Request", "text/plain", "Bad Content-Length");
                     return;
@@ -215,7 +214,8 @@ final class PhoneLink {
                     respond(method, path, query, text, out);
                 }
             } else respond(method, path, query, text, out);
-        } catch (IllegalArgumentException e) {
+        } catch (Exception e) {
+            if (!PhoneGuard.badRequest(e)) throw e;
             send(out, "400 Bad Request", "text/plain", "Bad request");
         }
     }
@@ -527,8 +527,13 @@ final class PhoneLink {
             return;
         }
         long t = android.os.SystemClock.uptimeMillis();
-        a.dispatchKeyEvent(new android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN, code, 0));
-        a.dispatchKeyEvent(new android.view.KeyEvent(t, t + 40, android.view.KeyEvent.ACTION_UP, code, 0));
+        View list = Sheet.openDropdown(a); // open under a pill, in its own window: the keys are for it
+        View to = list != null ? list : a.getWindow().getDecorView();
+        android.view.inputmethod.InputMethodManager keys =
+                (android.view.inputmethod.InputMethodManager) a.getSystemService(Activity.INPUT_METHOD_SERVICE);
+        // As a key from the remote reaches the window, so Android moves the highlight too (a screen handed one doesn't).
+        for (int action : new int[]{android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP})
+            keys.dispatchKeyEventFromInputMethod(to, new android.view.KeyEvent(t, action == android.view.KeyEvent.ACTION_DOWN ? t : t + 40, action, code, 0));
     }
 
     /** A short message on the TV (translated here, kept brief), from any thread. */

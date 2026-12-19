@@ -188,4 +188,46 @@ public class HistoryStorageTest {
         assertTrue(Sources.method(d, "static Map<String, String> specs(Context c, boolean quick)").contains("rows.put(\"Display\""));
         assertFalse("not kept for the whole run", Sources.method(d, "private static Map<String, String> fixedSpecs(Context c, boolean decoders)").contains("\"Display\""));
     }
+
+    /** Only the ten the row shows were cleared (and counted), and the ones after them took their place. */
+    @Test
+    public void clearingContinueWatchingClearsMoreThanTheRowShows() {
+        Store store = FakePrefs.store(app);
+        Video v = new Video();
+        v.service = Service.TWITCH;
+        for (int i = 1; i <= 12; i++) {
+            v.id = "v" + i;
+            store.save(v, 10 * 60_000L, 3_600_000L);
+        }
+        v.id = "done";
+        store.save(v, 3_599_000L, 3_600_000L); // watched to the end: its mark stays
+        assertEquals(10, store.continueWatching().size());
+        assertTrue(HistoryActions.items(store, 0).get(0).note, HistoryActions.items(store, 0).get(0).note.startsWith("12 "));
+        assertEquals(12, store.clearContinueWatching());
+        assertTrue(store.continueWatching().isEmpty());
+        assertNotNull(store.get(v));
+    }
+
+    /** "Reset stats" promises watch time, streaks, channels and categories: the daily reminder is a setting. */
+    @Test
+    public void resettingStatsKeepsTheReminder() {
+        app.file("stats").edit().putLong("total", 5_000L).putInt("remindHours", 2).putString("remindedOn", "2026-12-19").apply();
+        Stats.reset();
+        assertEquals(0, Stats.get("total"));
+        assertEquals(2, Stats.reminderHours());
+        Stats.setReminderHours(0);
+        Stats.reset();
+        assertTrue("nothing is left", app.file("stats").getAll().isEmpty());
+    }
+
+    /** A stream on for weeks offered "Resume · From 1098:50:26": when you watched it says more. */
+    @Test
+    public void aSpotInARoundTheClockStreamIsToldByWhen() {
+        Store.Progress p = new Store.Progress();
+        p.updatedAt = System.currentTimeMillis() - 11 * 3_600_000L - 60_000;
+        p.positionMs = 2 * 3_600_000L;
+        assertEquals("From 2:00:00", Ui.spot(p, "From 2:00:00"));
+        p.positionMs = 1098 * 3_600_000L;
+        assertEquals("watched 11 h ago", Ui.spot(p, "From 1098:00:00"));
+    }
 }

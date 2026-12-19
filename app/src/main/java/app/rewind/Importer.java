@@ -4,6 +4,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.json.JSONTokener;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,29 +15,30 @@ import java.util.regex.Pattern;
 
 /**
  * Imports followed Kick and Rumble (plus YouTube/Twitch) channels pasted or uploaded from a
- * computer or phone browser: supports Kick's saved Following page, Rumble's saved subscriptions
- * HTML, channel URLs, or plain lists of usernames.
+ * computer or phone browser: supports Kick's saved Following page, Rumble's and YouTube's saved
+ * subscriptions pages, channel URLs, or plain lists of usernames.
  */
 final class Importer {
     private static final Pattern RUMBLE_HREF = Pattern.compile(
             "href=[\"'](?:https?://(?:www\\.)?rumble\\.com)?/((?:c|user)/[^\"'/?#&\\s]+)[\"']", Pattern.CASE_INSENSITIVE);
     private static final Pattern LINK_END = Pattern.compile("</a>", Pattern.CASE_INSENSITIVE);
     private static final Pattern KICK_CHANNELS_ID = Pattern.compile("\\bid=[\"']channels[\"']");
-    private static final Pattern RUMBLE_URL = Pattern.compile(
-            "(?:https?://)?(?:www\\.)?rumble\\.com/((?:c|user)/[^\"'/?#&\\s]+)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern KICK_URL = Pattern.compile(
-            "(?:https?://)?(?:www\\.)?kick\\.com/([\\w-]{2,})(?:[/?#\\s\"']|$)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern YT_URL = Pattern.compile(
-            "(?:https?://)?(?:www\\.|m\\.)?youtube\\.com/((?:@|channel/)[^\"'/?#&\\s]+)", Pattern.CASE_INSENSITIVE);
+    // Links in a text: each ends at a comma or semicolon too, so a list of them can be written like a list of names.
+    static final Pattern RUMBLE_URL = Pattern.compile(
+            "(?:https?://)?(?:www\\.)?rumble\\.com/((?:c|user)/[^\"'/?#&,;\\s]+)", Pattern.CASE_INSENSITIVE);
+    static final Pattern KICK_URL = Pattern.compile(
+            "(?:https?://)?(?:www\\.)?kick\\.com/([\\w-]{2,})(?:[/?#,;\\s\"']|$)", Pattern.CASE_INSENSITIVE);
+    static final Pattern YT_URL = Pattern.compile(
+            "(?:https?://)?(?:www\\.|m\\.)?youtube\\.com/((?:@|channel/)[^\"'/?#&,;\\s]+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern YT_ID = Pattern.compile("UC[\\w-]{22}");
-    private static final Pattern ODYSEE_URL = Pattern.compile(
-            "(?:https?://)?(?:www\\.)?odysee\\.com/(@[^\"'/?#&\\s]+)", Pattern.CASE_INSENSITIVE);
+    static final Pattern ODYSEE_URL = Pattern.compile(
+            "(?:https?://)?(?:www\\.)?odysee\\.com/(@[^\"'/?#&,;\\s]+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern BITCHUTE_URL = Pattern.compile(
             "(?:https?://)?(?:www\\.|old\\.)?bitchute\\.com/channel/([\\w-]{2,})", Pattern.CASE_INSENSITIVE);
-    private static final Pattern VAUGHN_URL = Pattern.compile(
-            "(?:https?://)?(?:www\\.)?(?:vaughn\\.live|vaughnlive\\.tv)/(\\w{2,})(?:[/?#\\s\"']|$)", Pattern.CASE_INSENSITIVE);
-    private static final Pattern TWITCH_URL = Pattern.compile(
-            "(?:https?://)?(?:www\\.)?twitch\\.tv/([\\w]{2,})(?:[/?#\\s\"']|$)", Pattern.CASE_INSENSITIVE);
+    static final Pattern VAUGHN_URL = Pattern.compile(
+            "(?:https?://)?(?:www\\.)?(?:vaughn\\.live|vaughnlive\\.tv)/(\\w{2,})(?:[/?#,;\\s\"']|$)", Pattern.CASE_INSENSITIVE);
+    static final Pattern TWITCH_URL = Pattern.compile(
+            "(?:https?://)?(?:www\\.)?twitch\\.tv/([\\w]{2,})(?:[/?#,;\\s\"']|$)", Pattern.CASE_INSENSITIVE);
 
     /** Kick's Following page: every followed channel's card carries its name. */
     private static final Pattern KICK_CARD = Pattern.compile("data-testid=[\"']channel-card-([\\w-]+)[\"']");
@@ -57,6 +59,10 @@ final class Importer {
         if ("twitch-account".equalsIgnoreCase(defaultService)) return importTwitchAccount();
         if (raw == null || raw.trim().isEmpty()) return Outcome.failed(I18n.t("Nothing to import — paste links, usernames, JSON or HTML first."));
         String text = raw.trim();
+
+        // Saved YouTube "All subscriptions" page (youtube.com/feed/channels): first, as its channels' own texts link anywhere
+        if (text.contains(YOUTUBE_PAGE)) return youTubeHandles(parseYouTubeSubscriptionsHtml(text));
+
         Store store = new Store(Provider.app);
         Map<String, Channel> found = new LinkedHashMap<>();
 
@@ -141,7 +147,7 @@ final class Importer {
                     String n = token.trim();
                     if (n.length() < 2 || n.contains(" ")) continue;
                     try {
-                        Channel c = s == Service.ODYSEE ? ((OdyseeProvider) Provider.of(s)).byName(n) : Provider.of(s).channel(n);
+                        Channel c = Provider.found(() -> s == Service.ODYSEE ? ((OdyseeProvider) Provider.of(s)).byName(n) : Provider.of(s).channel(n));
                         found.putIfAbsent(c.key().toLowerCase(Locale.ROOT), c);
                     } catch (Exception e) {
                         missing.add(n);
@@ -253,7 +259,7 @@ final class Importer {
         }
     }
 
-    private static void parseUrls(String text, Map<String, Channel> out) {
+    static void parseUrls(String text, Map<String, Channel> out) {
         Matcher rm = RUMBLE_URL.matcher(text);
         while (rm.find()) {
             String path = rm.group(1);
@@ -299,7 +305,7 @@ final class Importer {
         Matcher om = ODYSEE_URL.matcher(text);
         while (om.find()) {
             try {
-                Channel c = ((OdyseeProvider) Provider.of(Service.ODYSEE)).byName(om.group(1));
+                Channel c = Provider.found(() -> ((OdyseeProvider) Provider.of(Service.ODYSEE)).byName(om.group(1)));
                 out.putIfAbsent(c.key().toLowerCase(Locale.ROOT), c);
             } catch (Exception ignored) {
             }
@@ -307,7 +313,7 @@ final class Importer {
         Matcher bm = BITCHUTE_URL.matcher(text);
         while (bm.find()) {
             try {
-                Channel c = Provider.of(Service.BITCHUTE).channel(bm.group(1));
+                Channel c = Provider.found(() -> Provider.of(Service.BITCHUTE).channel(bm.group(1)));
                 out.putIfAbsent(c.key().toLowerCase(Locale.ROOT), c);
             } catch (Exception ignored) {
             }
@@ -463,7 +469,7 @@ final class Importer {
             };
             for (Channel c : list) pool.execute(() -> {
                 try {
-                    Channel full = Provider.of(c.service).channel(c.id);
+                    Channel full = Provider.found(() -> Provider.of(c.service).channel(c.id));
                     // Saved on the main thread, like every other change to follows, so none is lost.
                     if (full != null && !full.name.isEmpty() && batch.add(full)) main.postDelayed(flush, 500);
                 } catch (Exception ignored) {
@@ -520,6 +526,81 @@ final class Importer {
             if (!isKickNav(slug)) out.add(slug);
         }
         return new ArrayList<>(out);
+    }
+
+    /** In every page saved from youtube.com in a browser. */
+    private static final String YOUTUBE_PAGE = "<ytd-app";
+    private static final Pattern YOUTUBE_HREF = Pattern.compile("\\shref=\"(?:https?://(?:www\\.)?youtube\\.com)?/(@[^\"/?#\\s]+|channel/UC[\\w-]{22})[\"/?#]");
+    private static final Pattern TITLE = Pattern.compile("\\stitle=\"([^\"]*)\"");
+
+    /**
+     * The channels on a saved youtube.com/feed/channels page, "@handle" (or "channel/UC…") to name ("" when the page
+     * doesn't say it in the link): those in the sidebar's Subscriptions, and the page's own list as far as it was
+     * scrolled. Never the sidebar's other links: your own channel, and YouTube's Music, Live…
+     */
+    static Map<String, String> parseYouTubeSubscriptionsHtml(String text) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (String part : J.between(text, "<ytd-guide-section-renderer", "</ytd-guide-section-renderer>"))
+            if (part.contains("/feed/subscriptions\"")) youTubeLinks(part, out);
+        for (String list : J.between(text, "<ytd-expanded-shelf-contents-renderer", "</ytd-expanded-shelf-contents-renderer>"))
+            for (String card : J.between(list, "<ytd-channel-renderer", "</ytd-channel-renderer>")) youTubeLinks(card, out);
+        return out;
+    }
+
+    private static void youTubeLinks(String html, Map<String, String> out) {
+        Matcher a = LINK_TAG.matcher(html);
+        while (a.find()) {
+            Matcher h = YOUTUBE_HREF.matcher(a.group()), title = TITLE.matcher(a.group());
+            if (h.find()) out.merge(h.group(1), title.find() ? J.html(title.group(1)) : "", J::first);
+        }
+    }
+
+    /** Follows YouTube channels by their handles: each one's ID is looked up, pictures come afterwards. */
+    private static Outcome youTubeHandles(Map<String, String> names) {
+        if (names.isEmpty()) return Outcome.failed(I18n.t("No subscriptions in that YouTube page. Sign in to YouTube, open youtube.com/feed/channels, scroll to the bottom, then save the page again."));
+        List<java.util.concurrent.Callable<String>> looks = new ArrayList<>();
+        for (String h : names.keySet()) looks.add(() -> idOrNone(h, YouTubeWeb::channelId));
+        List<String> ids;
+        try {
+            ids = Workers.atOnce(YouTubeWeb.LOOKS_AT_ONCE, looks);
+        } catch (IOException e) {
+            return Outcome.failed(e.getMessage());
+        }
+        Map<String, Channel> found = new LinkedHashMap<>();
+        List<String> missing = new ArrayList<>();
+        int silent = sortLooks(names, ids, found, missing);
+        String again = silent == 0 ? "" : I18n.f("YouTube didn't answer for some channels (%d). Import the page again to add them.", silent);
+        if (found.isEmpty()) return Outcome.failed(J.first(again, I18n.t("Couldn't find those YouTube channels.")));
+        return saveAll(new Store(Provider.app), found, false).plus(notFound(Service.YOUTUBE, missing, false)).plus(again);
+    }
+
+    interface IdOf {
+        String of(String handle) throws IOException;
+    }
+
+    /** The channel's ID, or "" when its service says there's no such channel. A look that failed still throws. */
+    static String idOrNone(String handle, IdOf look) throws IOException {
+        try {
+            return look.of(handle);
+        } catch (IOException e) {
+            if (Provider.missing(e)) return "";
+            throw e;
+        }
+    }
+
+    /** Sorts what was looked up, in the names' order: an ID was found, "" is no channel, null wasn't answered. Returns how many weren't. */
+    static int sortLooks(Map<String, String> names, List<String> ids, Map<String, Channel> found, List<String> missing) {
+        int i = 0, silent = 0;
+        for (Map.Entry<String, String> e : names.entrySet()) {
+            String id = ids.get(i++);
+            if (id == null) silent++;
+            else if (id.isEmpty()) missing.add(J.first(e.getValue(), e.getKey()));
+            else {
+                Channel c = youtube(id, e.getValue(), "");
+                found.putIfAbsent(c.key().toLowerCase(Locale.ROOT), c);
+            }
+        }
+        return silent;
     }
 
     private static List<String> parseTwitchFollowingHtml(String text) {
@@ -604,6 +685,7 @@ final class Importer {
         int added = 0, existing = 0;
         List<Channel> list = new ArrayList<>(found.values());
         List<Channel> pictures = new ArrayList<>();
+        Map<Service, List<String>> missing = new java.util.EnumMap<>(Service.class);
         for (Channel c : list) {
             if (store.isFollowed(c)) {
                 if (!c.name.isEmpty() && !c.name.equals(c.id)) store.refreshFollowed(c);
@@ -611,19 +693,12 @@ final class Importer {
                 continue;
             }
             if (enrich && (c.service == Service.KICK || c.service == Service.RUMBLE)) {
-                try {
-                    Channel full = Provider.of(c.service).channel(c.id);
-                    if (full != null && !full.name.isEmpty()) c = full;
-                } catch (Exception e) {
-                    if (c.service == Service.RUMBLE && c.id.startsWith("c/")) {
-                        // Some Rumble creators live at /user/<name> instead of /c/<name>.
-                        try {
-                            Channel alt = Provider.of(Service.RUMBLE).channel("user/" + c.id.substring(2));
-                            if (alt != null && !alt.name.isEmpty()) c = alt;
-                        } catch (Exception ignored) {
-                        }
-                    }
+                Channel full = lookUp(Provider.of(c.service), c);
+                if (full == null) {
+                    missing.computeIfAbsent(c.service, k -> new ArrayList<>()).add(c.name);
+                    continue;
                 }
+                c = full;
             }
             store.follow(c);
             if (c.service == Service.YOUTUBE && (c.avatar.isEmpty() || c.name.isEmpty() || c.name.equals(c.id) || YT_ID.matcher(c.name).matches())) pictures.add(c);
@@ -631,7 +706,35 @@ final class Importer {
             added++;
         }
         enrichLater(store, pictures);
-        if (added == 0) return Outcome.done(existing == 1 ? I18n.t("That channel was already followed.") : I18n.f("All %d channels were already followed.", existing));
-        return Outcome.done(existing > 0 ? I18n.f("Imported %s (%d already followed).", I18n.channels(added), existing) : I18n.f("Imported %s.", I18n.channels(added)));
+        return result(added, existing, missing);
+    }
+
+    /** What an import says: how many were added or already there, and the names their service doesn't have. */
+    static Outcome result(int added, int existing, Map<Service, List<String>> missing) {
+        StringBuilder notFound = new StringBuilder();
+        boolean nothing = added == 0 && existing == 0;
+        for (Map.Entry<Service, List<String>> e : missing.entrySet())
+            notFound.append(notFound.length() == 0 ? "" : " ").append(notFound(e.getKey(), e.getValue(), nothing));
+        if (nothing && notFound.length() > 0) return Outcome.failed(notFound.toString());
+        Outcome done = added == 0 ? Outcome.done(existing == 1 ? I18n.t("That channel was already followed.") : I18n.f("All %d channels were already followed.", existing))
+                : Outcome.done(existing > 0 ? I18n.f("Imported %s (%d already followed).", I18n.channels(added), existing) : I18n.f("Imported %s.", I18n.channels(added)));
+        return done.plus(notFound.toString());
+    }
+
+    /**
+     * A Kick or Rumble channel as its service has it, to follow: null when the service says there's none of that name,
+     * and {@code c} as it is when it couldn't be asked.
+     */
+    static Channel lookUp(Provider p, Channel c) {
+        try {
+            Channel full = p.channel(c.id);
+            return full != null && !full.name.isEmpty() ? full : c;
+        } catch (Exception e) {
+            if (!(e instanceof IOException) || !Provider.missing((IOException) e)) return c;
+        }
+        if (c.service != Service.RUMBLE || !c.id.startsWith("c/")) return null;
+        Channel user = c.copy(); // some Rumble creators live at /user/<name> instead of /c/<name>
+        user.id = user.login = "user/" + c.id.substring(2);
+        return lookUp(p, user);
     }
 }

@@ -53,6 +53,7 @@ final class PaidChat {
             case "฿": return "THB";
             case "₫": return "VND";
             case "₺": return "TRY";
+            case "₪": return "ILS";
             case "$": case "¥": return token; // retain an unqualified symbol as its own bucket
             default:
                 if (token.length() != 3) return "";

@@ -122,7 +122,17 @@ final class LiveChat {
         FrameLayout outer = (FrameLayout) nativePanel.getParent();
         web = WebContext.page(new WebView(new WebContext(a)));
         web.setBackgroundColor(0xFF0E0E10);
-        web.setWebViewClient(new RewindWebClient(this::pageGone));
+        web.setWebViewClient(new RewindWebClient(this::pageGone) {
+            @Override
+            public void onReceivedError(WebView view, android.webkit.WebResourceRequest request, android.webkit.WebResourceError error) {
+                if (view == web && request.isForMainFrame()) pageLoad.failed();
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView view, android.webkit.WebResourceRequest request, android.webkit.WebResourceResponse answer) {
+                if (view == web && request.isForMainFrame()) pageLoad.failed();
+            }
+        });
         web.setFocusable(false);
         web.setVisibility(View.GONE);
         outer.addView(web, outer.indexOfChild(nativePanel),
@@ -175,6 +185,7 @@ final class LiveChat {
         if (c.service == Service.TWITCH) {
             String login = J.first(c.login, c.name).trim().toLowerCase(Locale.ROOT);
             if (login.isEmpty() || login.matches("\\d+")) {
+                stopIrc();
                 setVisible(false);
                 return;
             }
@@ -356,13 +367,26 @@ final class LiveChat {
         applyFilters(nativePanel == null ? null : nativePanel.lines(), store, currentChannel == null ? null : currentChannel.service);
     }
 
+    /** What each column of lines was last styled with (the merged one is shared by its streams). */
+    private static final RowKeys<ChatLines> styled = new RowKeys<>();
+
+    /** Every setting that changes how lines already on screen look. */
+    static java.util.List<Object> styleKey(Store store, boolean clear) {
+        StringBuilder hidden = new StringBuilder(store.hiddenChattersText(null));
+        for (Service s : Service.values()) hidden.append('\n').append(s).append(' ').append(store.hiddenChattersText(s));
+        return java.util.Arrays.asList(clear + " " + store.chatSize() + " " + store.hideEmoteOnly() + " " + store.hideBots() + " " + store.showSupport()
+                + " " + store.showRemoved() + " " + store.chatBadges() + " " + store.chatAvatars(), hidden.toString());
+    }
+
+    /** Lines on screen take on the settings as they are now; those that have them already are left alone. */
     private void applyNativeStyle() {
         if (nativePanel == null) return;
-        applyEmoteOnly();
         boolean clear = ChatLayout.overVideo(store);
-        ChatLayout.background(nativePanel, clear);
-        int sz = store.chatSize();
         ChatLines at = nativePanel.lines();
+        if (styled.same(at, styleKey(store, clear))) return;
+        applyEmoteOnly();
+        if (!nativePanel.merged()) ChatLayout.background(nativePanel, clear);
+        int sz = store.chatSize();
         for (int i = 0; i < at.getChildCount(); i++) {
             View v = at.getChildAt(i);
             if (v instanceof TextView) {
@@ -430,6 +454,7 @@ final class LiveChat {
         }
         ircLogin = key;
         ircActive = true;
+        if (stats != null) stats.reading(true);
         ircThread = new Thread(loop, "live-chat");
         ircThread.setDaemon(true);
         ircThread.start();
@@ -675,13 +700,54 @@ final class LiveChat {
             + "return JSON.stringify({o:out,f:first,ok:!!d.querySelector('yt-live-chat-item-list-renderer')});})()";
     private static final long YOUTUBE_POLL_MS = 500;
 
+    /**
+     * A page that has to load before its chat can be read: one that failed to (no network yet as the TV wakes, say) is
+     * loaded again after a wait, longer each time, as the other chats connect again.
+     */
+    static final class PageLoad {
+        private final Workers.Backoff backoff = new Workers.Backoff(2000, 30_000);
+        private boolean failed;
+
+        /** Loading now: a failure from before is over. */
+        synchronized void loading() {
+            failed = false;
+        }
+
+        synchronized void failed() {
+            failed = true;
+        }
+
+        /** How long until it's loaded again, or -1 when it didn't fail (said once for each failure). */
+        synchronized long again() {
+            if (!failed) return -1;
+            failed = false;
+            return backoff.next();
+        }
+
+        synchronized void worked() {
+            backoff.worked();
+        }
+    }
+
+    private final PageLoad pageLoad = new PageLoad();
+
+    /** The chat page can be there a moment before its first lines: this many empty reads, and nothing was said before joining. */
+    static final int JOIN_READS = 4;
+
+    /** Whether the next lines are still those from before joining (shown, not counted: {@link #counted}). */
+    static boolean stillJoining(boolean first, boolean lines, int emptyReads) {
+        return first && !lines && emptyReads < JOIN_READS;
+    }
+
     private void runYouTube(Channel c0, int myGen) {
         String url = "https://www.youtube.com/live_chat?v=" + Http.enc(c0.liveVideoId) + "&dark_theme=1";
-        main.post(() -> {
-            if (web == null || myGen != gen) return;
+        Runnable load = () -> {
+            if (web == null || myGen != gen || !ircActive) return;
             loaded = url;
+            pageLoad.loading();
             web.loadUrl(url);
-        });
+        };
+        main.post(load);
         boolean first = true;
         long due = 0;
         int quiet = 0;
@@ -689,6 +755,12 @@ final class LiveChat {
             try {
                 // A quiet chat is read less often (up to every 2 s); the first new line brings it back to every half second.
                 Thread.sleep(YOUTUBE_POLL_MS * (quiet >= 8 ? 4 : quiet >= 3 ? 2 : 1));
+                long again = pageLoad.again();
+                if (again >= 0) {
+                    Thread.sleep(again);
+                    main.post(load);
+                    continue;
+                }
             } catch (InterruptedException e) {
                 break;
             }
@@ -712,10 +784,10 @@ final class LiveChat {
             try {
                 org.json.JSONObject o = new org.json.JSONObject(String.valueOf(new org.json.JSONTokener(res[0]).nextValue()));
                 if (!o.optBoolean("ok")) continue; // still loading
+                pageLoad.worked();
                 org.json.JSONArray arr = o.optJSONArray("o");
                 if (arr == null || arr.length() == 0) {
-                    first = false;
-                    quiet++;
+                    first = stillJoining(first, false, ++quiet);
                     continue;
                 }
                 quiet = 0;
@@ -731,13 +803,13 @@ final class LiveChat {
                     // The page was loaded again (after a pause): its lines from before are there again, and were shown.
                     if (!firstTime(J.str(m, "id"), myGen)) continue;
                     ChatStats cs = statsFor(first);
-                    if (cs != null && myGen == gen) cs.youTube(m); // counted here: support, roles and all
+                    if (cs != null && myGen == gen) cs.youTube(m, 0); // counted here: support, roles and all
                     ChatSource.Message line = youTubeMessage(m);
                     if (line == null) continue;
                     due = base + spacing * n++;
                     post(line.user, line.color, line.parts, line.badges, Service.YOUTUBE, c0.id, myGen, due, null, ChatStats.NOT_COUNTED, line.support);
                 }
-                first = false;
+                first = stillJoining(first, true, 0);
             } catch (Exception ignored) {
             }
         }
@@ -1088,6 +1160,7 @@ final class LiveChat {
 
     private void stopIrc() {
         ircActive = false;
+        if (stats != null) stats.reading(false);
         if (web != null && loaded != null && loaded.contains("youtube.com/live_chat")
                 && android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             web.loadUrl("about:blank");

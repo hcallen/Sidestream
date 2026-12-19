@@ -1,6 +1,5 @@
 package app.rewind;
 
-import android.app.Activity;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -45,10 +44,22 @@ final class WebFollows {
      * hide, unhide, open (the channel's page on the TV), group_add, group_remove, group_create, group_delete.
      */
     static String edit(String body) throws JSONException {
+        return edit(body, Screens::changed);
+    }
+
+    /** {@code changed} runs once when something did change, not for what was so already. */
+    static String edit(String body, Runnable changed) throws JSONException {
         JSONObject o = PhoneGuard.json(body);
+        Store s = new Store(Provider.app);
+        String before = Screens.follows(s);
+        String reply = apply(o, s);
+        if (!before.equals(Screens.follows(s))) changed.run();
+        return reply;
+    }
+
+    private static String apply(JSONObject o, Store s) {
         String action = o.optString("action");
         String group = o.optString("group", "").trim();
-        Store s = new Store(Provider.app);
         List<Channel> chosen = new ArrayList<>();
         JSONArray keys = o.optJSONArray("keys");
         if (keys != null) {
@@ -126,10 +137,6 @@ final class WebFollows {
             default:
                 return "Unknown change";
         }
-        new Handler(Looper.getMainLooper()).post(() -> {
-            Activity a = App.current();
-            if (a instanceof MainActivity) a.recreate(); // the home rows show the change
-        });
         return reply;
     }
 }

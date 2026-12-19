@@ -27,17 +27,15 @@ final class YouTubeProvider extends Provider {
 
     /** Channels seen live lately: checked again on each refresh even without new videos. */
     private final java.util.Set<String> seenLive = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
-    /** When each channel's page was last read (only the last {@link #QUIET_MS}: an older read counts as none). */
-    private final Map<String, Long> lookedAt = new java.util.concurrent.ConcurrentHashMap<>();
     /** Whether the channels live at the last saved check have been added to {@link #seenLive} (once a launch). */
     private volatile boolean seeded;
     private final Map<String, YouTubeWeb.Page> pageCache = new HashMap<>();
     private final Map<String, Long> pageCachedAt = new HashMap<>();
 
-    /** Where a channel's feed and pages come from: YouTube, unless a test stands in for it. */
+    /** Where a channel's pages come from: YouTube, unless a test stands in for it. */
     interface Web {
-        /** When the newest thing in the channel's feed was published. */
-        long newestInFeed(String channelId) throws IOException;
+        /** Whether the channel has a stream on now, or one waiting to begin. */
+        boolean hasStream(String channelId) throws IOException;
 
         /** The channel's "streams" or "videos" page. */
         YouTubeWeb.Page channel(String channelId, String tab) throws IOException;
@@ -45,8 +43,8 @@ final class YouTubeProvider extends Provider {
 
     Web web = new Web() {
         @Override
-        public long newestInFeed(String channelId) throws IOException {
-            return YouTubeProvider.newestInFeed(channelId);
+        public boolean hasStream(String channelId) throws IOException {
+            return YouTubeWeb.hasStream(channelId);
         }
 
         @Override
@@ -67,16 +65,14 @@ final class YouTubeProvider extends Provider {
         if (p.videos.isEmpty() && !p.channel.live) {
             // A channel that hasn't streamed: its uploads instead.
             try {
-                YouTubeWeb.Page v = web.channel(id, "videos");
-                p.videos.addAll(v.videos);
-                if (p.channel.name.isEmpty()) p.channel = v.channel;
-            } catch (IOException ignored) {
+                addUploads(id, p);
+            } catch (IOException e) { // whether it's live is known all the same; videos() asks for them again
+                p.uploadsMissing = true;
             }
         }
         if (p.channel.live) seenLive.add(id);
         else seenLive.remove(id);
         long now = clock.getAsLong();
-        lookedAt.put(id, now);
         synchronized (pageCache) {
             if (pageCache.size() > 80) {
                 pageCache.clear();
@@ -86,6 +82,13 @@ final class YouTubeProvider extends Provider {
             pageCachedAt.put(id, now);
         }
         return p;
+    }
+
+    private void addUploads(String id, YouTubeWeb.Page p) throws IOException {
+        YouTubeWeb.Page v = web.channel(id, "videos");
+        p.videos.addAll(v.videos);
+        if (p.channel.name.isEmpty()) p.channel = v.channel;
+        p.uploadsMissing = false;
     }
 
     @Override
@@ -108,7 +111,11 @@ final class YouTubeProvider extends Provider {
 
     @Override
     List<Video> videos(Channel ch) throws IOException {
-        return new ArrayList<>(page(ch.id).videos);
+        YouTubeWeb.Page p = page(ch.id);
+        synchronized (p) { // it's kept, and shared by everyone asking
+            if (p.uploadsMissing) addUploads(ch.id, p);
+            return new ArrayList<>(p.videos);
+        }
     }
 
     @Override
@@ -134,13 +141,8 @@ final class YouTubeProvider extends Provider {
 
     /** How many channel pages one check reads: they are large, and a TV has many other things to load. */
     static final int PAGES = 15;
-    /**
-     * How often the page of a channel with nothing new in its feed is read anyway: a stream that began days or weeks
-     * ago (a 24/7 radio, a stream scheduled long before) is live with nothing new in the feed.
-     */
-    static final long QUIET_MS = 30 * 60_000L;
-    /** Where the last check's turn stopped, among the channels live last time, the others with something new, and the quiet ones. */
-    private final Turn liveTurn = new Turn(), restTurn = new Turn(), quietTurn = new Turn();
+    /** Where the last check's turn stopped, among the channels live last time and the others with a stream. */
+    private final Turn liveTurn = new Turn(), restTurn = new Turn();
 
     /** The YouTube channels live at the last saved check, so a check after a restart reads their pages too. */
     java.util.function.Supplier<java.util.Collection<String>> savedLive = () -> {
@@ -171,18 +173,13 @@ final class YouTubeProvider extends Provider {
     }
 
     /**
-     * Checks each channel's small public feed first; channels with something new in the last three days (or live
-     * last time) get their page read to see whether they are live, {@link #PAGES} a check: with more than that they
-     * take turns ({@link #pick}). The feed doesn't show a stream that began long ago, so the quiet ones' pages are
-     * read too with what is left of a check, each once every {@link #QUIET_MS}; until then they count as offline.
-     * Channels it couldn't check this time (a request failed, or it wasn't their turn) are left out, so they keep
-     * what the last check said.
+     * Asks of every channel whether it has a stream on or waiting (about 1 KB each). Those that do, and those live last
+     * time, get their page read to see which are live and what's on, {@link #PAGES} a check: with more than that they
+     * take turns ({@link #pick}). Channels it couldn't check this time (a request failed, or it wasn't their turn) are
+     * left out, so they keep what the last check said.
      */
     @Override
     List<Channel> refresh(List<Store.Followed> list) throws IOException {
-        long now = clock.getAsLong();
-        long recent = now - 3 * 86_400_000L;
-        lookedAt.values().removeIf(t -> now - t >= QUIET_MS);
         java.util.Set<String> wasLive;
         synchronized (seenLive) {
             // Seeded and copied together: a check starting at the same moment sees the saved channels too.
@@ -192,24 +189,22 @@ final class YouTubeProvider extends Provider {
             }
             wasLive = new java.util.HashSet<>(seenLive);
         }
-        List<Store.Followed> quiet = new ArrayList<>();
-        List<Callable<Long>> feedAsks = new ArrayList<>();
+        List<Store.Followed> others = new ArrayList<>();
+        List<Callable<Boolean>> asks = new ArrayList<>();
         for (Store.Followed f : list) {
             if (wasLive.contains(f.id)) continue;
-            quiet.add(f);
-            feedAsks.add(() -> web.newestInFeed(f.id));
+            others.add(f);
+            asks.add(() -> web.hasStream(f.id));
         }
-        List<Long> newest = Workers.atOnce(AT_ONCE, feedAsks);
+        List<Boolean> streams = Workers.atOnce(YouTubeWeb.LOOKS_AT_ONCE, asks);
         java.util.Set<String> unknown = new java.util.HashSet<>();
-        List<String> live = new ArrayList<>(), rest = new ArrayList<>(), due = new ArrayList<>();
+        List<String> live = new ArrayList<>(), rest = new ArrayList<>();
         for (Store.Followed f : list) if (wasLive.contains(f.id)) live.add(f.id);
-        for (int i = 0; i < quiet.size(); i++) {
-            String id = quiet.get(i).id;
-            if (newest.get(i) == null) unknown.add(id);
-            else if (newest.get(i) > recent) rest.add(id);
-            else if (!lookedAt.containsKey(id)) due.add(id);
+        for (int i = 0; i < others.size(); i++) {
+            if (streams.get(i) == null) unknown.add(others.get(i).id);
+            else if (streams.get(i)) rest.add(others.get(i).id);
         }
-        List<String> check = pick(live, rest, due);
+        List<String> check = pick(live, rest);
         unknown.addAll(live);
         unknown.addAll(rest);
         unknown.removeAll(check); // not their turn this time
@@ -246,31 +241,13 @@ final class YouTubeProvider extends Provider {
     }
 
     /**
-     * The channels whose pages this check reads: those live last time first, then those with something new, then
-     * quiet ones due a look. When there are more than a check reads, each group takes turns from where the last
-     * check stopped, so every channel comes up.
+     * The channels whose pages this check reads: those live last time first, then the others with a stream. When there
+     * are more than a check reads, each group takes turns from where the last check stopped, so every channel comes up.
      */
-    synchronized List<String> pick(List<String> live, List<String> rest, List<String> quiet) {
+    synchronized List<String> pick(List<String> live, List<String> rest) {
         List<String> out = liveTurn.next(live, PAGES);
         out.addAll(restTurn.next(rest, PAGES - out.size()));
-        out.addAll(quietTurn.next(quiet, PAGES - out.size()));
         return out;
-    }
-
-    /** Feed checks, reused for 10 minutes: home, alerts, search and multi-view all ask every few minutes. */
-    private static final Map<String, long[]> feedCache = new java.util.concurrent.ConcurrentHashMap<>();
-
-    private static long newestInFeed(String id) throws IOException {
-        long[] hit = feedCache.get(id);
-        long now = System.currentTimeMillis();
-        if (hit != null && now - hit[1] < 10 * 60_000) return hit[0];
-        long newest = YouTubeWeb.newestInFeed(id);
-        if (feedCache.size() > 200) {
-            feedCache.entrySet().removeIf(e -> now - e.getValue()[1] >= 10 * 60_000);
-            if (feedCache.size() > 200) feedCache.clear();
-        }
-        feedCache.put(id, new long[]{newest, now});
-        return newest;
     }
 
     private static final Pattern CHANNEL_ID = Pattern.compile("UC[\\w-]{22}");

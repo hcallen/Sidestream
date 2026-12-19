@@ -47,7 +47,15 @@ final class App implements Application.ActivityLifecycleCallbacks {
         // Asks Android too, so a screen that was never counted still keeps things running.
         android.app.ActivityManager.RunningAppProcessInfo i = new android.app.ActivityManager.RunningAppProcessInfo();
         android.app.ActivityManager.getMyMemoryState(i);
-        return i.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
+        return Importance.onScreen(i.importance, android.os.Build.VERSION.SDK_INT);
+    }
+
+    static final class Importance {
+        /** What Android says of the app, as "a screen of it shows". Before Android 9, 150 is the app on top of a TV that's asleep. */
+        static boolean onScreen(int importance, int sdk) {
+            if (sdk < 28 && importance == 150) return false;
+            return importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
+        }
     }
 
     static void register(Application a) {

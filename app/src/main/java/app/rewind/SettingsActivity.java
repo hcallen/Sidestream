@@ -27,7 +27,7 @@ import java.util.concurrent.Executors;
  * Settings in two panes: sections on the left, the chosen section's settings on the right.
  * ▲▼ choose · ▶ into the settings · OK change · ◀ back to the sections · Back closes.
  */
-public class SettingsActivity extends Activity {
+public class SettingsActivity extends Activity implements Screens.Told {
     static final String EXTRA_SECTION = "section";
 
     static final String LANGUAGE = "language", SERVICES = "services", HOME = "home", WATCHING = "watching", LIVE = "live", CHAT = "chat",
@@ -643,6 +643,9 @@ public class SettingsActivity extends Activity {
         });
     }
 
+    /** How many hidden channels Watching says there are. */
+    private int hiddenShown;
+
     private void watching() {
         title("Watching", "Playing past streams and how video looks.");
         toggle(label("lowMemory"), note("lowMemory"), store.lowMemory(), store::setLowMemory);
@@ -661,6 +664,7 @@ public class SettingsActivity extends Activity {
         choose(label("reminder"), note("reminder"), Options.reminderName(rh),
                 names(Options.REMINDER_HOURS, Options::reminderName), at(Options.REMINDER_HOURS, rh), i -> Stats.setReminderHours(Options.REMINDER_HOURS[i]));
         List<Store.Followed> hidden = store.hiddenChannels();
+        hiddenShown = hidden.size();
         final int hiddenIdx = idx;
         link(I18n.f("Hidden channels (%d)", hidden.size()), hidden.isEmpty() ? "Hide a channel from its page, or hold OK on its tile, to stop it being suggested" : "Choose one to show it again", () -> {
             if (store.hiddenChannels().isEmpty()) return;
@@ -844,7 +848,7 @@ public class SettingsActivity extends Activity {
         title("Add channels", "Type names separated by commas (for example channelname, anotherchannel), then Add. Easier to type on the phone & computer page.");
         for (Service s : Service.values()) if (SettingGates.offered("add:" + s.name())) namesRow(s);
         group("More ways");
-        link("Import from a computer or phone", "Lists, links, Google Takeout for YouTube, saved Kick, Rumble and Twitch pages", () -> PhoneActivity.open(this));
+        link("Import from a computer or phone", "Lists, links, Google Takeout for YouTube, saved Kick, Rumble, Twitch and YouTube pages", () -> PhoneActivity.open(this));
         if (((TwitchProvider) Provider.of(Service.TWITCH)).signedIn()) link("Import my Twitch follows", "Follow the channels your Twitch account follows", this::importTwitch);
     }
 
@@ -1096,6 +1100,13 @@ public class SettingsActivity extends Activity {
         });
     }
 
+    /** Cleared or shown again from the phone page: the section that lists it is drawn again if it now says something else. */
+    @Override
+    public void savedChanged() {
+        if (HISTORY.equals(section)) readHistory(null, null, -1);
+        else if (WATCHING.equals(section) && store.hiddenChannels().size() != hiddenShown) build(false);
+    }
+
     private void cleared() {
         if (!isDestroyed()) Ui.notice(this, I18n.t("Cleared"));
     }
@@ -1201,12 +1212,14 @@ public class SettingsActivity extends Activity {
                     return true;
                 }
             }
-            if (k == KeyEvent.KEYCODE_BACK && down && e.getRepeatCount() == 0 && !(f instanceof EditText)) {
-                // Back from the settings goes to the section list first.
-                focusNav();
+            if (k == KeyEvent.KEYCODE_BACK) {
+                // Back from the settings goes to the section list first (a text box's keyboard closes before that).
+                if (down && e.getRepeatCount() == 0) {
+                    if (Ui.keyboardShowing(this)) Ui.hideKeyboard(f);
+                    else focusNav();
+                }
                 return true;
             }
-            if (k == KeyEvent.KEYCODE_BACK && !down && !(f instanceof EditText)) return true;
         }
         return super.dispatchKeyEvent(e);
     }

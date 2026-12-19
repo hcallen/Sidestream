@@ -432,7 +432,7 @@ final class WebStream extends StreamView {
     private int embedPolls;
     private LiveScrub scrub;
     /** Watch time for Settings → Stats. */
-    private final Stats.Ticker stats = new Stats.Ticker(new Stats.Source() {
+    private final Stats.Ticker stats = new Stats.Ticker(host.session(), new Stats.Source() {
         @Override
         public Stats.Item item() {
             return Stats.Item.of(video, channel, host.count());
@@ -582,20 +582,22 @@ final class WebStream extends StreamView {
         return twitchVodPage && feed != null && several();
     }
 
-    /** One message the page added: name, colour, badges and pieces (text and emote pictures). */
     /**
-     * When a line the past-stream page shows now was sent (epoch ms): the page writes no times, but shows each line as
-     * playback reaches it, so the stream's start plus where it plays. 0 when that isn't known (no start time, before
-     * the start seek has landed, or while a jump is on its way). Chat stats then skip a part watched before.
+     * Where a line the chat page shows now is in the stream: {@code startedAt} plus how far into the video it plays (the
+     * page writes no times, but shows each line as playback reaches it). Both pages start their chat over as soon as a
+     * jump begins, so its lines are from where it goes ({@code jumpTo}, -1: no jump). 0 when that isn't known: no start
+     * time, or {@code known} is false (before the start seek has landed, or while a spot is being chosen).
      */
-    static long pageLineAt(long startedAt, long posMs, boolean posKnown) {
-        return startedAt > 0 && posKnown && posMs >= 0 ? startedAt + posMs : 0;
+    static long pageLineAt(long startedAt, long posMs, long jumpTo, boolean known) {
+        long at = jumpTo >= 0 ? jumpTo : posMs;
+        return startedAt > 0 && known && at >= 0 ? startedAt + at : 0;
     }
 
-    private long pageLineAt() {
-        return video == null ? 0 : pageLineAt(video.startedAt, posMs, positionTrusted && pageTimeCounts(pendingSeekMs, jumpTo));
+    private long pageLineAt(long startedAt) {
+        return pageLineAt(startedAt, posMs, jumpTo, positionTrusted && pendingSeekMs < 0);
     }
 
+    /** One message the page added: name, colour, badges and pieces (text and emote pictures). */
     private static ChatSource.Message pageMessage(JSONObject j, long at) {
         ChatSource.Message m = new ChatSource.Message();
         m.at = at;
@@ -691,9 +693,15 @@ final class WebStream extends StreamView {
     void moreLiveRows(List<Sheet.Row> rows) {
         if (channel.service == Service.YOUTUBE) rows.add(captionsRow());
     }
+
+    /** The spot being chosen is past what the player has loaded of a stream that is still going. */
+    private boolean beyondLoaded() {
+        return video != null && video.live && pendingSeekMs > durMs - 5000;
+    }
+
     private final Runnable applySeek = () -> {
         if (pendingSeekMs < 0) return;
-        if (video.live && pendingSeekMs > durMs - 5000) {
+        if (beyondLoaded()) {
             // Past what the player has loaded of a stream that is still going: load a newer copy.
             long target = pendingSeekMs;
             pendingSeekMs = -1;
@@ -1354,6 +1362,8 @@ final class WebStream extends StreamView {
     private volatile boolean ytJoined;
     private boolean ytWasFeeding;
 
+    private static final long YT_FEED_MS = 500;
+
     private final Runnable ytCount = new Runnable() {
         @Override
         public void run() {
@@ -1366,10 +1376,11 @@ final class WebStream extends StreamView {
                 main.postDelayed(this, 2000);
                 return;
             }
-            main.postDelayed(this, feeding ? 500 : 2000);
+            main.postDelayed(this, feeding ? YT_FEED_MS : 2000);
             final ChatPanel to = feeding ? ytFeed : null;
             ytChat.evaluateJavascript(LiveChat.YT_READ, r -> {
                 if (isFinishing() || !resumed || r == null || r.equals("null")) return;
+                final long lineAt = pageLineAt(1); // from the start of the video: when it began is often known only to the day
                 io.execute(() -> {
                     try {
                         JSONObject o = new JSONObject(String.valueOf(new org.json.JSONTokener(r).nextValue()));
@@ -1378,7 +1389,7 @@ final class WebStream extends StreamView {
                         for (int i = 0; arr != null && i < arr.length(); i++) {
                             JSONObject m = arr.optJSONObject(i);
                             if (m == null) continue;
-                            if (cs != null) cs.youTube(m);
+                            if (cs != null) cs.youTube(m, lineAt);
                             if (to == null) continue;
                             ChatSource.Message line = LiveChat.youTubeMessage(m);
                             if (line != null) lines.add(line);
@@ -1388,7 +1399,7 @@ final class WebStream extends StreamView {
                         if (!ytJoined && lines.size() > LiveChat.JOIN_LINES) lines = new java.util.ArrayList<>(lines.subList(lines.size() - LiveChat.JOIN_LINES, lines.size()));
                         ytJoined = true;
                         final java.util.List<ChatSource.Message> said = lines;
-                        main.post(() -> to.push(said));
+                        main.post(() -> to.push(said, YT_FEED_MS));
                     } catch (Exception ignored) {
                     }
                 });
@@ -1550,14 +1561,14 @@ final class WebStream extends StreamView {
             }
             // The page has a (blank) chat box even for streams without chat: it counts once a message has been in it.
             org.json.JSONArray lines = o.optJSONArray("ms");
-            final long lineAt = pageLineAt();
+            final long lineAt = video == null ? 0 : pageLineAt(video.startedAt);
             if (feed != null && feedMode() && lines != null && lines.length() > 0) {
                 java.util.List<ChatSource.Message> got = new java.util.ArrayList<>();
                 for (int i = 0; i < lines.length(); i++) {
                     JSONObject j = lines.optJSONObject(i);
                     if (j != null && !j.optString("u").isEmpty()) got.add(pageMessage(j, lineAt));
                 }
-                feed.push(got);
+                feed.push(got, POLL_MS);
                 chatStats.active(true);
             } else if (!feedMode()) {
                 // The page shows its own chat replay: its lines are only counted, for Chat stats.
@@ -1565,10 +1576,7 @@ final class WebStream extends StreamView {
                     for (int i = 0; i < lines.length(); i++) {
                         JSONObject j = lines.optJSONObject(i);
                         if (j == null || j.optString("u").isEmpty()) continue;
-                        ChatSource.Message m = pageMessage(j, lineAt);
-                        chatStats.message(m.user, m.roles, m.at);
-                        chatStats.emotes(m.parts);
-                        Support.countPage(chatStats, m.user, m.text, m.parts, twitchCheers);
+                        Support.countPageLine(chatStats, pageMessage(j, lineAt), twitchCheers);
                     }
                     chatStats.active(true);
                 }
@@ -1750,6 +1758,11 @@ final class WebStream extends StreamView {
     }
 
     private void save() {
+        save(posMs);
+    }
+
+    /** Saves {@code at} as where you are (in a stream still going it can be past the length loaded so far). */
+    private void save(long at) {
         if (video == null) {
             saveLive();
             return;
@@ -1757,7 +1770,7 @@ final class WebStream extends StreamView {
         if (!positionTrusted || durMs <= 0) return;
         lastSave = SystemClock.uptimeMillis();
         video.durationMs = durMs;
-        store.save(video, ended && !video.live ? durMs : posMs, durMs);
+        store.save(video, ended && !video.live ? durMs : at, Math.max(durMs, at));
     }
 
     // ---------------- commands ----------------
@@ -1822,6 +1835,7 @@ final class WebStream extends StreamView {
             jumpAt = SystemClock.uptimeMillis();
         }
         cancelLiveSwitch();
+        if (chatStats != null) chatStats.jumped();
         if (feed != null) feed.clearLines(); // the page starts its chat over from there
         if (ytFeed != null) { // YouTube's page too: lines from before the seek go, and it joins again where it is
             ytFeed.clearLines();
@@ -1926,6 +1940,7 @@ final class WebStream extends StreamView {
         if (web == null) return;
         ms = Math.max(0, Math.min(ms, video.live ? liveEdgeMs() - 30_000 : durMs - 1000));
         if (positionTrusted) store.save(video, ms, Math.max(durMs, ms));
+        if (chatStats != null) chatStats.jumped();
         reloading = true;
         startMs = ms;
         posMs = ms;
@@ -2079,7 +2094,7 @@ final class WebStream extends StreamView {
         return found && readyState >= 2 && played && !ad;
     }
 
-    /** Played again while it still loads: the wait before it's called stuck counts from now, not from before the pause. */
+    /** Played again, or back on screen, while it still loads: the wait before it's called stuck counts from now, not from before. */
     private void loadWaitFromNow() {
         if (loading() && openedAt > 0) openedAt = SystemClock.uptimeMillis();
     }
@@ -2329,16 +2344,13 @@ final class WebStream extends StreamView {
         cancelLiveSwitch();
         stats.stop();
         if (web == null) return;
+        long at = stepFrom(pendingSeekMs, -1, posMs); // a spot still being chosen is where you are
         if (pendingSeekMs >= 0) {
             main.removeCallbacks(applySeek);
-            if (video != null && video.live && pendingSeekMs > durMs - 5000) {
-                if (positionTrusted) store.save(video, pendingSeekMs, Math.max(durMs, pendingSeekMs));
-                pendingSeekMs = -1;
-            } else {
-                applySeek.run();
-            }
+            if (beyondLoaded()) pendingSeekMs = -1; // a newer copy isn't loaded now: only saved
+            else applySeek.run();
         }
-        save();
+        save(at);
         playOnResume = video != null && !paused && !userPaused && !ended;
         pausedAt = SystemClock.uptimeMillis();
         pauseVideo();
@@ -2360,6 +2372,7 @@ final class WebStream extends StreamView {
         reportNow();
         if (web == null) return;
         web.onResume();
+        loadWaitFromNow(); // the time away isn't time it took to start
         if (waitingForSwitch) main.postDelayed(switchDeadline, 10_000);
         if (ytChat != null) {
             ytChat.onResume();

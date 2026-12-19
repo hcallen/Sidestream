@@ -30,7 +30,7 @@ import java.util.concurrent.Executors;
  * Group browser and manager, laid out like WorldTV's: the group's channels in a numbered list, and beside it the
  * highlighted channel's picture, details and keys. OK starts the stream; in a Custom group, Hold OK → Move up or down.
  */
-public final class GroupsActivity extends Activity {
+public final class GroupsActivity extends Activity implements Screens.Told {
     private Store store;
     private SideBar side;
     private LinearLayout bar;
@@ -114,9 +114,9 @@ public final class GroupsActivity extends Activity {
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, -1, 1f);
         ilp.leftMargin = Ui.dp(this, 32);
         root.addView(buildInfo(), ilp);
-        side = SideBar.secondary(this, this::reload);
+        side = SideBar.secondary(this, () -> reload(true));
         setContentView(side.wrap(root));
-        reload();
+        reload(true);
     }
 
     private void openStream(Channel c) {
@@ -124,16 +124,33 @@ public final class GroupsActivity extends Activity {
         else ChannelActivity.open(this, c);
     }
 
-    private void reload() {
+    /** What the groups were read from (follows, groups, hidden channels), and when: a check since then is news. */
+    private String readFrom = "";
+    private long readAt;
+
+    /** Back from another screen: read again only when something changed there, or who's live was checked since. */
+    @Override protected void onResume() {
+        super.onResume();
+        if (!readFrom.equals(Screens.follows(store)) || LiveState.newerThan(readAt) != null) reload(false);
+    }
+
+    @Override public void savedChanged() {
+        if (!readFrom.equals(Screens.follows(store))) reload(false);
+    }
+
+    /** {@code focusBar}: opened or refreshed, so the pills may take the highlight; else it stays where it is. */
+    private void reload(boolean focusBar) {
+        readFrom = Screens.follows(store);
+        readAt = System.currentTimeMillis();
         followed.clear();
-        Map<String, Channel> live = LiveState.read().live;
+        Map<String, Channel> live = LiveState.liveNow();
         for (Store.Followed f : Ui.shownFollowed(store)) {
             String key = LiveState.key(f);
             Channel c = live.containsKey(key) ? live.get(key) : f.channel();
             GroupSort.fillStartedAt(c);
             followed.put(key, c);
         }
-        select(group == null ? "" : group.name, true);
+        select(group == null ? "" : group.name, focusBar);
     }
 
     static List<Channel> members(Store.Group group, Map<String, Channel> followed) {
@@ -187,12 +204,14 @@ public final class GroupsActivity extends Activity {
             groupServices.sort((a, b) -> a.label.compareToIgnoreCase(b.label));
             if (serviceFilter != null && !groupServices.contains(serviceFilter)) serviceFilter = null;
         }
-        boolean inList = sameGroup && list.hasFocus();
+        boolean inList = sameGroup && (list.hasFocus() || Sheet.isOpen(this)); // a menu goes back to the row it was opened on
         int pos = list.getSelectedItemPosition();
         Channel highlighted = inList && pos >= 0 && pos < channels.size() ? channels.get(pos) : null;
         // While a channel is being moved, the list is the order being made: a refresh mustn't reset it.
         if (moving != null) refreshSkipped = true;
         else if (updateChannels(channels, filterService(full, serviceFilter))) {
+            // An empty list can't keep the highlight: the pills take it first, so it isn't lost.
+            if (channels.isEmpty() && list.hasFocus() && bar.getChildCount() > 0) bar.getChildAt(0).requestFocus();
             ((Rows) list.getAdapter()).notifyDataSetChanged();
             // Recordings arriving can re-sort the rows: keep the highlight on the same channel, not the same slot.
             int moved = movedTo(highlighted, channels);
@@ -210,6 +229,7 @@ public final class GroupsActivity extends Activity {
         empty.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
         list.setVisibility(showEmpty ? View.GONE : View.VISIBLE);
         actions(focusBar, full, channels);
+        Sheet.returnTo(this, bar, bar.getChildAt(0));
         fetchMissingData(full);
     }
 
@@ -558,7 +578,7 @@ public final class GroupsActivity extends Activity {
     private void channelMenu(int position) {
         if (position < 0 || position >= channels.size()) return;
         Channel c = channels.get(position);
-        Ui.channelSheet(this, store, c, this::reload,
+        Ui.channelSheet(this, store, c, () -> reload(false),
                 moveRow(group == null ? null : group.sort, channels.size(), () -> startMove(c)), new Sheet.Row[0]);
     }
 

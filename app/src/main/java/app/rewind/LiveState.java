@@ -63,6 +63,12 @@ final class LiveState {
         return newerThan(0);
     }
 
+    /** Who was live at the last check, by lower-case key: nobody when there's none to go by (a first run, or the TV's clock is behind it). */
+    static Map<String, Channel> liveNow() {
+        Snapshot last = read();
+        return last == null ? new HashMap<>() : last.live;
+    }
+
     /** Skip copying every live channel when the caller already has this snapshot. */
     static synchronized Snapshot newerThan(long seen) {
         load();

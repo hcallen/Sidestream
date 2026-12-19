@@ -92,12 +92,13 @@ public class ScreensTest {
         String open = Sources.method(ui, "static void openVideo(Activity a, Video v, Store store) {");
         // In both: ask, then leave if that stream is already being checked, and only then put the pill up.
         inOrder(open, "Object mine = CHECKING.ask(a, v.key());", "if (mine == null) return;", "pill.begin(");
-        assertTrue(open.contains("if (!CHECKING.answered(a, mine) || a.isFinishing()) return;"));
+        assertTrue(open.contains("if (!stillOpens(a, mine, a)) return;"));
         int from = ui.indexOf("Object mine = CHECKING.ask(io, c.key());");
         assertTrue("the channel check asks", from >= 0);
         String start = ui.substring(from);
         inOrder(start, "Object mine = CHECKING.ask(io, c.key());", "if (mine == null) return;", "pill.begin(");
-        assertTrue(start.contains("if (!CHECKING.answered(io, mine) || a.isFinishing()) return;"));
+        assertTrue(start.contains("if (!stillOpens(io, mine, a)) return;"));
+        assertTrue("so do a stream's choices", Sources.method(ui, "private static void withReplay(").contains("if (stillOpens(a, ticket, a)) show.accept(saved);"));
         assertTrue(Sources.method(ui, "private static void play(Activity a, Channel c, Video v, long startMs, boolean atLive) {").contains("CHECKING.forget(a);"));
     }
 

@@ -46,12 +46,13 @@ enum ChatMetric {
     }
 
     boolean availableDuring(Service service, boolean replay) {
-        return supported(service) && (this != BUSIEST || replay) && !(replay && service == Service.KICK && liveOnKick());
+        return supported(service) && (this != BUSIEST || replay) && !(replay && liveOnly(service));
     }
 
-    /** Kick only says these as they happen: a past stream doesn't have them. */
-    private boolean liveOnKick() {
-        return this == SUBS || this == GIFTS || this == KICKS || this == RAIDS || this == EARNINGS;
+    /** Only said as it happens: a past stream doesn't have Kick's support, nor Twitch's raids and what moderators did. */
+    private boolean liveOnly(Service s) {
+        if (s == Service.KICK) return this == SUBS || this == GIFTS || this == KICKS || this == RAIDS || this == EARNINGS;
+        return this == RAIDS || this == BANS || this == TIMEOUTS || this == DELETED || this == CLEARED;
     }
 
     static ChatMetric supportKind(String name) {

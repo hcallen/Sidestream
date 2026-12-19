@@ -64,6 +64,9 @@ abstract class StreamView {
         /** Plays this past stream (or recording) in this stream's place, wherever the highlight is. */
         void replaceWith(StreamView s, Video v, long startMs);
 
+        /** This sitting in the player, for the stats: one for every stream in it. */
+        Stats.Session session();
+
         /** Tells the phone page what's on: every stream, the highlighted one marked. */
         void reportNow();
         int paneIndex(StreamView s);
@@ -116,8 +119,8 @@ abstract class StreamView {
         private boolean active;
         private int notLive;
 
-        boolean change(boolean started, String mode) {
-            boolean enabled = started && !LiveEnd.OFF.equals(mode);
+        boolean change(boolean started, String mode, boolean sleepAtEnd) {
+            boolean enabled = started && LiveEnd.looked(mode, sleepAtEnd);
             if (enabled == active) return false;
             active = enabled;
             generation++;
@@ -135,7 +138,7 @@ abstract class StreamView {
 
     void updateEndChecks() {
         if (released || endSeen || video() != null) return;
-        if (!checks.change(host.started(), store.liveEnd())) return;
+        if (!checks.change(host.started(), store.liveEnd(), SleepTimer.atEnd())) return;
         if (!checks.active) main.removeCallbacks(endCheck);
         else if (pendingEnd) liveEnded();
         else main.postDelayed(endCheck, 5000);
@@ -162,7 +165,7 @@ abstract class StreamView {
         if (released || endSeen || !checks.active) return;
         final Channel c = channel();
         String mode = store.liveEnd();
-        if (c == null || !c.live || !a.hasWindowFocus() || LiveEnd.OFF.equals(mode)) {
+        if (c == null || !c.live || !a.hasWindowFocus() || !LiveEnd.looked(mode, SleepTimer.atEnd())) {
             checks.record(true);
             main.postDelayed(endCheck, END_CHECK_MS);
             return;
@@ -942,8 +945,8 @@ abstract class StreamView {
         return chatMark;
     }
 
-    /** Pictures asked for (each loaded once). */
-    private final java.util.Set<String> picturesAsked = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    /** A picture that loaded can be asked for again: chat's push it out of memory while this stream's panels are hidden. */
+    private final Asks<String> pictureAsks = new Asks<>();
 
     /** The streamer's profile picture once it's in memory (its address), else "" (see {@link #loaded}). */
     String picture() {
@@ -963,17 +966,19 @@ abstract class StreamView {
     private volatile String pictureShown = "";
 
     /**
-     * A picture's address once it's in memory, else "": it starts loading (once, off the main thread), and the merged
+     * A picture's address once it's in memory, else "": it starts loading (off the main thread), and the merged
      * chat's mark and the panels show it from then on.
      */
     private String loaded(String pic) {
         if (pic == null || !pic.startsWith("https://")) return "";
         Emotes.Pic got = Emotes.cached(pic);
-        if (got != null && got.still != null) return pic;
-        if (!picturesAsked.add(pic)) return "";
+        if (got != null) return got.still != null ? pic : ""; // a moving one isn't drawn here: no use asking again
+        if (!pictureAsks.ask(pic, android.os.SystemClock.uptimeMillis())) return "";
         try {
             io.execute(() -> {
-                if (Emotes.fetch(pic) != null) main.post(() -> {
+                boolean loaded = Emotes.fetch(pic) != null;
+                pictureAsks.done(pic, loaded, android.os.SystemClock.uptimeMillis());
+                if (loaded) main.post(() -> {
                     if (!released) routeChat();
                 });
             });

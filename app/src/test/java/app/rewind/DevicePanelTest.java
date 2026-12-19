@@ -200,6 +200,13 @@ public class DevicePanelTest {
         assertFalse(DriftTest.src("StreamHealth.java").contains("new DevicePanel"));
     }
 
+    /** The maker and model as other TVs and the phone page name this TV: the maker once, however the model is written. */
+    @Test
+    public void theModelNamesItsMakerOnce() {
+        assertEquals("Amazon AFTMM", TvSync.model("Amazon", "AFTMM"));
+        assertEquals("TiVo Stream 4K", TvSync.model("TIVO", "TiVo Stream 4K"));
+    }
+
     /** A bottom corner lifts over the bar along the bottom only while that keeps it off the panels in the top corner above. */
     @Test
     public void bottomPanelsKeepOffTheTop() {

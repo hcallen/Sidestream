@@ -20,12 +20,10 @@ import java.lang.ref.WeakReference;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
@@ -47,14 +45,38 @@ final class ServiceIcons {
 
     private static final Map<Service, Bitmap> MEMORY = new EnumMap<>(Service.class);
     private static final Map<Service, byte[]> PNG_BYTES = new EnumMap<>(Service.class);
-    private static final Map<Service, Long> FAILED = new EnumMap<>(Service.class);
-    private static final Set<Service> LOADING = EnumSet.noneOf(Service.class);
-    private static final Map<Service, List<WeakReference<Runnable>>> WAITERS = new EnumMap<>(Service.class);
+    private static final Loads LOADS = new Loads(); // under MEMORY's lock, like the rest
     private static final java.util.WeakHashMap<TextView, String> FILTER_STATE = new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<TextView, Runnable> FILTER_WAITERS = new java.util.WeakHashMap<>();
     private static final ExecutorService IO = Executors.newFixedThreadPool(2);
 
     private ServiceIcons() {
+    }
+
+    /**
+     * Which icons are being fetched, which failed lately, and the badges waiting for one. A badge keeps waiting when
+     * the fetch fails, or when it's made too soon after one that did: the next fetch that works fills it in.
+     */
+    static final class Loads {
+        final Asks<Service> asks = new Asks<>();
+        private final Map<Service, List<WeakReference<Runnable>>> waiters = new EnumMap<>(Service.class);
+
+        /** Whether to fetch it now; {@code onReady} (or null) is told when it's there. */
+        boolean start(Service s, Runnable onReady, long now) {
+            if (onReady != null) {
+                List<WeakReference<Runnable>> list = waiters.get(s);
+                if (list == null) waiters.put(s, list = new ArrayList<>());
+                list.removeIf(ref -> ref.get() == null); // badges gone since
+                list.add(new WeakReference<>(onReady));
+            }
+            return asks.ask(s, now);
+        }
+
+        /** Those waiting for it, who are then told (none: empty). */
+        List<WeakReference<Runnable>> ready(Service s) {
+            List<WeakReference<Runnable>> list = waiters.remove(s);
+            return list == null ? new ArrayList<>() : list;
+        }
     }
 
     /** Picks the sharpest PNG icon URL from a site's HTML {@code <link>} tags, or null if none. */
@@ -184,17 +206,11 @@ final class ServiceIcons {
     private static void loadAsync(Service s, Runnable onReady) {
         boolean start;
         synchronized (MEMORY) {
-            if (ImageLoader.deferRetry(false, FAILED.get(s), android.os.SystemClock.uptimeMillis())) return;
             if (onReady != null && MEMORY.containsKey(s)) {
                 App.MAIN.post(onReady);
                 return;
             }
-            if (onReady != null) {
-                List<WeakReference<Runnable>> list = WAITERS.get(s);
-                if (list == null) WAITERS.put(s, list = new ArrayList<>());
-                list.add(new WeakReference<>(onReady));
-            }
-            start = LOADING.add(s);
+            start = LOADS.start(s, onReady, android.os.SystemClock.uptimeMillis());
         }
         if (!start) return;
         IO.execute(() -> {
@@ -233,14 +249,9 @@ final class ServiceIcons {
             } finally {
                 synchronized (MEMORY) {
                     if (decoded != null) MEMORY.put(s, decoded);
-                    if (decoded == null) FAILED.put(s, android.os.SystemClock.uptimeMillis());
-                    else FAILED.remove(s);
-                    LOADING.remove(s);
+                    LOADS.asks.done(s, decoded != null, android.os.SystemClock.uptimeMillis());
                 }
                 if (decoded != null) notifyWaiters(s);
-                else synchronized (MEMORY) {
-                    WAITERS.remove(s);
-                }
             }
         });
     }
@@ -248,9 +259,9 @@ final class ServiceIcons {
     private static void notifyWaiters(Service s) {
         List<WeakReference<Runnable>> notify;
         synchronized (MEMORY) {
-            notify = WAITERS.remove(s);
+            notify = LOADS.ready(s);
         }
-        if (notify == null || notify.isEmpty()) return;
+        if (notify.isEmpty()) return;
         App.MAIN.post(() -> {
             for (WeakReference<Runnable> ref : notify) {
                 Runnable r = ref.get();

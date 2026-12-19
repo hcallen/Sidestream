@@ -107,6 +107,7 @@ final class Backup {
             Store.invalidateCaches();
             ImageLoader.configure(new Store(Provider.app).lowMemory());
             MultiView.clearCache();
+            Alerts.startFresh(); // other channels, and maybe another time between checks
         }
         return n;
     }

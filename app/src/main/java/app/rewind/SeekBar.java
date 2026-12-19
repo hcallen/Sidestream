@@ -15,8 +15,8 @@ import java.util.List;
 /** The bottom overlay of a video: state, title, progress bar with seek marker, bookmark ticks, times. */
 final class SeekBar extends LinearLayout {
     private static final int PREVIEW_W = 178, PREVIEW_H = 100, PREVIEW_MIN_W = 96;
-    private final LinearLayout top;
-    private final TextView state, title, sub, left, right;
+    private final LinearLayout who;
+    private final TextView state, title, left, right;
     private final HypeGraph graph, below;
     private final FrameLayout bar;
     private final View fill, seek;
@@ -43,25 +43,25 @@ final class SeekBar extends LinearLayout {
     SeekBar(Context c, Video v, String hintText) {
         super(c);
         setOrientation(VERTICAL);
-        setClipToPadding(false); // the top row moves up for the preview
+        setClipToPadding(false); // the state moves up for the preview
         setPadding(Ui.dp(c, 48), Ui.dp(c, 48), Ui.dp(c, 48), Ui.dp(c, 28));
         setBackground(Ui.bottomShade());
 
-        top = new LinearLayout(c);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(ServiceIcons.badge(c, v.service, 22, false));
         state = Ui.text(c, "", 14, Ui.ACCENT, true);
-        state.setPadding(Ui.dp(c, 10), 0, 0, 0);
-        top.addView(state);
-        addView(top);
+        addView(state);
         title = Ui.text(c, v.title, 22, Ui.TEXT, true);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         title.setPadding(0, Ui.dp(c, 4), 0, 0);
         addView(title);
-        sub = Ui.text(c, Ui.join(v.channelName, Ui.when(c, v.startedAt), v.category), 15, Ui.MUTED, false);
-        sub.setPadding(0, Ui.dp(c, 2), 0, Ui.dp(c, 14));
-        addView(sub);
+        who = new LinearLayout(c);
+        who.setGravity(Gravity.CENTER_VERTICAL);
+        who.setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 14));
+        who.addView(Ui.serviceIcon(c, v.service));
+        TextView sub = Ui.text(c, Ui.join(v.channelName, Ui.when(c, v.startedAt), v.category), 15, Ui.MUTED, false);
+        sub.setPadding(Ui.dp(c, 8), 0, 0, 0);
+        who.addView(sub);
+        addView(who);
 
         graph = new HypeGraph(c, false);
         graph.setVisibility(GONE);
@@ -151,16 +151,16 @@ final class SeekBar extends LinearLayout {
         int w = Math.min(Ui.dp(getContext(), PREVIEW_W), bar.getWidth() * 3 / 5), h = w * PREVIEW_H / PREVIEW_W, gap = Ui.dp(getContext(), 8);
         boolean on = at >= 0 && previews != null && lastTotal > 0 && w >= Ui.dp(getContext(), PREVIEW_MIN_W) && previews.covers(at);
         title.setVisibility(on ? INVISIBLE : VISIBLE);
-        sub.setVisibility(on ? INVISIBLE : VISIBLE);
+        who.setVisibility(on ? INVISIBLE : VISIBLE);
         if (on) {
             float x = bar.getLeft() + bar.getWidth() * Math.min(1f, at / (float) lastTotal) - w / 2f;
             x = Math.max(bar.getLeft(), Math.min(bar.getRight() - w, x));
             float y = (graph.getVisibility() == VISIBLE ? graph.getTop() : bar.getTop()) - gap - h;
             previewBox.set(x, y, x + w, y + h);
-            top.setTranslationY(Math.min(0, y - gap - top.getBottom()));
+            state.setTranslationY(Math.min(0, y - gap - state.getBottom()));
         } else {
             previewBox.setEmpty();
-            top.setTranslationY(0);
+            state.setTranslationY(0);
         }
         invalidate();
     }
@@ -198,19 +198,39 @@ final class SeekBar extends LinearLayout {
         drawMarks(lastTotal);
     }
 
+    /** Where the bookmarks' ticks start along a bar {@code w} wide, kept inside it; none before the bar or the length is known. */
+    static int[] tickLefts(List<Long> marks, long total, int w, int tickW) {
+        int[] out = new int[w <= 0 || total <= 0 ? 0 : marks.size()];
+        for (int i = 0; i < out.length; i++)
+            out[i] = Math.max(0, Math.min(w - tickW, Math.round(w * Math.min(1f, marks.get(i) / (float) total)) - tickW / 2));
+        return out;
+    }
+
+    /** How much of a bar {@code w} wide is filled at {@code pos}. */
+    static int fillWidth(int w, long pos, long total) {
+        return (int) (w * Math.min(1f, Math.max(0, pos) / (float) total));
+    }
+
+    /** Puts the ticks where they belong for the bar's width and the length now; those already there aren't touched. */
     private void drawMarks(long total) {
-        for (View v : markViews) bar.removeView(v);
-        markViews.clear();
-        int w = bar.getWidth();
-        if (w <= 0 || total <= 0 || marks.isEmpty()) return;
         int tickW = Ui.dp(getContext(), 4);
-        for (Long ms : marks) {
-            View tick = new View(getContext());
-            tick.setBackground(Ui.rounded(0xFFFFD166, Ui.dp(getContext(), 2)));
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(tickW, ViewGroup.LayoutParams.MATCH_PARENT);
-            lp.leftMargin = Math.max(0, Math.min(w - tickW, Math.round(w * Math.min(1f, ms / (float) total)) - tickW / 2));
-            bar.addView(tick, lp);
-            markViews.add(tick);
+        int[] at = tickLefts(marks, total, bar.getWidth(), tickW);
+        while (markViews.size() > at.length) bar.removeView(markViews.remove(markViews.size() - 1));
+        for (int i = 0; i < at.length; i++) {
+            if (i == markViews.size()) {
+                View tick = new View(getContext());
+                tick.setBackground(Ui.rounded(0xFFFFD166, Ui.dp(getContext(), 2)));
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(tickW, ViewGroup.LayoutParams.MATCH_PARENT);
+                lp.leftMargin = at[i];
+                bar.addView(tick, lp);
+                markViews.add(tick);
+                continue;
+            }
+            View tick = markViews.get(i);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) tick.getLayoutParams();
+            if (lp.leftMargin == at[i]) continue;
+            lp.leftMargin = at[i];
+            tick.setLayoutParams(lp);
         }
     }
 
@@ -282,22 +302,24 @@ final class SeekBar extends LinearLayout {
 
     /** pending < 0: no seek in progress. */
     void update(long pos, long pending, long total, String stateText, String rightText) {
-        left.setText(Ui.clock(pending >= 0 ? pending : pos));
-        right.setText(rightText);
-        state.setText(stateText);
+        // Asked every second, also while paused: only what changed is set (a set lays the bar out again).
+        Ui.setText(left, Ui.clock(pending >= 0 ? pending : pos));
+        Ui.setText(right, rightText);
+        Ui.setText(state, stateText);
         int w = bar.getWidth();
         if (w <= 0 || total <= 0) return;
-        if (total != lastTotal || (markViews.isEmpty() && !marks.isEmpty())) {
-            lastTotal = total;
-            drawMarks(total);
-        }
+        lastTotal = total;
+        drawMarks(total); // the bar may have another width (chat beside the video, a stream added)
         if (mutedTrack.total != total) {
             mutedTrack.total = total;
             if (mutedTrack.parts != null) mutedTrack.invalidate();
         }
         ViewGroup.LayoutParams lp = fill.getLayoutParams();
-        lp.width = (int) (w * Math.min(1f, Math.max(0, pos) / (float) total));
-        fill.setLayoutParams(lp);
+        int filled = fillWidth(w, pos, total);
+        if (lp.width != filled) {
+            lp.width = filled;
+            fill.setLayoutParams(lp);
+        }
         if (pending >= 0) {
             seek.setVisibility(VISIBLE);
             seek.setTranslationX(w * Math.min(1f, pending / (float) total) - seek.getWidth() / 2f);

@@ -23,7 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /** Home: Continue watching, Live now & Past streams (followed channels), Following, groups and saved multi-views. */
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements Screens.Told {
 
     private Diagnostics startup;
     private final ExecutorService io = Executors.newFixedThreadPool(6);
@@ -334,11 +334,9 @@ public class MainActivity extends Activity {
                         }
                     }
                     if (!live.isEmpty()) {
-                        StringBuilder names = new StringBuilder();
-                        for (Channel c : live) names.append(names.length() == 0 ? "" : ", ").append(c.name);
                         main.post(() -> {
                             if (!startScreenOpens()) return;
-                            Ui.notice(this, I18n.f("Back to %s", names));
+                            Ui.notice(this, I18n.f("Back to %s", Ui.names(live)));
                             MultiView.reopenLast(this, multi, live);
                         });
                         return;
@@ -850,7 +848,7 @@ public class MainActivity extends Activity {
         // Round-the-clock streams have run for days: an hour count like 892:34:55 means nothing there.
         if (p.live && !Replays.canContinue(p.video, p)) return I18n.f("watched %s", since(p.updatedAt));
         return p.live || p.endedLive
-                ? (p.positionMs < 24 * 3_600_000L ? I18n.f("left off at %s", Ui.clock(p.positionMs)) : I18n.f("watched %s", since(p.updatedAt)))
+                ? Ui.spot(p, I18n.f("left off at %s", Ui.clock(p.positionMs)))
                 : I18n.f("%s left", Ui.clock(p.durationMs - p.positionMs));
     }
 
@@ -858,7 +856,6 @@ public class MainActivity extends Activity {
         View focused = getCurrentFocus();
         boolean hadFocus = holdFocus(focused, continueRow);
         List<Store.Progress> list = store.continueWatching();
-        list.removeIf(pr -> !Provider.shown(pr.video.service));
         Map<Service, Integer> counts = new EnumMap<>(Service.class);
         for (Store.Progress p : list) counts.put(p.video.service, (counts.get(p.video.service) == null ? 0 : counts.get(p.video.service)) + 1);
         Service effContinue = fillFilterBar(continueFilterBar, counts, continueFilter, s -> {
@@ -1136,7 +1133,7 @@ public class MainActivity extends Activity {
     }
 
     /** A stream tile's part: {@code listed} when it's an object a list keeps (the tile acts on that very one). */
-    private static void drawnFrom(List<Object> to, Video v, boolean listed, Store.Progress p, String details) {
+    static void drawnFrom(List<Object> to, Video v, boolean listed, Store.Progress p, String details) {
         to.add(listed ? v : "");
         Collections.addAll(to, v.key(), v.title, v.thumb, v.channelName, v.channelLogin, v.channelId, v.avatar, v.category, v.playUrl,
                 v.live + " " + v.startedAt + " " + v.durationMs, details,
@@ -1153,14 +1150,9 @@ public class MainActivity extends Activity {
         if (!store.watchTogetherCard() || live.size() < 2) return;
         int n = Math.min(MultiView.MAX, live.size());
         List<Channel> pick = new ArrayList<>(live.subList(0, n));
-        StringBuilder names = new StringBuilder();
-        for (Channel c : pick) {
-            if (names.length() > 0) names.append(", ");
-            names.append(c.name);
-        }
         String badge = "MULTI-VIEW · " + n;
         LinearLayout card = Ui.wideCard(this, images, pick.get(0).thumbUrl(), badge, Ui.ACCENT, 0,
-                I18n.f("Watch %d live together", n), names.toString());
+                I18n.f("Watch %d live together", n), Ui.names(pick));
         card.setOnClickListener(v -> MultiView.openChannels(this, pick, store.multiFocus()));
         card.setTag(TOGETHER + rowKey);
         row.addView(card, Ui.cardParams(this, Ui.WIDE_W));
@@ -1198,6 +1190,27 @@ public class MainActivity extends Activity {
     void refreshAfterHide() {
         fillFollowing();
         fillPast();
+    }
+
+    /** Changed on the phone & computer page: each row is drawn again only if it now shows something else, with the highlight where it was. */
+    @Override
+    public void savedChanged() {
+        steadyOrTop(() -> {
+            fillContinue();
+            fillWatchLater();
+            if (followsAdded(lastFollowKeys, followKeys())) loadFollowing(); // not known yet whether they're live
+            else {
+                fillFollowing();
+                loadPast(false);
+            }
+        });
+    }
+
+    /** Whether a channel is followed now that wasn't in the last check (both as {@link #followKeys} lists them). */
+    static boolean followsAdded(String checked, String now) {
+        java.util.Set<String> known = new java.util.HashSet<>(java.util.Arrays.asList(checked.split(",")));
+        for (String k : now.split(",")) if (!k.isEmpty() && !known.contains(k)) return true;
+        return false;
     }
 
     void onGroupChange(boolean newFollow) {
@@ -1554,19 +1567,31 @@ public class MainActivity extends Activity {
         if (hadFocus) restoreFocus(recentRow, recentFilterBar);
     }
 
+    private static String lineupDetails(Store.Lineup l) {
+        return MultiView.lineupLabel(l, l.channels.size()) + " · " + Ui.names(l.channels);
+    }
+
+    /** A line-up tile's part: what it says, and everything it opens with. */
+    static void drawnFrom(List<Object> to, Store.Lineup l) {
+        to.add(lineupDetails(l));
+        try {
+            to.add(Store.lineupJson(l).toString());
+        } catch (org.json.JSONException e) {
+            to.add(l); // can't be told apart: drawn again
+        }
+    }
+
     private void fillLineups() {
         View focused = getCurrentFocus();
         boolean hadFocus = holdFocus(focused, lineupsRow);
-        lineupsRow.removeAllViews();
         List<Store.Lineup> list = store.lineups();
         Ui.setRowVisible(lineupsRow, !list.isEmpty());
-        for (Store.Lineup l : list) {
-            StringBuilder names = new StringBuilder();
-            for (Channel c : l.channels) {
-                if (names.length() > 0) names.append(", ");
-                names.append(c.name);
-            }
-            String sub = MultiView.lineupLabel(l, l.channels.size()) + " · " + names;
+        List<Object> from = new ArrayList<>();
+        for (Store.Lineup l : list) drawnFrom(from, l);
+        boolean same = drawn.same(lineupsRow, from);
+        if (!same) lineupsRow.removeAllViews();
+        if (!same) for (Store.Lineup l : list) {
+            String sub = lineupDetails(l);
             LinearLayout card = Ui.wideCard(this, images, null, null, 0, 0, l.name, sub);
             card.setOnClickListener(v -> MultiView.openLineup(this, l));
             card.setOnLongClickListener(v -> {

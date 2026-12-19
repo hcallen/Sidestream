@@ -57,16 +57,19 @@ final class TvSync {
     private TvSync() {
     }
 
+    /** "Amazon AFTMM": the maker, then the model, without saying the maker twice when the model starts with it. */
+    static String model(String maker, String model) {
+        return model.toLowerCase(Locale.ROOT).startsWith(maker.toLowerCase(Locale.ROOT)) ? model : maker + " " + model;
+    }
+
     /** Identity JSON served at GET /hello so other TVs on the LAN can recognize this TV. */
     static JSONObject hello() throws Exception {
         Store s = new Store(Provider.app);
-        String model = android.os.Build.MODEL.toLowerCase(Locale.ROOT).startsWith(android.os.Build.MANUFACTURER.toLowerCase(Locale.ROOT))
-                ? android.os.Build.MODEL : android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL;
         return new JSONObject()
                 .put("app", Backup.APP)
                 .put("version", BuildConfig.VERSION_NAME)
                 .put("device", PhoneLink.deviceName())
-                .put("model", model)
+                .put("model", model(android.os.Build.MANUFACTURER, android.os.Build.MODEL))
                 .put("ip", J.first(PhoneLink.localIp(), ""))
                 .put("port", PhoneLink.port())
                 .put("follows", s.followed().size())

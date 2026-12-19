@@ -43,7 +43,7 @@ final class HistoryActions {
 
     /** Reads saved files: not on the main thread. */
     static List<Item> items(Store store, int saved) {
-        List<Store.Progress> resumable = store.continueWatching();
+        List<Store.Progress> resumable = store.allContinueWatching(); // what clearing removes
         int cont = resumable.size(), later = store.watchLater().size(),
                 recent = store.recentChannels().size(), searches = store.recentSearches().size();
         List<Item> out = new ArrayList<>();

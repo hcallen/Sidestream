@@ -31,7 +31,7 @@ final class WebHistory {
             HistoryActions.Item it = HistoryActions.find(new Store(Provider.app), id);
             PhoneLink.onMain(() -> {
                 try {
-                    if (it != null && it.any) it.run.run();
+                    clear(it, () -> Screens.tell(App.current()));
                 } finally {
                     done.countDown();
                 }
@@ -40,6 +40,13 @@ final class WebHistory {
             return null;
         }
         return "Bad request";
+    }
+
+    /** Clears it when there's anything to clear, then {@code changed}: the screen in front may still show it. */
+    static void clear(HistoryActions.Item it, Runnable changed) {
+        if (it == null || !it.any) return;
+        it.run.run();
+        changed.run();
     }
 
     private static void await(CountDownLatch l, int seconds) {

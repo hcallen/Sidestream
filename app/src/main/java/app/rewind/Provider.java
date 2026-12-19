@@ -38,6 +38,46 @@ abstract class Provider {
     /** Full channel info, including live status. */
     abstract Channel channel(String id) throws IOException;
 
+    /** The service answered that it has no such channel or page: not the same as no answer, which says nothing about it. */
+    static final class NotFound extends IOException {
+        NotFound(String why) {
+            super(why);
+        }
+    }
+
+    /** Whether a failed request means the service doesn't have what was asked for (rather than that it couldn't be asked). */
+    static boolean missing(IOException e) {
+        return e instanceof NotFound || e instanceof Http.HttpError && ((Http.HttpError) e).code == 404;
+    }
+
+    /**
+     * The channel was found, but not whether it's live (its service keeps that in a list of its own, which didn't
+     * answer): a failure for whoever asks about the stream, while its name, picture and past streams are there.
+     */
+    static final class LiveUnknown extends IOException {
+        /** The channel, with nothing said about a live stream. */
+        final Channel channel;
+
+        LiveUnknown(Channel channel, IOException why) {
+            super(why.getMessage(), why);
+            this.channel = channel;
+        }
+
+        /** The channel to show: as it was when it was known to be live, else what was found. */
+        Channel or(Channel known) {
+            return known.live ? known : channel;
+        }
+    }
+
+    /** A channel looked up for itself (to follow or open it), whether or not its service could say if it's live. */
+    static Channel found(Cached.Fetch<Channel> lookUp) throws IOException {
+        try {
+            return lookUp.get();
+        } catch (LiveUnknown e) {
+            return e.channel;
+        }
+    }
+
     /** Past streams / videos, newest first; the stream in progress (if any) first and marked live. */
     abstract List<Video> videos(Channel c) throws IOException;
 

@@ -592,4 +592,27 @@ public class StoreTest {
         assertEquals("Twitch", ChatMetric.SUBS.servicesNote());
         assertTrue(ChatMetric.KICKS.shownIn().isEmpty()); // so Settings leaves the row out
     }
+
+    private void unfinished(Service service, String id, int minutesAgo) throws Exception {
+        Video v = video(id, false);
+        v.service = service;
+        store.save(v, 600_000L, 3_600_000L);
+        Store.flushPositions();
+        FakePrefs big = app.file("progress");
+        JSONObject saved = new JSONObject(big.getString(v.key(), ""));
+        assertTrue(saved.has("at"));
+        big.edit().putString(v.key(), saved.put("at", System.currentTimeMillis() - minutesAgo * 60_000L).toString()).apply();
+    }
+
+    /** The newest streams were on a service turned off since: they used the row's ten places up, and it stayed empty. */
+    @Test
+    public void aHiddenServiceLeavesRoomInContinueWatching() throws Exception {
+        for (int i = 1; i <= 10; i++) unfinished(Service.TWITCH, "" + i, i);
+        for (int i = 11; i <= 13; i++) unfinished(Service.KICK, "" + i, i);
+        app.file("settings").edit().putBoolean("show_TWITCH", false).apply();
+        List<Store.Progress> row = store.continueWatching();
+        assertEquals(3, row.size());
+        for (Store.Progress p : row) assertEquals(Service.KICK, p.video.service);
+        assertEquals("KICK:11", row.get(0).video.key()); // newest first
+    }
 }

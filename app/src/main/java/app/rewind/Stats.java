@@ -81,16 +81,32 @@ final class Stats {
         }
     }
 
+    /** One sitting in the player, shared by every stream in it: counted once, however many of them are watched. */
+    static final class Session {
+        private boolean counted;
+
+        /** True the first time only. */
+        private boolean begins() {
+            boolean first = !counted;
+            counted = true;
+            return first;
+        }
+    }
+
     static final class WatchClock {
+        private final Session session;
         long last;
         boolean playing;
         private String lastChannel;
 
-        void credit(Item item, long ms) {
-            add(item, ms, lastChannel == null, !item.channelKey.equals(lastChannel));
-            lastChannel = item.channelKey;
+        WatchClock(Session session) {
+            this.session = session;
         }
 
+        void credit(Item item, long ms) {
+            add(item, ms, session.begins(), !item.channelKey.equals(lastChannel));
+            lastChannel = item.channelKey;
+        }
 
         long update(long now, boolean active) {
             long elapsed = playing ? now - last : 0;
@@ -105,7 +121,7 @@ final class Stats {
         private static final long EVERY_MS = 5_000;
         private final Source source;
         private final Handler main = new Handler(Looper.getMainLooper());
-        private final WatchClock clock = new WatchClock();
+        private final WatchClock clock;
         private boolean running;
         private final Runnable tick = new Runnable() {
             @Override public void run() {
@@ -121,7 +137,8 @@ final class Stats {
             }
         };
 
-        Ticker(Source source) {
+        Ticker(Session session, Source source) {
+            clock = new WatchClock(session);
             this.source = source;
         }
 
@@ -465,12 +482,16 @@ final class Stats {
         pendingSince = 0;
     }
 
+    /** Forgets what was watched; the daily reminder is a setting and stays. */
     static synchronized void reset() {
         clearPending();
         netLast = -1;
         exactPending = 0;
         chatRead.set(0);
-        prefs().edit().clear().apply();
+        int remind = reminderHours();
+        SharedPreferences.Editor e = prefs().edit().clear();
+        if (remind > 0) e.putInt("remindHours", remind);
+        e.apply();
     }
 
     /** "3 h 20 m", "45 m" or "under a minute". */

@@ -1,11 +1,12 @@
 package app.rewind;
 
 import android.annotation.SuppressLint;
-import android.os.Handler;
 import android.webkit.WebView;
 
 import org.json.JSONArray;
 
+import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,7 +22,6 @@ import java.util.concurrent.atomic.AtomicReference;
  * taken from it. Each name is then checked with VaughnSoft's API.
  */
 final class VaughnWeb {
-    private static final Handler main = App.MAIN;
     /** Site sections that look like channel names. */
     private static final Set<String> NOT_CHANNELS = new java.util.HashSet<>(java.util.Arrays.asList(
             "browse", "login", "signup", "register", "help", "howto", "about", "terms", "privacy", "tos", "dmca", "contact",
@@ -32,16 +32,19 @@ final class VaughnWeb {
     private VaughnWeb() {
     }
 
-    /** Channel names linked from a vaughn.live page, in page order (waits up to `timeoutMs`). */
+    /**
+     * Channel names linked from a vaughn.live page, in page order (waits up to `timeoutMs`). Throws when the page gave
+     * none (it always links some, so it didn't load) and when cancelled: neither means that nobody is live.
+     */
     @SuppressLint("SetJavaScriptEnabled")
-    static List<String> channelNames(String url, long timeoutMs) {
+    static List<String> channelNames(String url, long timeoutMs) throws IOException {
         CountDownLatch done = new CountDownLatch(1);
         AtomicReference<String> result = new AtomicReference<>("[]");
         AtomicReference<WebView> holder = new AtomicReference<>();
         String js = "(function(){var o=[];[].slice.call(document.querySelectorAll('a[href]')).forEach(function(a){"
                 + "var h=a.getAttribute('href')||'';var m=h.match(/^(?:https?:\\/\\/(?:www\\.)?vaughn\\.live)?\\/([A-Za-z0-9_]{2,40})\\/?$/);"
                 + "if(m)o.push(m[1]);});return JSON.stringify(o);})()";
-        main.post(() -> {
+        App.MAIN.post(() -> {
             try {
                 WebView w = WebContext.page(new WebView(Provider.app));
                 holder.set(w);
@@ -54,12 +57,12 @@ final class VaughnWeb {
                     @Override
                     public void onPageFinished(WebView view, String u) {
                         // Lists are often filled in by script after the page loads: look twice.
-                        main.postDelayed(() -> view.evaluateJavascript(js, r -> {
+                        App.MAIN.postDelayed(() -> view.evaluateJavascript(js, r -> {
                             if (r != null && r.length() > 6) {
                                 result.set(r);
                                 done.countDown();
                             } else {
-                                main.postDelayed(() -> view.evaluateJavascript(js, r2 -> {
+                                App.MAIN.postDelayed(() -> view.evaluateJavascript(js, r2 -> {
                                     if (r2 != null) result.set(r2);
                                     done.countDown();
                                 }), 3000);
@@ -72,16 +75,25 @@ final class VaughnWeb {
                 done.countDown();
             }
         });
+        await(done, timeoutMs, () -> App.MAIN.post(() -> WebContext.destroy(holder.getAndSet(null))));
+        return names(result.get());
+    }
+
+    /** Waits for the page and then closes it, also when cancelled: that is thrown, rather than read as a page with no names. */
+    static void await(CountDownLatch done, long timeoutMs, Runnable close) throws InterruptedIOException {
         try {
             done.await(timeoutMs, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException ignored) {
+        } catch (InterruptedException e) {
+            throw Workers.cancelled();
+        } finally {
+            close.run();
         }
-        main.post(() -> {
-            WebContext.destroy(holder.getAndSet(null));
-        });
+    }
+
+    /** The channel names in what the page's script handed back. */
+    static List<String> names(String r) throws IOException {
         Set<String> out = new LinkedHashSet<>();
         try {
-            String r = result.get();
             // evaluateJavascript hands back a JSON string holding the JSON list.
             if (r.startsWith("\"")) r = new org.json.JSONTokener(r).nextValue().toString();
             JSONArray a = new JSONArray(r);
@@ -91,6 +103,7 @@ final class VaughnWeb {
             }
         } catch (Exception ignored) {
         }
+        if (out.isEmpty()) throw new IOException("Vaughn's page didn't load");
         return new ArrayList<>(out);
     }
 }

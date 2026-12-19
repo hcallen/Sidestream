@@ -496,6 +496,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     /** Zaps the highlighted stream to the next (+1) or previous (-1) followed live channel (or opens the picker). */
     static void zap(Activity a, Channel current, int dir, Store store) {
         if (current == null) return;
+        Set<String> showing = a instanceof MultiView ? ((MultiView) a).showing() : Collections.emptySet();
         List<Channel> live = new ArrayList<>();
         if (followedLiveCache != null && followedCacheKey(store).equals(followedLiveKey)
                 && System.currentTimeMillis() - followedLiveCachedAt < 180_000) {
@@ -503,16 +504,41 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 if (c.live && Provider.shown(c.service) && !store.isHidden(c)) live.add(c);
             }
         }
-        if (live.size() < 2) {
+        Channel target = zapTarget(live, current, showing, dir);
+        if (target == null) {
             if (a instanceof MultiView) ((MultiView) a).pick(false);
             return;
         }
-        int idx = -1;
-        for (int i = 0; i < live.size(); i++) if (live.get(i).key().equalsIgnoreCase(current.key())) { idx = i; break; }
-        int next = idx < 0 ? 0 : (idx + dir + live.size()) % live.size();
-        Channel target = live.get(next);
         Ui.notice(a, target.name + " · " + target.service.label);
         Ui.openLive(a, target);
+    }
+
+    /**
+     * The live channel {@code dir} on from {@code current}, round the end; never one on screen already beside it
+     * ({@code showing}: the streams' keys, lower case). Null with fewer than two to go between.
+     */
+    static Channel zapTarget(List<Channel> live, Channel current, Set<String> showing, int dir) {
+        List<Channel> open = new ArrayList<>();
+        int idx = -1;
+        for (Channel c : live) {
+            if (c.key().equalsIgnoreCase(current.key())) idx = open.size();
+            else if (showing.contains(c.key().toLowerCase(java.util.Locale.ROOT))) continue;
+            open.add(c);
+        }
+        if (open.size() < 2) return null;
+        return open.get(idx < 0 ? 0 : (idx + dir + open.size()) % open.size());
+    }
+
+    /** What's done when a live stream ends was changed. */
+    void updateEndChecks() {
+        for (Pane pane : panes) if (pane.s != null) pane.s.updateEndChecks();
+    }
+
+    /** The streams on screen now, by their keys. */
+    private Set<String> showing() {
+        Set<String> keys = new HashSet<>();
+        for (Pane p : panes) keys.add(p.s.key());
+        return keys;
     }
 
     /** A stream that should be playing but hasn't moved for this long gets reloaded where it was. */
@@ -614,8 +640,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     /** The column's side or width changed in a stream's chat options. */
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener columnPrefs = (sp, key) -> {
         if (key == null || "evenVolume".equals(key)) store.evenVolume();
-        if ("liveEnd".equals(key) || key == null)
-            for (Pane pane : panes) if (pane.s != null) pane.s.updateEndChecks();
+        if ("liveEnd".equals(key) || key == null) updateEndChecks();
         if (chatFilterKey(key)) main.post(() -> {
             for (Pane pane : panes) if (pane.s != null && !pane.s.released) pane.s.refreshChatFilters();
         });
@@ -707,9 +732,19 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     private static final long OUTLINE_MS = 2500, FADE_MS = 700;
     private GradientDrawable outline;
     private Pane outlined;
+    private android.animation.Animator fading;
     private final Runnable fadeOutline = () -> {
-        if (outline != null) android.animation.ObjectAnimator.ofInt(outline, "alpha", outline.getAlpha(), 0).setDuration(FADE_MS).start();
+        if (outline == null) return;
+        fading = android.animation.ObjectAnimator.ofInt(outline, "alpha", outline.getAlpha(), 0).setDuration(FADE_MS);
+        fading.start();
     };
+
+    /** No fade waiting or running: one still running would take a newly shown outline away again. */
+    private void stopFade() {
+        main.removeCallbacks(fadeOutline);
+        if (fading != null) fading.cancel();
+        fading = null;
+    }
 
     /** Outlines the highlighted stream for a moment. */
     private void flashOutline() {
@@ -723,8 +758,8 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         if (outlined != null && outlined != a) outlined.box.setForeground(null);
         outlined = a;
         a.box.setForeground(outline);
+        stopFade();
         outline.setAlpha(255);
-        main.removeCallbacks(fadeOutline);
         main.postDelayed(fadeOutline, OUTLINE_MS);
     }
 
@@ -733,7 +768,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     }
 
     private void dropOutline() {
-        main.removeCallbacks(fadeOutline);
+        stopFade();
         if (outlined != null) outlined.box.setForeground(null);
         outlined = null;
     }
@@ -973,6 +1008,13 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     @Override
     public int count() {
         return panes.size();
+    }
+
+    private final Stats.Session session = new Stats.Session();
+
+    @Override
+    public Stats.Session session() {
+        return session;
     }
 
     @Override
@@ -1326,8 +1368,12 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     // ---------------- layout, sound, badges ----------------
 
     private void applySound() {
-        for (int i = 0; i < panes.size(); i++) panes.get(i).s.setMuted(allMuted || i != active);
+        for (int i = 0; i < panes.size(); i++) applySound(i);
         styleBadges();
+    }
+
+    private void applySound(int i) {
+        panes.get(i).s.setMuted(allMuted || i != active);
     }
 
     /** Grid (3: the last one centred below): one stream, or two stacked one above the other, in one column; two side by side, three or four in two. */
@@ -1520,13 +1566,15 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
      * The highlight moved: only what follows it changes (the sound, the name tags, whose chat and corner panels show,
      * the column's note, what the phone page marks). The panes keep their places and sizes (in Focus too: the large one
      * is chosen in the menu, not by the highlight) and quality goes by pane, so nothing is laid out again and only the
-     * two streams the highlight left and reached place their chat. (All of settle() on each arrow press ran a dozen
-     * page scripts with four web players.)
+     * two streams the highlight left and reached change their sound and place their chat. (All of settle() on each
+     * arrow press ran a dozen page scripts with four web players.)
      */
     private void highlightMoved(int was) {
-        applySound();
+        int[] moved = followHighlight(was, active, panes.size());
+        for (int i : moved) applySound(i);
+        styleBadges();
         noteColumn();
-        for (int i : followHighlight(was, active, panes.size())) {
+        for (int i : moved) {
             StreamView s = panes.get(i).s;
             if (!s.released) s.relayout();
         }
@@ -1574,8 +1622,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     /** Picks a live stream or followed past stream: for a new pane (add) or in place of the highlighted one. */
     void pick(boolean add) {
         if (add && panes.size() >= MAX) return;
-        Set<String> showing = new HashSet<>();
-        for (Pane p : panes) showing.add(p.s.key());
+        Set<String> showing = showing();
         Pane cur = activePane();
         if (cur != null) cur.s.hideOverlays();
         openStreamPicker(this, add ? "Add a stream" : "Change stream", store, showing, main, c -> {
@@ -1699,7 +1746,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     private static final long ALERT_MS = 12_000;
     private View alertCard;
     private Channel alertChannel;
-    private boolean alertHeld, alertEatUp;
+    private final CardKeys cardKeys = new CardKeys();
     private final Runnable hideAlert = this::dismissAlert;
 
     /** A followed channel just went live: a card you can act on (OK watch, hold OK add beside, BACK dismiss). */
@@ -1718,7 +1765,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         root.addView(box, lp);
         alertCard = box;
         alertChannel = c;
-        alertHeld = false;
+        cardKeys.newCard();
         main.removeCallbacks(hideAlert);
         main.postDelayed(hideAlert, ALERT_MS);
     }
@@ -1730,35 +1777,45 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         alertChannel = null;
     }
 
+    /**
+     * What OK and BACK do with the go-live card. A press that began on the card is the card's to its end, also once the
+     * card has gone (its repeats would open the new stream's options); one that began before the card showed stays the
+     * stream's.
+     */
+    static final class CardKeys {
+        static final int PASS = 0, EAT = 1, WATCH = 2, ADD = 3, DISMISS = 4;
+        private final Press ok = new Press();
+        private boolean mine;
+
+        /** Another card is up: a press still down was for the one before. */
+        void newCard() {
+            ok.reset();
+        }
+
+        /** An OK or BACK key ({@code back}); {@code card}: it shows; {@code canAdd}: there's room beside for another stream. */
+        int key(boolean card, boolean back, boolean canAdd, boolean down, int repeat, boolean canceled) {
+            if (down && repeat == 0) mine = card;
+            if (!mine) return PASS;
+            if (!down) mine = false;
+            if (!card) return EAT;
+            if (back) return down && repeat == 0 ? DISMISS : EAT;
+            if (canAdd && ok.held(down, repeat)) return ADD;
+            return ok.released(down, repeat, canceled) ? WATCH : EAT;
+        }
+    }
+
     /** While the card is up, OK / hold OK / BACK act on it. */
     private boolean alertKey(KeyEvent e) {
         int k = e.getKeyCode();
-        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
-        if (alertEatUp && !down && (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_BACK)) {
-            alertEatUp = false;
-            return true;
-        }
-        if (alertCard == null || Sheet.current(this) != null) return false;
-        if (k == KeyEvent.KEYCODE_BACK) {
-            if (down) {
-                dismissAlert();
-                alertEatUp = true;
-            }
-            return true;
-        }
-        if (k != KeyEvent.KEYCODE_DPAD_CENTER && k != KeyEvent.KEYCODE_ENTER) return false;
+        boolean back = k == KeyEvent.KEYCODE_BACK;
+        if (!back && k != KeyEvent.KEYCODE_DPAD_CENTER && k != KeyEvent.KEYCODE_ENTER) return false;
+        int does = cardKeys.key(alertCard != null && Sheet.current(this) == null, back, panes.size() < MAX, e.getAction() == KeyEvent.ACTION_DOWN, e.getRepeatCount(), e.isCanceled());
+        if (does == CardKeys.PASS) return false;
+        if (does == CardKeys.EAT) return true;
         Channel c = alertChannel;
-        if (down) {
-            if (e.getRepeatCount() > 0 && !alertHeld && panes.size() < MAX) {
-                alertHeld = true;
-                dismissAlert();
-                alertEatUp = true;
-                addPane(c, null, 0);
-            }
-            return true;
-        }
         dismissAlert();
-        playHere(c, null, 0, false);
+        if (does == CardKeys.ADD) addPane(c, null, 0);
+        else if (does == CardKeys.WATCH) playHere(c, null, 0, false);
         return true;
     }
 

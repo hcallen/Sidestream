@@ -75,12 +75,14 @@ final class LiveBar extends LinearLayout {
             protected void onMeasure(int widthSpec, int heightSpec) {
                 if (MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
                     int rest = MeasureSpec.getSize(widthSpec), free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-                    for (int i = 1; i < getChildCount(); i++) {
+                    for (int i = 0; i < getChildCount(); i++) {
                         android.view.View v = getChildAt(i);
+                        if (v == nm) continue;
                         v.measure(free, free);
                         LayoutParams lp = (LayoutParams) v.getLayoutParams();
                         rest -= v.getMeasuredWidth() + lp.leftMargin + lp.rightMargin;
                     }
+                    rest -= ((LayoutParams) nm.getLayoutParams()).leftMargin;
                     nm.setMaxWidth(Math.max(Ui.dp(a, 40), rest));
                 }
                 super.onMeasure(widthSpec, heightSpec);
@@ -89,8 +91,8 @@ final class LiveBar extends LinearLayout {
         name.setGravity(Gravity.CENTER_VERTICAL);
         nm.setSingleLine(true);
         nm.setEllipsize(TextUtils.TruncateAt.END);
-        name.addView(nm);
-        name.addView(ServiceIcons.badge(a, c.service, 22, false), Ui.gap(a));
+        name.addView(ServiceIcons.badge(a, c.service, 22, false));
+        name.addView(nm, Ui.gap(a));
         info.addView(name);
         if (!c.liveTitle.isEmpty()) {
             TextView t = Ui.rawText(a, c.liveTitle, 15, Ui.TEXT, false);

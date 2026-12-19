@@ -221,6 +221,7 @@ final class ChatLayout {
         View parent = chat.getParent() instanceof View ? (View) chat.getParent() : null;
         int w = parent != null ? widthIn(parent, store) : width(c, store.chatArea()), m = Ui.dp(c, 18);
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) chat.getLayoutParams();
+        int[] was = lp == null ? null : spot(lp);
         if (lp == null) lp = new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.MATCH_PARENT);
         lp.width = w;
         if (isSide(pos)) {
@@ -232,23 +233,30 @@ final class ChatLayout {
             lp.gravity = (pos.startsWith("top") ? Gravity.TOP : Gravity.BOTTOM) | (pos.endsWith("left") ? Gravity.START : Gravity.END);
             lp.setMargins(m, m, m, m);
         }
-        chat.setLayoutParams(lp);
+        if (!java.util.Arrays.equals(was, spot(lp))) chat.setLayoutParams(lp); // laid out again only when it moves
         chat.setAlpha(isSide(pos) || overVideo ? 1f : 0.92f);
-        if (video != null) {
-            ViewGroup.MarginLayoutParams v = (ViewGroup.MarginLayoutParams) video.getLayoutParams();
-            boolean push = on && !overVideo && isSide(pos);
-            v.leftMargin = push && pos.equals("left") ? w : 0;
-            v.rightMargin = push && pos.equals("right") ? w : 0;
-            video.setLayoutParams(v);
-        }
+        boolean push = on && !overVideo && isSide(pos);
+        beside(video, push && pos.equals("left") ? w : 0, push && pos.equals("right") ? w : 0);
+    }
+
+    /** Everything that says where a chat sits. */
+    private static int[] spot(FrameLayout.LayoutParams lp) {
+        return new int[]{lp.width, lp.height, lp.gravity, lp.leftMargin, lp.topMargin, lp.rightMargin, lp.bottomMargin};
+    }
+
+    /** The room `video` leaves at its sides. */
+    private static void beside(View video, int left, int right) {
+        if (video == null) return;
+        ViewGroup.MarginLayoutParams v = (ViewGroup.MarginLayoutParams) video.getLayoutParams();
+        if (v.leftMargin == left && v.rightMargin == right) return;
+        v.leftMargin = left;
+        v.rightMargin = right;
+        video.setLayoutParams(v);
     }
 
     /** `video` fills its width again: no chat at its side takes room from it. */
     static void noChatBeside(View video) {
-        if (video == null) return;
-        ViewGroup.MarginLayoutParams v = (ViewGroup.MarginLayoutParams) video.getLayoutParams();
-        v.leftMargin = v.rightMargin = 0;
-        video.setLayoutParams(v);
+        beside(video, 0, 0);
     }
 
     /** {left, right} margins for bars along the bottom, so they stay clear of the chat. */

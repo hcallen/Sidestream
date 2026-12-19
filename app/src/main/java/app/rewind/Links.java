@@ -2,7 +2,6 @@ package app.rewind;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.os.Handler;
 
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -16,17 +15,19 @@ final class Links {
     private static final Pattern YT_VIDEO = Pattern.compile("^(?:youtube\\.com/(?:watch\\?(?:.*&)?v=|live/|shorts/)|youtu\\.be/)([\\w-]{11})");
     private static final Pattern YT_CHANNEL = Pattern.compile("^youtube\\.com/((?:@|channel/|c/|user/)[^/?#]+)");
     private static final Pattern KICK_VIDEO = Pattern.compile("^kick\\.com/([\\w-]+)/videos/([\\w-]+)");
-    private static final Pattern KICK_CHANNEL = Pattern.compile("^kick\\.com/([\\w-]+)/?$");
+    // A channel's own page or one of its tabs, with whatever the site's share button adds ("?sr=a").
+    static final Pattern KICK_CHANNEL = Pattern.compile("^kick\\.com/([\\w-]+)(?:/(?:videos|clips|about)?)?(?:[?#].*)?$");
     private static final Pattern RUMBLE_CHANNEL = Pattern.compile("^rumble\\.com/((?:c|user)/[^/?#]+)");
     private static final Pattern RUMBLE_CHANNEL_HREF = Pattern.compile("href=\"/((?:c|user)/[^\"/?#]+)[\"?#]"); // Rumble adds "?e9s=…" to it
     private static final Pattern ODYSEE = Pattern.compile("^odysee\\.com/([^$?#][^?#]*)");
     private static final Pattern BITCHUTE_VIDEO = Pattern.compile("^(?:old\\.|api\\.)?bitchute\\.com/(?:video|embed)/([\\w-]+)");
     private static final Pattern BITCHUTE_CHANNEL = Pattern.compile("^(?:old\\.)?bitchute\\.com/channel/([\\w-]+)");
-    private static final Pattern VAUGHN = Pattern.compile("^(?:vaughn\\.live|vaughnlive\\.tv)/(\\w+)/?$");
-    private static final Pattern TWITCH_CHANNEL = Pattern.compile("^twitch\\.tv/([\\w]+)/?$");
-    private static final Pattern RUMBLE_VIDEO = Pattern.compile("^rumble\\.com/(v[\\w-]+)");
+    static final Pattern VAUGHN = Pattern.compile("^(?:vaughn\\.live|vaughnlive\\.tv)/(\\w+)/?(?:[?#].*)?$");
+    static final Pattern TWITCH_CHANNEL = Pattern.compile("^twitch\\.tv/([\\w]+)(?:/(?:videos|schedule|about|clips|home)?)?(?:[?#].*)?$");
+    private static final Pattern RUMBLE_VIDEO = Pattern.compile("^rumble\\.com/(v(?!ideos(?:[/?#]|$))[\\w-]+)"); // not rumble.com/videos, a list
+    /** What a Rumble page says its own address is, when that is a channel (rumble.com/Name leads to one). */
+    private static final Pattern RUMBLE_OWN = Pattern.compile("<link rel=\"?canonical\"? href=\"?https://rumble\\.com/((?:c|user)/[^\"/?#>\\s]+)");
     private static final ExecutorService io = Executors.newSingleThreadExecutor();
-    private static final Handler main = App.MAIN;
 
     private Links() {
     }
@@ -36,7 +37,7 @@ final class Links {
         if (u.isEmpty()) return;
         ProgressPill[] pill = new ProgressPill[1];
         String key = ProgressPill.key("link", pill); // this link's own: another opened meanwhile can't end it
-        main.post(() -> { // on the screen in front, like other waits; a toast when Sidestream isn't showing
+        App.MAIN.post(() -> { // on the screen in front, like other waits; a toast when Sidestream isn't showing
             Activity a = App.current();
             if (a != null && !a.isFinishing()) {
                 pill[0] = ProgressPill.of(a);
@@ -49,7 +50,7 @@ final class Links {
             } catch (Exception e) {
                 PhoneLink.toast(I18n.f("Couldn't open that link (%s)", e.getMessage()));
             } finally {
-                main.post(() -> {
+                App.MAIN.post(() -> {
                     if (pill[0] != null) pill[0].end(key);
                 });
             }
@@ -103,9 +104,9 @@ final class Links {
         }
         if (u.startsWith("rumble.com/")) {
             String html = Http.getString("https://" + u, null);
-            Matcher c = RUMBLE_CHANNEL_HREF.matcher(html);
-            if (c.find()) {
-                Channel ch = Provider.of(Service.RUMBLE).channel(c.group(1));
+            String channel = rumbleChannel(u, html);
+            if (!channel.isEmpty()) {
+                Channel ch = Provider.of(Service.RUMBLE).channel(channel);
                 // A video plays; one that isn't among the channel's recent videos opens the channel instead.
                 if ((m = RUMBLE_VIDEO.matcher(u)).find()) {
                     if (RumbleProvider.isOn(ch, m.group(1))) { // live, with its chat
@@ -146,7 +147,8 @@ final class Links {
             return;
         }
         if ((m = BITCHUTE_CHANNEL.matcher(u)).find()) {
-            Channel c = Provider.of(Service.BITCHUTE).channel(m.group(1));
+            String id = m.group(1);
+            Channel c = Provider.found(() -> Provider.of(Service.BITCHUTE).channel(id));
             if (c.live) openLive(c);
             else openChannel(c);
             return;
@@ -174,16 +176,21 @@ final class Links {
                 openLive(live);
                 return;
             }
-            for (Channel c : twitch.search(m.group(1))) {
-                if (c.login.equalsIgnoreCase(m.group(1))) {
-                    Channel full = Provider.of(Service.TWITCH).channel(c.id);
-                    if (full.live) openLive(full);
-                    else openChannel(full);
-                    return;
-                }
+            for (Channel c : twitch.byLogins(java.util.Collections.singletonList(m.group(1)))) { // offline
+                openChannel(c);
+                return;
             }
         }
         throw new Exception("not a BitChute, Kick, Odysee, Rumble, Twitch, Vaughn or YouTube link Sidestream knows");
+    }
+
+    /**
+     * Whose page a rumble.com link's page is ("c/Name"): a video's channel is the first one it links to, any other
+     * page counts only when it is a channel's. "" for the rest (a list of what's live, say, links to many channels).
+     */
+    static String rumbleChannel(String link, String page) {
+        Matcher m = (RUMBLE_VIDEO.matcher(link).find() ? RUMBLE_CHANNEL_HREF : RUMBLE_OWN).matcher(page);
+        return m.find() ? m.group(1) : "";
     }
 
     /** Resolves a video link and saves it to the TV's Watch later queue without interrupting playback. */
@@ -193,11 +200,10 @@ final class Links {
         try {
             Video v = resolveVideo(u);
             if (v == null || v.id.isEmpty()) return "Paste a BitChute, Kick, Odysee, Rumble, Twitch or YouTube video link to save to Watch later.";
-            main.post(() -> {
+            App.MAIN.post(() -> {
                 new Store(Provider.app).addWatchLater(v);
                 Ui.notice(Provider.app, I18n.f("Saved to Watch later: %s", J.first(v.title, v.channelName)));
-                Activity a = activity();
-                if (a instanceof MainActivity) a.recreate();
+                Screens.tell(activity());
             });
             return "Saved to Watch later: " + J.first(v.title, v.channelName);
         } catch (Exception e) {
@@ -221,9 +227,9 @@ final class Links {
         }
         if ((m = RUMBLE_VIDEO.matcher(u)).find()) {
             String html = Http.getString("https://" + u, null);
-            Matcher c = RUMBLE_CHANNEL_HREF.matcher(html);
-            if (c.find()) {
-                Channel ch = Provider.of(Service.RUMBLE).channel(c.group(1));
+            String channel = rumbleChannel(u, html);
+            if (!channel.isEmpty()) {
+                Channel ch = Provider.of(Service.RUMBLE).channel(channel);
                 for (Video v : Provider.of(Service.RUMBLE).videos(ch)) {
                     if (RumbleProvider.sameVideo(v.id, m.group(1))) return v;
                 }
@@ -254,11 +260,11 @@ final class Links {
     }
 
     private static void openChannel(Channel c) {
-        main.post(() -> ChannelActivity.open(activity() != null ? activity() : Provider.app, c));
+        App.MAIN.post(() -> ChannelActivity.open(activity() != null ? activity() : Provider.app, c));
     }
 
     private static void openLive(Channel c) {
-        main.post(() -> {
+        App.MAIN.post(() -> {
             Activity a = activity();
             if (a != null) {
                 Sheet.close(a); // a question still up about another stream
@@ -270,7 +276,7 @@ final class Links {
     /** Opens a past stream: at the moment the link names ("t=…"), or else as Home would (asking to resume). */
     private static void openVideo(Video v, String link) {
         long at = v.live ? 0 : SiteLinks.startMs(link);
-        main.post(() -> {
+        App.MAIN.post(() -> {
             Activity a = activity();
             if (a == null) return;
             Sheet.close(a);

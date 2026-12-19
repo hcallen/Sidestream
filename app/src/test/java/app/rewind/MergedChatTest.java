@@ -113,8 +113,9 @@ public class MergedChatTest {
         // the picture when there is one and it loads, else the letters; letters as text until then
         assertTrue(sv.contains("Emotes.Pic got = Emotes.cached(pic.isEmpty() ? Badges.drawnText(letters, color) : pic);"));
         assertTrue(sv.contains("chatMark = got == null || got.still == null ? ChatLines.mark(letters, color) : ChatLines.mark(Emotes.round(a, got.still, size), gap);"));
-        // the picture loads once, off the main thread, then the mark is made again with it
-        assertTrue(sv.contains("if (Emotes.fetch(pic) != null) main.post(() -> {"));
+        // the picture loads off the main thread, then the mark is made again with it
+        assertTrue(sv.contains("boolean loaded = Emotes.fetch(pic) != null;"));
+        assertTrue(sv.contains("if (loaded) main.post(() -> {"));
         assertTrue(sv.contains("if (!released) routeChat();"));
         assertTrue(sv.contains("CharSequence mark = to == null ? null : chatMark();"));
     }
@@ -171,7 +172,7 @@ public class MergedChatTest {
         assertTrue(ws.contains("if (ytFeed != null) ytFeed.applyTextSize();"));
         assertTrue(ws.contains("if (feeding && !ytWasFeeding) ytJoined = false;"));
         assertTrue(ws.contains("ytFeed.clearLines();\n            ytJoined = false;"));
-        assertTrue(ws.contains("main.post(() -> to.push(said));"));
+        assertTrue(ws.contains("main.post(() -> to.push(said, YT_FEED_MS));"));
         // a picture known later, or already in memory, still replaces the letters on its next lines
         String svp = DriftTest.src("StreamView.java");
         assertTrue(svp.contains("if (!pic.equals(pictureShown)) {"));

@@ -79,10 +79,6 @@ public class PageTextTest {
         assertEquals("Demo", YouTubeWeb.withoutSite(" Demo - YouTube "));
         assertEquals("Demo YouTube", YouTubeWeb.withoutSite("Demo YouTube"));
         assertEquals("", YouTubeWeb.withoutSite(" - YouTube"));
-        assertEquals(1_770_091_506_000L /* 2026-02-03 04:05:06 UTC */, YouTubeWeb.newestEntry("<feed><published>2026-09-09T00:00:00+00:00</published>"
-                + "<entry><published>2026-01-01T00:00:00+00:00</published></entry>"
-                + "<entry><published>2026-02-03T04:05:06+00:00</published></entry></feed>"));
-        assertEquals(0, YouTubeWeb.newestEntry("<feed><published>2026-09-09T00:00:00+00:00</published></feed>"));
     }
 
     /** 2 MB of each text that used to take minutes or hours. */
@@ -107,8 +103,95 @@ public class PageTextTest {
         RumbleProvider.followers(many(","));
         RumbleProvider.followers(many("1 "));
         YouTubeWeb.withoutSite(many("\t") + "x");
-        YouTubeWeb.newestEntry(many("<entry><yt:videoId>;</yt:videoId>"));
         BitChuteProvider.playlist(many("media_url='https://!.m3u8"));
         BitChuteProvider.playlist("media_url='https://!" + many(".m3u8"));
+    }
+
+    private static String guide(String feed, String... links) {
+        StringBuilder b = new StringBuilder("<ytd-guide-section-renderer class=\"x\"><a id=\"endpoint\" href=\"https://www.youtube.com/feed/" + feed + "\" title=\"T\">");
+        for (String l : links) b.append("<ytd-guide-entry-renderer><a id=\"endpoint\" ").append(l).append("><span>x</span></a></ytd-guide-entry-renderer>");
+        return b.append("</ytd-guide-section-renderer>").toString();
+    }
+
+    /** A saved youtube.com/feed/channels: the sidebar's Subscriptions and the page's list, and none of the sidebar's other channels. */
+    @Test
+    public void youTubeSubscriptionsPage() {
+        String subscriptions = guide("subscriptions", "href=\"https://www.youtube.com/@DemoOne\" title=\"Demo &amp; One > all\"",
+                "href=\"/@demo.two\" title=\"Demo Two\"", "href=\"https://www.youtube.com/channel/UCaaaaaaaaaaaaaaaaaaaaaa\" title=\"No handle\"");
+        String others = guide("history", "href=\"https://www.youtube.com/@MyOwnChannel\" title=\"Me\"")
+                + guide("storefront", "href=\"https://www.youtube.com/channel/UCbbbbbbbbbbbbbbbbbbbbbb\" title=\"Music\"");
+        String list = "<ytd-expanded-shelf-contents-renderer><ytd-channel-renderer><a class=\"channel-link\" href=\"https://www.youtube.com/@DemoOne\"></a></ytd-channel-renderer>"
+                + "<ytd-channel-renderer><a href=\"https://www.youtube.com/@OnlyInTheList\"></a></ytd-channel-renderer></ytd-expanded-shelf-contents-renderer>";
+        String suggested = "<ytd-channel-renderer><a href=\"https://www.youtube.com/@Suggested\"></a></ytd-channel-renderer><a href=\"https://www.youtube.com/@InAText\">";
+        Map<String, String> want = new LinkedHashMap<>();
+        want.put("@DemoOne", "Demo & One > all");
+        want.put("@demo.two", "Demo Two");
+        want.put("channel/UCaaaaaaaaaaaaaaaaaaaaaa", "No handle");
+        want.put("@OnlyInTheList", "");
+        assertEquals(want, Importer.parseYouTubeSubscriptionsHtml("<ytd-app>" + others + subscriptions + list + suggested + "</ytd-app>"));
+        assertTrue("signed out, or the sidebar closed and nothing listed", Importer.parseYouTubeSubscriptionsHtml("<ytd-app>" + others + suggested).isEmpty());
+    }
+
+    /** Links to Kick, Rumble or other YouTube channels in a YouTube page are never what's imported from it. */
+    @Test
+    public void aYouTubePageIsNeverReadAsAnotherSites() {
+        String page = "<ytd-app>" + guide("history", "href=\"https://www.youtube.com/@MyOwnChannel\"")
+                + "<a href=\"https://rumble.com/c/DemoOne\">a</a><a href=\"https://kick.com/demo\">b</a></ytd-app>";
+        Outcome o = Importer.run(page, "RUMBLE");
+        assertTrue(o.text, o.text.startsWith("No subscriptions in that YouTube page."));
+    }
+
+    @Test(timeout = 20_000)
+    public void aBrokenYouTubePageDoesNotTakeForever() {
+        for (String s : new String[]{"<ytd-guide-section-renderer", "<ytd-expanded-shelf-contents-renderer><ytd-channel-renderer", "<a b" + QUOTE, "<a href=" + QUOTE + "/@x"})
+            assertTrue(Importer.parseYouTubeSubscriptionsHtml("<ytd-app>" + many(s)).isEmpty());
+        Importer.parseYouTubeSubscriptionsHtml("<ytd-guide-section-renderer /feed/subscriptions" + QUOTE + many("<a b" + QUOTE) + "</ytd-guide-section-renderer>");
+    }
+
+    @Test
+    public void youTubeHandlesLeadToTheirChannel() throws Exception {
+        String id = "UCaaaaaaaaaaaaaaaaaaaaaa";
+        assertEquals(id, YouTubeWeb.channelId("channel/" + id));
+        String old = "https://www.youtube.com/c/DemoOld", channel = "{\"endpoint\":{\"browseEndpoint\":{\"browseId\":\"" + id + "\"}}}";
+        String forward = "{\"endpoint\":{\"urlEndpoint\":{\"url\":\"" + old + "\"}}}";
+        assertEquals(id, YouTubeWeb.channelId("@demo", url -> json(url.endsWith("youtube.com/@demo") ? channel : "{}")));
+        assertEquals("by way of its older address", id, YouTubeWeb.channelId("@demo", url -> json(url.equals(old) ? channel : forward)));
+        assertThrows("a page that's no channel", Provider.NotFound.class, () -> YouTubeWeb.channelId("@demo", url -> json(channel.replace(id, "FEwhat_to_watch"))));
+        assertThrows("round and round", Provider.NotFound.class, () -> YouTubeWeb.channelId("@demo", url -> json(forward)));
+        assertThrows(Provider.NotFound.class, () -> YouTubeWeb.channelId("@demo", url -> json("{}")));
+    }
+
+    /** A channel's /live address leads to its stream, or back to the channel when it has none; no answer is neither. */
+    @Test
+    public void whereAChannelsLiveAddressLeads() throws Exception {
+        assertTrue(YouTubeWeb.leadsToVideo(json("{\"endpoint\":{\"watchEndpoint\":{\"videoId\":\"abcdefghijk\"}}}")));
+        assertFalse(YouTubeWeb.leadsToVideo(json("{\"endpoint\":{\"browseEndpoint\":{\"browseId\":\"UCaaaaaaaaaaaaaaaaaaaaaa\"}}}")));
+        assertThrows(java.io.IOException.class, () -> YouTubeWeb.leadsToVideo(json("{}")));
+    }
+
+    private static org.json.JSONObject json(String s) {
+        try {
+            return new org.json.JSONObject(s);
+        } catch (org.json.JSONException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /** A channel YouTube doesn't have is named; one it didn't answer for is only counted, never called missing. */
+    @Test
+    public void aYouTubeLookThatFailedIsNotAMissingChannel() throws Exception {
+        assertEquals("", Importer.idOrNone("@gone", h -> { throw new Provider.NotFound("none"); }));
+        assertThrows(java.net.SocketTimeoutException.class, () -> Importer.idOrNone("@slow", h -> { throw new java.net.SocketTimeoutException("timeout"); }));
+        Map<String, String> names = new LinkedHashMap<>();
+        names.put("@here", "Demo Here");
+        names.put("@gone", "Demo Gone");
+        names.put("@slow", "Demo Slow");
+        names.put("@unnamed", "");
+        Map<String, Channel> found = new LinkedHashMap<>();
+        java.util.List<String> missing = new java.util.ArrayList<>();
+        assertEquals(1, Importer.sortLooks(names, Arrays.asList("UCaaaaaaaaaaaaaaaaaaaaaa", "", null, ""), found, missing));
+        assertEquals(1, found.size());
+        assertEquals("Demo Here", found.values().iterator().next().name);
+        assertEquals(Arrays.asList("Demo Gone", "@unnamed"), missing);
     }
 }

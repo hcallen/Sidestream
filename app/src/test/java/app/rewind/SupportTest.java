@@ -198,8 +198,8 @@ public class SupportTest {
         assertEquals(2, ChatStats.tier(Support.pageNoticeKind("Demo", "Demo subscribed at Tier 2.")[1]));
         assertEquals(0, ChatStats.tier(Support.pageNoticeKind("Demo", "Demo subscribed with Prime.")[1]));
         // Counted where the lines are read, in both ways: Sidestream's panel (multi-view) and the page's own chat
-        assertTrue(DriftTest.src("ChatPanel.java").contains("Support.countPage(stats, m.user, m.text, parts, cheers);"));
-        assertTrue(DriftTest.src("WebStream.java").contains("Support.countPage(chatStats, m.user, m.text, m.parts, twitchCheers);"));
+        assertTrue(DriftTest.src("ChatPanel.java").contains("Support.countPage(stats, m.user, m.text, m.at, parts, cheers);"));
+        assertTrue(DriftTest.src("WebStream.java").contains("Support.countPageLine(chatStats, pageMessage(j, lineAt), twitchCheers);"));
         String web = DriftTest.src("WebStream.java");
         assertTrue(web.contains("var ps=[],rw=li.__rwRaw,st=!!rw,tw=d.createTreeWalker(rw||li,5)"));
     }

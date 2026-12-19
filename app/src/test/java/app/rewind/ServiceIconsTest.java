@@ -11,8 +11,13 @@ import org.junit.Test;
 /** Website favicon discovery, fallback coverage across all 7 services, and app-wide badge wiring. */
 public class ServiceIconsTest {
     @Test public void faviconLoadsRespectRetryWindowAndPixelBudget() throws Exception {
+        ServiceIcons.Loads loads = new ServiceIcons.Loads();
+        assertTrue(loads.start(Service.KICK, null, 1_000));
+        loads.asks.done(Service.KICK, false, 1_000);
+        assertFalse("failed a moment ago", loads.start(Service.KICK, null, 31_000));
+        assertTrue("another service isn't held back", loads.start(Service.TWITCH, null, 31_000));
+        assertTrue("a minute later", loads.start(Service.KICK, null, 61_000));
         String src = Sources.main("ServiceIcons");
-        assertTrue(src.contains("ImageLoader.deferRetry("));
         assertTrue(src.contains("ImageLoader.decode(data, 128, true)"));
         assertFalse(src.contains("!target.isAttachedToWindow()"));
         assertFalse(src.contains("!p.isAttachedToWindow()"));

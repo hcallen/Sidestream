@@ -310,6 +310,7 @@ final class WebSettings {
         }
         if (on == 0) return "Keep at least one service";
         boolean restart = false;
+        final int words = I18n.generation();
         // Twice: an item listed only once another is on (Chat stats position, once Show chat stats is) can come in the same change.
         for (int pass = 0; pass < 2; pass++) for (Group g : groups(s)) {
             for (Item it : g.items) {
@@ -325,12 +326,22 @@ final class WebSettings {
         }
         final boolean redraw = restart, unhid = in.has("unhide");
         PhoneLink.onMain(() -> {
-            // Settings, and the home screen and Search when what they show changed, redraw now; a playing stream isn't interrupted.
             Activity a = App.current();
             if (a == null || a.isFinishing()) return;
-            if (a instanceof SettingsActivity || (redraw && (a instanceof MainActivity || a instanceof SearchActivity))) a.recreate();
-            else if (unhid && a instanceof MainActivity) ((MainActivity) a).refreshAfterHide(); // shown in its rows again
+            if (redrawn(a.getClass(), redraw, words != I18n.generation())) a.recreate();
+            else if (redraw || unhid) Screens.tell(a); // a service shown or hidden, a channel shown again
         });
         return null;
+    }
+
+    /**
+     * Whether a screen in front is built again after a change here: Settings always, the home screen and Search when their
+     * lists changed, and every other screen with words from the menus when those are in another language ({@code words}).
+     * Never a playing stream, nor a sign-in: they take the new language the next time they open.
+     */
+    static boolean redrawn(Class<? extends Activity> screen, boolean lists, boolean words) {
+        if (screen == SettingsActivity.class) return true;
+        if (screen == MainActivity.class || screen == SearchActivity.class) return lists;
+        return words && (screen == PhoneActivity.class || screen == StatsActivity.class || screen == GroupsActivity.class || screen == ChannelActivity.class);
     }
 }

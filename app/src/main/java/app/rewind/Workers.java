@@ -75,6 +75,11 @@ final class Workers {
      * Interrupted (the check was cancelled): stops what's left and says so.
      */
     static <T> List<T> atOnce(int width, List<? extends Callable<T>> tasks) throws java.io.InterruptedIOException {
+        return atOnce(width, tasks, 0);
+    }
+
+    /** The same; {@code withinMs} over 0: all of them together get that long, and what hasn't answered by then counts as failed. */
+    static <T> List<T> atOnce(int width, List<? extends Callable<T>> tasks, long withinMs) throws java.io.InterruptedIOException {
         List<T> out = new ArrayList<>(java.util.Collections.nCopies(tasks.size(), (T) null));
         if (tasks.isEmpty()) return out;
         ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(Math.max(1, Math.min(width, tasks.size())), r -> {
@@ -85,11 +90,17 @@ final class Workers {
         try {
             List<Future<T>> fs = new ArrayList<>();
             for (Callable<T> t : tasks) fs.add(pool.submit(t));
-            if (!inTurn(fs, 0, out::set)) throw new java.io.InterruptedIOException("cancelled");
+            if (!inTurn(fs, withinMs, out::set)) throw cancelled();
             return out;
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /** What a wait throws when its thread was interrupted; marks the thread as interrupted again, so its caller can tell too. */
+    static java.io.InterruptedIOException cancelled() {
+        Thread.currentThread().interrupt();
+        return new java.io.InterruptedIOException("cancelled");
     }
 
     /** What {@link #inTurn} hands over for each task: its place and its result, null when it failed or ran out of time. */

@@ -50,7 +50,7 @@ public class GroupSortTest {
         FakePrefs.App app = new FakePrefs.App();
         Provider.app = app;
         try {
-            Stats.WatchClock clock = new Stats.WatchClock();
+            Stats.WatchClock clock = new Stats.WatchClock(new Stats.Session());
             Channel a = channel("a"), b = channel("b");
             for (Channel c : Arrays.asList(a, a, b, a)) clock.credit(Stats.Item.of(c, "live"), 5000);
             Stats.flush();
@@ -58,6 +58,30 @@ public class GroupSortTest {
             assertEquals(1, Stats.timesWatched(b));
             assertEquals(15000, Stats.channel(a));
             assertEquals(1, app.file("stats").getInt("sessions", 0));
+        } finally {
+            Stats.clearPending();
+            Provider.app = before;
+        }
+    }
+
+    /** Four streams side by side, each watched in turn, are one sitting: they used to count as four sessions. */
+    @Test public void streamsSideBySideAreOneSession() {
+        android.content.Context before = Provider.app;
+        FakePrefs.App app = new FakePrefs.App();
+        Provider.app = app;
+        try {
+            Stats.Session player = new Stats.Session();
+            Stats.WatchClock left = new Stats.WatchClock(player), right = new Stats.WatchClock(player);
+            left.credit(Stats.Item.of(channel("a"), "multi"), 5000);
+            right.credit(Stats.Item.of(channel("b"), "multi"), 5000);
+            left.credit(Stats.Item.of(channel("a"), "multi"), 5000);
+            Stats.flush();
+            assertEquals(1, app.file("stats").getInt("sessions", 0));
+            assertEquals(1, Stats.timesWatched(channel("a")));
+            assertEquals(1, Stats.timesWatched(channel("b")));
+            new Stats.WatchClock(new Stats.Session()).credit(Stats.Item.of(channel("a"), "live"), 5000); // the player opened again
+            Stats.flush();
+            assertEquals(2, app.file("stats").getInt("sessions", 0));
         } finally {
             Stats.clearPending();
             Provider.app = before;

@@ -86,7 +86,7 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 ### Stats, languages and more
 - **Stats:** watch time, streaks, top channels and data used, kept on the TV.
 - **13 menu languages.**
-- **Companion page:** a remote, links, Watch later, imports, settings and backups from your phone or computer. Open **Phone & computer** in the side menu and scan the QR code, or visit `http://<tv-ip>:13390/sidestream`.
+- **Companion page:** a remote, links, Watch later, settings, backups and importing the channels you follow on Kick, Rumble, Twitch and YouTube, from your phone or computer. Open **Phone & computer** in the side menu and scan the QR code, or visit `http://<tv-ip>:13390/sidestream`.
 - **History & storage:** see and clear what's saved, and set the cache size.
 - **Sync with another TV:** copy your setup to another TV on your home network.
 - **Diagnostics:** startup and playback times, crash reports with what led up to them, and the TV's specs on the companion page.

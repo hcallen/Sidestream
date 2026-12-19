@@ -47,6 +47,7 @@ final class Updater {
         BG.execute(() -> {
             try {
                 Release r = check();
+                checkedNow(); // today's automatic check isn't needed any more
                 main.post(() -> {
                     pill.end("update");
                     if (r == null) Ui.notice(Provider.app, I18n.f("Sidestream %s is the latest version.", BuildConfig.VERSION_NAME));
@@ -91,7 +92,6 @@ final class Updater {
             if (e.code == 404) throw new IOException("Sidestream's releases on GitHub can't be seen (the project may not be public yet).");
             throw e;
         }
-        prefs().edit().putLong("updateCheckedAt", System.currentTimeMillis()).apply();
         if (!(raw instanceof JSONObject)) throw new IOException("GitHub answered with something other than a release.");
         return releaseFrom((JSONObject) raw, BuildConfig.VERSION_NAME);
     }
@@ -142,18 +142,27 @@ final class Updater {
         }
     }
 
+    private static void checkedNow() {
+        prefs().edit().putLong("updateCheckedAt", System.currentTimeMillis()).apply();
+    }
+
+    /** Whether the last check was on another date than today's: one check a date, however often Sidestream opens. */
+    static boolean due(long checkedAt, long now, java.util.TimeZone tz) {
+        return !Stats.Days.key(checkedAt, tz).equals(Stats.Days.key(now, tz));
+    }
+
     /** Once a day, on start: a quiet check that offers the update when there is one. */
     static void checkDaily(Activity a, java.util.concurrent.ExecutorService io) {
         if (!autoCheck()) return;
-        if (System.currentTimeMillis() - prefs().getLong("updateCheckedAt", 0) < 20 * 3_600_000L) return;
+        if (!due(prefs().getLong("updateCheckedAt", 0), System.currentTimeMillis(), java.util.TimeZone.getDefault())) return;
+        checkedNow(); // before asking: opening again while GitHub is slow, or after it failed, doesn't ask twice
         io.execute(() -> {
             try {
                 Release r = check();
                 if (r != null) new Handler(Looper.getMainLooper()).post(() -> {
                     if (!a.isFinishing() && !a.isDestroyed()) offer(a, r, io);
                 });
-            } catch (Exception ignored) {
-                prefs().edit().putLong("updateCheckedAt", System.currentTimeMillis()).apply();
+            } catch (Exception ignored) { // tomorrow again
             }
         });
     }

@@ -32,9 +32,7 @@ final class ChatPanel extends ChatLines {
     private final Store store;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ArrayDeque<ChatSource.Message> pending = new ArrayDeque<>();
-    private final Seen seen = new Seen(5000);
-    private long fetchedUntil = -1;
+    private final Reader read = new Reader();
     /** A request that failed is made again (its lines aren't stepped over): after a wait that grows, counted here. */
     private final Workers.Backoff retry = new Workers.Backoff(1000, 15_000);
     private int failures;
@@ -49,7 +47,58 @@ final class ChatPanel extends ChatLines {
     static long afterFailure(long from, int failures) {
         return failures < GIVE_UP ? from : from + ChatSource.WINDOW_MS;
     }
-    private long lastNow = -1;
+
+    /** What has been read of the replay, and what waits for its moment. */
+    static final class Reader {
+        /** Lines waiting for their moment: past this many, reading ahead can wait. */
+        static final int ENOUGH = 40;
+        private final ArrayDeque<ChatSource.Message> pending = new ArrayDeque<>();
+        private final Seen seen = new Seen(5000);
+        /** Read up to here, and the moment being watched (-1: nothing yet). */
+        long until = -1, now = -1;
+
+        void startAt(long from) {
+            pending.clear();
+            seen.clear();
+            until = Math.max(0, from);
+        }
+
+        /**
+         * Whether going on to {@code to} starts the chat over: gone back, far ahead, or jumped so far past what was read
+         * that a fresh start is nearer.
+         */
+        boolean startsOver(long to) {
+            return until < 0 || to < now - 5000 || to > now + 90_000 || (to > now + 5000 && to - CONTEXT_MS > until);
+        }
+
+        /** More is read until the video is a good way behind what was read, or enough lines wait for it. */
+        boolean wantsMore() {
+            if (until >= now + AHEAD_MS) return false;
+            int ahead = 0;
+            for (java.util.Iterator<ChatSource.Message> it = pending.descendingIterator(); it.hasNext() && it.next().at > now; )
+                if (++ahead >= ENOUGH) return false;
+            return true;
+        }
+
+        /** An answer to what was asked from {@code from}. True when the next one is to be read at once (not a second later). */
+        boolean got(long from, List<ChatSource.Message> list) {
+            long last = from;
+            for (ChatSource.Message m : list) {
+                if (m.at > last) last = m.at;
+                if (seen.first(m.id)) pending.addLast(m);
+            }
+            until = ChatSource.next(from, list.isEmpty(), last);
+            return wantsMore();
+        }
+
+        /** The lines whose moment has come. */
+        List<ChatSource.Message> due() {
+            List<ChatSource.Message> out = new java.util.ArrayList<>();
+            while (!pending.isEmpty() && pending.peekFirst().at <= now) out.add(pending.pollFirst());
+            return out;
+        }
+    }
+
     private volatile int generation;
     private boolean fetching;
     private final TextView empty;
@@ -120,14 +169,61 @@ final class ChatPanel extends ChatLines {
         });
     }
 
+    /** How often {@link #update} is called. */
+    private static final long UPDATE_MS = 1000;
+
     /** Call about once a second with the moment being watched (epoch ms). */
     void update(long nowMs) {
         if (nowMs <= 0) return;
-        if (fetchedUntil < 0 || nowMs < lastNow - 5000 || nowMs > lastNow + 90_000) reset(nowMs - CONTEXT_MS);
-        lastNow = nowMs;
+        if (read.startsOver(nowMs)) reset(nowMs - CONTEXT_MS);
+        read.now = nowMs;
         if (filters() != shownFilters) applyEmoteOnly();
-        while (!pending.isEmpty() && pending.peekFirst().at <= nowMs) show(pending.pollFirst());
-        if (!fetching && pending.size() < 40 && fetchedUntil < nowMs + AHEAD_MS && android.os.SystemClock.uptimeMillis() >= retryAt) fetch();
+        showAll(read.due(), UPDATE_MS);
+        if (read.until >= nowMs) joining = false; // read up to here: from now on, lines come as they're said
+        if (!fetching && read.wantsMore() && android.os.SystemClock.uptimeMillis() >= retryAt) fetch();
+    }
+
+    /** The chat just started (over): what was said before shows at once, as on joining live chat. */
+    private boolean joining = true;
+    /** When the last line is due on screen (uptime). */
+    private long due;
+
+    /** In place of when a line shows: it doesn't, it's only counted. */
+    static final long UNSHOWN = -1;
+
+    /**
+     * When lines that came together show: spread evenly over the {@code everyMs} until the next ones, as live chat does;
+     * all at once on joining. Lines that would be pushed off the top again at once are {@link #UNSHOWN}.
+     */
+    static long[] times(int lines, boolean joining, long now, long lastDue, long everyMs) {
+        long over = joining ? 0 : everyMs;
+        int skip = Math.max(0, lines - (joining ? MAX_LINES : MAX_LINES * 2));
+        long base = LiveChat.pollBase(now, lastDue, over), spacing = LiveChat.pollSpacing(over, lines - skip, 600);
+        long[] out = new long[lines];
+        for (int i = 0; i < lines; i++) out[i] = i < skip ? UNSHOWN : base + spacing * (i - skip);
+        return out;
+    }
+
+    private void showAll(List<ChatSource.Message> list, long everyMs) {
+        long now = android.os.SystemClock.uptimeMillis();
+        long[] times = times(list.size(), joining, now, due, everyMs);
+        final int gen = generation;
+        for (int i = 0; i < times.length; i++) {
+            ChatSource.Message m = list.get(i);
+            long at = times[i];
+            if (at == UNSHOWN) {
+                count(m);
+                continue;
+            }
+            if (at <= now) {
+                show(m);
+                continue;
+            }
+            due = at;
+            main.postAtTime(() -> {
+                if (gen == generation) show(m);
+            }, at);
+        }
     }
 
     private void reset(long from) {
@@ -136,17 +232,19 @@ final class ChatPanel extends ChatLines {
         failures = 0;
         retryAt = 0;
         retry.worked();
-        pending.clear();
-        seen.clear();
+        joining = true;
+        due = 0;
         startOver(empty);
-        fetchedUntil = Math.max(0, from);
+        read.startAt(from);
+        if (stats != null) stats.jumped();
     }
 
     private void fetch() {
         if (io.isShutdown()) return;
         fetching = true;
         final int gen = generation;
-        final long from = fetchedUntil;
+        final long from = read.until;
+        final boolean behind = from < read.now; // catching up: pictures come into the lines afterwards
         io.execute(() -> {
             List<ChatSource.Message> got = null;
             try {
@@ -154,13 +252,13 @@ final class ChatPanel extends ChatLines {
             } catch (Exception ignored) {
             }
             if (got != null) {
-                // Read ahead of the video, so there's time: the channel's lists are waited for, and pictures downloaded.
+                // Read ahead of the video there's time: the channel's lists are waited for, and pictures downloaded.
                 if (emoteService != null) Emotes.awaitLists(emoteService, emoteChannel, 10_000);
                 java.util.Map<String, String> words = emoteService == null ? null : Emotes.wordsNow(emoteService, emoteChannel);
                 for (ChatSource.Message m : got) {
                     if (Thread.currentThread().isInterrupted()) break;
                     List<Emotes.Part> parts = m.parts != null ? m.parts : java.util.Collections.singletonList(new Emotes.Part(m.text, null));
-                    m.rendered = rendered(Emotes.withWords(parts, words), m, Emotes.Load.ALL);
+                    m.rendered = rendered(Emotes.withWords(parts, words), m, behind ? Emotes.Load.LOCAL : Emotes.Load.ALL);
                     m.emoteOnly = m.rendered.emoteOnly;
                 }
             }
@@ -169,20 +267,15 @@ final class ChatPanel extends ChatLines {
                 if (gen != generation) return;
                 fetching = false;
                 if (list == null) { // asked again in a moment: skipping ahead would lose the lines said there
-                    fetchedUntil = afterFailure(from, ++failures);
-                    if (fetchedUntil != from) failures = 0;
+                    read.until = afterFailure(from, ++failures);
+                    if (read.until != from) failures = 0;
                     retryAt = android.os.SystemClock.uptimeMillis() + retry.next();
                     return;
                 }
                 failures = 0;
                 retryAt = 0;
                 retry.worked();
-                long last = from;
-                for (ChatSource.Message m : list) {
-                    if (m.at > last) last = m.at;
-                    if (seen.first(m.id)) pending.addLast(m);
-                }
-                fetchedUntil = ChatSource.next(from, list.isEmpty(), last);
+                if (read.got(from, list)) fetch();
             });
         });
     }
@@ -190,12 +283,15 @@ final class ChatPanel extends ChatLines {
     /** Counts the replay for Chat stats as it plays (set by the stream view; may be null). */
     ChatStats stats;
 
-    private void show(ChatSource.Message m) {
+    private void count(ChatSource.Message m) {
         ChatStats cs = stats;
-        if (cs != null) {
-            if (m.support != LiveChat.SUPPORT_ONLY) cs.message(m.user, m.roles, m.at); // a cheer alone is support, not a message
-            if (m.rendered != null) cs.emotes(m.rendered.parts);
-        }
+        if (cs == null) return;
+        if (m.support != LiveChat.SUPPORT_ONLY) cs.message(m.user, m.roles, m.at); // a cheer alone is support, not a message
+        if (m.rendered != null) cs.emotes(m.rendered.parts);
+    }
+
+    private void show(ChatSource.Message m) {
+        count(m);
         setAvailable();
         if (empty.getParent() != null) removeView(empty);
         SpannableStringBuilder b;
@@ -217,9 +313,10 @@ final class ChatPanel extends ChatLines {
 
     /**
      * Messages read off a page that plays its own chat replay in step (Twitch past streams in multi-view):
-     * shown as they come, in this panel's look, with emotes as pictures and the chat filters applied.
+     * shown as they come, in this panel's look, with emotes as pictures and the chat filters applied. {@code everyMs}:
+     * how often the page is read.
      */
-    void push(List<ChatSource.Message> list) {
+    void push(List<ChatSource.Message> list, long everyMs) {
         if (list.isEmpty() || io.isShutdown()) return;
         final int gen = generation;
         try {
@@ -233,7 +330,7 @@ final class ChatPanel extends ChatLines {
                 java.util.Map<String, String> words = emoteService == null ? null : Emotes.wordsNow(emoteService, emoteChannel);
                 java.util.Set<String> cheers = emoteService == Service.TWITCH ? Emotes.cheerNames(emoteChannel, false) : null;
                 for (ChatSource.Message m : list) {
-                    if (Thread.currentThread().isInterrupted()) return;
+                    if (gen != generation || Thread.currentThread().isInterrupted()) return;
                     try {
                         prepare(m, words, cheers);
                     } catch (RuntimeException odd) { // one line that can't be read never takes the others with it
@@ -243,7 +340,8 @@ final class ChatPanel extends ChatLines {
                 main.post(() -> {
                     if (gen != generation) return;
                     if (filters() != shownFilters) applyEmoteOnly();
-                    for (ChatSource.Message m : list) show(m);
+                    showAll(list, everyMs);
+                    joining = false;
                 });
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
@@ -255,7 +353,7 @@ final class ChatPanel extends ChatLines {
     /** One line read off a page, made ready to show: its support counted and said as live chat says it, its pictures looked up. */
     private void prepare(ChatSource.Message m, java.util.Map<String, String> words, java.util.Set<String> cheers) {
         List<Emotes.Part> parts = m.parts != null ? m.parts : java.util.Collections.singletonList(new Emotes.Part(m.text, null));
-        Support.countPage(stats, m.user, m.text, parts, cheers);
+        Support.countPage(stats, m.user, m.text, m.at, parts, cheers);
         // A sub, resub or gift: Twitch's page writes it as a line from the person, starting with their own name.
         // It says it as live chat does ("⭐ Resubscribed · 39 months · Tier 1"), the name only once.
         if (cheers != null && Support.pageNotice(m.user, m.text)) {

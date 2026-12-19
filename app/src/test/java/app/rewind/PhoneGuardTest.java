@@ -247,4 +247,16 @@ public class PhoneGuardTest {
         assertTrue(six instanceof java.net.Inet6Address);
         return six;
     }
+
+    /** A backup over the limit was refused with "Invalid Content-Length", which says nothing to the one restoring it. */
+    @Test
+    public void aBodyOverTheLimitIsToldFromABadLength() throws Exception {
+        assertEquals(12, PhoneGuard.bodyLength(" 12 ", 100));
+        assertEquals(100, PhoneGuard.bodyLength("100", 100));
+        assertEquals(PhoneGuard.TOO_LARGE, PhoneGuard.bodyLength("101", 100));
+        assertEquals("more than an int holds", PhoneGuard.TOO_LARGE, PhoneGuard.bodyLength("9000000000", 100));
+        assertThrows(NumberFormatException.class, () -> PhoneGuard.bodyLength("-1", 100));
+        assertThrows(NumberFormatException.class, () -> PhoneGuard.bodyLength("many", 100));
+        assertTrue(Sources.main("PhoneLink").contains("\"That's too large (8 MB at most)\""));
+    }
 }

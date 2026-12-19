@@ -66,7 +66,7 @@ final class NativeStream extends StreamView {
     private int quality;
     private LiveScrub scrub;
     /** Watch time for Settings → Stats. */
-    private final Stats.Ticker stats = new Stats.Ticker(new Stats.Source() {
+    private final Stats.Ticker stats = new Stats.Ticker(host.session(), new Stats.Source() {
         @Override
         public Stats.Item item() {
             return Stats.Item.of(video, channel, host.count());
@@ -1381,6 +1381,15 @@ final class NativeStream extends StreamView {
 
     // ---------------- lifecycle ----------------
 
+    /**
+     * Whether a stream loads again as the screen comes back: its player stopped on an error ({@code failed}) and the
+     * retry that was due was dropped as the screen went away (playing a stopped player does nothing). One that says it
+     * couldn't play waits for OK.
+     */
+    static boolean reloadOnResume(boolean failed, boolean saysItCantPlay) {
+        return failed && !saysItCantPlay;
+    }
+
     @Override
     void resume() {
         started = true;
@@ -1401,6 +1410,12 @@ final class NativeStream extends StreamView {
         if (player != null && video != null && ranOut(snapshot, video.live, player.getPlaybackState())) {
             caughtUpOrEnded(); // it ran out as the screen went away: that was left for now
             return;
+        }
+        if (player != null && reloadOnResume(player.getPlaybackState() == Player.STATE_IDLE && player.getPlayerError() != null, message.getVisibility() == View.VISIBLE)) {
+            if (back && atLive) decode();
+            main.removeCallbacks(retryLoad);
+            retryLoad.run(); // a live one plays once it's loaded; a past one as below
+            if (video == null) return;
         }
         if (player != null && video != null && resumesPlaying()) {
             playOnResume = false;

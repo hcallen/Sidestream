@@ -100,8 +100,20 @@ final class OAuth {
         return d;
     }
 
-    /** True once signed in; false while still waiting for the code to be entered. Throws if refused or expired. */
+    /** Sends a form and gives the JSON answer: {@link Http#postFormObject}, unless a test stands in for the service. */
+    interface Ask {
+        JSONObject post(String url, Map<String, String> form) throws IOException;
+    }
+
+    /**
+     * True once signed in; false while still waiting for the code to be entered, or when the service couldn't be asked
+     * this time (the code is still good). Throws if refused or expired.
+     */
     boolean poll(DeviceCode d) throws IOException {
+        return poll(d, Http::postFormObject);
+    }
+
+    boolean poll(DeviceCode d, Ask ask) throws IOException {
         Map<String, String> f = new LinkedHashMap<>();
         f.put("client_id", cfg.clientId);
         boolean hasSecret = cfg.clientSecret != null && !cfg.clientSecret.isEmpty();
@@ -109,23 +121,27 @@ final class OAuth {
         f.put(cfg.scopeParam, cfg.scope);
         f.put("device_code", d.deviceCode);
         f.put("grant_type", "urn:ietf:params:oauth:grant-type:device_code");
+        JSONObject response;
         try {
-            JSONObject response = Http.postFormObject(cfg.tokenUrl, f);
-            synchronized (d) {
-                synchronized (p) {
-                    if (!d.current(generation())) throw new IOException("Sign-in cancelled");
-                    d.generation++;
-                    save(response, d.generation, true);
-                }
-            }
-            return true;
+            response = ask.post(cfg.tokenUrl, f);
         } catch (Http.HttpError e) {
+            if (e.code >= 500 || e.code == 429) return false; // its trouble, not an answer
             String b = e.body;
             if (b.contains("authorization_pending") || b.contains("slow_down")) return false;
             if (b.contains("expired")) throw new IOException("The code expired. Try again.");
             if (b.contains("denied")) throw new IOException("Sign-in was declined.");
             throw new IOException(friendlyError(e));
+        } catch (IOException couldNotAsk) { // the network, for a moment: asked again until the code expires
+            return false;
         }
+        synchronized (d) {
+            synchronized (p) {
+                if (!d.current(generation())) throw new IOException("Sign-in cancelled");
+                d.generation++;
+                save(response, d.generation, true);
+            }
+        }
+        return true;
     }
 
     static String friendlyError(Http.HttpError e) {

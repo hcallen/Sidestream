@@ -96,7 +96,7 @@ public class RegressionTest {
     }
 
     @Test public void shortPlaybackCountsOnlyPlayingInterval() {
-        Stats.WatchClock clock = new Stats.WatchClock();
+        Stats.WatchClock clock = new Stats.WatchClock(new Stats.Session());
         assertEquals(0, clock.update(500, false));
         assertEquals(0, clock.update(3000, true));
         assertEquals(700, clock.update(3700, false));

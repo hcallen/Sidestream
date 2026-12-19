@@ -24,6 +24,14 @@ final class YouTubeWeb {
     private YouTubeWeb() {
     }
 
+    private static final String WEB_VERSION = "2.20250101.00.00";
+
+    /** The start of what YouTube's own pages send with each question. */
+    private static org.json.JSONObject question(String clientVersion) throws org.json.JSONException {
+        return new org.json.JSONObject().put("context", new org.json.JSONObject().put("client", new org.json.JSONObject()
+                .put("clientName", "WEB").put("clientVersion", clientVersion).put("hl", "en")));
+    }
+
     private static Map<String, String> headers() {
         Map<String, String> h = new HashMap<>();
         // Always request English so relative times ("3 days ago"), counts ("17K"), and subscriber text parse reliably on any TV locale.
@@ -51,7 +59,7 @@ final class YouTubeWeb {
      * ("" when none) and how often each hundredth of it was replayed (null when YouTube doesn't say).
      */
     static final class Replay {
-        String continuation, clientVersion = "2.20250101.00.00", storyboard = "";
+        String continuation, clientVersion = WEB_VERSION, storyboard = "";
         int[] heat;
     }
 
@@ -122,10 +130,9 @@ final class YouTubeWeb {
 
     /** The chat replay's messages around {@code offMs} into the video, as YouTube sends them (about 100). */
     static String replayBatch(Replay r, long offMs) throws IOException {
-        org.json.JSONObject body = new org.json.JSONObject();
+        org.json.JSONObject body;
         try {
-            body.put("context", new org.json.JSONObject().put("client", new org.json.JSONObject()
-                    .put("clientName", "WEB").put("clientVersion", r.clientVersion).put("hl", "en")));
+            body = question(r.clientVersion);
             body.put("continuation", r.continuation);
             body.put("currentPlayerState", new org.json.JSONObject().put("playerOffsetMs", String.valueOf(offMs)));
         } catch (org.json.JSONException e) {
@@ -336,6 +343,8 @@ final class YouTubeWeb {
     static final class Page {
         Channel channel;
         final List<Video> videos = new ArrayList<>();
+        /** Its uploads, shown for a channel that hasn't streamed, didn't load: an empty list says nothing then. */
+        boolean uploadsMissing;
     }
 
     /** The two ways a page writes each <meta> tag Sidestream reads (its name first, or its content first), made once. */
@@ -594,6 +603,52 @@ final class YouTubeWeb {
         return out;
     }
 
+    /** The channel ID behind "@handle" (or "channel/UC…", as it is): about 1 KB, where its page is over 1 MB. */
+    static String channelId(String handle) throws IOException {
+        return handle.startsWith("channel/") ? handle.substring(8) : channelId(handle, YouTubeWeb::whereTo);
+    }
+
+    /** Where an address on YouTube leads, as its own pages ask. */
+    interface Leads {
+        JSONObject from(String url) throws IOException;
+    }
+
+    private static JSONObject whereTo(String url) throws IOException {
+        try {
+            return Http.postJson("https://www.youtube.com/youtubei/v1/navigation/resolve_url?prettyPrint=false", question(WEB_VERSION).put("url", url));
+        } catch (org.json.JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    /** How many of these small questions are asked together. */
+    static final int LOOKS_AT_ONCE = 6;
+
+    /** Whether the channel has a stream on now, or one waiting to begin: its /live address then leads to that video. */
+    static boolean hasStream(String channelId) throws IOException {
+        return leadsToVideo(whereTo(SITE + "channel/" + channelId + "/live"));
+    }
+
+    static boolean leadsToVideo(JSONObject answer) throws IOException {
+        JSONObject to = answer.optJSONObject("endpoint");
+        if (to == null) throw new IOException("YouTube didn't say where that leads");
+        JSONObject video = to.optJSONObject("watchEndpoint");
+        return video != null && !J.str(video, "videoId").isEmpty();
+    }
+
+    /** Some handles lead to the channel's older address first, which then leads to the channel. */
+    static String channelId(String handle, Leads leads) throws IOException {
+        String url = SITE + handle;
+        for (int hop = 0; hop < 3 && !url.isEmpty(); hop++) {
+            JSONObject to = leads.from(url).optJSONObject("endpoint");
+            JSONObject page = to == null ? null : to.optJSONObject("browseEndpoint"), other = to == null ? null : to.optJSONObject("urlEndpoint");
+            String id = page == null ? "" : J.str(page, "browseId");
+            if (id.startsWith("UC")) return id;
+            url = other == null ? "" : J.str(other, "url");
+        }
+        throw new Provider.NotFound("No YouTube channel called " + handle);
+    }
+
     /** The channel's page ("@handle", "c/Name" or "user/Name") → channel (id, name and picture in one request). */
     static Channel resolveChannel(String handle) throws IOException {
         String h = html(handle);
@@ -614,22 +669,5 @@ final class YouTubeWeb {
         if (c.name.isEmpty()) c.name = pageTitle(h, d);
         if (c.avatar.isEmpty()) c.avatar = pageAvatar(h);
         return c;
-    }
-
-    private static final Pattern PUBLISHED = Pattern.compile("<published>([^<]+)</published>");
-
-    /** Newest publish time in the channel's public feed (small and quick), or 0 if empty. Throws on network error. */
-    static long newestInFeed(String channelId) throws IOException {
-        String s = Http.getString("https://www.youtube.com/feeds/videos.xml?channel_id=" + Http.enc(channelId), null);
-        return newestEntry(s);
-    }
-
-    static long newestEntry(String feed) {
-        long newest = 0;
-        for (String entry : J.between(feed, "<entry>", "</entry>")) { // the feed itself has a date too: the channel's
-            Matcher m = PUBLISHED.matcher(entry);
-            if (m.find()) newest = Math.max(newest, J.utc(m.group(1)));
-        }
-        return newest;
     }
 }

@@ -1,12 +1,10 @@
 package app.rewind;
 
 import android.app.Activity;
-import android.os.Handler;
 
 /** Stops playback after a while; it carries on across streams until it goes off. */
 final class SleepTimer {
     private static final int[] STEPS = {0, 15, 30, 60, 90, 120, 150, 180};
-    private static final Handler main = App.MAIN;
     private static volatile long endsAt;
     private static volatile boolean atEnd;
     private static final Runnable fire = () -> {
@@ -30,15 +28,20 @@ final class SleepTimer {
         return min % 60 == 0 ? I18n.f("%d h left", min / 60) : I18n.f("%d h %d min left", min / 60, min % 60);
     }
 
-    /** Called when a past stream finishes. Returns true if playback was stopped by the timer. */
+    /** Called when a stream ends, past or live. Returns true if playback was stopped by the timer. */
     static boolean onVideoEnded(Activity a) {
         if (!atEnd) return false;
         atEnd = false;
-        main.removeCallbacks(fire);
+        App.MAIN.removeCallbacks(fire);
         endsAt = 0;
         if (a != null && !a.isFinishing()) a.finish();
         Ui.notice(Provider.app, I18n.t("Sleep timer: stopped at end of video"));
         return true;
+    }
+
+    /** Stops at the end of the stream on screen. */
+    static boolean atEnd() {
+        return atEnd;
     }
 
     /** Every choice, for the options sub-menu: Off, the times, End of video. */
@@ -57,41 +60,29 @@ final class SleepTimer {
         return atEnd ? STEPS.length : endsAt == 0 ? 0 : -1;
     }
 
-    /** Sets the timer to {@link #choices()}[i], counting from now. */
+    /** Sets the timer to {@link #choices}[i], counting from now. */
     static void set(int i) {
-        main.removeCallbacks(fire);
+        App.MAIN.removeCallbacks(fire);
+        boolean was = atEnd;
         atEnd = i >= STEPS.length;
         endsAt = 0;
+        Activity on = App.current();
+        if (atEnd != was && on instanceof MultiView) ((MultiView) on).updateEndChecks(); // a live stream's end is looked for now, or no longer
         if (atEnd || i <= 0) return;
         endsAt = System.currentTimeMillis() + STEPS[i] * 60_000L;
-        main.postDelayed(fire, STEPS[i] * 60_000L);
+        App.MAIN.postDelayed(fire, STEPS[i] * 60_000L);
     }
 
     /** Off → 15 → 30 min, then every 30 min up to 3 h → End of video → Off. */
     static void next() {
-        main.removeCallbacks(fire);
-        if (atEnd) {
-            atEnd = false;
-            endsAt = 0;
-            return;
-        }
-        int cur = 0;
-        if (endsAt != 0) {
-            long left = (endsAt - System.currentTimeMillis()) / 60_000;
-            for (int i = 1; i < STEPS.length; i++) if (left <= STEPS[i]) {
-                cur = i;
-                break;
-            }
-            if (cur == 0) cur = STEPS.length - 1;
-        }
-        int nxt = cur + 1;
-        if (nxt >= STEPS.length) {
-            endsAt = 0;
-            atEnd = true;
-            return;
-        }
-        atEnd = false;
-        endsAt = System.currentTimeMillis() + STEPS[nxt] * 60_000L;
-        main.postDelayed(fire, STEPS[nxt] * 60_000L);
+        set(after(atEnd, endsAt == 0 ? -1 : (endsAt - System.currentTimeMillis()) / 60_000));
+    }
+
+    /** The choice after the one that's on ({@code left}: whole minutes to go, under 0 with no time set). */
+    static int after(boolean atEnd, long left) {
+        if (atEnd) return 0;
+        int cur = left < 0 ? 0 : STEPS.length - 1;
+        for (int i = STEPS.length - 1; left >= 0 && i > 0; i--) if (left <= STEPS[i]) cur = i;
+        return cur + 1;
     }
 }

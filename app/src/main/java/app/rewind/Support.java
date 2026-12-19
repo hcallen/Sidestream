@@ -516,12 +516,42 @@ final class Support {
         return g.find() ? new String[]{"subgift", g.group(1) + "000"} : null;
     }
 
+    /** Where a past stream's lines are counted ({@link ChatStats}). */
+    interface Counter {
+        /** False for a moment of the stream whose chat was counted before. */
+        boolean counts(long at);
+
+        void message(String user, int roles, long at);
+
+        void emotes(List<Emotes.Part> parts);
+
+        void notice(String kind, int viewers, String plan);
+
+        void bits(int n);
+    }
+
+    /**
+     * Counts a Twitch past stream's whole line where the page shows it itself: its support, then what was said. A sub or
+     * gift notice, or a cheer on its own, isn't a message, as in live chat.
+     */
+    static void countPageLine(Counter cs, ChatSource.Message m, Set<String> cheers) {
+        countPage(cs, m.user, m.text, m.at, m.parts, cheers);
+        if (pageNotice(m.user, m.text)) return;
+        if (cheers != null) {
+            List<List<Emotes.Part>> said = new ArrayList<>();
+            if (pageCheers(m.parts, cheers, said) > 0 && said.get(0).isEmpty()) return;
+        }
+        cs.message(m.user, m.roles, m.at);
+        cs.emotes(m.parts);
+    }
+
     /**
      * Counts a Twitch past stream's line read off its page in Chat stats, as live chat counts the same support: a sub
      * or gift ({@link #pageNoticeKind}), or the Bits cheered in it. Both ways the page's replay is shown use this.
+     * {@code at}: when it was sent (0: not known); a part watched again counts once.
      */
-    static void countPage(ChatStats cs, String user, String text, List<Emotes.Part> parts, Set<String> cheers) {
-        if (cs == null || cheers == null || user == null || text == null) return;
+    static void countPage(Counter cs, String user, String text, long at, List<Emotes.Part> parts, Set<String> cheers) {
+        if (cs == null || cheers == null || user == null || text == null || !cs.counts(at)) return;
         String[] k = pageNoticeKind(user, text);
         if (k != null) cs.notice(k[0], 0, k[1]);
         else if (!pageNotice(user, text)) {

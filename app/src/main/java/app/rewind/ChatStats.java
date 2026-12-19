@@ -32,7 +32,7 @@ import java.util.function.Consumer;
  * shown in a panel over the video, like Stream health. Live: since chat started here. Past streams: the chat
  * replay as it plays and, for Kick, the whole stream, estimated up front from evenly spaced samples (kept on disk).
  */
-final class ChatStats {
+final class ChatStats implements Support.Counter {
     /** What a chatter's badges say: Twitch and Kick; YouTube members; Rumble followers, verified and Locals supporters. */
     static final int SUB = 1, MOD = 2, VIP = 4, OG = 8, FOUNDER = 16, GIFTER = 32, MEMBER = 64, FOLLOWER = 128, VERIFIED = 256, SUPPORTER = 512;
     /** In place of roles: a line that shows in chat but isn't counted (a Twitch cheer is support, not chat). */
@@ -169,7 +169,7 @@ final class ChatStats {
     };
 
     private boolean display(ChatMetric metric) {
-        return saving ? metric.supported(service) : visible.contains(metric);
+        return saving ? metric.availableDuring(service, replay) : visible.contains(metric);
     }
 
     /** Counting or the panel was switched on or off: a hidden chat is read only while the panel is on. */
@@ -340,10 +340,11 @@ final class ChatStats {
         sessionStart = ChatStatsHistory.nextId();
         earlier = new JSONArray();
         earlierCounted = stitchedId = 0;
-        seen.clear();
+        watched = new Watched();
         repeat = false;
         minutes.clear();
-        spanFrom = spanTo = ownFrom = ownTo = 0;
+        spanFrom = spanTo = 0;
+        reading = new Clock();
         Arrays.fill(subTier, 0);
         Arrays.fill(giftTier, 0);
         chatters.clear();
@@ -361,11 +362,12 @@ final class ChatStats {
     }
 
     /** A message. {@code at}: when it was sent in the stream (replay), or 0 for live chat. */
-    void message(String user, int roles, long at) {
+    @Override
+    public void message(String user, int roles, long at) {
         if (user == null || user.isEmpty() || !on()) return;
         synchronized (this) {
             repeat = false;
-            if (replay && at > 0) for (long[] sp : seen) if (at >= sp[0] && at <= sp[1]) {
+            if (!counts(at)) {
                 repeat = true; // counted the last time this part was watched
                 return;
             }
@@ -392,8 +394,6 @@ final class ChatStats {
             if (at > 0) {
                 spanFrom = spanFrom == 0 ? at : Math.min(spanFrom, at);
                 spanTo = Math.max(spanTo, at);
-                ownFrom = ownFrom == 0 ? at : Math.min(ownFrom, at); // this viewing session's own part
-                ownTo = Math.max(ownTo, at);
             }
             long t = at > 0 ? at : SystemClock.uptimeMillis();
             streamTime = at > 0;
@@ -412,7 +412,8 @@ final class ChatStats {
         return !p.support && p.url != null && !p.url.isEmpty() && p.text != null && !p.text.trim().isEmpty();
     }
 
-    void emotes(List<Emotes.Part> parts) {
+    @Override
+    public void emotes(List<Emotes.Part> parts) {
         if (parts == null || !on()) return;
         synchronized (this) {
             if (repeat) return;
@@ -435,7 +436,8 @@ final class ChatStats {
             checkpointPending = main.postDelayed(checkpoint, 60_000);
     }
 
-    synchronized void bits(int n) {
+    @Override
+    public synchronized void bits(int n) {
         if (n > 0) scheduleCheckpoint();
         if (n > 0) bits += n;
     }
@@ -473,25 +475,129 @@ final class ChatStats {
     private long paidCents;
     /** For stitching saved sessions together: when this one began (wall clock), messages per minute by when they were
      *  sent (epoch minute: live now, or a replay's own send times), and the part of the stream a replay covered. */
-    private long sessionStart, spanFrom, spanTo, ownFrom, ownTo;
+    private long sessionStart, spanFrom, spanTo;
     /** Earlier viewing sessions of this same stream, from the history, added in: their times, how long they counted,
      *  and the history entry they came from (this one takes its place when saved). */
     private JSONArray earlier = new JSONArray();
     private long earlierCounted, stitchedId;
-    /** A replay's parts that earlier sessions already counted (send times), so watching them again doesn't count twice;
-     *  and whether the last message was such a repeat (its emotes, counted next, are skipped too). */
-    private final List<long[]> seen = new ArrayList<>();
+    /** A replay's parts already counted, so watching them again doesn't count twice; and whether the last message was
+     *  such a repeat (its emotes, counted next, are skipped too). */
+    private Watched watched = new Watched();
     private boolean repeat;
     private final Map<Long, int[]> minutes = new HashMap<>();
     private static final int MAX_MINUTES = 10_000;
 
+    /** Whether what was said at {@code at} in the stream counts: not when that part of a replay was counted before (0: not known, it counts). */
+    @Override
+    public synchronized boolean counts(long at) {
+        return !replay || at <= 0 || watched.first(at);
+    }
+
+    /** A replay jumps to another moment: what comes next is another part of it. */
+    synchronized void jumped() {
+        watched.jump();
+    }
+
+    /**
+     * The parts of a past stream whose chat was counted: those of earlier sessions, and this one's (a jump ends one).
+     * Where a line is, in ms: when it was sent, or (YouTube, whose start isn't known to the second) how far into the video.
+     */
+    static final class Watched {
+        /** Lines can come a little out of order: spread out, they're counted as they show, a few seconds of video behind those just read. */
+        static final long SLACK_MS = 10_000;
+        /** This long without a line may be a jump nobody told of (one read before it, counted after): a part of its own. */
+        static final long GAP_MS = 120_000;
+        private final List<long[]> before = new ArrayList<>(), mine = new ArrayList<>();
+        /** The part being watched (the last of {@link #mine}), or null before its first line. */
+        private long[] now;
+
+        /** Parts an earlier session counted. */
+        void add(List<long[]> parts) {
+            before.addAll(parts);
+        }
+
+        /** True for a line in a part not counted before (asked again about the same line, the same answer). */
+        boolean first(long at) {
+            if (now != null && (at < now[1] - SLACK_MS || at > now[1] + GAP_MS)) jump(); // gone elsewhere, without a word
+            for (long[] p : before) if (at >= p[0] && at <= p[1]) return false;
+            for (long[] p : mine) if (p != now && at >= p[0] && at <= p[1]) return false;
+            if (now == null) mine.add(now = new long[]{at, at});
+            else {
+                now[0] = Math.min(now[0], at);
+                now[1] = Math.max(now[1], at);
+            }
+            return true;
+        }
+
+        void jump() {
+            now = null;
+        }
+
+        /** This session's first moment and its last. */
+        long[] span() {
+            long[] out = mine.get(0).clone();
+            for (long[] p : mine) {
+                out[0] = Math.min(out[0], p[0]);
+                out[1] = Math.max(out[1], p[1]);
+            }
+            return out;
+        }
+
+        /** This session's own parts. */
+        JSONArray json() {
+            JSONArray out = new JSONArray();
+            for (long[] p : mine) out.put(new JSONArray().put(p[0]).put(p[1]));
+            return out;
+        }
+
+        /** The parts a saved session counted; one saved before they were kept apart says only from where to where. */
+        static List<long[]> of(JSONObject session) {
+            List<long[]> out = new ArrayList<>();
+            JSONArray parts = session.optJSONArray("parts");
+            for (int i = 0; parts != null && i < parts.length(); i++) {
+                JSONArray p = parts.optJSONArray(i);
+                if (p != null && p.optLong(0) > 0) out.add(new long[]{p.optLong(0), p.optLong(1)});
+            }
+            if (parts == null && session.optLong("spanFrom") > 0) out.add(new long[]{session.optLong("spanFrom"), session.optLong("spanTo")});
+            return out;
+        }
+    }
+
+    /** How long chat has been read: the time it wasn't (the screen away) doesn't count. */
+    static final class Clock {
+        private long total, since = -1;
+
+        void run(boolean on, long now) {
+            if (on == (since >= 0)) return;
+            total = total(now);
+            since = on ? now : -1;
+        }
+
+        long total(long now) {
+            return since < 0 ? total : total + now - since;
+        }
+    }
+
+    private Clock reading = new Clock();
+
+    /** Live chat is being read from now on, or isn't. */
+    synchronized void reading(boolean on) {
+        reading.run(on, SystemClock.uptimeMillis());
+    }
+
+    /** How long live chat was counted, earlier sessions too. */
+    private long countedLive() {
+        return earlierCounted + reading.total(SystemClock.uptimeMillis());
+    }
+
     /**
      * A line read off YouTube's chat page (live, or a past stream's replay): {u name, t author type, p parts
      * [[text, picture?]…], a Super Chat amount, k kind (sticker, member, gift; none for a message), x its own
-     * message, g how many memberships were gifted}.
+     * message, g how many memberships were gifted}. {@code place}: a replay's, how far into the video in ms
+     * (0: live, or not known).
      */
-    synchronized void youTube(JSONObject m) {
-        if (m == null || !on() || sessionStart == 0 || service != Service.YOUTUBE) return;
+    synchronized void youTube(JSONObject m, long place) {
+        if (m == null || !on() || sessionStart == 0 || service != Service.YOUTUBE || !counts(place)) return;
         String user = LiveChat.youTubeName(m), type = J.str(m, "t"), kind = J.str(m, "k");
         int roles = "moderator".equals(type) ? MOD : "member".equals(type) ? MEMBER : 0;
         boolean paid = m.optBoolean("paid") || !J.str(m, "a").isEmpty();
@@ -553,7 +659,8 @@ final class ChatStats {
     }
 
     /** A Twitch USERNOTICE: sub, resub, subgift, raid … ; {@code plan}: the sub's tier. */
-    synchronized void notice(String kind, int viewers, String plan) {
+    @Override
+    public synchronized void notice(String kind, int viewers, String plan) {
         scheduleCheckpoint();
         if ("sub".equals(kind) || "resub".equals(kind)) {
             subs++;
@@ -966,7 +1073,7 @@ final class ChatStats {
             for (int i = 0; i < ss.length(); i++) {
                 earlier.put(ss.opt(i));
                 JSONObject o = ss.optJSONObject(i);
-                if (o != null && o.optLong("spanFrom") > 0) seen.add(new long[]{o.optLong("spanFrom"), o.optLong("spanTo")});
+                if (o != null) watched.add(Watched.of(o));
             }
         } else {
             JSONObject one = new JSONObject();
@@ -976,7 +1083,7 @@ final class ChatStats {
             } catch (org.json.JSONException ignored) {
             }
             earlier = new JSONArray().put(one);
-            if (e.optLong("spanFrom") > 0) seen.add(new long[]{e.optLong("spanFrom"), e.optLong("spanTo")});
+            watched.add(Watched.of(e));
         }
         earlierCounted = e.optLong("counted");
         if (replay) covered += earlierCounted;
@@ -1151,12 +1258,17 @@ final class ChatStats {
         }
     }
 
+    /** Whether any support was counted: that's kept even when hardly anyone chatted. */
+    static boolean supported(Map<String, ?> kinds, long subs, long gifts, long bits, long kicks, long raids) {
+        return !kinds.isEmpty() || subs > 0 || gifts > 0 || bits > 0 || kicks > 0 || raids > 0;
+    }
+
     /** Keeps what was counted in the history (Settings → History & storage), with what stream it was. */
     private void save(boolean ending) {
         int keep = store.chatStatsKeep();
-        boolean supported = !support.isEmpty() || subs > 0 || bits > 0 || gifts > 0 || raids > 0;
+        boolean supported = supported(support, subs, gifts, bits, kicks, raids);
         if (keep <= 0 || service == null || sessionStart == 0 || (messages == 0 && !supported)) return;
-        long counted = replay ? covered : earlierCounted + SystemClock.uptimeMillis() - began;
+        long counted = replay ? covered : countedLive();
         if (!supported && counted < 30_000 && messages < 20) return; // only a glance: not worth keeping
         InfoPanel copy = new InfoPanel(null, null, null);
         copy.begin();
@@ -1184,8 +1296,13 @@ final class ChatStats {
             JSONArray sessions = new JSONArray();
             for (int i = 0; i < earlier.length(); i++) sessions.put(earlier.opt(i));
             JSONObject me = new JSONObject().put("start", sessionStart).put("end", now)
-                    .put("counted", replay ? covered - earlierCounted : SystemClock.uptimeMillis() - began);
-            if (ownFrom > 0) me.put("spanFrom", ownFrom).put("spanTo", ownTo);
+                    .put("counted", counted - earlierCounted);
+            JSONArray parts = watched.json();
+            if (parts.length() > 0) me.put("parts", parts);
+            if (parts.length() > 0 && spanFrom > 0) { // dated: from its first moment to its last, as ever
+                long[] span = watched.span();
+                me.put("spanFrom", span[0]).put("spanTo", span[1]);
+            }
             e.put("sessions", sessions.put(me));
             if (earlier.length() > 0) e.put("sessionStart", earlier.optJSONObject(0).optLong("start", sessionStart));
             if (spanFrom > 0) e.put("spanFrom", spanFrom).put("spanTo", spanTo);
@@ -1264,7 +1381,7 @@ final class ChatStats {
 
     private void liveRows() {
         wantPictures();
-        long counted = earlierCounted + SystemClock.uptimeMillis() - began;
+        long counted = countedLive();
         title(I18n.t("Chat stats"), (counted < 60_000 ? I18n.t("Counting for under a minute") : I18n.f("Counted over %s", span(counted))) + sessionsNote());
         // Every row shows from the start ("—" until there's something counted or named), so the panel doesn't jump about.
         long viewers = channel == null ? 0 : channel.viewers;
@@ -1274,17 +1391,17 @@ final class ChatStats {
         row(ChatMetric.MESSAGES, messagesText());
         topRows();
         // Each row only for the chats that say it (shown with a dash there, so "none" reads as none).
-        boolean twitch = service == Service.TWITCH;
         rolesRow(roleCount, people);
-        supportRow();
-        if (!twitch) {
-            earningsRow();
-            return;
-        }
         row(ChatMetric.BANS, count(bans));
         row(ChatMetric.TIMEOUTS, count(timeouts));
         row(ChatMetric.DELETED, count(deleted));
         row(ChatMetric.CLEARED, count(cleared));
+        supportRow();
+        earningsRow();
+    }
+
+    /** Twitch's: subs, gifted subs, Bits and raids, then its sub tiers. */
+    private void twitchSupportRows() {
         List<String> fields = new ArrayList<>();
         if (display(ChatMetric.SUBS)) fields.addAll(subFields(false, " "));
         if (display(ChatMetric.GIFTS)) fields.add(I18n.t("Gifted subs") + " " + count(gifts));
@@ -1293,7 +1410,6 @@ final class ChatStats {
                 + (raids > 0 ? " (" + I18n.f("%s viewers", Support.num(raidViewers)) + ")" : ""));
         if (!fields.isEmpty()) out.row("Support", anyData(fields) ? String.join("  ·  ", iconed(fields)) : NONE);
         row(ChatMetric.TIERS, tiersText()); // under Support, which it breaks down
-        earningsRow();
     }
 
     private void pastRows() {
@@ -1463,8 +1579,12 @@ final class ChatStats {
         if (enabled) out.row("Support", supportText(iconed(fields), compact()));
     }
 
-    /** YouTube's, Rumble's and Odysee's support (Twitch's is shown with its moderator counts). */
+    /** The chat's support: each service's own kinds. */
     private void supportRow() {
+        if (service == Service.TWITCH) {
+            twitchSupportRows();
+            return;
+        }
         if (service == Service.KICK) {
             kickSupportRow();
             return;

@@ -3,7 +3,6 @@ package app.rewind;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -648,14 +647,23 @@ public class SearchActivity extends Activity {
         return availDp / columns - 16;
     }
 
+    /** The tile to highlight when the one at {@code at} of {@code count} goes: the next, which takes its place, or the one before the last; -1: none. */
+    static int tileAfter(int at, int count) {
+        return at + 1 < count ? at + 1 : at - 1;
+    }
+
     /** A channel's tile into a grid of results: found again by its channel, with the hold-OK menu (hidden: the tile goes). */
     private void addTile(GridLayout grid, LinearLayout card, Channel c, int widthDp) {
         card.setTag(c.key()); // focus stays on it while more results arrive
         card.setOnLongClickListener(v -> {
             tileOptions(c, () -> {
-                grid.removeView(card);
+                View tile = grid.findViewWithTag(c.key()); // drawn again if more results came while the menu was open
+                if (tile == null) return;
+                int next = tileAfter(grid.indexOfChild(tile), grid.getChildCount());
+                if (next >= 0) grid.getChildAt(next).requestFocus(); // before it goes, so the highlight passes nothing else
+                else focusTopBar();
+                grid.removeView(tile);
                 if (grid == liveGrid) showButton(randomBtn, grid.getChildCount() > 1);
-                if (grid.getChildCount() > 0) grid.getChildAt(0).requestFocus();
             });
             return true;
         });
@@ -870,18 +878,13 @@ public class SearchActivity extends Activity {
     }
 
     private void hideKeyboard() {
-        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-        if (imm != null) imm.hideSoftInputFromWindow(field.getWindowToken(), 0);
+        Ui.hideKeyboard(field);
         keyboardOpen = false;
     }
 
     /** Whether the on-screen keyboard is up (Android 11+ says so; before that, whether we opened it). */
     private boolean keyboardShowing() {
-        if (Build.VERSION.SDK_INT >= 30) {
-            android.view.WindowInsets in = getWindow().getDecorView().getRootWindowInsets();
-            if (in != null && in.isVisible(android.view.WindowInsets.Type.ime())) return true;
-        }
-        return keyboardOpen && field.hasFocus();
+        return Ui.keyboardShowing(this) || (keyboardOpen && field.hasFocus());
     }
 
     private View firstResult() {

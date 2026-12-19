@@ -302,9 +302,10 @@ final class ChatStatsHistory {
             for (int i = 0; i < vs.length(); i++) {
                 JSONObject o = vs.optJSONObject(i);
                 if (o == null) continue;
-                long from = o.optLong("spanFrom") > 0 ? o.optLong("spanFrom") : e.optBoolean("live") ? o.optLong("start") : 0;
-                long to = o.optLong("spanTo") > 0 ? o.optLong("spanTo") : e.optBoolean("live") ? o.optLong("end") : 0;
-                if (from > 0 && to >= from) spans.add(new long[]{from, to});
+                if (o.optLong("spanFrom") > 0) { // each part it watched, not what it jumped over
+                    for (long[] p : ChatStats.Watched.of(o)) if (p[1] >= p[0]) spans.add(p);
+                } else if (e.optBoolean("live") && o.optLong("start") > 0 && o.optLong("end") >= o.optLong("start"))
+                    spans.add(new long[]{o.optLong("start"), o.optLong("end")});
             }
             if (d == null) {
                 everyDetail = false;

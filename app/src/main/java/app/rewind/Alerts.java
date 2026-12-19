@@ -19,7 +19,36 @@ final class Alerts {
     private static final Handler main = App.MAIN;
     private static ScheduledExecutorService timer;
     /** null until the first check, so channels already live don't pop up when Sidestream opens. */
-    private static volatile Set<String> wasLive;
+    private static volatile Seen seen;
+
+    /** What a check found, for the next one to tell who went live since. */
+    static final class Seen {
+        /** The channels it knew the state of, and those of them that were live. */
+        final Set<String> known, live;
+        /** When (the time since the TV started). */
+        final long at;
+
+        Seen(Set<String> known, Set<String> live, long at) {
+            this.known = known;
+            this.live = live;
+            this.at = at;
+        }
+
+        /** After a check of the channels in {@code asked}. One that gave no answer stays as it was before. */
+        static Seen after(Seen before, Set<String> asked, LiveState.Result r, long at) {
+            Set<String> none = java.util.Collections.emptySet();
+            return new Seen(LiveState.answeredAfter(asked, r.unknown, none, before == null ? none : before.known),
+                    r.liveKeys(before == null ? null : before.live), at);
+        }
+
+        /**
+         * Whether a channel live now went live since: it was looked at then and wasn't live. One followed after that
+         * check may have been live for hours, and so may any when the last check is long ago (Sidestream was away).
+         */
+        boolean wentLive(String key, long now, long everyMs) {
+            return now - at <= 2 * everyMs + 60_000 && known.contains(key) && !live.contains(key);
+        }
+    }
     /** When each channel last popped up: a stream that drops and comes back doesn't pop up again. */
     private static final Map<String, Long> alertedAt = new java.util.HashMap<>();
     private static final long AGAIN_AFTER_MS = 30 * 60_000L;
@@ -33,7 +62,7 @@ final class Alerts {
 
     static void setEnabled(boolean on) {
         Provider.app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("liveAlerts", on).apply();
-        wasLive = null; // start fresh: no pop-ups for channels that were already live
+        seen = null; // start fresh: no pop-ups for channels that were already live
     }
 
     static synchronized void start() {
@@ -49,6 +78,12 @@ final class Alerts {
         start();
     }
 
+    /** After a restore: nothing is known of its channels yet, and the time between checks may be another. */
+    static void startFresh() {
+        seen = null;
+        restart();
+    }
+
     static synchronized void stop() {
         if (timer != null) timer.shutdownNow();
         timer = null;
@@ -56,20 +91,24 @@ final class Alerts {
 
     private static void check() {
         if (!enabled()) return;
-        Set<String> before = wasLive;
+        Seen before = seen;
+        List<Store.Followed> followed = new Store(Provider.app).allFollowed();
         // The home screen (or this) checked a moment ago: that is used rather than asking every service again.
-        LiveState.Result r = LiveState.check(new Store(Provider.app).allFollowed(), null, LiveState.freshMs(), 0, null);
+        LiveState.Result r = LiveState.check(followed, null, LiveState.freshMs(), 0, null);
         if (r.interrupted) return; // the pop-ups were turned off or restarted meanwhile
         List<Channel> fresh = r.live();
         // A channel nothing is known of this time (a failed request) stays as it was: no false pop-up later.
-        wasLive = r.liveKeys(before);
+        Set<String> asked = new java.util.HashSet<>();
+        for (Store.Followed f : followed) if (Provider.usable(f.service)) asked.add(LiveState.key(f)); // a service turned off isn't asked
+        long up = android.os.SystemClock.elapsedRealtime(), every = Store.liveCheckSec() * 1000L;
+        seen = Seen.after(before, asked, r, up);
         if (before == null) return;
         long now = System.currentTimeMillis();
         for (Channel c : fresh) {
-            String k = c.key().toLowerCase(java.util.Locale.ROOT);
-            if (before.contains(k)) continue;
+            String k = LiveState.key(c);
+            if (!before.wentLive(k, up, every)) continue;
             // Went live a while ago (we just couldn't see it, e.g. a failed check): not news.
-            if (c.liveStartedAt > 0 && now - c.liveStartedAt > Store.liveCheckSec() * 1000L + 5 * 60_000L) continue;
+            if (c.liveStartedAt > 0 && now - c.liveStartedAt > every + 5 * 60_000L) continue;
             Long last = alertedAt.get(k);
             if (last != null && now - last < AGAIN_AFTER_MS) continue;
             alertedAt.put(k, now);

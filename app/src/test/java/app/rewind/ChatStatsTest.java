@@ -19,12 +19,29 @@ public class ChatStatsTest {
             assertTrue(m.name(), m.availableDuring(Service.KICK, false));
             assertFalse(m.name(), m.availableDuring(Service.KICK, true));
         }
-        assertTrue(ChatMetric.TIMEOUTS.availableDuring(Service.TWITCH, true));
-        assertTrue(ChatMetric.TIMEOUTS.availableDuring(Service.TWITCH, false));
+        // Nor do Twitch's say who raided or what moderators did; its subs, gifts and Bits are there, as lines.
+        for (ChatMetric m : new ChatMetric[]{ChatMetric.RAIDS, ChatMetric.BANS, ChatMetric.TIMEOUTS, ChatMetric.DELETED, ChatMetric.CLEARED}) {
+            assertTrue(m.name(), m.availableDuring(Service.TWITCH, false));
+            assertFalse(m.name(), m.availableDuring(Service.TWITCH, true));
+        }
+        for (ChatMetric m : new ChatMetric[]{ChatMetric.SUBS, ChatMetric.GIFTS, ChatMetric.BITS, ChatMetric.TIERS, ChatMetric.EARNINGS})
+            assertTrue(m.name(), m.availableDuring(Service.TWITCH, true));
         assertTrue(ChatMetric.BITS.availableDuring(Service.TWITCH, false));
         assertFalse(ChatMetric.KICKS.availableDuring(Service.TWITCH, false));
         assertFalse(ChatMetric.SUPER_CHATS.availableDuring(Service.KICK, false));
         for (ChatMetric m : ChatMetric.values()) assertFalse(m.name(), m.availableDuring(Service.BITCHUTE, false)); // no chat there
+    }
+
+    /** A Twitch past stream's support is counted, so its rows show there too: the same ones as live, its sub tiers with them. */
+    @Test
+    public void twitchReplaysShowTheirSupport() throws Exception {
+        String s = Sources.main("ChatStats");
+        assertTrue(Sources.method(s, "    private void pastRows() {").contains("supportRow();"));
+        assertTrue(Sources.method(s, "    private void liveRows() {").contains("supportRow();"));
+        assertTrue(Sources.method(s, "    private void supportRow() {").contains("if (service == Service.TWITCH) {\n            twitchSupportRows();"));
+        assertTrue(Sources.method(s, "    private void twitchSupportRows() {").contains("row(ChatMetric.TIERS, tiersText());"));
+        // YouTube's replay says where each line is, so a part watched again counts once
+        assertTrue(DriftTest.src("WebStream.java").contains("if (cs != null) cs.youTube(m, lineAt);"));
     }
 
     @Test
@@ -174,7 +191,7 @@ public class ChatStatsTest {
                 "Service.KICK, c0.id, myGen, due, null, counted(first, x.roles));", // Kick
                 "ChatStats cs = statsFor(first);\n                    double tip", // Odysee's tips
                 "myGen, due, null, counted(first, kind[0] == SUPPORT_ONLY", // Odysee's messages
-                "ChatStats cs = statsFor(first);\n                    if (cs != null && myGen == gen) cs.youTube(m);", // YouTube
+                "ChatStats cs = statsFor(first);\n                    if (cs != null && myGen == gen) cs.youTube(m, 0);", // YouTube
                 "joining = init && seen.isEmpty();", "ChatStats cs = statsFor(joining);", "int roles = counted(joining,", // Rumble
                 "vaughnPost(history.get(i), c0, myGen, true);", "vaughnPost(m, c0, myGen, false);", "counted(saidBefore, 0));"}) // Vaughn
             assertTrue(use, s.contains(use));
@@ -188,14 +205,14 @@ public class ChatStatsTest {
     @Test
     public void twitchPageReplaysAreDatedAndSaved() throws Exception {
         long start = 1_765_000_000_000L; // a stream that began at some moment (epoch ms)
-        assertEquals(start + 90_000, WebStream.pageLineAt(start, 90_000, true)); // 1:30 in
-        assertEquals(start, WebStream.pageLineAt(start, 0, true));
-        assertEquals(0, WebStream.pageLineAt(start, 90_000, false)); // still seeking: not known
-        assertEquals(0, WebStream.pageLineAt(0, 90_000, true)); // no start time
-        assertEquals(0, WebStream.pageLineAt(start, -1, true));
+        assertEquals(start + 90_000, WebStream.pageLineAt(start, 90_000, -1, true)); // 1:30 in
+        assertEquals(start, WebStream.pageLineAt(start, 0, -1, true));
+        assertEquals(0, WebStream.pageLineAt(start, 90_000, -1, false)); // still seeking: not known
+        assertEquals(0, WebStream.pageLineAt(0, 90_000, -1, true)); // no start time
+        assertEquals(0, WebStream.pageLineAt(start, -1, -1, true));
         String s = DriftTest.src("WebStream.java");
         assertTrue(s.contains("} else chatStats.past(video, null);"));
-        assertTrue(s.contains("chatStats.message(m.user, m.roles, m.at);"));
+        assertTrue(s.contains("Support.countPageLine(chatStats, pageMessage(j, lineAt), twitchCheers);"));
         assertTrue(s.contains("got.add(pageMessage(j, lineAt));"));
     }
 

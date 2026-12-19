@@ -32,10 +32,25 @@ final class LiveEnd {
         }
     }
 
+    /** Whether a live stream's end is looked for: only while something is done then (see StreamView.EndChecks). */
+    static boolean looked(String mode, boolean sleepAtEnd) {
+        return sleepAtEnd || !OFF.equals(mode);
+    }
+
+    enum Then {NOTHING, SLEEP, OFFER}
+
+    /** What an ended live stream leads to: a sleep timer set to the end comes before going anywhere. */
+    static Then then(boolean leads, boolean sleepAtEnd, String mode) {
+        if (!leads) return Then.NOTHING;
+        return sleepAtEnd ? Then.SLEEP : OFF.equals(mode) ? Then.NOTHING : Then.OFFER;
+    }
+
     /** The live stream `s` was showing (`ended`) is over. */
     static void offer(StreamView s, Channel ended) {
         final String mode = s.store.liveEnd();
-        if (OFF.equals(mode) || !s.leads()) return;
+        Then then = then(s.leads(), SleepTimer.atEnd(), mode);
+        if (then == Then.SLEEP) SleepTimer.onVideoEnded(s.a);
+        if (then != Then.OFFER) return;
         s.io.execute(() -> {
             Channel raid = null;
             if (RAID.equals(mode) || ASK.equals(mode)) {

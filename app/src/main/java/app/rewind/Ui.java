@@ -53,6 +53,19 @@ final class Ui {
         return rawText(c, I18n.t(s), sp, color, bold);
     }
 
+    /** Whether the on-screen keyboard is up (Android 11+ says so; before that, false). */
+    static boolean keyboardShowing(Activity a) {
+        if (android.os.Build.VERSION.SDK_INT < 30) return false;
+        android.view.WindowInsets in = a.getWindow().getDecorView().getRootWindowInsets();
+        return in != null && in.isVisible(android.view.WindowInsets.Type.ime());
+    }
+
+    static void hideKeyboard(View box) {
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager) box.getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(box.getWindowToken(), 0);
+    }
+
     /**
      * A text box's keyboard action. Back on the Fire TV's keyboard closes it with "Previous", which Android would
      * follow by moving focus backward out of the box (often into the side menu): instead the box keeps focus and
@@ -553,6 +566,13 @@ final class Ui {
         return a.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR) ? "MMMd" : "yMMMd";
     }
 
+    /** "Name, Name, Name". */
+    static String names(java.util.List<Channel> list) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (Channel c : list) names.add(c.name);
+        return String.join(", ", names);
+    }
+
     static String join(String... parts) {
         StringBuilder b = new StringBuilder();
         for (String p : parts) {
@@ -634,6 +654,14 @@ final class Ui {
     /** What each screen (a tile's stream) or playing stream (its recording) is checking before it opens it. */
     static final Pending CHECKING = new Pending();
 
+    /**
+     * The answer {@code who} waited for came: true when it still opens something. Not when another stream was picked (or
+     * opened) meanwhile, nor when the screen that asked was closed or left for another one, which it would open over.
+     */
+    static boolean stillOpens(Object who, Object ticket, Activity a) {
+        return CHECKING.answered(who, ticket) && !a.isFinishing() && !a.isDestroyed() && a.hasWindowFocus();
+    }
+
     /** Opens a video; if there is a saved position, asks whether to resume. */
     static void openVideo(Activity a, Video v, Store store) {
         Store.Progress p = store.get(v);
@@ -668,8 +696,7 @@ final class Ui {
                 final long d = dur;
                 a.runOnUiThread(() -> {
                     pill.end(key);
-                    // Another stream was picked (or opened) meanwhile: this one stays closed.
-                    if (!CHECKING.answered(a, mine) || a.isFinishing()) return;
+                    if (!stillOpens(a, mine, a)) return;
                     if (!stillLive) {
                         store.markEnded(v, d);
                         v.live = false;
@@ -772,9 +799,14 @@ final class Ui {
         liveChoices(a, J.first(c.liveTitle, v.title, c.name), () -> openLive(a, c), v, p);
     }
 
+    /** Where you left off ({@code atClock}); in a round-the-clock stream, where 892:34:55 means nothing, when that was. */
+    static String spot(Store.Progress p, String atClock) {
+        return p.positionMs < 24 * 3_600_000L ? atClock : I18n.f("watched %s", MainActivity.since(p.updatedAt));
+    }
+
     /** Resume where you left off: the same row everywhere a video can be opened. */
     static Sheet.Row resumeRow(Activity a, Video v, Store.Progress p, java.util.function.ObjLongConsumer<Video> start) {
-        return new Sheet.Row("▶  Resume", I18n.f("From %s", clock(p.positionMs)), () -> startVideo(a, v, p.positionMs, start), false);
+        return new Sheet.Row("▶  Resume", spot(p, I18n.f("From %s", clock(p.positionMs))), () -> startVideo(a, v, p.positionMs, start), false);
     }
 
     /** From the very start: "Watch from the start" for a stream still live, "Start from the beginning" for a past one. */
@@ -826,7 +858,7 @@ final class Ui {
             Boolean saved = Replays.saved(v);
             App.MAIN.post(() -> {
                 pill.end(key);
-                if (CHECKING.answered(a, ticket) && !a.isFinishing() && !a.isDestroyed() && a.hasWindowFocus()) show.accept(saved);
+                if (stillOpens(a, ticket, a)) show.accept(saved);
             });
         });
     }
@@ -888,7 +920,7 @@ final class Ui {
             final Video v = Replays.recording(c, 0);
             main.post(() -> {
                 pill.end(wait);
-                if (!CHECKING.answered(io, mine) || a.isFinishing()) return;
+                if (!stillOpens(io, mine, a)) return;
                 if (v == null) {
                     notice(a, I18n.t(Replays.NOT_AVAILABLE));
                     return;
@@ -1097,7 +1129,13 @@ final class Ui {
         java.util.List<String> groups = store.groupsOf(c);
         String note = !followed ? "Adding to a group also follows the channel"
                 : groups.isEmpty() ? "Add to a home row" : join(groups.toArray(new String[0]));
-        rows.add(new Sheet.Row("📁  Groups", note, () -> groupSheet(a, store, c, new Runnable() {
+        rows.add(new Sheet.Row("📁  Groups", note, () -> groupSheet(a, store, c, groupsChanged(a, store, c, followed)), false));
+        return followed;
+    }
+
+    /** After each change to a channel's groups from a menu: the screen under the menu shows it. */
+    static Runnable groupsChanged(Activity a, Store store, Channel c, boolean followed) {
+        return new Runnable() {
             boolean wasFollowed = followed;
 
             public void run() {
@@ -1105,10 +1143,9 @@ final class Ui {
                     boolean added = !wasFollowed && store.isFollowed(c);
                     ((MainActivity) a).onGroupChange(added);
                     wasFollowed |= added;
-                } else if (a instanceof ChannelActivity) ((ChannelActivity) a).fillHeader();
+                } else Screens.tell(a);
             }
-        }), false));
-        return followed;
+        };
     }
 
     static Sheet.Row membershipRow(Store store, Channel c, Store.Group g, Integer count, Runnable onChange) {
@@ -1278,7 +1315,7 @@ final class Ui {
 
     /** Alphabetical picker of all followed streams to add/remove from a group, with service & live icons. */
     static void groupMembers(Activity a, Store store, String name, Runnable onChange) {
-        java.util.List<Channel> all = followedAlphabetical(shownFollowed(store), LiveState.read().live);
+        java.util.List<Channel> all = followedAlphabetical(shownFollowed(store), LiveState.liveNow());
         java.util.List<Service> present = new java.util.ArrayList<>();
         for (Channel ch : all) if (!present.contains(ch.service)) present.add(ch.service);
         present.sort((x, y) -> x.label.compareToIgnoreCase(y.label));

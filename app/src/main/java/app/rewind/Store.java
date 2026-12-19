@@ -1059,9 +1059,10 @@ final class Store {
         }
     }
 
-    /** Videos started but not finished, most recently watched first, capped to {@link #continueLimit()}. */
+    /** The Continue watching row: the shown services' unfinished streams, newest first, capped to {@link #continueLimit()}. */
     List<Progress> continueWatching() {
         List<Progress> out = allContinueWatching();
+        out.removeIf(p -> !Provider.shown(p.video.service)); // before the cap, or a hidden service's streams use it up
         int max = continueLimit();
         if (max > 0 && out.size() > max) return new ArrayList<>(out.subList(0, max));
         return out;
@@ -1071,7 +1072,8 @@ final class Store {
     private static Map<String, ?> readFrom;
     private static List<Progress> readAs = Collections.emptyList();
 
-    private List<Progress> allContinueWatching() {
+    /** Every stream started and not finished, newest first: also past what the row shows, and of services turned off. */
+    List<Progress> allContinueWatching() {
         return resumable(progress().getAll());
     }
 
@@ -1838,7 +1840,7 @@ final class Store {
         int n = 0;
         synchronized (WRITE_LOCK) {
             SharedPreferences.Editor ed = progress().edit();
-            for (Progress p : continueWatching()) {
+            for (Progress p : allContinueWatching()) { // not only what the row shows: older ones would take their place
                 ed.remove(p.video.key());
                 n++;
             }

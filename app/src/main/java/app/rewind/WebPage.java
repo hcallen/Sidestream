@@ -84,14 +84,12 @@ final class WebPage {
             initial = "{}";
         }
 
-        String model = android.os.Build.MODEL.toLowerCase(java.util.Locale.ROOT).startsWith(android.os.Build.MANUFACTURER.toLowerCase(java.util.Locale.ROOT))
-                ? android.os.Build.MODEL : android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL;
         java.util.Map<String, String> vars = new java.util.HashMap<>();
         vars.put("K", k);
         vars.put("FIRST_KEY", PhoneLink.FIRST_KEY); // another TV may be on a version that only knows this path
         vars.put("DEVICE", J.escHtml(device));
         vars.put("DEVICE_JS", J.escJs(device));
-        vars.put("MODEL", J.escHtml(model));
+        vars.put("MODEL", J.escHtml(TvSync.model(android.os.Build.MANUFACTURER, android.os.Build.MODEL)));
         vars.put("IP", J.escHtml(PhoneLink.localIp()));
         vars.put("SPECS", rows(Diagnostics.specs(Provider.app, false)));
         vars.put("VERSION", J.escHtml(BuildConfig.VERSION_NAME));
@@ -135,7 +133,7 @@ final class WebPage {
 
     /** A service's site icon in place of its name, which shows on hover, or as a coloured tag if the icon can't load. */
     static String serviceIcon(Service s) {
-        return "<img class=sv-ic src='" + PhoneLink.KEY + "/favicon/" + s.name() + "' alt='" + s.label + "' title='" + s.label
+        return "<img class=sv-ic src='/" + PhoneLink.KEY + "/favicon/" + s.name() + "' alt='" + s.label + "' title='" + s.label
                 + "' data-l='" + s.label + "' data-c='" + J.color(s.color) + "' data-t='" + J.color(s.textColor) + "' onerror='svErr(this)'>";
     }
 
@@ -408,7 +406,7 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <details><summary>Kick</summary><p>On a computer, open <a href='https://kick.com/following' target=_blank rel=noopener>kick.com/following</a> while signed in and choose <b>Channels</b>. Scroll to the bottom until every channel has loaded, save the page (Ctrl+S) and choose the .html file below.</p></details>
 <details><summary>Rumble</summary><p>Open <a href='https://rumble.com/account/subscriptions' target=_blank rel=noopener>rumble.com/account/subscriptions</a> while signed in, save the page (Ctrl+S) and choose the .html file below.</p></details>
 <details><summary>Twitch</summary><p>Easiest: sign in on the <a href='#twitch'>Twitch tab</a> and import your follows. Or open <a href='https://www.twitch.tv/directory/following/channels' target=_blank rel=noopener>twitch.tv/directory/following/channels</a>, scroll to the bottom until every channel has loaded, save the page (Ctrl+S) and choose the .html file below. Twitch needs setting up first.</p></details>
-<details><summary>YouTube</summary><p>At <a href='https://takeout.google.com/takeout/custom/youtube' target=_blank rel=noopener>takeout.google.com</a> choose <i>All YouTube data included</i> ▶ only <i>subscriptions</i>, export, and choose <i>subscriptions.csv</i> below. A NewPipe, LibreTube or FreeTube export works too.</p></details>
+<details><summary>YouTube</summary><p>On a computer, open <a href='https://www.youtube.com/feed/channels' target=_blank rel=noopener>youtube.com/feed/channels</a> while signed in. Scroll to the bottom until every channel has loaded, save the page (Ctrl+S) and choose the .html file below.</p><p>Or at <a href='https://takeout.google.com/takeout/custom/youtube' target=_blank rel=noopener>takeout.google.com</a> choose <i>All YouTube data included</i> ▶ only <i>subscriptions</i>, export, and choose <i>subscriptions.csv</i> below. A NewPipe, LibreTube or FreeTube export works too.</p></details>
 </div>
 <label class=lbl>What's in it</label><select id=impSvc>{{IMPORT_OPTIONS}}</select>
 <label class=lbl>Paste links or names</label><textarea id=imp rows=4 placeholder='One per line…'></textarea>
@@ -631,18 +629,23 @@ function syncTv(btn,push){var ip=btn.dataset.ip,port=+btn.dataset.p||13390,name=
  fetch(K+'/sync',{method:'POST',body:JSON.stringify({dir:push?'push':'pull',ip:ip,port:port,keys:keys})}).then(function(r){return r.text().then(function(t){
   say(t);if(!push&&r.ok)setTimeout(function(){location.reload()},1200)})}).catch(lost)}
 function addNames(svc){var e=$('n_'+svc),t=e.value.trim();if(!t){say('Type some names first');return}say('Adding…');go('import?service='+svc,t,'Added').then(function(){e.value=''})}
+// A saved YouTube page is over 10 MB, more than the TV takes: only its links are sent, with the parts of the page they're in.
+function slim(t){return t.indexOf('<ytd-app')<0?t:(t.match(/<\\/?ytd-(?:app|guide-section-renderer|expanded-shelf-contents-renderer|channel-renderer)\\b[^>]*>|<a\\b(?:[^<>"']|"[^"]*"|'[^']*')*>/g)||[]).join('\\n')}
 function runImport(){var svc=$('impSvc').value,txt=$('imp').value.trim(),file=$('impFile').files[0];
- function send(d){say('Importing…');go('import?service='+encodeURIComponent(svc),d,'Imported').then(function(){$('imp').value='';$('impFile').value=''})}
+ function send(d){say('Importing…');go('import?service='+encodeURIComponent(svc),slim(d),'Imported').then(function(){$('imp').value='';$('impFile').value=''})}
  if(file){var r=new FileReader();r.onload=function(){send(r.result)};r.readAsText(file)}else if(txt)send(txt);else say('Paste channels or choose a file first')}
-var twT;
+// twOn: a code is waiting, so the TV is asked whether it was entered; not while this page is hidden, and one question at a time.
+var twT,twOn=false,twAsking=false;
 function twShow(o){$('twbox').hidden=false;$('twcode').textContent=o.code;var lnk=o.link&&/^https?:\\/\\//i.test(o.link)?o.link:'https://www.twitch.tv/activate';$('twopen').href=lnk;$('twbtn').textContent='Get a new code';
  $('twmsg').textContent='Waiting for you to enter the code on Twitch…'}
 function twStart(){say('Getting a code from Twitch…');fetch(K+'/twitch/start',{method:'POST'}).then(function(r){return r.json()}).then(function(o){
  if(o.error){say(o.error);return}twShow(o);twPoll()}).catch(lost)}
-function twPoll(){clearTimeout(twT);fetch(K+'/twitch/state',{cache:'no-store'}).then(function(r){return r.json()}).then(function(o){
+function twPoll(){clearTimeout(twT);twOn=true;if(document.hidden||twAsking)return;twAsking=true;
+ fetch(K+'/twitch/state',{cache:'no-store'}).then(function(r){return r.json()}).then(function(o){twAsking=false;twOn=o.state=='waiting';
  if(o.state=='done'){$('twmsg').textContent='✓ '+o.message;say(o.message);setTimeout(function(){location.reload()},1500);return}
  if(o.state=='error'){$('twmsg').textContent=o.message+' ';say(o.message);return}
- if(o.state=='waiting')twT=setTimeout(twPoll,2000)}).catch(function(){twT=setTimeout(twPoll,5000)})}
+ if(twOn)twT=setTimeout(twPoll,2000)}).catch(function(){twAsking=false;twT=setTimeout(twPoll,5000)})}
+document.addEventListener('visibilitychange',function(){if(twOn)twPoll()});
 function copyCode(){var c=$('twcode').textContent;if(navigator.clipboard)navigator.clipboard.writeText(c).then(function(){say('Code copied')});else say(c)}
 (function(o){if(o&&o.state=='waiting'&&$('twbox')){twShow(o);twPoll()}})({{TW_INITIAL}});
 var offline=false,next=0,pollTimer,polling=false;
