@@ -101,7 +101,7 @@ final class WebPage {
         vars.put("TODAY", J.escHtml(Stats.time(Stats.today())));
         vars.put("TW_STATE", J.escHtml(twState));
         vars.put("TW_CLASS", signed || secret ? "ok" : "warn");
-        vars.put("NAMES", names(k));
+        vars.put("NAMES", names());
         vars.put("IMPORT_OPTIONS", importOptions());
         vars.put("TWITCH", twitch(hasId, signed, secret, user));
         vars.put("TWITCH_TURBO", twitchTurbo());
@@ -137,7 +137,12 @@ final class WebPage {
                 + "' data-l='" + s.label + "' data-c='" + J.color(s.color) + "' data-t='" + J.color(s.textColor) + "' onerror='svErr(this)'>";
     }
 
-    private static String names(String k) {
+    /** A service's site icon and its name (alone if the icon can't load). */
+    static String serviceName(Service s) {
+        return "<img class=sv-ic src='/" + PhoneLink.KEY + "/favicon/" + s.name() + "' alt='' onerror='this.remove()'>" + s.label;
+    }
+
+    private static String names() {
         StringBuilder b = new StringBuilder();
         String setup = Importer.twitchSetupNeeded();
         for (Service svc : Service.values()) {
@@ -148,8 +153,7 @@ final class WebPage {
                     : svc == Service.BITCHUTE || svc == Service.RUMBLE ? "ChannelName, AnotherChannel" : "channelname, anotherchannel";
             if (!SettingGates.offered("add:" + key)) continue; // as on the TV: only services shown
             boolean off = svc == Service.TWITCH && setup != null;
-            b.append("<label class=lbl for=n_").append(id).append("><img class=sv-ic src='").append(k).append("/favicon/").append(key)
-                    .append("' alt='' style='margin-right:6px' onerror='this.remove()'>").append(svc.label).append("</label><div class=row>")
+            b.append("<label class=lbl for=n_").append(id).append(">").append(serviceName(svc)).append("</label><div class=row>")
                     .append("<input type=text id=n_").append(id).append(off ? " disabled placeholder='Set up Twitch first'" : " placeholder='" + example + "'")
                     .append(" autocapitalize=none autocorrect=off>")
                     .append("<button ").append(off ? "disabled" : "onclick=\"addNames('" + id + "')\"").append(">Add</button></div>");
@@ -337,7 +341,7 @@ body.off #off{display:flex}body.off .dot{background:var(--bad)}
 .fm{flex:1;min-width:150px}.fm b{font-size:16px;margin-right:8px;word-break:break-word}
 .sv{font-size:11px;font-weight:800;padding:2px 7px;border-radius:6px;vertical-align:2px;margin-right:4px}
 .sv-ic{width:16px;height:16px;border-radius:3px;vertical-align:-3px;object-fit:contain;margin-right:4px;flex:none}
-.chip .sv-ic{width:14px;height:14px;vertical-align:-2px;margin-right:2px}
+.lbl .sv-ic{margin-right:6px}.chip .sv-ic{width:14px;height:14px;vertical-align:-2px;margin-right:2px}
 .st-bar .sv-ic{width:20px;height:20px;vertical-align:-4px;margin-right:8px}.st-legend .sv-ic{margin-right:0}
 .tag{display:inline-block;font-size:12px;color:var(--muted);background:var(--card2);padding:2px 8px;border-radius:10px;margin:4px 4px 0 0}
 .fa{display:flex;gap:6px;flex-wrap:wrap}.fa button{margin:0;padding:8px 12px;font-size:14px}

@@ -155,6 +155,7 @@ public class SettingsScreensTest {
         List<Stats.Block> bars = Stats.serviceBars(totals, 600_000L, 1_200_000L, false);
         assertEquals(1, bars.size());
         assertEquals(Service.TWITCH, bars.get(0).service);
+        assertEquals("Twitch", bars.get(0).text);
         assertEquals(600_000L, bars.get(0).value);
         assertEquals("10 m · 50%", bars.get(0).shown);
     }
@@ -185,18 +186,20 @@ public class SettingsScreensTest {
         throw new AssertionError("no bar named " + text);
     }
 
-    /** Every service in the stats is shown by its icon: no bar's name has the service's name in it. */
-    @Test public void statsBarsCarryTheServiceInsteadOfItsName() {
+    /** A service's own bars say its name beside its icon; a channel's or category's keep theirs, with the icon of where it was. */
+    @Test public void statsBarsCarryTheServiceAndItsName() {
         withStats(() -> {
-            int ofServices = 0;
+            java.util.List<String> own = new java.util.ArrayList<>();
             for (Stats.Block k : Stats.blocks()) {
-                for (Service s : Service.values()) assertFalse(k.text, k.text.contains(s.label));
-                if (k.kind == Stats.Block.BAR && k.text.isEmpty()) {
-                    assertNotNull("a bar with no name needs its icon", k.service);
-                    ofServices++;
+                if (k.kind != Stats.Block.BAR) continue;
+                assertFalse("every bar has a name", k.text.isEmpty());
+                for (Service s : Service.values()) if (k.text.equals(s.label)) {
+                    assertEquals(s, k.service);
+                    own.add(k.text);
                 }
             }
-            assertEquals("data used on Twitch, time on Twitch and on Kick", 3, ofServices);
+            java.util.Collections.sort(own);
+            assertEquals("data used on Twitch, time on Twitch and on Kick", java.util.Arrays.asList("Kick", "Twitch", "Twitch"), own);
             assertEquals(Service.TWITCH, barNamed("Chess Hall").service);
             assertEquals(Service.KICK, barNamed("Music").service);
             assertNull("time saved before services were kept", barNamed("Old").service);
@@ -204,32 +207,39 @@ public class SettingsScreensTest {
         });
     }
 
-    /** The website's legend and bars show the icon; the name is only in what hovering (or a failed icon) shows. */
-    @Test public void theWebsiteStatsShowIconsNotServiceNames() {
+    /** The website's legend and bars show the icon and then the name, once: a failed icon leaves just the name. */
+    @Test public void theWebsiteStatsShowIconAndServiceName() {
         withStats(() -> {
-            String html = Stats.html(Stats.blocks());
-            String shown = html.replaceAll("<[^>]*>", "\n");
-            for (Service s : Service.values()) assertFalse(s.label + " is written out", shown.contains(s.label));
-            assertTrue(html.contains("<span class=n><img class=sv-ic src='/sidestream/favicon/TWITCH' alt='Twitch' title='Twitch'"));
-            // The page answers at both addresses; the icon has to be found from either.
-            java.util.regex.Matcher src = java.util.regex.Pattern.compile("<img class=sv-ic src='([^']*TWITCH)'").matcher(html);
-            assertTrue(src.find());
-            for (String page : new String[]{"http://192.168.1.20:13390/sidestream", "http://192.168.1.20:13390/sidestream/"})
-                assertEquals("http://192.168.1.20:13390/sidestream/favicon/TWITCH", java.net.URI.create(page).resolve(src.group(1)).toString());
-            assertTrue("the channel keeps its name after its icon", html.contains("onerror='svErr(this)'>Chess Hall</span>"));
+            String html = Stats.html(Stats.blocks()), twitch = "/favicon/TWITCH' alt='' onerror='this.remove()'>Twitch</span>";
+            assertTrue(html.contains("<span class=n><img class=sv-ic src='/sidestream" + twitch));
+            assertTrue("a channel keeps its own name after its icon, which names the service if it can't load",
+                    html.contains("title='Twitch' data-l='Twitch' data-c='#9146FF' data-t='#FFFFFF' onerror='svErr(this)'>Chess Hall</span>"));
+            assertTrue(WebPage.PAGE.contains("function svErr(img)"));
+            // The page answers at both addresses; every icon, with or without its service's name, has to be found from either.
+            java.util.regex.Matcher src = java.util.regex.Pattern.compile("<img class=sv-ic src='([^']*)/([A-Z]+)'").matcher(html);
+            int icons = 0;
+            while (src.find()) {
+                icons++;
+                for (String page : new String[]{"http://192.168.1.20:13390/sidestream", "http://192.168.1.20:13390/sidestream/"})
+                    assertEquals("http://192.168.1.20:13390/sidestream/favicon/" + src.group(2),
+                            java.net.URI.create(page).resolve(src.group(1) + "/" + src.group(2)).toString());
+            }
+            assertTrue("bars, legends and the channel's", icons >= 6);
             String legend = html.substring(html.indexOf("<div class=st-legend>"));
             legend = legend.substring(0, legend.indexOf("</div>"));
-            assertTrue(legend.contains("/favicon/TWITCH'"));
-            assertTrue(legend.contains("/favicon/KICK'"));
-            assertTrue("without an icon the name comes back", WebPage.PAGE.contains("function svErr(img)"));
+            assertTrue(legend.contains(twitch));
+            assertTrue(legend.contains("/favicon/KICK' alt='' onerror='this.remove()'>Kick</span>"));
         });
     }
 
-    /** The TV draws what each bar and legend part carries: the shared badge for a service, words for the rest. */
-    @Test public void theTvStatsDrawTheSharedServiceBadge() throws Exception {
-        String tv = Sources.main("StatsActivity");
-        assertTrue(Sources.method(tv, "    private void bar(Stats.Block k) {").contains("Ui.serviceIcon(this, k.service)"));
-        assertTrue(Sources.method(tv, "    private void columns(Stats.Stacks st, String[] labels) {").contains("ServiceIcons.badge(this, s, 16, false)"));
+    /** The TV draws what each bar and legend part carries: the shared icon and the name for a service, words for the rest. */
+    @Test public void theTvStatsDrawIconAndServiceName() throws Exception {
+        String tv = Sources.main("StatsActivity"), bar = Sources.method(tv, "    private void bar(Stats.Block k) {");
+        int icon = bar.indexOf("who.addView(Ui.serviceIcon(this, k.service))"), name = bar.indexOf("who.addView(name)");
+        assertTrue(icon >= 0 && icon < name);
+        String chart = Sources.method(tv, "    private void columns(Stats.Stacks st, String[] labels) {");
+        assertTrue(chart.contains("s != null ? Ui.serviceLabel(this, s, 13, Ui.MUTED, false)"));
+        assertTrue("a long legend goes on to another line", chart.contains("if (k % LEGEND_PER_LINE == 0) {"));
     }
 
     private static Map<String, Object> progress() {

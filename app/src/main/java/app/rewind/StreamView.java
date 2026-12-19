@@ -1218,6 +1218,7 @@ abstract class StreamView {
         g.off = r.off;
         g.service = r.service;
         g.live = r.live;
+        g.iconFirst = r.iconFirst;
         return g;
     }
 

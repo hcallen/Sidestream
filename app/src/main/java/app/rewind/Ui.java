@@ -657,10 +657,14 @@ final class Ui {
 
     /** Website favicon paired with the service's name (for headers and setup rows). */
     static LinearLayout serviceLabel(Context c, Service s, float sp) {
+        return serviceLabel(c, s, sp, TEXT, true);
+    }
+
+    static LinearLayout serviceLabel(Context c, Service s, float sp, int color, boolean bold) {
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(ServiceIcons.badge(c, s, 18, false));
-        TextView t = rawText(c, s.label, sp, TEXT, true);
+        TextView t = rawText(c, s.label, sp, color, bold);
         t.setSingleLine(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.leftMargin = dp(c, 6);
@@ -670,10 +674,16 @@ final class Ui {
 
     /** Compact red broadcast icon indicating a channel is live right now. */
     static ImageView liveIcon(Context c) {
-        ImageView iv = new ImageView(c);
-        iv.setImageDrawable(Icons.drawable(c, Icons.LIVE, 14));
-        iv.setImageTintList(android.content.res.ColorStateList.valueOf(LIVE));
+        ImageView iv = icon(c, Icons.LIVE, 14, LIVE);
         iv.setContentDescription(I18n.t("LIVE"));
+        return iv;
+    }
+
+    /** One of {@link Icons} in a colour, {@code sizeDp} square. */
+    static ImageView icon(Context c, String icon, int sizeDp, int color) {
+        ImageView iv = new ImageView(c);
+        iv.setImageDrawable(Icons.drawable(c, icon, sizeDp));
+        iv.setImageTintList(android.content.res.ColorStateList.valueOf(color));
         return iv;
     }
 
@@ -1316,13 +1326,13 @@ final class Ui {
         String allLabel = I18n.t("All services") + (allTotal >= 0 ? " (" + allTotal + ")" : "");
         rows.add(new Sheet.Row((current == null ? "✓  " : "     ") + allLabel, null, () -> {
             if (current != null) onPick.accept(null);
-        }, false));
+        }, false).iconFirst(null));
         for (Service s : services) {
             Integer n = counts == null ? null : counts.get(s);
             String label = s.label + (counts != null ? " (" + (n == null ? 0 : n) + ")" : "");
             rows.add(new Sheet.Row((current == s ? "✓  " : "     ") + label, null, () -> {
                 if (current != s) onPick.accept(s);
-            }, false).badge(s, false));
+            }, false).iconFirst(s));
         }
     }
 

@@ -110,13 +110,11 @@ public class StatsActivity extends Activity {
         LinearLayout who = new LinearLayout(this);
         who.setGravity(Gravity.CENTER_VERTICAL);
         if (k.service != null) who.addView(Ui.serviceIcon(this, k.service));
-        if (!k.text.isEmpty()) { // a service's own bar has only its icon
-            TextView name = Ui.text(this, k.text, 15, Ui.TEXT, false);
-            name.setSingleLine(true);
-            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            if (k.service != null) name.setPadding(Ui.dp(this, 8), 0, 0, 0);
-            who.addView(name);
-        }
+        TextView name = Ui.text(this, k.text, 15, Ui.TEXT, false);
+        name.setSingleLine(true);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        if (k.service != null) name.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        who.addView(name);
         row.addView(who, new LinearLayout.LayoutParams(Ui.dp(this, 220), ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout track = new LinearLayout(this);
         View fill = new View(this);
@@ -130,6 +128,9 @@ public class StatsActivity extends Activity {
         row.addView(v, new LinearLayout.LayoutParams(Ui.dp(this, 170), ViewGroup.LayoutParams.WRAP_CONTENT));
         col.addView(row);
     }
+
+    /** Parts of a chart named on one line: all seven services and the rest don't fit across the screen. */
+    private static final int LEGEND_PER_LINE = 6;
 
     /** Vertical bars with labels underneath, each split by service in its colour, and a legend. */
     private void columns(Stats.Stacks st, String[] labels) {
@@ -160,22 +161,26 @@ public class StatsActivity extends Activity {
         }
         col.addView(row);
         if (st.keys.isEmpty()) return;
-        LinearLayout legend = new LinearLayout(this);
-        legend.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), 0, Ui.dp(this, 8)); // clear of a bar right under it
+        LinearLayout legend = new LinearLayout(this), line = null;
+        legend.setOrientation(LinearLayout.VERTICAL);
+        legend.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), 0, Ui.dp(this, 2)); // clear of a bar right under it
         for (int k = 0; k < st.keys.size(); k++) {
+            if (k % LEGEND_PER_LINE == 0) {
+                line = new LinearLayout(this);
+                line.setGravity(Gravity.CENTER_VERTICAL);
+                line.setPadding(0, 0, 0, Ui.dp(this, 6));
+                legend.addView(line);
+            }
             View dot = new View(this);
             dot.setBackground(Ui.rounded(st.colors.get(k), Ui.dp(this, 3)));
             LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(Ui.dp(this, 10), Ui.dp(this, 10));
-            dp.gravity = Gravity.CENTER_VERTICAL;
             dp.setMargins(0, 0, Ui.dp(this, 6), 0);
-            legend.addView(dot, dp);
+            line.addView(dot, dp);
             Service s = st.services.get(k);
-            View n = s != null ? ServiceIcons.badge(this, s, 16, false) : Ui.text(this, st.names.get(k), 13, Ui.MUTED, false);
-            LinearLayout.LayoutParams np = s != null ? new LinearLayout.LayoutParams(n.getLayoutParams())
-                    : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            np.gravity = Gravity.CENTER_VERTICAL;
+            View n = s != null ? Ui.serviceLabel(this, s, 13, Ui.MUTED, false) : Ui.text(this, st.names.get(k), 13, Ui.MUTED, false);
+            LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             np.setMargins(0, 0, Ui.dp(this, 18), 0);
-            legend.addView(n, np);
+            line.addView(n, np);
         }
         col.addView(legend);
     }

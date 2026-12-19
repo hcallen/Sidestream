@@ -29,9 +29,11 @@ final class Sheet extends FrameLayout {
         Runnable hold;
         /** Set: the row can't work right now; it shows greyed and pressing it says this instead. */
         String off;
-        /** Optional trailing service + live icons on the row. */
+        /** Optional service + live icons on the row: after its words, or before them ({@link #iconFirst}). */
         Service service;
         boolean live;
+        /** A choice of service: its tick, its icon, its name. No service: the TV icon, for all of them. */
+        boolean iconFirst;
 
         Row(String title, String value, Runnable action, boolean keepOpen) {
             this.title = title;
@@ -44,7 +46,7 @@ final class Sheet extends FrameLayout {
         boolean sameView(Row other) {
             return heading == other.heading && (off == null) == (other.off == null)
                     && (hold == null) == (other.hold == null)
-                    && service == other.service && live == other.live
+                    && service == other.service && live == other.live && iconFirst == other.iconFirst
                     && java.util.Objects.equals(title, other.title)
                     && java.util.Objects.equals(value, other.value);
         }
@@ -52,6 +54,12 @@ final class Sheet extends FrameLayout {
         Row badge(Service service, boolean live) {
             this.service = service;
             this.live = live;
+            return this;
+        }
+
+        Row iconFirst(Service service) {
+            this.service = service;
+            iconFirst = true;
             return this;
         }
 
@@ -517,7 +525,7 @@ final class Sheet extends FrameLayout {
         popup.setAnimationStyle(0);
         int selected = 0;
         for (Row r : choices) {
-            boolean current = r.title.startsWith("✓");
+            boolean current = ticked(r.title);
             if (current) selected = options.getChildCount();
             View item = option(a, r);
             item.setOnClickListener(v -> {
@@ -771,10 +779,22 @@ final class Sheet extends FrameLayout {
         row.setBackground(Ui.rowBg(a));
         row.setFocusable(true);
         TextView t = Ui.rawText(a, "", 15, Ui.TEXT, true);
-        t.setText(iconSlot(colorIcon(I18n.t(r.title))));
+        String title = I18n.t(r.title);
+        t.setText(r.iconFirst ? unticked(title) : iconSlot(colorIcon(title)));
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
-        if (r.service != null) {
+        if (r.iconFirst) {
+            LinearLayout top = new LinearLayout(a);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            top.addView(Ui.rawText(a, ticked(title) ? "✓" : "", 15, Ui.TEXT, true),
+                    new LinearLayout.LayoutParams(Ui.dp(a, 24), ViewGroup.LayoutParams.WRAP_CONTENT));
+            top.addView(r.service != null ? Ui.serviceIcon(a, r.service) : Ui.icon(a, Icons.TV, 20, Ui.TEXT),
+                    new LinearLayout.LayoutParams(Ui.dp(a, 20), Ui.dp(a, 20)));
+            LinearLayout.LayoutParams name = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+            name.setMarginStart(Ui.dp(a, 10));
+            top.addView(t, name);
+            row.addView(top);
+        } else if (r.service != null) {
             LinearLayout top = new LinearLayout(a);
             top.setGravity(Gravity.CENTER_VERTICAL);
             top.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -973,6 +993,16 @@ final class Sheet extends FrameLayout {
     static String colorIcon(String title) {
         if (title == null || title.length() < 2 || FLAT_ICONS.indexOf(title.charAt(0)) < 0 || title.charAt(1) == '\uFE0F') return title;
         return title.charAt(0) + "\uFE0F" + title.substring(1);
+    }
+
+    /** Whether a choice is the one picked now. */
+    static boolean ticked(String title) {
+        return title.startsWith("✓");
+    }
+
+    /** A choice's words, without the tick or the room kept for it. */
+    static String unticked(String title) {
+        return title.substring(ticked(title) ? 1 : 0).trim();
     }
 
     /** Where a row title's leading icon ends (at its two-space gap), or -1 when the title has none. */

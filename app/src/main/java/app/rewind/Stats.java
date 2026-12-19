@@ -624,7 +624,7 @@ final class Stats {
         final List<String> keys = new ArrayList<>();
         final List<Integer> colors = new ArrayList<>();
         final List<String> names = new ArrayList<>();
-        /** Each part's service, shown by its site icon; null for chat, browsing and the rest, shown by name. */
+        /** Each part's service, its site icon before its name; null for chat, browsing and the rest. */
         final List<Service> services = new ArrayList<>();
         long[][] parts; // [column][key]
         long max = 1;
@@ -757,7 +757,7 @@ final class Stats {
         long value, max;
         int color;
         String shown = "";
-        /** A bar's service, drawn as its site icon before the name (a bar for the service itself has no name); or null. */
+        /** A bar's service, its site icon before the name; or null. */
         Service service;
         /** A note that is all its section has to show. */
         boolean alone;
@@ -805,7 +805,7 @@ final class Stats {
         for (Map.Entry<String, Long> e : totals) {
             Service s = Service.tryOf(e.getKey());
             if (s == null) continue;
-            out.add(Block.bar("", e.getValue(), max, s.color, (data ? bytes(e.getValue()) : time(e.getValue())) + pct(e.getValue(), of)).on(s));
+            out.add(Block.bar(s.label, e.getValue(), max, s.color, (data ? bytes(e.getValue()) : time(e.getValue())) + pct(e.getValue(), of)).on(s));
         }
         return out;
     }
@@ -932,8 +932,9 @@ final class Stats {
 
     private static void barHtml(StringBuilder b, Block k) {
         double pct = k.max > 0 && k.value > 0 ? Math.max(1, 100.0 * k.value / k.max) : 0;
-        b.append("<div class=st-bar><span class=n>").append(k.service == null ? "" : WebPage.serviceIcon(k.service))
-                .append(J.escHtml(I18n.t(k.text))).append("</span><span class=t><i style='width:")
+        boolean own = k.service != null && k.text.equals(k.service.label); // the service's own bar, not a channel's on it
+        b.append("<div class=st-bar><span class=n>").append(own ? WebPage.serviceName(k.service)
+                : (k.service == null ? "" : WebPage.serviceIcon(k.service)) + J.escHtml(I18n.t(k.text))).append("</span><span class=t><i style='width:")
                 .append(String.format(Locale.ROOT, "%.1f", pct)).append("%;background:").append(J.color(k.color))
                 .append("'></i></span><span class=v>").append(J.escHtml(k.shown)).append("</span></div>");
     }
@@ -957,7 +958,7 @@ final class Stats {
         b.append("</div><div class=st-legend>");
         for (int k = 0; k < st.keys.size(); k++) {
             b.append("<span><i style='background:").append(J.color(st.colors.get(k))).append("'></i>")
-                    .append(st.services.get(k) != null ? WebPage.serviceIcon(st.services.get(k)) : J.escHtml(I18n.t(st.names.get(k)))).append("</span>");
+                    .append(st.services.get(k) != null ? WebPage.serviceName(st.services.get(k)) : J.escHtml(I18n.t(st.names.get(k)))).append("</span>");
         }
         b.append("</div>");
     }
