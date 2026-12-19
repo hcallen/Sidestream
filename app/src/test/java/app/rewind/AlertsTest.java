@@ -69,6 +69,33 @@ public class AlertsTest {
         assertTrue("was offline, then no answer", then.wentLive(B, 1000 + 2 * EVERY, EVERY));
     }
 
+    /** Hidden channels stay out of the pop-ups as they do out of the live lists, and showing one again isn't news either. */
+    @Test
+    public void aHiddenChannelDoesNotPopUp() {
+        android.content.Context appBefore = Provider.app;
+        FakePrefs.App app = new FakePrefs.App();
+        Provider.app = app;
+        try {
+            Store store = FakePrefs.store(app);
+            Channel shown = channel("popup-shown", true), hidden = channel("popup-hidden", true);
+            Set<String> both = set(LiveState.key(shown), LiveState.key(hidden));
+            store.setHidden(hidden, true);
+            Alerts.Seen offline = Alerts.Seen.after(null, both,
+                    result(set(), channel("popup-shown", false), channel("popup-hidden", false)), 1000);
+            long now = 1_800_000_000_000L;
+            java.util.Map<String, Long> alertedAt = new java.util.HashMap<>();
+            assertEquals(Arrays.asList(shown), offline.news(Arrays.asList(hidden, shown), 1000 + EVERY, now, EVERY, alertedAt));
+            Alerts.Seen live = Alerts.Seen.after(offline, both, result(set(), shown, hidden), 1000 + EVERY);
+            store.setHidden(hidden, false); // Show again, while it's still live
+            assertTrue(live.news(Arrays.asList(hidden, shown), 1000 + 2 * EVERY, now + EVERY, EVERY, alertedAt).isEmpty());
+            assertEquals("the next time it goes live it does", Arrays.asList(hidden),
+                    offline.news(Arrays.asList(hidden), 1000 + EVERY, now + EVERY, EVERY, alertedAt));
+        } finally {
+            Provider.app = appBefore;
+            Store.invalidateCaches();
+        }
+    }
+
     /** A restore brings other channels and maybe another time between checks: once saved, the pop-ups start over with them. */
     @Test
     public void aRestoreStartsFresh() throws Exception {

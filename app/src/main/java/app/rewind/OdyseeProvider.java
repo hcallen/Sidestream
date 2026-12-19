@@ -339,6 +339,40 @@ final class OdyseeProvider extends Provider {
     }
 
     @Override
+    boolean hasSchedules() {
+        return true;
+    }
+
+    /** A planned stream is a claim without a video yet, dated when it begins. */
+    @Override
+    Map<String, Long> schedules(List<Store.Followed> list) throws IOException {
+        long now = System.currentTimeMillis();
+        Map<String, Long> out = new HashMap<>();
+        for (int i = 0; i < list.size(); i += 50) {
+            JSONArray ids = new JSONArray();
+            for (Store.Followed f : list.subList(i, Math.min(list.size(), i + 50))) {
+                ids.put(f.id);
+                out.put(f.id, 0L);
+            }
+            try {
+                JSONArray items = rpc("claim_search", new JSONObject().put("channel_ids", ids).put("claim_type", new JSONArray().put("stream"))
+                        .put("has_no_source", true).put("release_time", ">" + (now - Planned.LATE_MS) / 1000).put("order_by", new JSONArray().put("^release_time"))
+                        .put("page_size", 50).put("no_totals", true)).optJSONArray("items");
+                for (int k = 0; items != null && k < items.length(); k++) {
+                    JSONObject it = items.optJSONObject(k), by = it == null ? null : it.optJSONObject("signing_channel");
+                    JSONObject v = it == null ? null : it.optJSONObject("value");
+                    if (by == null || v == null || restricted(it) || tags(it).contains("c:unlisted")) continue;
+                    String id = J.str(by, "claim_id");
+                    if (out.containsKey(id)) out.put(id, Planned.sooner(out.get(id), J.parseLong(v.opt("release_time")) * 1000, now));
+                }
+            } catch (JSONException e) {
+                throw new IOException(e);
+            }
+        }
+        return out;
+    }
+
+    @Override
     List<Video> videos(Channel ch) throws IOException {
         List<Video> out = new ArrayList<>();
         try {

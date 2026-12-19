@@ -124,23 +124,27 @@ public final class GroupsActivity extends Activity implements Screens.Told {
         else ChannelActivity.open(this, c);
     }
 
-    /** What the groups were read from (follows, groups, hidden channels), and when: a check since then is news. */
+    private String shownFrom() {
+        return Screens.follows(store) + Planned.changes();
+    }
+
+    /** What the groups were read from (follows, groups, hidden channels, planned streams), and when: a check since then is news. */
     private String readFrom = "";
     private long readAt;
 
     /** Back from another screen: read again only when something changed there, or who's live was checked since. */
     @Override protected void onResume() {
         super.onResume();
-        if (!readFrom.equals(Screens.follows(store)) || LiveState.newerThan(readAt) != null) reload(false);
+        if (!readFrom.equals(shownFrom()) || LiveState.newerThan(readAt) != null) reload(false);
     }
 
     @Override public void savedChanged() {
-        if (!readFrom.equals(Screens.follows(store))) reload(false);
+        if (!readFrom.equals(shownFrom())) reload(false);
     }
 
     /** {@code focusBar}: opened or refreshed, so the pills may take the highlight; else it stays where it is. */
     private void reload(boolean focusBar) {
-        readFrom = Screens.follows(store);
+        readFrom = shownFrom();
         readAt = System.currentTimeMillis();
         followed.clear();
         Map<String, Channel> live = LiveState.liveNow();
@@ -437,7 +441,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
     static String rowLine(Channel c, Map<String, List<Video>> videos) {
         if (c.live) return Ui.liveLine(c);
         Video last = GroupSort.latest(c, videos);
-        return last == null ? I18n.t("Offline") : Ui.join("Offline", last.title);
+        return last == null || Planned.next(c) > 0 ? Ui.offline(c) : Ui.join("Offline", last.title); // beside a plan it would read as that stream's
     }
 
     // ---------------- the panel beside the list ----------------
@@ -508,7 +512,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
         infoShown = c;
         Ui.setText(infoInitial, Ui.initialOf(c.name));
         Ui.setText(infoName, c.name);
-        Ui.setText(infoLine, Ui.join(c.service.label, c.live ? Ui.liveLine(c) : last == null ? I18n.t("Offline")
+        Ui.setText(infoLine, Ui.join(c.service.label, c.live ? Ui.liveLine(c) : last == null || Planned.next(c) > 0 ? Ui.offline(c)
                 : Ui.join("Offline", Ui.when(this, last.startedAt))));
         liveColor(infoLine, c.live);
         String title = c.live ? c.liveTitle : last == null ? "" : last.title;

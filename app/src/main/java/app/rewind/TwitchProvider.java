@@ -511,6 +511,37 @@ final class TwitchProvider extends Provider {
     }
 
     @Override
+    boolean hasSchedules() {
+        return true;
+    }
+
+    @Override
+    Map<String, Long> schedules(List<Store.Followed> list) throws IOException {
+        return eachSchedule(list, id -> {
+            try {
+                return planned(helix("schedule?first=10&broadcaster_id=" + Http.enc(id)), System.currentTimeMillis());
+            } catch (Http.HttpError e) {
+                if (e.code == 404) return 0; // keeps no schedule
+                throw e;
+            }
+        });
+    }
+
+    /** The next stream on a channel's schedule that isn't called off, nor during its time away. */
+    static long planned(JSONObject answer, long now) {
+        JSONObject data = answer.optJSONObject("data"), away = data == null ? null : data.optJSONObject("vacation");
+        JSONArray a = data == null ? null : data.optJSONArray("segments");
+        long from = away == null ? 0 : J.utc(J.str(away, "start_time")), to = away == null ? 0 : J.utc(J.str(away, "end_time")), next = 0;
+        for (int i = 0; a != null && i < a.length(); i++) {
+            JSONObject s = a.optJSONObject(i);
+            if (s == null || !J.str(s, "canceled_until").isEmpty()) continue;
+            long at = J.utc(J.str(s, "start_time"));
+            if (at < from || at >= to) next = Planned.sooner(next, at, now);
+        }
+        return next;
+    }
+
+    @Override
     List<Channel> refresh(List<Store.Followed> list) throws IOException {
         List<Channel> out = new ArrayList<>();
         Map<String, Channel> live = new HashMap<>();

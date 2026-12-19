@@ -100,7 +100,7 @@ final class LiveBar extends LinearLayout {
             t.setEllipsize(TextUtils.TruncateAt.END);
             info.addView(t);
         }
-        info.addView(Ui.text(a, Ui.join(c.live ? "LIVE" : "Offline", c.liveCategory,
+        info.addView(Ui.text(a, Ui.join(c.live ? "LIVE" : Ui.offline(c), c.liveCategory,
                 c.live && c.viewers > 0 ? I18n.f("%s watching", Ui.count(c.viewers)) : null), 13, c.live ? Ui.LIVE : Ui.MUTED, false));
         top.addView(info, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         addView(top);

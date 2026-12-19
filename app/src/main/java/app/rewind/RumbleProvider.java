@@ -182,6 +182,11 @@ final class RumbleProvider extends Provider {
      */
     private final Recent<JSONObject> owners = new Recent<>(200, 6 * 3_600_000L);
 
+    /** When a stream that hasn't begun is planned for (their status 1; 2 is live, 0 over); 0 for any other. */
+    static long plannedAt(JSONObject it) {
+        return !it.optBoolean("live") && it.optInt("livestream_status") == 1 ? J.utc(J.str(it, "live_datetime")) : 0;
+    }
+
     @Override
     Channel channel(String path) throws IOException {
         Channel c = new Channel();
@@ -189,6 +194,7 @@ final class RumbleProvider extends Provider {
         c.id = path;
         c.login = path;
         c.name = path.substring(path.indexOf('/') + 1);
+        c.nextLiveAt = 0;
         JSONArray live = items(path + "/livestreams");
         JSONObject by = null;
         for (int i = 0; i < live.length(); i++) {
@@ -198,6 +204,7 @@ final class RumbleProvider extends Provider {
             if (it.optBoolean("live") && !c.live) {
                 markLive(c, it);
             }
+            c.nextLiveAt = Planned.sooner(c.nextLiveAt, plannedAt(it), System.currentTimeMillis());
         }
         if (by == null) by = owners.get(path, System.currentTimeMillis());
         if (by == null) {

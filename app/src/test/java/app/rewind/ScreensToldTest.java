@@ -215,8 +215,9 @@ public class ScreensToldTest {
 
     /** Groups comes back from a channel's page (unfollowed there, say) as it is now, and is left alone when nothing changed. */
     @Test public void groupsReadsAgainOnReturnWhenSomethingChanged() throws Exception {
-        String back = Sources.method(Sources.main("GroupsActivity"), "protected void onResume()");
-        assertTrue(back.contains("if (!readFrom.equals(Screens.follows(store)) || LiveState.newerThan(readAt) != null) reload(false);"));
+        String groups = Sources.main("GroupsActivity"), back = Sources.method(groups, "protected void onResume()");
+        assertTrue(back.contains("if (!readFrom.equals(shownFrom()) || LiveState.newerThan(readAt) != null) reload(false);"));
+        assertTrue(Sources.method(groups, "private String shownFrom()").contains("return Screens.follows(store) + "));
     }
 
     // ---- Settings changed on the phone page

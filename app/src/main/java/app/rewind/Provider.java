@@ -100,6 +100,30 @@ abstract class Provider {
         return out;
     }
 
+    /** Whether {@link #schedules} answers here: not where the live check already says what's planned, or nothing does. */
+    boolean hasSchedules() {
+        return false;
+    }
+
+    /** When these channels next go live (id → time, 0 when nothing is planned; left out when that can't be told). Network. */
+    Map<String, Long> schedules(List<Store.Followed> list) throws IOException {
+        return new java.util.HashMap<>();
+    }
+
+    /** The same for a service asked about one channel at a time: an answer is left out when its request failed. */
+    static Map<String, Long> eachSchedule(List<Store.Followed> list, Schedule of) throws IOException {
+        List<java.util.concurrent.Callable<Long>> asks = new ArrayList<>();
+        for (Store.Followed f : list) asks.add(() -> of.next(f.id));
+        List<Long> got = Workers.atOnce(3, asks);
+        Map<String, Long> out = new java.util.HashMap<>();
+        for (int i = 0; i < list.size(); i++) if (got.get(i) != null) out.put(list.get(i).id, got.get(i));
+        return out;
+    }
+
+    interface Schedule {
+        long next(String id) throws IOException;
+    }
+
     /** Chat replay for past streams, or null if the site doesn't offer it. */
     ChatSource chat(Video v) {
         return null;
@@ -107,7 +131,7 @@ abstract class Provider {
 
     // ---------------- registry ----------------
 
-    private static final Map<Service, Provider> all = new EnumMap<>(Service.class);
+    static final Map<Service, Provider> all = new EnumMap<>(Service.class);
     static Context app;
 
     static synchronized void init(Context c) {

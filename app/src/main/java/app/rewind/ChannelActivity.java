@@ -110,7 +110,7 @@ public class ChannelActivity extends Activity implements Screens.Told {
         Video rec = c.live ? liveVideo(videos) : null;
         Store.Progress p = rec == null ? null : store.get(rec);
         return java.util.Arrays.asList(c, rec, store.isFollowed(c) + " " + store.isHidden(c) + " " + store.groupsOf(c).size()
-                + " " + (videos != null) + " " + Stats.time(Stats.channel(c)) + " " + (p == null ? "" : p.positionMs + " " + p.resumable()));
+                + " " + (videos != null) + " " + Ui.planned(c) + " " + Stats.time(Stats.channel(c)) + " " + (p == null ? "" : p.positionMs + " " + p.resumable()));
     }
 
     @Override
@@ -202,7 +202,7 @@ public class ChannelActivity extends Activity implements Screens.Told {
         nameRow.addView(Ui.serviceLabel(this, c.service, 13), Ui.gap(this));
         info.addView(nameRow);
         String line = c.live ? Ui.liveLine(c)
-                : Ui.join(c.followers > 0 ? I18n.f("%s followers", Ui.count(c.followers)) : null, videos != null ? "Offline" : null);
+                : Ui.join(c.followers > 0 ? I18n.f("%s followers", Ui.count(c.followers)) : null, videos != null || Planned.next(c) > 0 ? Ui.offline(c) : null);
         info.addView(Ui.text(this, line, 15, c.live ? Ui.LIVE : Ui.MUTED, c.live));
         long watched = Stats.channel(c);
         if (watched >= 60_000) info.addView(Ui.text(this, I18n.f("📊 You've watched %s", Stats.time(watched)), 14, Ui.MUTED, false));

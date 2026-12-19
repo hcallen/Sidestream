@@ -1125,6 +1125,7 @@ public class MainActivity extends Activity implements Screens.Told {
         to.add(c.live ? "live" : "");
         to.add(status);
         to.add(Ui.liveStarted(store, c) ? "started" : "");
+        to.add(Ui.planned(c));
     }
 
     private void drawnFromLive(List<Object> to, Channel c) {

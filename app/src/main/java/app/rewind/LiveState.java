@@ -207,7 +207,9 @@ final class LiveState {
      * otherwise every usable service is asked, and the answer saved for the others. {@code only}: just that service.
      */
     static Result check(List<Store.Followed> channels, Service only, long maxAgeMs, long withinMs, Each each) {
-        return check(channels, only, maxAgeMs, withinMs, each, (s, l) -> Provider.of(s).refresh(l), Provider::usable);
+        Result r = check(channels, only, maxAgeMs, withinMs, each, (s, l) -> Provider.of(s).refresh(l), Provider::usable);
+        if (!r.interrupted && r.answered) Planned.checked(r.channels, byService(channels, only, Provider::usable), only);
+        return r;
     }
 
     /** The same, asking {@code source} about the services {@code usable} allows. */

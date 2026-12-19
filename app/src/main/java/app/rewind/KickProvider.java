@@ -149,6 +149,7 @@ final class KickProvider extends Provider {
     Channel channel(String slug) throws IOException {
         JSONObject o = Http.getJsonObject(SITE + "/api/v2/channels/" + Http.enc(slug));
         Channel c = basics(o);
+        if (c.numericId > 0) numbers.put(slug, c.numericId);
         c.followers = J.parseLong(o.opt("followers_count"));
         c.hasPastStreams = o.optBoolean("vod_enabled", true);
         Replays.rememberKick(slug, c.hasPastStreams);
@@ -166,6 +167,35 @@ final class KickProvider extends Provider {
             if (th != null) c.liveThumb = th.optString("url", th.optString("src", ""));
         }
         return c;
+    }
+
+    /** Channels' numbers, as the live check last said (it asks about every one of them). */
+    private final Map<String, Long> numbers = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @Override
+    boolean hasSchedules() {
+        return true;
+    }
+
+    @Override
+    Map<String, Long> schedules(List<Store.Followed> list) throws IOException {
+        long now = System.currentTimeMillis();
+        String days = "/calendar/events?from_utc=" + Clips.iso(now) + "&to_utc=" + Clips.iso(now + 14 * 86_400_000L);
+        return eachSchedule(list, slug -> {
+            Long number = numbers.get(slug);
+            return planned(Http.getJsonObject("https://web.kick.com/api/v1/channels/" + (number != null ? number : channel(slug).numericId) + days), now);
+        });
+    }
+
+    /** The next stream on a channel's calendar (one that began hours ago and isn't over comes first in it). */
+    static long planned(JSONObject answer, long now) {
+        JSONObject data = answer.optJSONObject("data");
+        JSONArray a = data == null ? null : data.optJSONArray("events");
+        long next = 0;
+        for (int i = 0; a != null && i < a.length(); i++) {
+            next = Planned.sooner(next, J.utc(J.str(a.optJSONObject(i), "utc_start_datetime")), now);
+        }
+        return next;
     }
 
     @Override

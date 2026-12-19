@@ -23,6 +23,8 @@ final class Channel implements Serializable {
     long viewers;
     String liveThumb = "";
     long liveStartedAt;
+    /** When it next goes live, as planned on the service; 0: nothing planned, -1: this answer doesn't say. See {@link Planned}. */
+    long nextLiveAt = -1;
     /** Elapsed realtime of a Twitch streams response. Never persisted in the Home snapshot. */
     long twitchCheckedAt;
 
@@ -65,6 +67,7 @@ final class Channel implements Serializable {
         c.viewers = viewers;
         c.liveThumb = liveThumb;
         c.liveStartedAt = liveStartedAt;
+        c.nextLiveAt = nextLiveAt;
         c.twitchCheckedAt = twitchCheckedAt;
         c.playUrl = playUrl;
         c.liveVideoId = liveVideoId;

@@ -14,7 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
-/** While Sidestream is on screen: a short pop-up when a channel you follow goes live. */
+/** While Sidestream is on screen: a short pop-up when a channel you follow (and haven't hidden) goes live. */
 final class Alerts {
     private static final Handler main = App.MAIN;
     private static ScheduledExecutorService timer;
@@ -47,6 +47,25 @@ final class Alerts {
          */
         boolean wentLive(String key, long now, long everyMs) {
             return now - at <= 2 * everyMs + 60_000 && known.contains(key) && !live.contains(key);
+        }
+
+        /**
+         * Which of the channels live now pop up, at {@code up} since the TV started ({@code now} on its clock): those
+         * that went live since, but none you've hidden. {@code alertedAt}: when each last did, kept up to date.
+         */
+        List<Channel> news(List<Channel> fresh, long up, long now, long everyMs, Map<String, Long> alertedAt) {
+            List<Channel> out = new java.util.ArrayList<>();
+            for (Channel c : Store.dropHidden(fresh)) {
+                String k = LiveState.key(c);
+                if (!wentLive(k, up, everyMs)) continue;
+                // Went live a while ago (we just couldn't see it, e.g. a failed check): not news.
+                if (c.liveStartedAt > 0 && now - c.liveStartedAt > everyMs + 5 * 60_000L) continue;
+                Long last = alertedAt.get(k);
+                if (last != null && now - last < AGAIN_AFTER_MS) continue;
+                alertedAt.put(k, now);
+                out.add(c);
+            }
+            return out;
         }
     }
     /** When each channel last popped up: a stream that drops and comes back doesn't pop up again. */
@@ -103,17 +122,7 @@ final class Alerts {
         long up = android.os.SystemClock.elapsedRealtime(), every = Store.liveCheckSec() * 1000L;
         seen = Seen.after(before, asked, r, up);
         if (before == null) return;
-        long now = System.currentTimeMillis();
-        for (Channel c : fresh) {
-            String k = LiveState.key(c);
-            if (!before.wentLive(k, up, every)) continue;
-            // Went live a while ago (we just couldn't see it, e.g. a failed check): not news.
-            if (c.liveStartedAt > 0 && now - c.liveStartedAt > every + 5 * 60_000L) continue;
-            Long last = alertedAt.get(k);
-            if (last != null && now - last < AGAIN_AFTER_MS) continue;
-            alertedAt.put(k, now);
-            main.post(() -> show(c));
-        }
+        for (Channel c : before.news(fresh, up, System.currentTimeMillis(), every, alertedAt)) main.post(() -> show(c));
     }
 
     private static void show(Channel c) {

@@ -256,6 +256,12 @@ final class YouTubeWeb {
         return u.startsWith("//") ? "https:" + u : u;
     }
 
+    /** When a stream that's planned begins; 0 when it doesn't say. */
+    static long startOf(JSONObject v) {
+        JSONObject e = v.optJSONObject("upcomingEventData");
+        return e == null ? 0 : J.parseLong(e.opt("startTime")) * 1000;
+    }
+
     private static String overlay(JSONObject v) {
         JSONArray a = v.optJSONArray("thumbnailOverlays");
         if (a != null) for (int i = 0; i < a.length(); i++) {
@@ -411,6 +417,7 @@ final class YouTubeWeb {
         c.service = Service.YOUTUBE;
         c.id = id;
         c.login = id;
+        c.nextLiveAt = 0;
         JSONObject md = d.optJSONObject("metadata") == null ? null : d.optJSONObject("metadata").optJSONObject("channelMetadataRenderer");
         if (md != null) {
             c.name = J.str(md, "title");
@@ -428,6 +435,7 @@ final class YouTubeWeb {
         for (JSONObject v : find(d, "videoWithContextRenderer", new ArrayList<>())) {
             String style = overlay(v);
             String vid = J.str(v, "videoId");
+            if ("UPCOMING".equals(style)) c.nextLiveAt = Planned.sooner(c.nextLiveAt, startOf(v), System.currentTimeMillis());
             if (vid.isEmpty() || "UPCOMING".equals(style) || "SHORTS".equals(style)) continue;
             if ("LIVE".equals(style)) {
                 if (!c.live) {

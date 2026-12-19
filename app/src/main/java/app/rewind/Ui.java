@@ -452,7 +452,17 @@ final class Ui {
 
     /** Round channel card with the service's favicon badge under the picture. */
     static LinearLayout channelCard(Context c, ImageLoader images, Channel ch, String status, Store store) {
-        LinearLayout card = channelCard(c, images, ch.name, ch.avatar, ch.live, status);
+        String planned = planned(ch);
+        LinearLayout card = channelCard(c, images, ch.name, ch.avatar, ch.live, planned.isEmpty() ? status : planned);
+        if (!planned.isEmpty()) { // a badge where LIVE would be
+            TextView t = (TextView) card.getChildAt(card.getChildCount() - 1);
+            t.setTextColor(TEXT);
+            t.setSingleLine(true);
+            t.setPadding(dp(c, 5), dp(c, 1), dp(c, 5), dp(c, 1));
+            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, fitted(t.getTextSize(), t.getPaint().measureText(planned), dp(c, CHANNEL_W - 2 * 8 - 2 * 5)));
+            t.setBackground(rounded(0x24FFFFFF, dp(c, 4))); // see-through: stands out on a highlighted tile too
+            t.getLayoutParams().width = ViewGroup.LayoutParams.WRAP_CONTENT;
+        }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(c, 6);
         card.addView(ServiceIcons.badge(c, ch.service, 20, false), 1, lp);
@@ -546,22 +556,60 @@ final class Ui {
     static String when(Context c, long epochMs) {
         if (epochMs <= 0) return "";
         // Calendar days between then and today, in Sidestream's menu language (not the TV's).
-        java.util.Calendar a = java.util.Calendar.getInstance(), b = java.util.Calendar.getInstance();
-        a.setTimeInMillis(epochMs);
-        int days = 0;
-        if (a.before(b)) {
-            while (days < 8 && (a.get(java.util.Calendar.YEAR) != b.get(java.util.Calendar.YEAR)
-                    || a.get(java.util.Calendar.DAY_OF_YEAR) != b.get(java.util.Calendar.DAY_OF_YEAR))) {
-                a.add(java.util.Calendar.DAY_OF_YEAR, 1);
-                days++;
-            }
-        }
-        if (days == 0) return I18n.t("Today");
+        java.util.Calendar b = java.util.Calendar.getInstance();
+        int days = days(epochMs, b.getTimeInMillis());
+        if (days <= 0) return I18n.t("Today");
         if (days == 1) return I18n.t("Yesterday");
         if (days < 7) return I18n.f("%d days ago", days);
+        return date(epochMs, dateSkeleton(epochMs, b));
+    }
+
+    /** Calendar days from one moment to another, where the TV is: 0 on the same day, 1 for tomorrow. */
+    static int days(long from, long to) {
+        return (int) Math.round((midnight(to) - midnight(from)) / 86_400_000.0); // a day may have 23 or 25 hours
+    }
+
+    private static long midnight(long at) {
+        java.util.Calendar c = java.util.Calendar.getInstance();
+        c.setTimeInMillis(at);
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        c.set(java.util.Calendar.MINUTE, 0);
+        c.set(java.util.Calendar.SECOND, 0);
+        c.set(java.util.Calendar.MILLISECOND, 0);
+        return c.getTimeInMillis();
+    }
+
+    /** A date or time written the way the menu language does, with the parts in {@code skeleton}. */
+    private static String date(long epochMs, String skeleton) {
         java.util.Locale loc = I18n.locale();
-        String pattern = android.text.format.DateFormat.getBestDateTimePattern(loc, dateSkeleton(epochMs, b));
-        return new java.text.SimpleDateFormat(pattern, loc).format(new java.util.Date(epochMs));
+        return new java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(loc, skeleton), loc).format(new java.util.Date(epochMs));
+    }
+
+    /** The size at which a text {@code width} wide at {@code size} fits in {@code room}: never larger, nor too small to read. */
+    static float fitted(float size, float width, float room) {
+        return width <= room ? size : Math.max(size * 0.75f, (float) Math.floor(size * room / width));
+    }
+
+    /** When an offline channel next goes live: "Today 9:00 AM", "Tomorrow …", "Sat …", "Dec 28, …"; "" when nothing is planned. */
+    static String planned(Channel c) {
+        long at = Planned.next(c);
+        if (at <= 0) return "";
+        java.util.Calendar now = java.util.Calendar.getInstance();
+        int days = days(now.getTimeInMillis(), at);
+        String time = android.text.format.DateFormat.is24HourFormat(Provider.app) ? "Hm" : "hm"; // as the TV's clock
+        if (days <= 1) return I18n.t(days <= 0 ? "Today" : "Tomorrow") + " " + date(at, time);
+        return date(at, plannedDay(days) + time);
+    }
+
+    /** The day, or the date from a week on; no year, as plans are months ahead at most. */
+    static String plannedDay(int days) {
+        return days < 7 ? "EEE" : "MMMd";
+    }
+
+    /** What a line says where a live channel's says LIVE: when it next goes live, or that it's offline. */
+    static String offline(Channel c) {
+        String planned = planned(c);
+        return planned.isEmpty() ? I18n.t("Offline") : "🗓 " + planned;
     }
 
     /** "Dec 15" this year; "Dec 15, 2022" from another year, so an old stream never reads like this week's. */

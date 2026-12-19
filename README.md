@@ -27,6 +27,7 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 - **Rewind live streams:** go back or start from the beginning on Kick, Rumble, Twitch and YouTube, then catch up at up to 2×.
 - **Channel surfing:** CH+ / CH− moves between live channels you follow.
 - **Live alerts:** a pop-up when a channel you follow goes live.
+- **Next live time:** a channel you follow that's offline shows when its next planned stream starts (Kick, Odysee, Rumble, Twitch and YouTube).
 - **When a stream ends:** follow the raid, jump to another live channel or stay put.
 - **Quality, captions and audio only:** change them while you watch.
 - **Even volume:** loud and quiet streams play at about the same volume.
@@ -57,7 +58,7 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 - **Filters:** highlight an icon to see its label, then press OK to open the choices below it.
 - **Custom group order:** with **Sort → Custom**, hold OK on a channel in Groups and choose **Move up or down**. Move it with ↑ or ↓, then press OK to leave it there.
 - **Settings:** press Left from the section list to open the main menu.
-- **Hide channels:** hold OK on a tile.
+- **Hide channels:** hold OK on a tile. Hidden channels don't send pop-ups.
 
 ### Chat
 - **Beside or over the video:** in a column or as a see-through overlay.
