@@ -239,7 +239,23 @@ public class SettingsScreensTest {
         assertTrue(icon >= 0 && icon < name);
         String chart = Sources.method(tv, "    private void columns(Stats.Stacks st, String[] labels) {");
         assertTrue(chart.contains("s != null ? Ui.serviceLabel(this, s, 13, Ui.MUTED, false)"));
-        assertTrue("a long legend goes on to another line", chart.contains("if (k % LEGEND_PER_LINE == 0) {"));
+        assertTrue("on one line when it fits", chart.contains("Flow legend = new Flow(this, ") && chart.contains("legend.addView(part);"));
+    }
+
+    /** A chart's legend takes another line only when even small gaps don't keep it on one. */
+    @Test public void aLegendStaysOnOneLineWhenItFits() {
+        int[] three = {100, 100, 100};
+        assertEquals("room to spare: the usual gap", 18, Flow.gap(three, 400, 8, 18));
+        assertEquals("just fits", 18, Flow.gap(three, 336, 8, 18));
+        assertEquals("drawn in to fit", 12, Flow.gap(three, 325, 8, 18));
+        assertEquals("as small as it gets", 8, Flow.gap(three, 316, 8, 18));
+        assertEquals("no gap is enough: the usual one, on more lines", 18, Flow.gap(three, 315, 8, 18));
+        assertEquals("wider than the room even without gaps", 18, Flow.gap(three, 250, 8, 18));
+        assertEquals(18, Flow.gap(new int[]{100}, 50, 8, 18));
+        assertArrayEquals("the last one ends right at the edge", new int[]{0, 0, 0}, Flow.lines(three, 316, 8));
+        assertArrayEquals(new int[]{0, 0, 1}, Flow.lines(three, 315, 18));
+        assertArrayEquals(new int[]{0, 1, 2}, Flow.lines(three, 200, 18));
+        assertArrayEquals("one too wide for any line still gets one", new int[]{0, 1}, Flow.lines(new int[]{300, 100}, 200, 18));
     }
 
     private static Map<String, Object> progress() {

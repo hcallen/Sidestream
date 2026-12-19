@@ -129,9 +129,6 @@ public class StatsActivity extends Activity {
         col.addView(row);
     }
 
-    /** Parts of a chart named on one line: all seven services and the rest don't fit across the screen. */
-    private static final int LEGEND_PER_LINE = 6;
-
     /** Vertical bars with labels underneath, each split by service in its colour, and a legend. */
     private void columns(Stats.Stacks st, String[] labels) {
         LinearLayout row = new LinearLayout(this);
@@ -161,26 +158,19 @@ public class StatsActivity extends Activity {
         }
         col.addView(row);
         if (st.keys.isEmpty()) return;
-        LinearLayout legend = new LinearLayout(this), line = null;
-        legend.setOrientation(LinearLayout.VERTICAL);
-        legend.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), 0, Ui.dp(this, 2)); // clear of a bar right under it
+        Flow legend = new Flow(this, Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 6));
+        legend.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), 0, Ui.dp(this, 8)); // clear of a bar right under it
         for (int k = 0; k < st.keys.size(); k++) {
-            if (k % LEGEND_PER_LINE == 0) {
-                line = new LinearLayout(this);
-                line.setGravity(Gravity.CENTER_VERTICAL);
-                line.setPadding(0, 0, 0, Ui.dp(this, 6));
-                legend.addView(line);
-            }
+            LinearLayout part = new LinearLayout(this);
+            part.setGravity(Gravity.CENTER_VERTICAL);
             View dot = new View(this);
             dot.setBackground(Ui.rounded(st.colors.get(k), Ui.dp(this, 3)));
             LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(Ui.dp(this, 10), Ui.dp(this, 10));
             dp.setMargins(0, 0, Ui.dp(this, 6), 0);
-            line.addView(dot, dp);
+            part.addView(dot, dp);
             Service s = st.services.get(k);
-            View n = s != null ? Ui.serviceLabel(this, s, 13, Ui.MUTED, false) : Ui.text(this, st.names.get(k), 13, Ui.MUTED, false);
-            LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            np.setMargins(0, 0, Ui.dp(this, 18), 0);
-            line.addView(n, np);
+            part.addView(s != null ? Ui.serviceLabel(this, s, 13, Ui.MUTED, false) : Ui.text(this, st.names.get(k), 13, Ui.MUTED, false));
+            legend.addView(part);
         }
         col.addView(legend);
     }
