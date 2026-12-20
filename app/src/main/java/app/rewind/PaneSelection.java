@@ -4,10 +4,14 @@ import androidx.media3.common.Format;
 import androidx.media3.common.TrackGroup;
 import androidx.media3.common.util.Clock;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.exoplayer.source.chunk.MediaChunk;
+import androidx.media3.exoplayer.source.chunk.MediaChunkIterator;
 import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection;
 import androidx.media3.exoplayer.upstream.BandwidthMeter;
 
 import com.google.common.collect.ImmutableList;
+
+import java.util.List;
 
 /**
  * Picks a stream's quality within what its pane is worth showing. The limit moves with the pane (streams
@@ -58,6 +62,14 @@ final class PaneSelection extends AdaptiveTrackSelection.Factory {
             protected boolean canSelectFormat(Format format, int trackBitrate, long effectiveBitrate) {
                 // When nothing fits, the lowest quality plays.
                 return fits(format, limit.height, limit.rate) && super.canSelectFormat(format, trackBitrate, effectiveBitrate);
+            }
+
+            @Override
+            public void updateSelectedTrack(long positionUs, long bufferedUs, long availableUs, List<? extends MediaChunk> queue, MediaChunkIterator[] next) {
+                // With plenty loaded it puts off going down, which is right for a slow connection; but a lower
+                // quality that was asked for would then never come, as the buffer stays full.
+                Format now = queue.isEmpty() ? getSelectedFormat() : queue.get(queue.size() - 1).trackFormat;
+                super.updateSelectedTrack(positionUs, fits(now, limit.height, limit.rate) ? bufferedUs : 0, availableUs, queue, next);
             }
         };
     }

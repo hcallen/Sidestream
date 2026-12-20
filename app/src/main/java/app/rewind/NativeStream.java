@@ -250,6 +250,7 @@ final class NativeStream extends StreamView {
             scrub = new LiveScrub(a, root, store, io, main, this::playInPlace);
             scrub.behind = this::behindFromPause;
             scrub.channelBar = liveBar;
+            scrub.chat = liveChat.panel();
             liveBar.show(channel);
             liveBar.setVisibility(View.GONE);
             root.addView(liveBar, bottom);
@@ -584,24 +585,14 @@ final class NativeStream extends StreamView {
             boolean over = ChatLayout.overVideo(store);
             chat.setClear(ChatLayout.seeThrough(store));
             ChatLayout.place(chat, root, on, over, store); // what chat beside the video pushes aside
-            FrameLayout.LayoutParams olp = (FrameLayout.LayoutParams) seekBar.getLayoutParams();
-            int[] bm = ChatLayout.barMargins(box, store, on && over); // beside the video, the bar moves with it
-            olp.leftMargin = bm[0];
-            olp.rightMargin = bm[1];
-            seekBar.setLayoutParams(olp);
+            ChatLayout.keepBarClear(seekBar, box, store, on && over, true); // beside the video, the bar moves with it
         }
         if (lastSize != null) root.post(() -> fitVideo(lastSize));
     }
 
     /** Chat over the video: the channel bar stays clear of it. (Beside the video, the bar moves with the video.) */
     private void syncLiveBarMargin() {
-        if (liveBar == null) return;
-        boolean over = ChatLayout.overVideo(store);
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) liveBar.getLayoutParams();
-        int[] bm = ChatLayout.barMargins(box, store, liveChat != null && liveChat.visible() && over);
-        lp.leftMargin = bm[0];
-        lp.rightMargin = bm[1];
-        liveBar.setLayoutParams(lp);
+        ChatLayout.keepBarClear(liveBar, box, store, liveChat != null && liveChat.visible() && ChatLayout.overVideo(store), true);
     }
 
     /** It has had a picture at least once (before that, a slow start is still its first load). */

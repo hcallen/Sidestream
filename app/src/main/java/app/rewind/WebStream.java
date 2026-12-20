@@ -110,7 +110,7 @@ final class WebStream extends StreamView {
                     + "width:var(--tw-cw,25vw)!important;height:var(--tw-ch,100vh)!important;max-width:none!important;max-height:none!important;"
                     + "min-width:0!important;z-index:2147483645!important;background:var(--tw-cbg,#000)!important;color:#efeff1!important;"
                     + "overflow-y:auto!important;overflow-x:hidden!important;scrollbar-width:none!important;transform:none!important;opacity:var(--tw-co,1)!important;"
-                    + "border-radius:var(--tw-crad,0)!important;border:0!important;padding:8px 10px!important;box-sizing:border-box!important;"
+                    + "border-radius:0!important;border:0!important;padding:8px 10px!important;box-sizing:border-box!important;"
                     + "font-size:var(--tw-cfs,14px)!important;line-height:1.35!important;text-shadow:var(--tw-csh,none)!important}"
                     + "html.__tw_on.__tw_showchat .__tw_chat::-webkit-scrollbar{display:none!important}"
                     + "html.__tw_on.__tw_showchat .__tw_chat *{visibility:visible!important;font-size:inherit!important;line-height:inherit!important}"
@@ -134,7 +134,7 @@ final class WebStream extends StreamView {
                     + "html.__rw_nobadges .__tw_chat [data-a-target='chat-badge'],html.__rw_nobadges .__tw_chat .chat-badge{display:none!important}";
 
     static final String TWITCH_VOD_POLL_JS =
-            "(function(on,showChat,vl,vw,cl,cr,ct,cb,cw,ch,co,crad,cbg,cfs,csh,badges,scrape,health,count){var w=window,d=document,K=w.__ktv;if(!K){K=w.__ktv={mod:[]};}"
+            "(function(on,showChat,vl,vw,cl,cr,ct,cb,cw,ch,co,cbg,cfs,csh,badges,scrape,health,count){var w=window,d=document,K=w.__ktv;if(!K){K=w.__ktv={mod:[]};}"
                     + "var R=d.documentElement;R.classList.add('tw-root--theme-dark');R.classList.remove('tw-root--theme-light');"
                     + "if(!d.getElementById('__tw_css')){var st=d.createElement('style');st.id='__tw_css';st.textContent=" + JSONObject.quote(TWITCH_VOD_CSS) + ";(d.head||R).appendChild(st);}"
                     + "var P=['transform','filter','perspective','contain','clip-path','backdrop-filter','will-change'];"
@@ -178,7 +178,7 @@ final class WebStream extends StreamView {
                     + "if(K.nudge>0){K.nudge--;bh-=K.nudge%2;}"
                     + "R.style.setProperty('--tw-vh',bh+'px');R.style.setProperty('--tw-vt',((ah-bh)/2)+'px');"
                     + "R.style.setProperty('--tw-cl',cl);R.style.setProperty('--tw-cr',cr);R.style.setProperty('--tw-ct',ct);R.style.setProperty('--tw-cb',cb);"
-                    + "R.style.setProperty('--tw-cw',cw);R.style.setProperty('--tw-ch',ch);R.style.setProperty('--tw-co',co);R.style.setProperty('--tw-crad',crad);"
+                    + "R.style.setProperty('--tw-cw',cw);R.style.setProperty('--tw-ch',ch);R.style.setProperty('--tw-co',co);"
                     + "R.style.setProperty('--tw-cbg',cbg);R.style.setProperty('--tw-cfs',cfs);R.style.setProperty('--tw-csh',csh);"
                     + "function clearAnc(el){for(var e=el&&el.parentElement;e&&e!==d.body&&e!==R;e=e.parentElement){if(!e.__ktvm){e.__ktvm=1;K.mod.push(e);"
                     + "for(var j=0;j<P.length;j++)e.style.setProperty(P[j],P[j]==='will-change'?'auto':'none','important');}}}"
@@ -644,6 +644,11 @@ final class WebStream extends StreamView {
         return 0xFF000000 | (Math.min(255, Integer.parseInt(x.group(1))) << 16) | (Math.min(255, Integer.parseInt(x.group(2))) << 8) | Math.min(255, Integer.parseInt(x.group(3)));
     }
 
+    /** The bars' shade ({@link Ui#BOTTOM_SHADE}) as a page's background, {@code vh} percent of the screen high: behind Twitch's own chat, which the bar ends beside. */
+    static String shadeCss(int vh) {
+        return "linear-gradient(to top,#000 0,rgba(0,0,0,.95) " + vh / 2f + "vh,transparent " + vh + "vh)";
+    }
+
     /** What {@link #TWITCH_VOD_POLL_JS} is called with. {@code pictureOnly}: the page trimmed to its video, without reading or showing its chat. */
     private String twitchVodArgs(boolean pictureOnly) {
         boolean on = true;
@@ -658,19 +663,19 @@ final class WebStream extends StreamView {
         boolean push = !ChatLayout.placedOver(store), clear = ChatLayout.seeThrough(store);
         String vl = push && pos.equals("left") ? wPct + "vw" : "0";
         String vw = push ? (100 - wPct) + "vw" : "100vw";
-        String cl = pos.endsWith("left") ? (side ? "0" : "18px") : "auto";
-        String cr = pos.endsWith("right") ? (side ? "0" : "18px") : "auto";
-        String ct = side ? "0" : pos.startsWith("top") ? "18px" : "auto";
-        String cb = !side && pos.startsWith("bottom") ? "18px" : "auto";
+        String cl = pos.endsWith("left") ? "0" : (100 - wPct) + "vw"; // from the left also at the right: the page's own right edge is a little short of the screen's
+        String cr = "auto";
+        String ct = side || pos.startsWith("top") ? "0" : "auto";
+        String cb = !side && pos.startsWith("bottom") ? "0" : "auto";
         String cw = wPct + "vw";
         String ch = side ? "100vh" : hPct + "vh";
         String co = "1";
-        String crad = side ? "0" : "12px";
-        String cbg = clear ? "transparent" : "#000";
+        boolean shaded = overlay != null && overlay.getVisibility() == View.VISIBLE && !pos.startsWith("top") && box.getHeight() > 0;
+        String cbg = !clear ? "#000" : shaded ? shadeCss(Math.round(overlay.getHeight() * 100f / box.getHeight())) : "transparent";
         String cfs = Math.max(11, Math.min(22, store.chatSize() + 1)) + "px";
         String csh = clear ? "0 1px 3px rgba(0,0,0,0.9)" : "none";
         String args = on + "," + show + ",'" + vl + "','" + vw + "','" + cl + "','" + cr + "','" + ct + "','" + cb
-                + "','" + cw + "','" + ch + "','" + co + "','" + crad + "','" + cbg + "','" + cfs + "','" + csh + "'," + store.chatBadges() + "," + scrape + "," + (health.shown() ? Embed.VIDEO_HEALTH : "null")
+                + "','" + cw + "','" + ch + "','" + co + "','" + cbg + "','" + cfs + "','" + csh + "'," + store.chatBadges() + "," + scrape + "," + (health.shown() ? Embed.VIDEO_HEALTH : "null")
                 + "," + (!pictureOnly && !scrape && chatStats != null && chatStats.on() && (show || (store.chatStatsPanel() && chatHere()))); // single view: the page's own chat, read only to count it
         return args;
     }
@@ -784,6 +789,9 @@ final class WebStream extends StreamView {
             overlay = new SeekBar(a, video, SEEK_HINT);
             overlay.setBookmarks(store.bookmarks(video));
             overlay.setVisibility(View.GONE);
+            overlay.onShown = () -> {
+                if (twitchVodPage && !feedMode() && chatOn() && ChatLayout.seeThrough(store)) applyChatLayout(); // its shade behind the page's own chat
+            };
             root.addView(overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
             maps = new SeekMaps(a, store, video, chat == null ? null : chat.source(), new SeekMaps.Player() {
                 @Override
@@ -817,10 +825,14 @@ final class WebStream extends StreamView {
             scrub = new LiveScrub(a, root, store, io, main, this::playInPlace);
             scrub.behind = this::behindFromPause;
             scrub.channelBar = liveBar;
+            scrub.chat = liveChat.panel();
             liveBar.show(channel);
             liveBar.setVisibility(View.GONE);
             root.addView(liveBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         }
+
+        // Chat over the bars, whose shade runs on behind it (ChatLayout.keepBarClear).
+        for (View panel : new View[]{liveChat == null ? null : liveChat.panel(), chat, feed, ytChat}) if (panel != null) panel.bringToFront();
 
         health = new StreamHealth(root, store);
         if (liveBar != null) health.bottomBars.add(liveBar);
@@ -1417,7 +1429,8 @@ final class WebStream extends StreamView {
                 + (store.chatBadges() ? "" : "#chat-badges,#chip-badges{display:none!important}")
                 + (store.chatAvatars() ? "" : "#author-photo{display:none!important}[data-rw-plain] #card{padding-left:0!important}")
                 + "html,body,yt-live-chat-app,yt-live-chat-renderer,yt-live-chat-item-list-renderer,#chat-messages,#contents,#item-list,#item-scroller,#items"
-                + ",yt-live-chat-text-message-renderer{background:transparent!important}"
+                + ",yt-live-chat-text-message-renderer{background:transparent!important;border:0!important}"
+                + "::-webkit-scrollbar{display:none!important}" // a strip down the side, and a line along the top, of a panel at the screen's edge
                 + (clear ? "yt-live-chat-text-message-renderer,[data-rw-plain]{text-shadow:0 1px 3px #000!important}#message{color:#fff!important}" : "");
         ytChat.evaluateJavascript("(function(){var s=document.getElementById('__rw');if(!s){s=document.createElement('style');s.id='__rw';"
                 + "document.documentElement.appendChild(s);}s.textContent=" + JSONObject.quote(css) + ";})()", null);
@@ -1431,12 +1444,7 @@ final class WebStream extends StreamView {
     }
 
     private void syncLiveBarMargin() {
-        if (liveBar == null) return;
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) liveBar.getLayoutParams();
-        int[] bm = ChatLayout.barMargins(box, store, liveChat != null && liveChat.visible());
-        lp.leftMargin = bm[0];
-        lp.rightMargin = bm[1];
-        liveBar.setLayoutParams(lp);
+        ChatLayout.keepBarClear(liveBar, box, store, liveChat != null && liveChat.visible(), true);
     }
 
     private void applyChatLayout() {
@@ -1465,12 +1473,7 @@ final class WebStream extends StreamView {
 
     /** The title and bar stay clear of the chat ({@code on}: it shows), also when the chat sits over the video. */
     private void barClearOfChat(boolean on) {
-        if (overlay == null) return;
-        FrameLayout.LayoutParams olp = (FrameLayout.LayoutParams) overlay.getLayoutParams();
-        int[] bm = ChatLayout.barMargins(box, store, on);
-        olp.leftMargin = bm[0];
-        olp.rightMargin = bm[1];
-        overlay.setLayoutParams(olp);
+        ChatLayout.keepBarClear(overlay, box, store, on, !twitchVodPage || feedMode()); // Twitch's own page draws its chat under the bar
     }
 
     // ---------------- overlay ----------------

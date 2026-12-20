@@ -98,7 +98,8 @@ public class ChatBackgroundTest {
     @Test
     public void thePagesOwnChatsFollowIt() throws Exception {
         String web = DriftTest.src("WebStream.java");
-        assertTrue(web.contains("String cbg = clear ? \"transparent\" : \"#000\";"));
+        assertTrue(web.contains("String cbg = !clear ? \"#000\" : shaded ? shadeCss("));
+        assertTrue(web.contains(": \"transparent\";"));
         assertTrue(web.contains("html.__tw_on.__tw_showchat .__tw_chat :is(div,ul,li){background-color:transparent!important}"));
         String yt = Sources.method(web, "private void styleYtChat()");
         assertTrue(yt.contains("ytChat.setBackgroundColor(clear ? android.graphics.Color.TRANSPARENT : android.graphics.Color.BLACK);"));
@@ -114,15 +115,6 @@ public class ChatBackgroundTest {
         assertTrue(row > 0);
         assertTrue(phone.substring(row, phone.indexOf(".bool(\"chatBadges\"", row)).contains(".only(ChatLayout.placedOver(s))"));
         assertTrue(DriftTest.src("ChatMenu.java").contains("if (ChatLayout.overVideo(v.store)) rows.add(choiceRow(\"🎨\", \"Chat background\","));
-    }
-
-    /** Changed in the chat options or on the phone page, the playing chat follows at once, from one place. */
-    @Test
-    public void aPlayingChatFollows() throws Exception {
-        String mv = DriftTest.src("MultiView.java");
-        int at = mv.indexOf("if (\"chatBackground\".equals(key) && ChatLayout.overVideo(store)) main.post(() -> {");
-        assertTrue(at > 0);
-        assertTrue(mv.substring(at, at + 400).contains("ChatMenu.apply(on);"));
     }
 
     @Test

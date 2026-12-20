@@ -33,6 +33,8 @@ final class LiveScrub {
     java.util.function.LongSupplier behind = () -> 0;
     /** The stream's channel bar, which keeps clear of chat: this bar takes the same place. */
     android.view.View channelBar;
+    /** The stream's chat: drawn over the bars, whose shade runs on behind it. */
+    android.view.View chat;
 
     /** "Going back to …" while the recording is found and opened. */
     private ProgressPill pill;
@@ -103,12 +105,9 @@ final class LiveScrub {
         bar = new SeekBar(a, v, "◀ ▶  move  ·  OK  watch from here  ·  BACK  return to live");
         bar.setPreviews(Previews.ofLive(c));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        if (channelBar != null) {
-            ViewGroup.MarginLayoutParams beside = (ViewGroup.MarginLayoutParams) channelBar.getLayoutParams();
-            lp.leftMargin = beside.leftMargin;
-            lp.rightMargin = beside.rightMargin;
-        }
+        ChatLayout.sameRoom(bar, channelBar);
         root.addView(bar, lp);
+        if (chat != null && chat.getParent() == root) chat.bringToFront(); // over this bar too, as over the channel's
         pending = liveEdge() - Math.max(MIN_BEHIND_MS, behind.getAsLong()) + 10_000; // the first step lands there
     }
 

@@ -636,7 +636,18 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     private TextView columnNote;
     private static final String COLUMN_NOTE = "The picked stream's chat shows here";
     private static final String COLUMN_NOTE_IN_PAGE = "Twitch shows this past stream's chat in its own player: watch it full screen to see the chat";
-    /** The column's side or width changed in a stream's chat options. */
+    private boolean chatSizeChanged;
+
+    /** Lays the chat of everything that's playing out again, as its settings are now. */
+    private final Runnable placeChat = () -> {
+        List<StreamView> on = new ArrayList<>();
+        for (Pane pane : panes) if (pane.s != null && !pane.s.released) on.add(pane.s);
+        if (chatSizeChanged) for (StreamView s : on) s.chatTextSizeChanged();
+        chatSizeChanged = false;
+        ChatMenu.apply(on);
+    };
+
+    /** Settings changed while something plays (in its options, in Settings or on the phone page): what's on screen follows. */
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener columnPrefs = (sp, key) -> {
         if (key == null || "evenVolume".equals(key)) store.evenVolume();
         if ("liveEnd".equals(key) || key == null) updateEndChecks();
@@ -644,12 +655,12 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             for (Pane pane : panes) if (pane.s != null && !pane.s.released) pane.s.refreshChatFilters();
         });
         if (("mvChatSide".equals(key) || "chatArea".equals(key)) && columnShown()) main.post(this::settle);
-        // one stream's chat over its video: black or see-through, from its chat options or the phone page
-        if ("chatBackground".equals(key) && ChatLayout.overVideo(store)) main.post(() -> {
-            List<StreamView> on = new ArrayList<>();
-            for (Pane pane : panes) if (pane.s != null && !pane.s.released) on.add(pane.s);
-            ChatMenu.apply(on);
-        });
+        // chat moved, resized or on another background, from its options, Settings or the phone page: what's playing follows
+        if (chatPlaceKey(key, columnShown())) {
+            if ("chatSize".equals(key)) chatSizeChanged = true;
+            main.removeCallbacks(placeChat); // a place is saved in two parts: laid out once for both
+            main.post(placeChat);
+        }
         // chat shown or hidden on the phone page: the column comes or goes
         if ("liveChat".equals(key) || "chat".equals(key)) main.post(this::settle); // each stream's chat starts or stops too
         // panels moved, shown or hidden: the corners size themselves afresh
@@ -658,6 +669,17 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             placePanels(rects());
         });
     };
+
+    /** Settings that say where a stream's own chat sits, how big it is and what's behind it. In the column beside several streams ({@code column}) only the text size counts. */
+    static boolean chatPlaceKey(String key, boolean column) {
+        if (key == null) return false;
+        switch (key) {
+            case "chatPosition": case "chatClear": case "chatArea": case "chatBackground":
+                return !column;
+            default:
+                return "chatSize".equals(key);
+        }
+    }
 
     /** Settings that change what chat lines already shown look like (changed on the phone page, say): hidden chatters,
      *  badges, profile pictures and the filters. */

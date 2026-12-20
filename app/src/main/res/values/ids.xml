@@ -8,5 +8,7 @@
     <item name="chat_service" type="id" />
     <!-- A chat line's support label while "Show support" is off (Support.show). -->
     <item name="chat_support" type="id" />
+    <!-- A player bar's own side padding, before it makes room for chat (ChatLayout.keepBarClear). -->
+    <item name="bar_padding" type="id" />
     <item name="progress_pill" type="id" />
 </resources>

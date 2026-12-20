@@ -258,6 +258,46 @@ public class EfficiencyTest {
         assertEquals(Arrays.asList("c2.android.aac.decoder", "OMX.vendor.aac.decoder"), names(NativeStream.decodersInOrder("audio/mp4a-latm", sound)));
     }
 
+    /**
+     * A lower quality asked for (or stepped down to for dropped frames) is loaded next even with plenty loaded already: a
+     * past stream keeps its buffer full, so it stayed at the old quality for good. A slower connection still uses up
+     * what's loaded first.
+     */
+    @Test public void aLowerQualityDoesNotWaitForTheBuffer() {
+        long[] speed = {50_000_000};
+        androidx.media3.exoplayer.upstream.BandwidthMeter meter = new androidx.media3.exoplayer.upstream.BandwidthMeter() {
+            @Override public long getBitrateEstimate() { return speed[0]; }
+            @Override public androidx.media3.datasource.TransferListener getTransferListener() { return null; }
+            @Override public void addEventListener(android.os.Handler h, EventListener l) { }
+            @Override public void removeEventListener(EventListener l) { }
+        };
+        androidx.media3.common.TrackGroup group = new androidx.media3.common.TrackGroup("video", picture(1920, 1080, 8_000_000), picture(852, 480, 1_000_000));
+        PaneSelection.Limit limit = new PaneSelection.Limit();
+        androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection chosen = new PaneSelection(limit).createAdaptiveTrackSelection(
+                group, new int[]{0, 1}, 0, meter, com.google.common.collect.ImmutableList.of());
+        assertEquals(1080, after(chosen, 0));
+        assertEquals(1080, after(chosen, 50));
+        limit.set(480, 2_500_000);
+        assertEquals("with 50 s loaded", 480, after(chosen, 50));
+        limit.set(0, Integer.MAX_VALUE);
+        assertEquals(1080, after(chosen, 50));
+        speed[0] = 2_000_000;
+        assertEquals("slower, with 50 s loaded", 1080, after(chosen, 50));
+        assertEquals("slower, with 5 s loaded", 480, after(chosen, 5));
+    }
+
+    private static androidx.media3.common.Format picture(int w, int h, int bitrate) {
+        return new androidx.media3.common.Format.Builder().setSampleMimeType("video/avc").setWidth(w).setHeight(h).setAverageBitrate(bitrate).build();
+    }
+
+    /** The height chosen for what loads next, with this many seconds loaded. */
+    private static int after(androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection chosen, int loadedSec) {
+        androidx.media3.exoplayer.source.chunk.MediaChunkIterator none = androidx.media3.exoplayer.source.chunk.MediaChunkIterator.EMPTY;
+        chosen.updateSelectedTrack(0, loadedSec * 1_000_000L, 3_600_000_000L, Collections.emptyList(),
+                new androidx.media3.exoplayer.source.chunk.MediaChunkIterator[]{none, none});
+        return chosen.getSelectedFormat().height;
+    }
+
     // ---------------- background ----------------
 
     /**

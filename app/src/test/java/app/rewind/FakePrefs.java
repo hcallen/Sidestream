@@ -169,12 +169,16 @@ final class FakePrefs implements SharedPreferences {
     }
 
     @Override
-    public void registerOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l) {
+    public synchronized void registerOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l) {
+        listeners.add(l);
     }
 
     @Override
-    public void unregisterOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l) {
+    public synchronized void unregisterOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l) {
+        listeners.remove(l);
     }
+
+    private final Set<OnSharedPreferenceChangeListener> listeners = new HashSet<>();
 
     private final class Edit implements Editor {
         private final Map<String, Object> put = new HashMap<>();
@@ -233,12 +237,16 @@ final class FakePrefs implements SharedPreferences {
 
         @Override
         public boolean commit() {
+            Set<String> changed = new HashSet<>(); // only values that really differ are told about, as Android does
+            Set<OnSharedPreferenceChangeListener> told;
             synchronized (FakePrefs.this) {
                 if (clear) values.clear(); // first, as Android does
-                for (String k : removed) values.remove(k);
-                values.putAll(put);
+                for (String k : removed) if (values.remove(k) != null) changed.add(k);
+                for (Map.Entry<String, Object> e : put.entrySet()) if (!e.getValue().equals(values.put(e.getKey(), e.getValue()))) changed.add(e.getKey());
                 writes++;
+                told = new HashSet<>(listeners);
             }
+            for (OnSharedPreferenceChangeListener l : told) for (String k : changed) l.onSharedPreferenceChanged(FakePrefs.this, k);
             return true;
         }
 

@@ -46,19 +46,14 @@ final class ChatMenu {
     private void options(boolean live, List<StreamView> all, Runnable onBack) {
         boolean several = all.size() > 1;
         Runnable again = () -> options(live, all, onBack);
+        // Place, width, background and text size are only saved here: the player follows them (MultiView.placeChat), whoever changed them.
         Sheet.show(v.a, several ? "Merged chat options" : "Chat options", rows -> {
             rows.add(new Sheet.Row("📍  Chat position", ChatLayout.label(ChatLayout.menuPlace(v.store)), () -> Ui.choiceSheet(v.a, "Chat position",
-                    ChatLayout.menuLabels(), ChatLayout.menuIndex(v.store), i -> {
-                        ChatLayout.menuSet(v.store, i);
-                        apply(all);
-                    }, back(again, "📍")), false));
+                    ChatLayout.menuLabels(), ChatLayout.menuIndex(v.store), i -> ChatLayout.menuSet(v.store, i), back(again, "📍")), false));
             rows.add(new Sheet.Row("↔  Chat width", ChatLayout.sizeLabel(v.store.chatArea()), () -> Ui.choiceSheet(v.a, "Chat width",
-                    ChatLayout.sizeLabels(), v.store.chatArea(), i -> {
-                        v.store.setChatArea(i);
-                        apply(all);
-                    }, back(again, "↔")), false));
+                    ChatLayout.sizeLabels(), v.store.chatArea(), v.store::setChatArea, back(again, "↔")), false));
             if (ChatLayout.overVideo(v.store)) rows.add(choiceRow("🎨", "Chat background", Options.CHAT_BACKGROUNDS, Options::chatBackgroundName,
-                    v.store.chatBackground(), v.store::setChatBackground, again)); // the player applies it, as when the phone page changes it
+                    v.store.chatBackground(), v.store::setChatBackground, again));
             if (several || live || v.ownReplayPanel()) lookRows(rows, all, again);
             else { // a page's own chat replay (YouTube): only its badges, profile pictures and support
                 rows.add(badgesRow(all));
@@ -130,7 +125,7 @@ final class ChatMenu {
      * changing it for all of them.
      */
     private void lookRows(List<Sheet.Row> rows, List<StreamView> all, Runnable again) {
-        rows.add(textSizeRow(all, again));
+        rows.add(textSizeRow(again));
         rows.add(new Sheet.Row("😀  Emote-only messages", v.store.hideEmoteOnly() ? "Hidden" : "Shown", () -> {
             v.store.setHideEmoteOnly(!v.store.hideEmoteOnly());
             refresh(all);
@@ -187,12 +182,8 @@ final class ChatMenu {
         }, true);
     }
 
-    private Sheet.Row textSizeRow(List<StreamView> all, Runnable again) {
-        return choiceRow("🔠", "Chat text size", Options.CHAT_SIZES, Options::chatSizeName, v.store.chatSize(), size -> {
-            v.store.setChatSize(size);
-            for (StreamView s : all) s.chatTextSizeChanged();
-            apply(all);
-        }, again);
+    private Sheet.Row textSizeRow(Runnable again) {
+        return choiceRow("🔠", "Chat text size", Options.CHAT_SIZES, Options::chatSizeName, v.store.chatSize(), v.store::setChatSize, again);
     }
 
     /** A row that picks one of {@code values} from a list, and comes back to itself in the options {@code again} reopens. */

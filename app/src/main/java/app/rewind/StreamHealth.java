@@ -148,7 +148,7 @@ final class StreamHealth {
         if (in == null || in.getWidth() == 0) return 0;
         Context c = in.getContext();
         int full = onScreen ? room(in.getWidth() - insetL - insetR, 0, pad(c), 0, Ui.dp(c, 160))
-                : room(in.getWidth(), left, pad(c), chatInView() ? ChatLayout.widthIn(root, store) + Ui.dp(c, 18) : 0, Ui.dp(c, 160));
+                : room(in.getWidth(), left, pad(c), chatInView() ? ChatLayout.widthIn(root, store) : 0, Ui.dp(c, 160));
         java.util.List<String> shown = new java.util.ArrayList<>();
         if (store.healthShown()) shown.add(store.healthPosition());
         if (store.chatStatsPanel()) shown.add(store.chatStatsPosition());
@@ -167,7 +167,7 @@ final class StreamHealth {
 
     /**
      * The width a panel may take in a view {@code width} wide whose video starts {@code left} in: less its side gaps
-     * ({@code pad}) and any chat drawn in the view ({@code chat}, with its gap), and never under {@code least}.
+     * ({@code pad}) and any chat drawn in the view ({@code chat}), and never under {@code least}.
      */
     static int room(int width, int left, int pad, int chat, int least) {
         return Math.max(least, width - 2 * (left + pad) - chat);
@@ -411,9 +411,9 @@ final class StreamHealth {
         boolean chat = chatInView() && h > 0;
         String pos = store.chatPosition();
         boolean chatRight = pos.endsWith("right"), chatSide = ChatLayout.isSide(pos);
-        int chatW = chat ? ChatLayout.widthIn(root, store) : 0, m = Ui.dp(c, 18);
+        int chatW = chat ? ChatLayout.widthIn(root, store) : 0;
         int chatH = Math.round(ph * ChatLayout.CORNER_HEIGHT);
-        int chatTop = py + (pos.startsWith("top") ? m : ph - m - chatH);
+        int chatTop = py + (pos.startsWith("top") ? 0 : ph - chatH);
         int bars = 0; // the stream's bars run along the screen's bottom only when it's at the bottom
         if (!onScreen || py + ph >= h - 2)
             for (View bar : bottomBars) if (bar.getVisibility() == View.VISIBLE && bar.getParent() == root) bars = Math.max(bars, reach(bar));
@@ -434,7 +434,7 @@ final class StreamHealth {
                 if (chatSide) away = chatW;
                 else {
                     int ch = col.getMeasuredHeight(), y = topCorner ? t : h - bm - ch;
-                    if (ch == 0 || (y < chatTop + chatH && y + ch > chatTop)) away = chatW + m;
+                    if (ch == 0 || (y < chatTop + chatH && y + ch > chatTop)) away = chatW;
                 }
             }
             if (onScreen) away += right ? insetR : insetL; // never over the chat column

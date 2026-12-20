@@ -63,6 +63,7 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 ### Chat
 - **Beside or over the video:** in a column, or on the picture with a black or transparent background.
 - **Badges and emotes:** including 7TV, BetterTTV and FrankerFaceZ.
+- **Position and size:** beside the video or over it, at a side or in any corner, set on the TV or from your phone.
 - **Support in chat:** subs, gifts, raids, Bits, Kicks, Super Chats, rants and tips.
 - **Profile pictures:** in YouTube and Rumble chat.
 - **Filters:** hide bots, commands, emote-only lines, support or chatters you name.

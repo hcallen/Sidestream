@@ -7,7 +7,8 @@ import android.widget.LinearLayout;
 /**
  * A column of chat lines stacked from the bottom: the newest line always gets its full height, and once the
  * column is full the oldest lines go off the top. (A plain bottom-gravity LinearLayout squeezes the newest
- * lines into whatever height is left, which cut the latest message off.)
+ * lines into whatever height is left, which cut the latest message off.) In a top corner they start at the top
+ * instead, until the column is full.
  */
 class ChatLines extends LinearLayout {
     ChatLines(Context c) {
@@ -188,7 +189,9 @@ class ChatLines extends LinearLayout {
         int w = getWidth() - getPaddingLeft() - getPaddingRight();
         if (w > 0 && getVisibility() == VISIBLE) {
             t.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-            slideUp(t.getMeasuredHeight(), Math.round(120 * getResources().getDisplayMetrics().density));
+            int by = slideBy(fromTop, linesHeight, t.getMeasuredHeight(), getHeight());
+            linesHeight += t.getMeasuredHeight(); // another line may come before this one is laid out
+            if (by > 0) slideUp(by, Math.round(120 * getResources().getDisplayMetrics().density));
         }
     }
 
@@ -196,6 +199,27 @@ class ChatLines extends LinearLayout {
     static int readable(int c) {
         int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, bl = c & 0xFF;
         return (r * 299 + g * 587 + bl * 114) / 1000 < 90 ? 0xFFB0B8BD : (c | 0xFF000000);
+    }
+
+    /** Chat sits in a top corner: its lines start at the top, not in the middle of the screen, until they fill it. */
+    private boolean fromTop;
+    /** What the lines and the padding took when last measured. */
+    private int linesHeight;
+
+    void fromTop(boolean on) {
+        if (fromTop == on) return;
+        fromTop = on;
+        requestLayout();
+    }
+
+    /** Where the newest line ends, in a column {@code height} high whose lines and padding take {@code taken}. */
+    static int foot(boolean fromTop, int taken, int height, int paddingBottom) {
+        return (fromTop ? Math.min(taken, height) : height) - paddingBottom;
+    }
+
+    /** How far the lines move up for a new one {@code line} high: from the top, only by what no longer fits. */
+    static int slideBy(boolean fromTop, int taken, int line, int height) {
+        return fromTop ? Math.max(0, Math.min(line, taken + line - height)) : line;
     }
 
     private android.animation.ValueAnimator slide;
@@ -227,6 +251,7 @@ class ChatLines extends LinearLayout {
                     : MeasureSpec.makeMeasureSpec(Math.max(0, inner - lp.leftMargin - lp.rightMargin), MeasureSpec.EXACTLY), lineH);
             total += c.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
         }
+        linesHeight = total;
         int mode = MeasureSpec.getMode(heightSpec), size = MeasureSpec.getSize(heightSpec);
         int h = mode == MeasureSpec.EXACTLY ? size : mode == MeasureSpec.AT_MOST ? Math.min(total, size) : total;
         setMeasuredDimension(MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED ? inner + getPaddingLeft() + getPaddingRight() : w, h);
@@ -234,7 +259,7 @@ class ChatLines extends LinearLayout {
 
     @Override
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
-        int y = b - t - getPaddingBottom();
+        int y = foot(fromTop, linesHeight, b - t, getPaddingBottom());
         int x = getPaddingLeft();
         for (int i = getChildCount() - 1; i >= 0; i--) {
             View c = getChildAt(i);

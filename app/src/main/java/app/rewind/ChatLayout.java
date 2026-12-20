@@ -222,7 +222,9 @@ final class ChatLayout {
      * gets a margin on that side.
      */
     static void place(View chat, View video, boolean on, boolean overVideo, Store store) {
-        if (toColumn(chat, on)) {
+        boolean column = toColumn(chat, on);
+        if (chat instanceof ChatLines) ((ChatLines) chat).fromTop(!column && store.chatPosition().startsWith("top"));
+        if (column) {
             chat.setAlpha(1f);
             noChatBeside(video);
             return;
@@ -230,7 +232,7 @@ final class ChatLayout {
         Context c = chat.getContext();
         String pos = store.chatPosition();
         View parent = chat.getParent() instanceof View ? (View) chat.getParent() : null;
-        int w = parent != null ? widthIn(parent, store) : width(c, store.chatArea()), m = Ui.dp(c, 18);
+        int w = parent != null ? widthIn(parent, store) : width(c, store.chatArea());
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) chat.getLayoutParams();
         int[] was = lp == null ? null : spot(lp);
         if (lp == null) lp = new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.MATCH_PARENT);
@@ -238,12 +240,11 @@ final class ChatLayout {
         if (isSide(pos)) {
             lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
             lp.gravity = (pos.equals("left") ? Gravity.START : Gravity.END) | Gravity.TOP;
-            lp.setMargins(0, 0, 0, 0);
         } else {
             lp.height = height(c, parent);
             lp.gravity = (pos.startsWith("top") ? Gravity.TOP : Gravity.BOTTOM) | (pos.endsWith("left") ? Gravity.START : Gravity.END);
-            lp.setMargins(m, m, m, m);
         }
+        lp.setMargins(0, 0, 0, 0); // right at the edges, in a corner as at a side: the panel's own padding keeps the text off them
         if (!java.util.Arrays.equals(was, spot(lp))) chat.setLayoutParams(lp); // laid out again only when it moves
         chat.setAlpha(isSide(pos) || overVideo ? 1f : 0.92f);
         boolean push = on && !overVideo && isSide(pos);
@@ -270,12 +271,42 @@ final class ChatLayout {
         beside(video, 0, 0);
     }
 
-    /** {left, right} margins for bars along the bottom, so they stay clear of the chat. */
-    static int[] barMargins(View within, Store store, boolean on) {
+    /**
+     * Keeps a bar along the bottom clear of the chat ({@code on}: chat shows). With the chat drawn over the bar
+     * ({@code chatOnTop}) only what the bar says moves aside: its shade runs on behind the chat, instead of ending at it and
+     * leaving a strip of bright picture there. A chat in a site's own page is under the bar, which then ends beside it.
+     */
+    static void keepBarClear(View bar, View within, Store store, boolean on, boolean chatOnTop) {
+        if (bar == null) return;
+        Object kept = bar.getTag(R.id.bar_padding);
+        if (kept == null) bar.setTag(R.id.bar_padding, kept = bar.getPaddingLeft()); // its own, the same at both sides
+        int[] r = barRoom(barMargins(within, store, on), (Integer) kept, chatOnTop);
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
+        if (bar.getPaddingLeft() != r[2] || bar.getPaddingRight() != r[3]) bar.setPadding(r[2], bar.getPaddingTop(), r[3], bar.getPaddingBottom());
+        if (lp.leftMargin == r[0] && lp.rightMargin == r[1]) return; // laid out again only when it moves
+        lp.leftMargin = r[0];
+        lp.rightMargin = r[1];
+        bar.setLayoutParams(lp);
+    }
+
+    /** Gives a bar that hasn't been placed yet the room {@code like} leaves for chat drawn over it. */
+    static void sameRoom(View bar, View like) {
+        Object own = like == null ? null : like.getTag(R.id.bar_padding);
+        if (own == null) return; // it never had to make room
+        int l = like.getPaddingLeft() - (Integer) own, r = like.getPaddingRight() - (Integer) own;
+        bar.setPadding(bar.getPaddingLeft() + l, bar.getPaddingTop(), bar.getPaddingRight() + r, bar.getPaddingBottom());
+    }
+
+    /** {left margin, right margin, left padding, right padding} of a bar with {@code own} padding that leaves {@code chat} {left, right} free. */
+    static int[] barRoom(int[] chat, int own, boolean chatOnTop) {
+        return chatOnTop ? new int[]{0, 0, own + chat[0], own + chat[1]} : new int[]{chat[0], chat[1], own, own};
+    }
+
+    /** {left, right} room bars along the bottom leave, so they stay clear of the chat. */
+    private static int[] barMargins(View within, Store store, boolean on) {
         if (!on || columnOn()) return new int[]{0, 0};
-        Context c = within.getContext();
         String pos = store.chatPosition();
-        int w = widthIn(within, store) + (isSide(pos) ? 0 : Ui.dp(c, 18));
+        int w = widthIn(within, store);
         boolean bottomOrSide = isSide(pos) || pos.startsWith("bottom");
         if (!bottomOrSide) return new int[]{0, 0};
         return pos.endsWith("left") ? new int[]{w, 0} : new int[]{0, w};
