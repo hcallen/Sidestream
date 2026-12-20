@@ -357,6 +357,75 @@ public class TranslationsTest {
         assertEquals("", missing.toString());
     }
 
+    /** Names, units, codes and protocol words in capitals: the same in every language, or never on the screen. */
+    private static final Set<String> CAPITALS = new HashSet<>(Arrays.asList(
+            "GB", "MB", "KB", "LBC", "USD", "IRL", "GIF", "API", "UTC", "UTF", "SHA", "WEB", "PT", "VP", "AV", "GET", "POST", "HTTP", "EEE",
+            // names of services and kinds in saved data
+            "KICK", "RUMBLE", "BROWSE", "CHAT", "OTHER", "UPCOMING", "SHORTS"));
+
+    /** Files whose capitals are codes: chat commands, currencies. */
+    private static final Set<String> CODES = new HashSet<>(Arrays.asList("LiveChat.java", "PaidChat.java"));
+
+    /** Texts written in capitals ("FINISHED", "LIVE · ") need a row too: as written, or the row I18n.upper makes them from. */
+    @Test
+    public void textInCapitalsHasARow() throws Exception {
+        markRows();
+        StringBuilder missing = new StringBuilder();
+        int seen = 0;
+        for (Text t : allTexts()) {
+            if (CODES.contains(t.file) || NOT_SCREENS.contains(t.file) || machine(t.said) || NOT_SHOWN.matcher(t.line).find()
+                    || COMPARED.matcher(t.before()).find() || !Pattern.matches("[^A-Za-z_]*[A-Z]{2,}([ -][A-Z]+)*[^A-Za-z_]*", t.said)) continue;
+            String word = t.said.replaceAll("^[^A-Z]+|[^A-Z]+$", "");
+            if (CAPITALS.contains(word)) continue;
+            seen++;
+            if (rowFor(t.said) == null) missing.append(t.at());
+        }
+        assertTrue("found only " + seen + " texts", seen > 8);
+        assertEquals("", missing.toString());
+    }
+
+    /** Units written after a number, the same in every language the app has. */
+    private static final Set<String> UNITS = new HashSet<>(Arrays.asList("ms", "kbps", "dpi"));
+
+    /** English joined onto a value (count + " saved", time + " behind") can't be translated: it's a template filled in by I18n.f. */
+    @Test
+    public void noEnglishIsJoinedOntoAValue() throws Exception {
+        markRows();
+        StringBuilder glued = new StringBuilder();
+        int units = 0;
+        for (File f : Sources.mainFiles()) {
+            String[] lines = Sources.main(f.getName()).split("\n", -1);
+            for (Text t : texts(f)) {
+                if (!t.before().endsWith("+") || !Pattern.matches(" [a-z]{2,}( [a-z]+)*[ .]?", t.said) || !onScreen(t, lines)) continue;
+                if (UNITS.contains(t.said.trim())) units++;
+                else if (!t.said.equals(" position")) glued.append(t.at()); // the panels' names with it have their rows, checked below
+            }
+        }
+        assertEquals("", glued.toString());
+        assertTrue("found only " + units + " units: the reader no longer sees what's joined on", units > 1);
+        for (String panel : new String[]{"Stream health", "Device status"}) assertEquals(panel + " position", rowFor(panel + " position"));
+    }
+
+    /** The player's own words over the video, in the menu's language. */
+    @Test
+    public void thePlayersStateIsTranslated() throws Exception {
+        I18n.use(I18n.parse(Sources.i18n().getBytes(java.nio.charset.StandardCharsets.UTF_8), 0), "es");
+        assertEquals("EN DIRECTO · 1:05 por detrás", SeekBar.behind(65_000));
+        assertEquals("EN DIRECTO · 0:00 por detrás", SeekBar.behind(-5_000));
+        assertEquals("FINALIZADO", I18n.upper("Finished"));
+        assertEquals("ANUNCIO", I18n.upper("Ad"));
+        assertEquals("CARGANDO…", I18n.upper("Loading…"));
+        I18n.use(I18n.parse(Sources.i18n().getBytes(java.nio.charset.StandardCharsets.UTF_8), 2), "de");
+        assertEquals("45 Min.", I18n.span(45));
+        assertEquals("2 Std.", I18n.span(120));
+        assertEquals("1 Std. 9 Min.", I18n.span(69));
+        I18n.use(Collections.emptyMap(), "en");
+        assertEquals("LIVE · 1:05 behind", SeekBar.behind(65_000));
+        assertEquals("1 h 9 min", I18n.span(69));
+        assertEquals("▶▶ 0:30", SeekBar.seeking(60_000, 90_000));
+        assertEquals("◀◀ 0:30", SeekBar.seeking(90_000, 60_000));
+    }
+
     /** What's left in English on purpose is still there: a list entry nothing says any more is taken out, so the list stays short and true. */
     @Test
     public void theEnglishListsAreStillNeeded() throws Exception {

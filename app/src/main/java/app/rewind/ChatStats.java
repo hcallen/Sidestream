@@ -1673,9 +1673,7 @@ final class ChatStats implements Support.Counter {
     /** "under a minute", "12 min", "1 h 5 min". */
     static String span(long ms) {
         long m = Math.max(0, ms) / 60_000;
-        if (m < 1) return I18n.t("under a minute");
-        if (m < 60) return I18n.f("%d min", m);
-        return I18n.f("%d h %d min", m / 60, m % 60);
+        return m < 1 ? I18n.t("under a minute") : I18n.span(m);
     }
 
     // ---------------- a whole past stream, estimated up front ----------------

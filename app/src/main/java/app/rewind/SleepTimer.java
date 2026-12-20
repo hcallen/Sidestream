@@ -49,7 +49,7 @@ final class SleepTimer {
         String[] out = new String[STEPS.length + 1];
         for (int i = 0; i < STEPS.length; i++) {
             int m = STEPS[i];
-            out[i] = m == 0 ? "Off" : m < 60 ? I18n.f("%d min", m) : m % 60 == 0 ? I18n.f("%d h", m / 60) : I18n.f("%d h %d min", m / 60, m % 60);
+            out[i] = m == 0 ? "Off" : I18n.span(m);
         }
         out[STEPS.length] = "End of video";
         return out;

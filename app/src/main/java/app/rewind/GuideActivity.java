@@ -213,7 +213,8 @@ public final class GuideActivity extends Activity implements Screens.Told {
         List<Channel> shown = GroupsActivity.filterService(new ArrayList<>(planned.keySet()), serviceFilter);
         List<Item> next = items(shown, planned, last, now);
         String none = !next.isEmpty() ? null : I18n.t(!followsAny ? "Follow channels to see them here"
-                : checking ? "Loading the guide…" : "None of the channels you follow has a stream planned");
+                : checking ? "Loading the guide…"
+                : hideLive && !planned(follows, last, false, now).isEmpty() ? "Every stream planned is on now" : "None of the channels you follow has a stream planned");
         if (none != null && followsAny && !checking && !reached) none = Ui.couldntReach(null);
         if (none != null) page.empty(none); // the highlight moves to the message before the list lets go of it
         show(next);

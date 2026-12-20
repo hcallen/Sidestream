@@ -310,6 +310,16 @@ final class SeekBar extends LinearLayout {
         }
     }
 
+    /** "LIVE · 0:30 behind". */
+    static String behind(long ms) {
+        return I18n.f("LIVE · %s behind", Ui.clock(Math.max(0, ms)));
+    }
+
+    /** "▶▶ 0:30": which way a seek goes from {@code pos}, and how far. */
+    static String seeking(long pos, long pending) {
+        return (pending > pos ? "▶▶ " : "◀◀ ") + Ui.clock(Math.abs(pending - pos));
+    }
+
     /** pending < 0: no seek in progress. */
     void update(long pos, long pending, long total, String stateText, String rightText) {
         // Asked every second, also while paused: only what changed is set (a set lays the bar out again).

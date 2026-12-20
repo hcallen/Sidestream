@@ -880,8 +880,7 @@ final class Ui {
         if (c == null || !c.live || c.liveStartedAt <= 0) return null;
         long min = Math.max(1, (System.currentTimeMillis() - c.liveStartedAt) / 60_000);
         if (min > 7 * 24 * 60) return null; // a 24/7 channel's old start time says nothing
-        String d = min < 60 ? min + " min" : min % 60 == 0 ? (min / 60) + " h" : (min / 60) + " h " + (min % 60) + " min";
-        return I18n.f("Live for %s", d);
+        return I18n.f("Live for %s", I18n.span(min));
     }
 
     /** A live stream. */

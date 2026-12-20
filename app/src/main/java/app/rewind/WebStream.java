@@ -1480,11 +1480,11 @@ final class WebStream extends StreamView {
 
     private void updateOverlay() {
         if (overlay == null) return;
-        String state = ad ? "AD" : caughtUp() ? "CAUGHT UP WITH LIVE"
-                : video.live && pendingSeekMs < 0 && !paused ? "LIVE · " + Ui.clock(liveEdgeMs() - posMs) + " behind"
-                : ended ? "FINISHED"
-                : pendingSeekMs >= 0 ? (pendingSeekMs > posMs ? "▶▶ " : "◀◀ ") + Ui.clock(Math.abs(pendingSeekMs - posMs))
-                : paused && found && readyState > 0 && !userPaused && readyState < 3 ? "LOADING…" // after a seek the page waits for the video, not you
+        String state = ad ? I18n.upper("Ad") : caughtUp() ? I18n.upper("Caught up with live")
+                : video.live && pendingSeekMs < 0 && !paused ? SeekBar.behind(liveEdgeMs() - posMs)
+                : ended ? I18n.upper("Finished")
+                : pendingSeekMs >= 0 ? SeekBar.seeking(posMs, pendingSeekMs)
+                : paused && found && readyState > 0 && !userPaused && readyState < 3 ? I18n.upper("Loading…") // after a seek the page waits for the video, not you
                 : ""; // paused: the big sign says so (PausedSign)
         long total = video.live ? Math.max(durMs, liveEdgeMs()) : durMs;
         overlay.update(posMs, pendingSeekMs, total, state,

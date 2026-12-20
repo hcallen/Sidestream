@@ -1156,7 +1156,7 @@ public class MainActivity extends Activity implements Screens.Told {
         if (!store.watchTogetherCard() || live.size() < 2) return;
         int n = Math.min(MultiView.MAX, live.size());
         List<Channel> pick = new ArrayList<>(live.subList(0, n));
-        String badge = "MULTI-VIEW · " + n;
+        String badge = I18n.upper("Multi-view") + " · " + n;
         LinearLayout card = Ui.wideCard(this, images, pick.get(0).thumbUrl(), badge, Ui.ACCENT, 0,
                 I18n.f("Watch %d live together", n), Ui.names(pick));
         card.setOnClickListener(v -> MultiView.openChannels(this, pick, store.multiFocus()));

@@ -175,6 +175,11 @@ final class I18n {
         return n == 1 ? t("1 group") : f("%d groups", n);
     }
 
+    /** "45 min" / "2 h" / "1 h 9 min". */
+    static String span(long min) {
+        return min < 60 ? f("%d min", min) : min % 60 == 0 ? f("%d h", min / 60) : f("%d h %d min", min / 60, min % 60);
+    }
+
     static CharSequence t(CharSequence s) {
         return s instanceof String ? t((String) s) : s;
     }

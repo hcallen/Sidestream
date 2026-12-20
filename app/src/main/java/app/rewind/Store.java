@@ -1798,7 +1798,7 @@ final class Store {
 
     /** Whether the Guide, and its row on Home, leave out planned streams that are on. */
     boolean guideHideLive() {
-        return settings.getBoolean("guideHideLive", false);
+        return settings.getBoolean("guideHideLive", true);
     }
 
     void setGuideHideLive(boolean on) {

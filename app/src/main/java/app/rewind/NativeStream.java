@@ -1091,9 +1091,9 @@ final class NativeStream extends StreamView {
         if (seekBar == null) return;
         long pos = streamPos(), dur = streamDur();
         boolean playing = player.isPlaying();
-        String state = pendingSeekMs >= 0 ? (pendingSeekMs > pos ? "▶▶ " : "◀◀ ") + Ui.clock(Math.abs(pendingSeekMs - pos))
-                : atLiveEdge() ? "LIVE" : video.live && playing ? "LIVE · " + Ui.clock(Math.max(0, liveEdgeMs() - pos)) + " behind"
-                : player.getPlaybackState() == Player.STATE_ENDED ? "FINISHED" : ""; // paused: the big sign says so (PausedSign)
+        String state = pendingSeekMs >= 0 ? SeekBar.seeking(pos, pendingSeekMs)
+                : atLiveEdge() ? I18n.t("LIVE") : video.live && playing ? SeekBar.behind(liveEdgeMs() - pos)
+                : player.getPlaybackState() == Player.STATE_ENDED ? I18n.upper("Finished") : ""; // paused: the big sign says so (PausedSign)
         seekBar.update(pos, pendingSeekMs, dur, state, video.live ? I18n.f("%s so far", Ui.clock(dur)) : Ui.clock(dur));
     }
 

@@ -1244,7 +1244,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             rows.add(new Sheet.Row("💾  Save this line-up", "Reopen these streams together", this::saveLineupSheet, false));
         }
         List<Store.Lineup> saved = store.lineups();
-        if (!saved.isEmpty()) rows.add(new Sheet.Row("📋  Saved line-ups", saved.size() + " saved", this::lineupsSheet, false));
+        if (!saved.isEmpty()) rows.add(new Sheet.Row("📋  Saved line-ups", I18n.f("%d saved", saved.size()), this::lineupsSheet, false));
         rows.add(DevicePanel.row(this, store, () -> s.reopenMenu("🖥")));
     }
 
