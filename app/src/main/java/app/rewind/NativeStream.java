@@ -581,11 +581,11 @@ final class NativeStream extends StreamView {
         if (chat != null) {
             boolean on = chatWanted(false) && chatHere() && chat.available() && !chat.merged();
             chat.setVisibility(on ? View.VISIBLE : View.GONE);
-            boolean clear = ChatLayout.overVideo(store);
-            chat.setClear(clear);
-            ChatLayout.place(chat, root, on, clear, store); // what chat beside the video pushes aside
+            boolean over = ChatLayout.overVideo(store);
+            chat.setClear(ChatLayout.seeThrough(store));
+            ChatLayout.place(chat, root, on, over, store); // what chat beside the video pushes aside
             FrameLayout.LayoutParams olp = (FrameLayout.LayoutParams) seekBar.getLayoutParams();
-            int[] bm = ChatLayout.barMargins(box, store, on && clear); // beside the video, the bar moves with it
+            int[] bm = ChatLayout.barMargins(box, store, on && over); // beside the video, the bar moves with it
             olp.leftMargin = bm[0];
             olp.rightMargin = bm[1];
             seekBar.setLayoutParams(olp);

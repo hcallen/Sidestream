@@ -233,6 +233,9 @@ final class WebSettings {
                 .choice("chatWidth", SettingsActivity.label("chatWidth"), SettingsActivity.note("chatWidth"), sizeOpts, () -> String.valueOf(s.chatArea()), v -> s.setChatArea(Integer.parseInt(v)))
                 .ints("chatSize", SettingsActivity.label("chatSize"), SettingsActivity.note("chatSize"), Options.CHAT_SIZES, Options::chatSizeName, s::chatSize, s::setChatSize)
                 .heading("Appearance")
+                .ints("chatBackground", SettingsActivity.label("chatBackground"), SettingsActivity.note("chatBackground"), Options.CHAT_BACKGROUNDS,
+                        Options::chatBackgroundName, s::chatBackground, s::setChatBackground)
+                .only(ChatLayout.placedOver(s)) // like the TV: only with chat over the video
                 .bool("chatBadges", SettingsActivity.label("chatBadges"), SettingsActivity.note("chatBadges"), s::chatBadges, s::setChatBadges);
         // Like the TV: only when a chat that shows profile pictures is in use.
         if (StreamView.avatarsShown())

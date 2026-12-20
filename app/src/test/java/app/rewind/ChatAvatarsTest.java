@@ -85,7 +85,7 @@ public class ChatAvatarsTest {
             assertTrue(k, MultiView.chatFilterKey(k));
         for (String k : new String[]{"chatSize", "chatArea", "lang", null}) assertEquals(String.valueOf(k), false, MultiView.chatFilterKey(k));
         assertTrue(DriftTest.src("MultiView.java").contains("if (chatFilterKey(key)) main.post(() -> {"));
-        assertTrue(DriftTest.src("WebStream.java").contains("if (ytChat != null) styleYtChat(ChatLayout.overVideo(store));"));
+        assertTrue(DriftTest.src("WebStream.java").contains("if (ytChat != null) styleYtChat();"));
     }
 
     /** YouTube's live chat is drawn by Sidestream from YouTube's own page: the reader picks up each chatter's picture. */

@@ -2,6 +2,8 @@ package app.rewind;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
 
 /**
  * The player's Chat menu, one for every player and service: Chat shown or hidden, then a "Chat options" sub-menu
@@ -55,6 +57,8 @@ final class ChatMenu {
                         v.store.setChatArea(i);
                         apply(all);
                     }, back(again, "↔")), false));
+            if (ChatLayout.overVideo(v.store)) rows.add(choiceRow("🎨", "Chat background", Options.CHAT_BACKGROUNDS, Options::chatBackgroundName,
+                    v.store.chatBackground(), v.store::setChatBackground, again)); // the player applies it, as when the phone page changes it
             if (several || live || v.ownReplayPanel()) lookRows(rows, all, again);
             else { // a page's own chat replay (YouTube): only its badges, profile pictures and support
                 rows.add(badgesRow(all));
@@ -84,7 +88,7 @@ final class ChatMenu {
     }
 
     /** Lays each stream's chat out again (live or replay, whichever it is). */
-    private static void apply(List<StreamView> all) {
+    static void apply(List<StreamView> all) {
         for (StreamView s : all) {
             if (s.video() == null) s.applyLiveChat();
             else s.applyReplayChat();
@@ -184,19 +188,16 @@ final class ChatMenu {
     }
 
     private Sheet.Row textSizeRow(List<StreamView> all, Runnable again) {
-        return new Sheet.Row("🔠  Chat text size", Options.chatSizeName(v.store.chatSize()), () -> {
-            int[] steps = Options.CHAT_SIZES;
-            int now = 1;
-            String[] names = new String[steps.length];
-            for (int k = 0; k < steps.length; k++) {
-                if (steps[k] == v.store.chatSize()) now = k;
-                names[k] = Options.chatSizeName(steps[k]);
-            }
-            Ui.choiceSheet(v.a, "Chat text size", names, now, i -> {
-                v.store.setChatSize(steps[i]);
-                for (StreamView s : all) s.chatTextSizeChanged();
-                apply(all);
-            }, back(again, "🔠"));
-        }, false);
+        return choiceRow("🔠", "Chat text size", Options.CHAT_SIZES, Options::chatSizeName, v.store.chatSize(), size -> {
+            v.store.setChatSize(size);
+            for (StreamView s : all) s.chatTextSizeChanged();
+            apply(all);
+        }, again);
+    }
+
+    /** A row that picks one of {@code values} from a list, and comes back to itself in the options {@code again} reopens. */
+    private Sheet.Row choiceRow(String icon, String title, int[] values, IntFunction<String> name, int now, IntConsumer pick, Runnable again) {
+        return new Sheet.Row(icon + "  " + title, name.apply(now), () -> Ui.choiceSheet(v.a, title,
+                SettingsActivity.names(values, name), SettingsActivity.at(values, now), i -> pick.accept(values[i]), back(again, icon)), false);
     }
 }

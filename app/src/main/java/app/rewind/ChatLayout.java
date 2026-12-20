@@ -1,6 +1,7 @@
 package app.rewind;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -56,14 +57,24 @@ final class ChatLayout {
         if (column == c) column = null;
     }
 
-    /** Only chat drawn directly on the picture has a transparent background. */
+    /** Chat sits on the picture, rather than beside it (one stream, with a place over the video picked). */
     static boolean overVideo(Store store) {
-        return !columnOn() && (!isSide(store.chatPosition()) || store.chatClear());
+        return !columnOn() && placedOver(store);
     }
 
-    static void background(View panel, boolean overVideo) {
-        if (overVideo) panel.setBackground(null);
-        else panel.setBackgroundColor(0xF0101315);
+    /** The saved Chat position is over the video: Chat background has something to show through. */
+    static boolean placedOver(Store store) {
+        return !isSide(store.chatPosition()) || store.chatClear();
+    }
+
+    /** The video shows behind the chat: it's over the video, with the transparent background. Anywhere else it's on black. */
+    static boolean seeThrough(Store store) {
+        return overVideo(store) && store.chatBackground() == Color.TRANSPARENT;
+    }
+
+    static void background(View panel, boolean seeThrough) {
+        if (seeThrough) panel.setBackground(null);
+        else panel.setBackgroundColor(Color.BLACK);
     }
 
     static boolean columnOn() {
@@ -106,7 +117,7 @@ final class ChatLayout {
     /** Puts a chat in the column, or back in its own pane. */
     private static boolean toColumn(View chat, boolean on) {
         ViewGroup parent = chat.getParent() instanceof ViewGroup ? (ViewGroup) chat.getParent() : null;
-        boolean in = column != null && on && chat.getContext() == column.getContext();
+        boolean in = column != null && on && WebContext.screen(chat.getContext()) == column.getContext();
         if (in) {
             if (parent != column) {
                 if (parent != null) {

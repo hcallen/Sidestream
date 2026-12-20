@@ -1,5 +1,7 @@
 package app.rewind;
 
+import android.graphics.Color;
+
 /**
  * The choices a setting offers and how each one is named, declared once: the TV's settings, the phone page's settings
  * and the player's menus all read them from here, so they always offer and say the same thing.
@@ -50,6 +52,13 @@ final class Options {
 
     static String chatSizeName(int sp) {
         return sp <= 11 ? "Small" : sp <= 13 ? "Medium" : sp <= 16 ? "Large" : "Extra large";
+    }
+
+    /** What's behind chat that sits over the video. */
+    static final int[] CHAT_BACKGROUNDS = {Color.BLACK, Color.TRANSPARENT};
+
+    static String chatBackgroundName(int color) {
+        return color == Color.BLACK ? "Black" : "Transparent";
     }
 
     /** Speeds a live stream you're behind on catches up at. */

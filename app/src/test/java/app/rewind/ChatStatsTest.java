@@ -446,4 +446,15 @@ public class ChatStatsTest {
         assertEquals("About 120", rows.getJSONObject(1).getString("value"));
         assertEquals("12", rows.getJSONObject(2).getString("value"));
     }
+
+    /** The player's Chat stats menu: Show first, Collect right below it; with collecting off, Collect is the only row. */
+    @Test
+    public void showComesBeforeCollectInThePlayersMenu() throws Exception {
+        String menu = Sources.method(Sources.main("ChatStats"), "private Sheet menu(");
+        List<String> rows = new ArrayList<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:new Sheet\\.Row|cornerRow|heading)\\((?:a, )?\"([^\"]+)\"|if \\(!on\\(\\)\\) (return);").matcher(menu);
+        while (m.find()) rows.add(m.group(1) != null ? m.group(1) : m.group(2));
+        assertEquals(Arrays.asList("Show chat stats", "Collect chat stats", "return", "Chat stats position", "Keep chat stats history", "Stats to display"), rows);
+        assertTrue(menu.contains("if (on()) rows.add(new Sheet.Row(\"Show chat stats\""));
+    }
 }

@@ -23,7 +23,7 @@ public class ChatMenuTest {
             }
             String player = file;
             // No chat rows of its own: they would drift apart from the shared menu.
-            for (String row : new String[]{"Chat position", "Chat width", "Chat text size", "Emote-only messages",
+            for (String row : new String[]{"Chat position", "Chat width", "Chat background", "Chat text size", "Emote-only messages",
                     "Bots & !commands", "Chat badges", "Chat on your phone", "Manage chat settings"})
                 assertFalse(player + " builds " + row, s.contains("\"" + row) || s.contains("  " + row + "\""));
         }
@@ -56,11 +56,11 @@ public class ChatMenuTest {
         assertTrue(options.contains("back(again, \"↔\")"));
         assertTrue(options.contains("options(live, one, back(live, false, \"⚙\"));")); // a stream's own: to its Chat menu
         assertTrue(options.contains("}).onBack(onBack);"));
-        assertTrue(s.contains("}, back(again, \"🔠\"));"));
+        assertTrue(s.contains("i -> pick.accept(values[i]), back(again, icon)), false);")); // text size and background
         assertTrue(s.contains(".onBack(() -> v.reopenMenu(\"💬  Chat\"))"));
         // Each choice sheet in the menu says where Back goes: the options sheet it came from, on its row.
         int sheets = s.split("Ui.choiceSheet\\(", -1).length - 1;
-        int backs = s.split("\\}, back\\(again, ", -1).length - 1;
+        int backs = s.split(", back\\(again, ", -1).length - 1;
         assertEquals(sheets, backs);
     }
 

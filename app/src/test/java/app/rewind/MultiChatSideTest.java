@@ -70,6 +70,29 @@ public class MultiChatSideTest {
         assertFalse(MultiView.chatColumn(new boolean[]{true})); // one stream: chat where Chat position says
     }
 
+    /**
+     * YouTube's chat replay is a page, made with a context that wraps the screen: it goes in the column like any other
+     * chat (it stayed in its own tile, beside a column that only said chat shows there). Another screen's chat doesn't.
+     */
+    @Test
+    public void aPagesChatGoesInTheColumnToo() throws Exception {
+        android.app.Activity screen = new android.app.Activity(), other = new android.app.Activity();
+        assertTrue("the app's own chat", WebContext.screen(screen) == screen);
+        assertTrue("a page's chat", WebContext.screen(wraps(screen)) == screen);
+        assertFalse("another screen's", WebContext.screen(wraps(other)) == screen);
+        assertTrue(Sources.method(DriftTest.src("ChatLayout.java"), "private static boolean toColumn(View chat, boolean on)")
+                .contains("on && WebContext.screen(chat.getContext()) == column.getContext();"));
+    }
+
+    private static android.content.Context wraps(android.content.Context c) {
+        return new android.content.ContextWrapper(null) {
+            @Override
+            public android.content.Context getBaseContext() {
+                return c;
+            }
+        };
+    }
+
     /** With several streams chat goes in the column (never over a video); the layouts no longer offer a column choice. */
     @Test
     public void onlyBesideWithSeveral() throws Exception {
@@ -78,7 +101,7 @@ public class MultiChatSideTest {
         assertFalse(mv.contains("multiChatColumn"));
         // in the column, chat isn't drawn over a video, and the chat menus offer only the column's sides
         String cl = DriftTest.src("ChatLayout.java");
-        assertTrue(cl.contains("return !columnOn() && (!isSide(store.chatPosition()) || store.chatClear());"));
+        assertTrue(cl.contains("return !columnOn() && placedOver(store);"));
         assertTrue(cl.contains("return columnOn() ? COLUMN_PLACES : PLACES;"));
         // the settings (TV and phone page share them) say how chat and the panels sit with several streams
         String set = DriftTest.src("SettingsActivity.java");

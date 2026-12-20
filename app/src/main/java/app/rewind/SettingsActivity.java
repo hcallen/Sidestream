@@ -425,6 +425,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 {"chatPosition", "Chat position", "At a side, beside or over the video; or floating in a corner (half height). With several streams, always beside them"},
                 {"chatWidth", "Chat width", "How wide the chat panel is (all services), and the chat column with several streams"},
                 {"chatSize", "Chat text size", chatAll},
+                {"chatBackground", "Chat background", "Behind chat over the video: black, or transparent so the video shows through"},
                 {"chatBadges", "Show chat badges", "Moderator, VIP, subscriber and other badges before names · Kick, Twitch and Rumble chat, and YouTube chat replay"},
                 {"chatAvatars", "Show profile pictures", "Chatters' pictures before their names · YouTube and Rumble chat"},
                 {"emoteOnly", "Show emote-only messages", "Messages with only emotes or emoji · Kick, Odysee, Twitch, Vaughn and YouTube chat"},
@@ -518,12 +519,12 @@ public class SettingsActivity extends Activity implements Screens.Told {
         }
     }
 
-    private static int at(int[] steps, int v) {
+    static int at(int[] steps, int v) {
         for (int i = 0; i < steps.length; i++) if (steps[i] == v) return i;
         return -1;
     }
 
-    private static String[] names(int[] steps, java.util.function.IntFunction<String> name) {
+    static String[] names(int[] steps, java.util.function.IntFunction<String> name) {
         String[] out = new String[steps.length];
         for (int i = 0; i < steps.length; i++) out[i] = name.apply(steps[i]);
         return out;
@@ -786,6 +787,9 @@ public class SettingsActivity extends Activity implements Screens.Told {
         choose(label("chatSize"), note("chatSize"), Options.chatSizeName(store.chatSize()),
                 names(textSteps, Options::chatSizeName), at(textSteps, store.chatSize()), i -> store.setChatSize(textSteps[i]));
         group("Appearance");
+        if (ChatLayout.placedOver(store)) choose(label("chatBackground"), note("chatBackground"), Options.chatBackgroundName(store.chatBackground()),
+                names(Options.CHAT_BACKGROUNDS, Options::chatBackgroundName), at(Options.CHAT_BACKGROUNDS, store.chatBackground()),
+                i -> store.setChatBackground(Options.CHAT_BACKGROUNDS[i]));
         toggle(label("chatBadges"), note("chatBadges"), store.chatBadges(), store::setChatBadges);
         if (StreamView.avatarsShown())
             toggle(label("chatAvatars"), note("chatAvatars"), store.chatAvatars(), store::setChatAvatars);

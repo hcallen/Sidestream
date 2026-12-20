@@ -20,6 +20,11 @@ final class WebContext extends MutableContextWrapper {
         return app != null && asApp(name) ? app.getSystemService(name) : super.getSystemService(name);
     }
 
+    /** The screen a view is on: a page's own context (this class) wraps it, any other view has the screen itself. */
+    static Context screen(Context c) {
+        return c instanceof android.content.ContextWrapper && !(c instanceof Activity) ? ((android.content.ContextWrapper) c).getBaseContext() : c;
+    }
+
     static boolean asApp(String service) {
         return Context.UI_MODE_SERVICE.equals(service);
     }

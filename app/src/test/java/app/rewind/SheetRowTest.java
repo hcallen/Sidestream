@@ -11,6 +11,18 @@ public class SheetRowTest {
         assertEquals(1, Sheet.returnIndex(rows, "Deleted group", 1));
     }
 
+    /** A row switched in an open menu keeps the focus: where it moved to, and not on another row that reads the same. */
+    @Test public void focusFollowsTheRowThatWasPressed() throws Exception {
+        Sheet.Row show = new Sheet.Row("Show chat stats", null, null, true), collect = new Sheet.Row("Collect chat stats", null, null, true);
+        assertEquals("a row came in above it", 1, Sheet.returnIndex(java.util.Arrays.asList(show, collect), "Collect chat stats", 0));
+        assertEquals("that row went again", 0, Sheet.returnIndex(java.util.Collections.singletonList(collect), "Collect chat stats", 1));
+        assertEquals("two alike: the one pressed", 2, Sheet.returnIndex(java.util.Arrays.asList(show, collect, show), "Show chat stats", 2));
+        assertEquals("no row asked for", 1, Sheet.returnIndex(java.util.Arrays.asList(show, collect), null, 1));
+        String sheet = Sources.main("Sheet");
+        assertTrue(Sources.method(sheet, "    private void choose(int i)").contains("refill(i, r.title, true, true);"));
+        assertTrue(sheet.contains("Math.min(returnIndex(rows, title, focusIndex), rows.size() - 1)"));
+    }
+
     @Test public void backReturnsOneLevelAtATimeToTheOpeningRow() {
         java.util.List<String> visits = new java.util.ArrayList<>();
         Runnable groups = Sheet.parentAction(visits::add, "Groups", null);

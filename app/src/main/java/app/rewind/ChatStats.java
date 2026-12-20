@@ -205,16 +205,16 @@ final class ChatStats implements Support.Counter {
 
     private Sheet menu(Service source, boolean past, Runnable back, Runnable startCounting) {
         return Sheet.show(a, "Chat stats", rows -> {
+            if (on()) rows.add(new Sheet.Row("Show chat stats", store.chatStatsShown() ? "Shown" : "Hidden", () -> {
+                store.setChatStatsShown(!store.chatStatsShown());
+                sync();
+            }, true));
             rows.add(new Sheet.Row("Collect chat stats", on() ? "On" : "Off", () -> {
                 store.setChatStats(!on());
                 if (on() && active && service == source) startCounting.run();
                 sync();
             }, true));
             if (!on()) return;
-            rows.add(new Sheet.Row("Show chat stats", store.chatStatsShown() ? "Shown" : "Hidden", () -> {
-                store.setChatStatsShown(!store.chatStatsShown());
-                sync();
-            }, true));
             if (store.chatStatsShown()) rows.add(StreamHealth.cornerRow(a, "Chat stats position",
                     store.chatStatsPosition(), store::setChatStatsPosition,
                     () -> menu(source, past, back, startCounting).focusRow("📍")));

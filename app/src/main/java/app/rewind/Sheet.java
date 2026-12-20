@@ -152,7 +152,9 @@ final class Sheet extends FrameLayout {
         });
     }
 
+    /** Where the row {@code title} is now: still at {@code fallback} (also when others say the same), moved, or gone (then there). */
     static int returnIndex(List<Row> rows, String title, int fallback) {
+        if (fallback >= 0 && fallback < rows.size() && rows.get(fallback).title.equals(title)) return fallback;
         for (int i = 0; i < rows.size(); i++) if (rows.get(i).title.equals(title)) return i;
         return fallback;
     }
@@ -716,11 +718,12 @@ final class Sheet extends FrameLayout {
         if (onClose != null) onClose.run();
     }
 
-    private void refill(int focusIndex) {
-        refill(focusIndex, true, true);
+    private void refill(int focusIndex, boolean allowDismiss, boolean moveFocus) {
+        refill(focusIndex, null, allowDismiss, moveFocus);
     }
 
-    private void refill(int focusIndex, boolean allowDismiss, boolean moveFocus) {
+    /** {@code title}: the row to be on afterwards, also when it moved; {@code focusIndex} when it's gone (or null). */
+    private void refill(int focusIndex, String title, boolean allowDismiss, boolean moveFocus) {
         rows.clear();
         source.fill(rows);
         for (int i = 0; i < rows.size(); i++) {
@@ -745,7 +748,7 @@ final class Sheet extends FrameLayout {
             else if (moveFocus && search != null) search.requestFocus();
             return;
         }
-        int idx = Math.max(0, Math.min(focusIndex, rows.size() - 1));
+        int idx = Math.max(0, Math.min(returnIndex(rows, title, focusIndex), rows.size() - 1));
         if (moveFocus) setFocus(idx);
         else focus = idx;
     }
@@ -862,7 +865,7 @@ final class Sheet extends FrameLayout {
         }
         if (r.keepOpen) {
             r.action.run();
-            if (getParent() != null) refill(i);
+            if (getParent() != null) refill(i, r.title, true, true); // the row that was pressed, wherever it is now
         } else {
             openFrom(r, r.action);
         }

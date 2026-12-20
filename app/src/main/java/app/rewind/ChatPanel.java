@@ -117,7 +117,7 @@ final class ChatPanel extends ChatLines {
         this.store = store;
         setOrientation(VERTICAL);
         setGravity(Gravity.BOTTOM);
-        setBackgroundColor(0xF0101315);
+        ChatLayout.background(this, false);
         setPadding(Ui.dp(c, 12), Ui.dp(c, 12), Ui.dp(c, 12), Ui.dp(c, 12));
         empty = Ui.text(c, "Chat replay", 13, Ui.MUTED, true);
         addView(empty);
@@ -410,7 +410,7 @@ final class ChatPanel extends ChatLines {
 
     private boolean clear;
 
-    /** Clear: transparent over the video with a text shadow; solid dark panel when beside the video. */
+    /** Clear: the video shows through, and text gets a shadow; otherwise a black panel (see {@link ChatLayout#seeThrough}). */
     void setClear(boolean on) {
         clear = on;
         ChatLayout.background(this, on);

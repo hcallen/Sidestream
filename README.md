@@ -61,7 +61,7 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 - **Hide channels:** hold OK on a tile. Hidden channels don't send pop-ups.
 
 ### Chat
-- **Beside or over the video:** in a column or as a see-through overlay.
+- **Beside or over the video:** in a column, or on the picture with a black or transparent background.
 - **Badges and emotes:** including 7TV, BetterTTV and FrankerFaceZ.
 - **Support in chat:** subs, gifts, raids, Bits, Kicks, Super Chats, rants and tips.
 - **Profile pictures:** in YouTube and Rumble chat.

@@ -147,20 +147,20 @@ class ChatLines extends LinearLayout {
         if (v != null) addView(v);
     }
 
-    /** A chat line's view, the same for live chat and replays: its text, size and spacing, and a shadow over video. */
-    static android.widget.TextView line(Context c, CharSequence text, int sizeSp, boolean overVideo) {
+    /** A chat line's view, the same for live chat and replays: its text, size and spacing, and a shadow with the video behind it. */
+    static android.widget.TextView line(Context c, CharSequence text, int sizeSp, boolean seeThrough) {
         android.widget.TextView t = new android.widget.TextView(c);
         t.setText(text);
         t.setTextColor(Ui.TEXT);
         t.setTextSize(sizeSp);
         t.setPadding(0, Ui.dp(c, 3), 0, Ui.dp(c, 3));
-        shadow(t, overVideo);
+        shadow(t, seeThrough);
         return t;
     }
 
-    /** Over the video (a clear background) text gets a shadow to stay readable; on the solid panel, none. */
-    static void shadow(android.widget.TextView t, boolean overVideo) {
-        if (overVideo) t.setShadowLayer(Ui.dp(t.getContext(), 3), 0, Ui.dp(t.getContext(), 1), 0xFF000000);
+    /** With the video showing behind it (a clear background) text gets a shadow to stay readable; on the solid panel, none. */
+    static void shadow(android.widget.TextView t, boolean seeThrough) {
+        if (seeThrough) t.setShadowLayer(Ui.dp(t.getContext(), 3), 0, Ui.dp(t.getContext(), 1), 0xFF000000);
         else t.setShadowLayer(0, 0, 0, 0);
     }
 

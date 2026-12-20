@@ -633,7 +633,6 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
 
     /** With several streams, the highlighted stream's chat sits here, beside the streams and never over them. */
     private FrameLayout chatColumn;
-    private static final int COLUMN_COLOR = 0xFF0E0E10;
     private TextView columnNote;
     private static final String COLUMN_NOTE = "The picked stream's chat shows here";
     private static final String COLUMN_NOTE_IN_PAGE = "Twitch shows this past stream's chat in its own player: watch it full screen to see the chat";
@@ -645,6 +644,12 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             for (Pane pane : panes) if (pane.s != null && !pane.s.released) pane.s.refreshChatFilters();
         });
         if (("mvChatSide".equals(key) || "chatArea".equals(key)) && columnShown()) main.post(this::settle);
+        // one stream's chat over its video: black or see-through, from its chat options or the phone page
+        if ("chatBackground".equals(key) && ChatLayout.overVideo(store)) main.post(() -> {
+            List<StreamView> on = new ArrayList<>();
+            for (Pane pane : panes) if (pane.s != null && !pane.s.released) on.add(pane.s);
+            ChatMenu.apply(on);
+        });
         // chat shown or hidden on the phone page: the column comes or goes
         if ("liveChat".equals(key) || "chat".equals(key)) main.post(this::settle); // each stream's chat starts or stops too
         // panels moved, shown or hidden: the corners size themselves afresh
@@ -789,7 +794,6 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         onHudLayer(hint);
         root.addView(hint, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         chatColumn = new FrameLayout(this);
-        chatColumn.setBackgroundColor(COLUMN_COLOR);
         chatColumn.setVisibility(View.GONE);
         TextView empty = columnNote = Ui.text(this, COLUMN_NOTE, 13, Ui.MUTED, false);
         empty.setGravity(Gravity.CENTER);
@@ -1314,7 +1318,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             return;
         }
         merged.setVisibility(View.VISIBLE);
-        merged.setBackgroundColor(COLUMN_COLOR); // in the chat column's place, whose note doesn't show through
+        ChatLayout.background(merged, false); // in the chat column's place, whose note doesn't show through
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) merged.getLayoutParams();
         lp.width = Math.max(1, columnWidth());
         lp.height = ViewGroup.LayoutParams.MATCH_PARENT;

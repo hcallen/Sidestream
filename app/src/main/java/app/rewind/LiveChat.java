@@ -381,7 +381,7 @@ final class LiveChat {
     /** Lines on screen take on the settings as they are now; those that have them already are left alone. */
     private void applyNativeStyle() {
         if (nativePanel == null) return;
-        boolean clear = ChatLayout.overVideo(store);
+        boolean clear = ChatLayout.seeThrough(store);
         ChatLines at = nativePanel.lines();
         if (styled.same(at, styleKey(store, clear))) return;
         applyEmoteOnly();
@@ -1447,7 +1447,7 @@ final class LiveChat {
     private void appendNative(String user, int color, Emotes.Rendered r, String[] twitch, int support) {
         if (nativeEmpty.getParent() != null) nativePanel.removeView(nativeEmpty);
         SpannableStringBuilder b = Emotes.spannable(a, user, ChatLines.readable(color), r, store);
-        TextView t = ChatLines.line(a, b, store.chatSize(), ChatLayout.overVideo(store));
+        TextView t = ChatLines.line(a, b, store.chatSize(), ChatLayout.seeThrough(store));
         // Filtered lines stay in the list, hidden, so switching a setting applies at once both ways.
         tag(t, user, r.emoteOnly, isBot(user, textOf(r.parts)), support, store, currentChannel == null ? null : currentChannel.service);
         if (twitch != null) {

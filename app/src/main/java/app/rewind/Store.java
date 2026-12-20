@@ -280,6 +280,15 @@ final class Store {
         settings.edit().putInt("chatSize", sp).apply();
     }
 
+    /** What's behind chat over the video: one of {@link Options#CHAT_BACKGROUNDS}. */
+    int chatBackground() {
+        return settings.getInt("chatBackground", android.graphics.Color.TRANSPARENT);
+    }
+
+    void setChatBackground(int color) {
+        settings.edit().putInt("chatBackground", color).apply();
+    }
+
     /** How often to check who's live (home Live now and live pop-ups). */
     static final int[] LIVE_CHECK_SECS = {30, 60, 120, 300, 600};
 

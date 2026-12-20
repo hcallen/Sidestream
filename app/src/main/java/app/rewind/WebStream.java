@@ -108,13 +108,13 @@ final class WebStream extends StreamView {
                     + "html.__tw_on.__tw_showchat .__tw_chat{visibility:visible!important;position:fixed!important;"
                     + "left:var(--tw-cl,auto)!important;right:var(--tw-cr,0)!important;top:var(--tw-ct,0)!important;bottom:var(--tw-cb,auto)!important;"
                     + "width:var(--tw-cw,25vw)!important;height:var(--tw-ch,100vh)!important;max-width:none!important;max-height:none!important;"
-                    + "min-width:0!important;z-index:2147483645!important;background:var(--tw-cbg,#0e0e10)!important;color:#efeff1!important;"
+                    + "min-width:0!important;z-index:2147483645!important;background:var(--tw-cbg,#000)!important;color:#efeff1!important;"
                     + "overflow-y:auto!important;overflow-x:hidden!important;scrollbar-width:none!important;transform:none!important;opacity:var(--tw-co,1)!important;"
                     + "border-radius:var(--tw-crad,0)!important;border:0!important;padding:8px 10px!important;box-sizing:border-box!important;"
                     + "font-size:var(--tw-cfs,14px)!important;line-height:1.35!important;text-shadow:var(--tw-csh,none)!important}"
                     + "html.__tw_on.__tw_showchat .__tw_chat::-webkit-scrollbar{display:none!important}"
                     + "html.__tw_on.__tw_showchat .__tw_chat *{visibility:visible!important;font-size:inherit!important;line-height:inherit!important}"
-                    + "html.__tw_on.__tw_showchat.__tw_clear .__tw_chat :is(div,ul,li){background-color:transparent!important}"
+                    + "html.__tw_on.__tw_showchat .__tw_chat :is(div,ul,li){background-color:transparent!important}"
                     + "html.__tw_on.__tw_showchat .__tw_chat ul{width:100%!important;max-width:100%!important;margin:0!important;padding:0!important;list-style:none!important}"
                     + "html.__tw_on.__tw_showchat .__tw_chat img{vertical-align:middle!important}"
                     + "html.__tw_on.__tw_showchat .__tw_chat button,"
@@ -179,7 +179,6 @@ final class WebStream extends StreamView {
                     + "R.style.setProperty('--tw-vh',bh+'px');R.style.setProperty('--tw-vt',((ah-bh)/2)+'px');"
                     + "R.style.setProperty('--tw-cl',cl);R.style.setProperty('--tw-cr',cr);R.style.setProperty('--tw-ct',ct);R.style.setProperty('--tw-cb',cb);"
                     + "R.style.setProperty('--tw-cw',cw);R.style.setProperty('--tw-ch',ch);R.style.setProperty('--tw-co',co);R.style.setProperty('--tw-crad',crad);"
-                    + "R.classList.toggle('__tw_clear',cbg==='transparent');"
                     + "R.style.setProperty('--tw-cbg',cbg);R.style.setProperty('--tw-cfs',cfs);R.style.setProperty('--tw-csh',csh);"
                     + "function clearAnc(el){for(var e=el&&el.parentElement;e&&e!==d.body&&e!==R;e=e.parentElement){if(!e.__ktvm){e.__ktvm=1;K.mod.push(e);"
                     + "for(var j=0;j<P.length;j++)e.style.setProperty(P[j],P[j]==='will-change'?'auto':'none','important');}}}"
@@ -341,7 +340,7 @@ final class WebStream extends StreamView {
         if (ytFeed != null) ytFeed.applyEmoteOnly();
         if (twitchVodPage) sendTwitchEmotes();
         filterYoutubeReplay();
-        if (ytChat != null) styleYtChat(ChatLayout.overVideo(store)); // badges and profile pictures in YouTube's own chat
+        if (ytChat != null) styleYtChat(); // badges and profile pictures in YouTube's own chat
     }
 
     /**
@@ -656,8 +655,7 @@ final class WebStream extends StreamView {
         int wPct = box.getWidth() > 0 ? Math.round(ChatLayout.widthIn(box, store) * 100f / box.getWidth()) : Math.round(ChatLayout.WIDTH[area] * 100);
         int hPct = Math.round(ChatLayout.CORNER_HEIGHT * 100);
         boolean side = ChatLayout.isSide(pos);
-        boolean clear = !side || store.chatClear();
-        boolean push = side && !clear;
+        boolean push = !ChatLayout.placedOver(store), clear = ChatLayout.seeThrough(store);
         String vl = push && pos.equals("left") ? wPct + "vw" : "0";
         String vw = push ? (100 - wPct) + "vw" : "100vw";
         String cl = pos.endsWith("left") ? (side ? "0" : "18px") : "auto";
@@ -668,7 +666,7 @@ final class WebStream extends StreamView {
         String ch = side ? "100vh" : hPct + "vh";
         String co = "1";
         String crad = side ? "0" : "12px";
-        String cbg = clear ? "transparent" : "#0e0e10";
+        String cbg = clear ? "transparent" : "#000";
         String cfs = Math.max(11, Math.min(22, store.chatSize() + 1)) + "px";
         String csh = clear ? "0 1px 3px rgba(0,0,0,0.9)" : "none";
         String args = on + "," + show + ",'" + vl + "','" + vw + "','" + cl + "','" + cr + "','" + ct + "','" + cb
@@ -1269,7 +1267,7 @@ final class WebStream extends StreamView {
 
     private void setupYtChat() {
         ytChat = WebContext.page(new WebView(new WebContext(a)));
-        ytChat.setBackgroundColor(0xFF0F0F0F);
+        ytChat.setBackgroundColor(android.graphics.Color.BLACK);
         ytChat.setWebViewClient(new RewindWebClient(this::ytChatGone));
         ytChat.setFocusable(false);
         ytChat.setVisibility(View.GONE);
@@ -1407,19 +1405,20 @@ final class WebStream extends StreamView {
         }
     };
 
-    /** Fits YouTube's chat page to the panel: no cut-off lines, no menus a remote can't use, see-through over the video. */
-    private void styleYtChat(boolean clear) {
+    /** Fits YouTube's chat page to the panel: no cut-off lines, no menus a remote can't use, and the chat background behind it. */
+    private void styleYtChat() {
         if (ytChat == null) return;
-        ytChat.setBackgroundColor(clear ? 0x00000000 : 0xFF0F0F0F);
+        boolean clear = ChatLayout.seeThrough(store);
+        ytChat.setBackgroundColor(clear ? android.graphics.Color.TRANSPARENT : android.graphics.Color.BLACK);
         String css = "[data-rw-hidden]{display:none!important}" + YT_PLAIN_CSS + "html,body,yt-live-chat-app,yt-live-chat-renderer{min-width:0!important;width:100%!important}"
                 + "yt-live-chat-header-renderer,yt-live-chat-ticker-renderer,#ticker,#action-panel,#input-panel,#panel-pages,#reaction-control-panel-overlay{display:none!important}"
                 + "yt-live-chat-text-message-renderer{padding:4px 10px!important}"
                 + "#message,#author-name,yt-live-chat-text-message-renderer{overflow-wrap:anywhere!important}"
                 + (store.chatBadges() ? "" : "#chat-badges,#chip-badges{display:none!important}")
                 + (store.chatAvatars() ? "" : "#author-photo{display:none!important}[data-rw-plain] #card{padding-left:0!important}")
-                + (clear ? "html,body,yt-live-chat-app,yt-live-chat-renderer,yt-live-chat-item-list-renderer,#chat-messages,#contents,#item-list,#item-scroller,#items"
+                + "html,body,yt-live-chat-app,yt-live-chat-renderer,yt-live-chat-item-list-renderer,#chat-messages,#contents,#item-list,#item-scroller,#items"
                 + ",yt-live-chat-text-message-renderer{background:transparent!important}"
-                + "yt-live-chat-text-message-renderer,[data-rw-plain]{text-shadow:0 1px 3px #000!important}#message{color:#fff!important}" : "");
+                + (clear ? "yt-live-chat-text-message-renderer,[data-rw-plain]{text-shadow:0 1px 3px #000!important}#message{color:#fff!important}" : "");
         ytChat.evaluateJavascript("(function(){var s=document.getElementById('__rw');if(!s){s=document.createElement('style');s.id='__rw';"
                 + "document.documentElement.appendChild(s);}s.textContent=" + JSONObject.quote(css) + ";})()", null);
         filterYoutubeReplay();
@@ -1447,9 +1446,8 @@ final class WebStream extends StreamView {
             if (feed != null) {
                 boolean on = feedMode() && chatOn();
                 feed.setVisibility(on ? View.VISIBLE : View.GONE);
-                boolean clear = ChatLayout.overVideo(store);
-                feed.setClear(clear);
-                ChatLayout.place(feed, web, on, clear, store);
+                feed.setClear(ChatLayout.seeThrough(store));
+                ChatLayout.place(feed, web, on, ChatLayout.overVideo(store), store);
             }
             barClearOfChat(chatOn());
             return;
@@ -1459,10 +1457,9 @@ final class WebStream extends StreamView {
         if (cv == null) return;
         boolean on = chatOn();
         cv.setVisibility(on ? View.VISIBLE : View.GONE);
-        boolean clear = ChatLayout.overVideo(store);
-        if (chat != null) chat.setClear(clear);
-        else styleYtChat(clear);
-        ChatLayout.place(cv, web, on, clear, store);
+        if (chat != null) chat.setClear(ChatLayout.seeThrough(store));
+        else styleYtChat();
+        ChatLayout.place(cv, web, on, ChatLayout.overVideo(store), store);
         barClearOfChat(on);
     }
 

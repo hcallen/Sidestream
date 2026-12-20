@@ -693,7 +693,7 @@ public class ChatFlowTest {
     public void builtOnce() throws Exception {
         String lc = DriftTest.src("LiveChat.java"), cp = DriftTest.src("ChatPanel.java"), cl = DriftTest.src("ChatLines.java");
         // A chat line's view and its shadow
-        assertTrue(lc.contains("TextView t = ChatLines.line(a, b, store.chatSize(), ChatLayout.overVideo(store));"));
+        assertTrue(lc.contains("TextView t = ChatLines.line(a, b, store.chatSize(), ChatLayout.seeThrough(store));"));
         assertTrue(cp.contains("TextView t = line(getContext(), b, store.chatSize(), clear);"));
         assertEquals(1, (lc + cp + cl).split("setShadowLayer\\(0, 0, 0, 0\\)", -1).length - 1);
         // How many lines from before joining

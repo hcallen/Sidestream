@@ -144,7 +144,7 @@ final class Backup {
             if (key.equals("homeHidden")) expected = "set";
             else if (key.equals("catchUpSpeed")) expected = "f";
             else if (key.equals("updateCheckedAt")) expected = "l";
-            else if (key.matches("mvQuality|maxQuality|chatSize|liveCheckSec|chatArea|seekStep|chatStatsKeep|groupTotal|groupPerStreamer|recentLimit|continueLimit|pastCount|pastDays|pastPerService|cacheMaxMb")) expected = "i";
+            else if (key.matches("mvQuality|maxQuality|chatSize|chatBackground|liveCheckSec|chatArea|seekStep|chatStatsKeep|groupTotal|groupPerStreamer|recentLimit|continueLimit|pastCount|pastDays|pastPerService|cacheMaxMb")) expected = "i";
             else if (key.startsWith("show_") || key.startsWith(ChatMetric.PREFIX)
                     || key.matches("keptEndedLive|chat|chatClear|mvFocus|mvMergeChat|mvSideBySide|catFollowing|liveRefreshInfo|liveChat|captions|lowMemory|preload|autoRecover|autoNext|hypeMap|showRemoved|chatStats|chatAvatars|chatStatsShown|evenVolume|clipsShown|replaysShown|healthShown|deviceShown|hideBots|chatBadges|hideEmoteOnly|showSupport|watchTogetherCard|liveAlerts|updateCheck")) expected = "b";
             else if (!key.startsWith("filter_") && !key.startsWith("hiddenChatters")
