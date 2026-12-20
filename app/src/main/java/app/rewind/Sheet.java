@@ -91,23 +91,22 @@ final class Sheet extends FrameLayout {
 
     /** A collapsible dropdown filter pill in a sheet's top strip (expands only while highlighted). */
     static final class Filter {
-        final String icon, symbol;
+        final String icon;
         final java.util.function.Supplier<String> label;
         final java.util.function.BooleanSupplier active;
         final Rows choices;
         final Runnable reset;
         final java.util.function.Supplier<Service> serviceIcon;
 
-        Filter(String icon, String symbol, java.util.function.Supplier<String> label,
+        Filter(String icon, java.util.function.Supplier<String> label,
                java.util.function.BooleanSupplier active, Rows choices, Runnable reset) {
-            this(icon, symbol, label, active, choices, reset, null);
+            this(icon, label, active, choices, reset, null);
         }
 
-        Filter(String icon, String symbol, java.util.function.Supplier<String> label,
+        Filter(String icon, java.util.function.Supplier<String> label,
                java.util.function.BooleanSupplier active, Rows choices, Runnable reset,
                java.util.function.Supplier<Service> serviceIcon) {
             this.icon = icon;
-            this.symbol = symbol;
             this.label = label;
             this.active = active;
             this.choices = choices;
@@ -458,13 +457,8 @@ final class Sheet extends FrameLayout {
             TextView tv = chipViews.get(i);
             boolean active = f.active.getAsBoolean();
             String label = f.label.get();
-            if (f.icon != null) {
-                CompactChip.action(tv, label, active);
-                if (f.serviceIcon != null) ServiceIcons.applyFilterIcon(tv, f.serviceIcon.get(), 16);
-            } else {
-                CompactChip.active(tv, active);
-                CompactChip.symbol(tv, label, f.symbol);
-            }
+            CompactChip.action(tv, label, active);
+            if (f.serviceIcon != null) ServiceIcons.applyFilterIcon(tv, f.serviceIcon.get(), 16);
         }
     }
 
@@ -783,14 +777,13 @@ final class Sheet extends FrameLayout {
         row.setFocusable(true);
         TextView t = Ui.rawText(a, "", 15, Ui.TEXT, true);
         String title = I18n.t(r.title);
-        t.setText(r.iconFirst ? unticked(title) : iconSlot(colorIcon(title)));
+        t.setText(r.iconFirst ? unticked(title) : iconSlot(title));
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
         if (r.iconFirst) {
             LinearLayout top = new LinearLayout(a);
             top.setGravity(Gravity.CENTER_VERTICAL);
-            top.addView(Ui.rawText(a, ticked(title) ? "✓" : "", 15, Ui.TEXT, true),
-                    new LinearLayout.LayoutParams(Ui.dp(a, 24), ViewGroup.LayoutParams.WRAP_CONTENT));
+            top.addView(ticked(title) ? Ui.icon(a, Icons.DONE, 18, Ui.TEXT) : new View(a), new LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 18)));
             top.addView(r.service != null ? Ui.serviceIcon(a, r.service) : Ui.icon(a, Icons.TV, 20, Ui.TEXT),
                     new LinearLayout.LayoutParams(Ui.dp(a, 20), Ui.dp(a, 20)));
             LinearLayout.LayoutParams name = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
@@ -989,15 +982,6 @@ final class Sheet extends FrameLayout {
     /** OK chooses on its release, and only for a press that began in this panel. */
     private final Press ok = new Press();
 
-    /** Row icons that would draw as flat text glyphs (narrower, so their row's words sat further left): asked as emoji. */
-    private static final String FLAT_ICONS = "⚙↔⏮⏭✏⚠";
-
-    /** The row title with its icon drawn as a colour emoji like every other row's, so all the words line up. */
-    static String colorIcon(String title) {
-        if (title == null || title.length() < 2 || FLAT_ICONS.indexOf(title.charAt(0)) < 0 || title.charAt(1) == '\uFE0F') return title;
-        return title.charAt(0) + "\uFE0F" + title.substring(1);
-    }
-
     /** Whether a choice is the one picked now. */
     static boolean ticked(String title) {
         return title.startsWith("✓");
@@ -1022,15 +1006,17 @@ final class Sheet extends FrameLayout {
         return Math.max(0f, textSize * 1.3f - iconWidth) + gapWidth;
     }
 
-    /** The title with its icon in a fixed-width slot, so every row's words line up whatever the icon's width. */
+    /** The title with its icon drawn ({@link Icons}) in a fixed-width slot, so every row's words line up whatever the icon's width. */
     static CharSequence iconSlot(String title) {
         int cut = iconEnd(title);
         if (cut < 0) return title;
         android.text.SpannableString s = new android.text.SpannableString(title);
+        boolean drawn = Icons.of(title.substring(0, cut)) != null;
+        if (drawn) Icons.draw(s, 0, cut);
         s.setSpan(new android.text.style.ReplacementSpan() {
             @Override public int getSize(android.graphics.Paint p, CharSequence text, int start, int end, android.graphics.Paint.FontMetricsInt fm) {
                 if (fm != null) p.getFontMetricsInt(fm);
-                return Math.round(gapWidth(p.getTextSize(), p.measureText(text, 0, cut), p.measureText(text, start, end)));
+                return Math.round(gapWidth(p.getTextSize(), drawn ? Icons.InText.width(p) : p.measureText(text, 0, cut), p.measureText(text, start, end)));
             }
             @Override public void draw(android.graphics.Canvas c, CharSequence text, int start, int end, float x, int top, int y, int bottom, android.graphics.Paint p) { }
         }, cut, cut + 2, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);

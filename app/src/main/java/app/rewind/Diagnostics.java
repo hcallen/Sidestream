@@ -239,7 +239,7 @@ final class Diagnostics {
      */
     static final class Device {
         static final String[] STATES = {"Normal", "Warm", "Low on memory", "Hot"};
-        static final int[] STATE_COLORS = {Ui.ACCENT, 0xFFEBC16B, 0xFFFFB454, 0xFFFF7878};
+        static final int[] STATE_COLORS = {Ui.ACCENT, Ui.LOADING, Ui.WAIT, 0xFFFF7878};
         private long cpuMs = -1, cpuAt, rx = -1, rxAt, storageAt = -1;
         /** The TV refused /proc/loadavg once: not asked again (each refusal is logged by the system). */
         private static volatile boolean noLoad;

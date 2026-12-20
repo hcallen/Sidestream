@@ -37,6 +37,7 @@ final class App implements Application.ActivityLifecycleCallbacks {
         if (visible()) return; // back on screen meanwhile
         PhoneLink.stopGlobal();
         Alerts.stop();
+        Reminders.stop();
         Stats.sampleData(); // what was used up to now goes on today's data
         Stats.flush();
     };
@@ -98,6 +99,7 @@ final class App implements Application.ActivityLifecycleCallbacks {
         if (first) {
             ReopenAfterUpdate.mark(a.getFilesDir(), true); // so an update now opens Sidestream again
             Alerts.start();
+            Reminders.start();
             main.removeCallbacks(watch);
             main.postDelayed(watch, 10_000);
         }

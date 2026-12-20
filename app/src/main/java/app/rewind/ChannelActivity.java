@@ -205,7 +205,7 @@ public class ChannelActivity extends Activity implements Screens.Told {
                 : Ui.join(c.followers > 0 ? I18n.f("%s followers", Ui.count(c.followers)) : null, videos != null || Planned.next(c) > 0 ? Ui.offline(c) : null);
         info.addView(Ui.text(this, line, 15, c.live ? Ui.LIVE : Ui.MUTED, c.live));
         long watched = Stats.channel(c);
-        if (watched >= 60_000) info.addView(Ui.text(this, I18n.f("📊 You've watched %s", Stats.time(watched)), 14, Ui.MUTED, false));
+        if (watched >= 60_000) info.addView(Ui.text(this, Icons.STATS_HERE + " " + I18n.f("You've watched %s", Stats.time(watched)), 14, Ui.MUTED, false));
         String desc = c.live ? c.liveTitle : c.bio;
         if (!desc.isEmpty()) {
             TextView d = Ui.text(this, desc, 14, Ui.MUTED, false);

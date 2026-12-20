@@ -105,23 +105,23 @@ abstract class Provider {
         return false;
     }
 
-    /** When these channels next go live (id → time, 0 when nothing is planned; left out when that can't be told). Network. */
-    Map<String, Long> schedules(List<Store.Followed> list) throws IOException {
+    /** The streams these channels have planned (by id; one is left out when that can't be told). Network. */
+    Map<String, List<Planned.Stream>> schedules(List<Store.Followed> list) throws IOException {
         return new java.util.HashMap<>();
     }
 
     /** The same for a service asked about one channel at a time: an answer is left out when its request failed. */
-    static Map<String, Long> eachSchedule(List<Store.Followed> list, Schedule of) throws IOException {
-        List<java.util.concurrent.Callable<Long>> asks = new ArrayList<>();
-        for (Store.Followed f : list) asks.add(() -> of.next(f.id));
-        List<Long> got = Workers.atOnce(3, asks);
-        Map<String, Long> out = new java.util.HashMap<>();
+    static Map<String, List<Planned.Stream>> eachSchedule(List<Store.Followed> list, Schedule of) throws IOException {
+        List<java.util.concurrent.Callable<List<Planned.Stream>>> asks = new ArrayList<>();
+        for (Store.Followed f : list) asks.add(() -> of.planned(f.id));
+        List<List<Planned.Stream>> got = Workers.atOnce(3, asks);
+        Map<String, List<Planned.Stream>> out = new java.util.HashMap<>();
         for (int i = 0; i < list.size(); i++) if (got.get(i) != null) out.put(list.get(i).id, got.get(i));
         return out;
     }
 
     interface Schedule {
-        long next(String id) throws IOException;
+        List<Planned.Stream> planned(String id) throws IOException;
     }
 
     /** Chat replay for past streams, or null if the site doesn't offer it. */

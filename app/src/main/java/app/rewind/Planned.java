@@ -16,30 +16,95 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * When the channels you follow next go live, as planned on their service: their tiles say so while they're offline.
- * YouTube and Rumble say it with the live check; the others' schedules are asked for after it, once an hour. Kept
- * between launches.
+ * The streams planned by the channels you follow, as their service lists them: the Guide shows them all, and a tile
+ * says when its channel next goes live while it's offline. YouTube and Rumble say it with the live check; the others'
+ * schedules are asked for after it, once an hour. Kept between launches.
  */
 final class Planned {
     /** Streams often start a little late: a planned time stays up this much longer. */
     static final long LATE_MS = 30 * 60_000L;
     /** Further ahead than this isn't a plan (some streams are dated years from now). */
     private static final long AHEAD_MS = 90 * 86_400_000L;
+    /** A stream that began and has no end given is taken to be on this long at most. */
+    private static final long LONGEST_MS = 12 * 3_600_000L;
     static final long ASK_MS = 3_600_000L, AGAIN_MS = 10 * 60_000L;
 
-    /** A channel's planned time (0: none), and when its schedule was asked for (0: it comes with the live check). */
-    static final class Plan {
-        final long at, askedAt;
+    /** The most kept of one channel (some plan every day for good). */
+    static final int MOST = 20;
 
-        Plan(long at, long askedAt) {
+    /** One planned stream: when it begins, when it ends (0: the service doesn't say), and what it is ("" where it doesn't say). */
+    static final class Stream implements java.io.Serializable {
+        final long at, end;
+        final String title, category, picture;
+
+        Stream(long at, long end, String title, String category, String picture) {
             this.at = at;
+            this.end = end > at ? end : 0;
+            this.title = title;
+            this.category = category;
+            this.picture = picture;
+        }
+
+        /** When it's over; without an end, when it's too late to be expected. */
+        long over() {
+            return end > 0 ? end : at + LATE_MS;
+        }
+
+        /** Still to come or going on. */
+        boolean current(long now) {
+            return at > 0 && over() > now && at < now + AHEAD_MS;
+        }
+
+        /** The same, and one without an end that did begin ({@code begun}) may still be on. */
+        private boolean listed(long now, long begun) {
+            return current(now) || end == 0 && at == begun && at > now - LONGEST_MS;
+        }
+
+        @Override public boolean equals(Object o) {
+            if (!(o instanceof Stream)) return false;
+            Stream s = (Stream) o;
+            return at == s.at && end == s.end && title.equals(s.title) && category.equals(s.category) && picture.equals(s.picture);
+        }
+
+        @Override public int hashCode() {
+            return Long.hashCode(at) * 31 + title.hashCode();
+        }
+    }
+
+    /**
+     * A channel's planned streams, soonest first; when its schedule was asked for (0: it comes with the live check);
+     * and when the latest of them that has begun was planned for (0: none), so it isn't expected again once it's over.
+     */
+    static final class Plan {
+        final List<Stream> streams;
+        final long askedAt, begun;
+
+        Plan(List<Stream> streams, long askedAt, long begun) {
+            this.streams = streams;
             this.askedAt = askedAt;
+            this.begun = begun;
+        }
+
+        /**
+         * {@link #begun} if what this live channel shows can be that stream: without an end it's over once the channel
+         * went live anew, later than any stream begins for its planned time.
+         */
+        private long begunBy(Channel c) {
+            for (Stream s : streams) if (s.at == begun && s.end == 0 && c.liveStartedAt > begun + LATE_MS) return 0;
+            return begun;
+        }
+
+        private boolean sameStreams(Plan other) {
+            return other == null ? streams.isEmpty() : begun == other.begun && streams.equals(other.streams);
         }
     }
 
     private static Map<String, Plan> plans;
     private static boolean asking;
-    /** Goes up each time a planned time changed, for a screen that reads its rows only when something did. */
+    /** The schedules are asked for at the next check, however lately they were (Refresh in the Guide). */
+    private static boolean askAll;
+    private static final List<Runnable> whenAsked = new ArrayList<>();
+    /** Goes up each time a planned stream changed, for a screen that reads its rows only when something did. */
     private static volatile int changes;
 
     private Planned() {
@@ -62,30 +127,83 @@ final class Planned {
     /** When this channel next goes live; 0 when nothing is known to be planned, or it's live now. */
     static long next(Channel c) {
         if (c == null || c.live) return 0;
-        long now = System.currentTimeMillis();
-        if (c.nextLiveAt > 0 && coming(c.nextLiveAt, now)) return c.nextLiveAt;
+        long now = System.currentTimeMillis(), next = 0;
+        for (Stream s : streams(c, now)) next = sooner(next, s.at, now);
+        return next;
+    }
+
+    /** This channel's planned streams still to come or going on, soonest first. One it already ended isn't. */
+    static List<Stream> streams(Channel c, long now) {
+        List<Stream> out = new ArrayList<>();
+        Plan p;
+        synchronized (Planned.class) {
+            p = load().get(LiveState.key(c));
+        }
+        if (p == null) return c.planned == null ? out : tidy(c.planned, now, 0); // not a channel you follow
+        for (Stream s : p.streams) if (c.live ? s.listed(now, p.begunBy(c)) : s.current(now) && s.at > p.begun) out.add(s);
+        return out;
+    }
+
+    /** When the planned stream this live channel is showing was planned for; 0 when it's live with something else. */
+    static long on(Channel c) {
+        if (!c.live) return 0;
         synchronized (Planned.class) {
             Plan p = load().get(LiveState.key(c));
-            return p != null && coming(p.at, now) ? p.at : 0;
+            return p == null ? 0 : p.begunBy(c);
         }
+    }
+
+    /**
+     * Of a live channel's planned streams (soonest first), when the one that's on was planned for; 0 when none was for
+     * about now. One to come counts only if the channel went live for it: not while the one before runs over
+     * ({@code liveSince} 0: not known).
+     */
+    static long begun(List<Stream> streams, long liveSince, long now) {
+        long begun = 0;
+        for (Stream s : streams) {
+            if (!s.current(now) || s.at > now + LATE_MS) continue;
+            if (s.at <= now || begun == 0 && (liveSince <= 0 || liveSince > s.at - LATE_MS)) begun = s.at;
+        }
+        return begun;
+    }
+
+    /** A service's answer as it's kept: soonest first, one for each time, without those that are over. */
+    static List<Stream> tidy(List<Stream> got, long now, long begun) {
+        java.util.TreeMap<Long, Stream> by = new java.util.TreeMap<>();
+        for (Stream s : got) if (s.listed(now, begun)) by.putIfAbsent(s.at, s);
+        List<Stream> out = new ArrayList<>(by.values());
+        return out.size() > MOST ? new ArrayList<>(out.subList(0, MOST)) : out;
     }
 
     /**
      * What's kept after a live check that answered with {@code checked} about the channels in {@code wanted}
      * ({@code only}: of that service). A channel without an answer keeps its plan; one that's live has begun the
-     * stream planned for about now.
+     * stream planned for about now. One not in {@code wanted} goes; a schedule that was asked for on its own only when
+     * it's due again, as another screen's check may want it.
      */
     static Map<String, Plan> after(Map<String, Plan> before, Map<String, Channel> checked, Set<String> wanted, Service only, long now) {
         Map<String, Plan> out = new HashMap<>(before);
         String prefix = only == null ? "" : only.name().toLowerCase(java.util.Locale.ROOT) + ":";
-        out.keySet().removeIf(k -> k.startsWith(prefix) && !wanted.contains(k));
+        out.entrySet().removeIf(e -> e.getKey().startsWith(prefix) && !wanted.contains(e.getKey()) && due(e.getValue(), now));
         for (Map.Entry<String, Channel> e : checked.entrySet()) {
             Channel c = e.getValue();
             Plan p = out.get(e.getKey());
-            long asked = p == null ? 0 : p.askedAt, at = c.nextLiveAt >= 0 ? c.nextLiveAt : p == null ? 0 : p.at;
-            if (c.live && at <= now + LATE_MS) at = 0;
-            if (at == 0 && asked == 0) out.remove(e.getKey());
-            else if (p == null || p.at != at) out.put(e.getKey(), new Plan(at, asked));
+            if (p == null) p = NONE;
+            List<Stream> streams = p.streams;
+            long begun = p.begun;
+            if (c.planned != null) {
+                // This answer leaves out a stream once it has begun: of those known before, the one that's gone is on.
+                List<Stream> left = new ArrayList<>(p.streams);
+                for (Stream s : c.planned) left.removeIf(l -> l.at == s.at);
+                if (c.live) begun = Math.max(begun, begun(left, c.liveStartedAt, now));
+                List<Stream> got = new ArrayList<>(c.planned);
+                if (c.live) for (Stream s : left) if (s.at == begun) got.add(s);
+                streams = tidy(got, now, begun);
+            } else if (c.live && p.askedAt > 0) { // not asked for on its own: an older answer, without the plans it came with
+                begun = Math.max(begun, begun(streams, c.liveStartedAt, now));
+            }
+            if (streams.isEmpty() && p.askedAt == 0) out.remove(e.getKey());
+            else out.put(e.getKey(), new Plan(streams, p.askedAt, begun));
         }
         return out;
     }
@@ -93,7 +211,9 @@ final class Planned {
     /** Whether a schedule that's asked for on its own should be asked for (again). */
     static boolean due(Plan p, long now) {
         if (p == null || p.askedAt <= 0 || p.askedAt > now || now - p.askedAt >= ASK_MS) return true;
-        return p.at > 0 && p.at < now - LATE_MS && p.askedAt < p.at + LATE_MS; // that one is over: the next
+        if (p.streams.isEmpty()) return false;
+        long last = p.streams.get(p.streams.size() - 1).at;
+        return last < now - LATE_MS && p.askedAt < last + LATE_MS; // that was the last one known: the next
     }
 
     /** After a live check, on its thread. */
@@ -105,10 +225,12 @@ final class Planned {
         synchronized (Planned.class) {
             keep(after(load(), channels, wanted, only, now));
             if (asking) return;
+            boolean all = askAll;
+            askAll = false;
             for (Map.Entry<Service, List<Store.Followed>> e : by.entrySet()) {
                 if (!Provider.of(e.getKey()).hasSchedules()) continue;
                 List<Store.Followed> l = new ArrayList<>();
-                for (Store.Followed f : e.getValue()) if (due(plans.get(LiveState.key(f)), now)) l.add(f);
+                for (Store.Followed f : e.getValue()) if (all || due(plans.get(LiveState.key(f)), now)) l.add(f);
                 if (!l.isEmpty()) ask.put(e.getKey(), l);
             }
             if (ask.isEmpty()) return;
@@ -118,45 +240,82 @@ final class Planned {
             try {
                 boolean changed = false;
                 for (Map.Entry<Service, List<Store.Followed>> e : ask.entrySet()) {
-                    Map<String, Long> got = null;
+                    Map<String, List<Stream>> got = null;
                     try {
                         got = Provider.of(e.getKey()).schedules(e.getValue());
                     } catch (Exception ignored) { // asked again in a while
                     }
                     synchronized (Planned.class) {
-                        changed |= keep(answered(load(), e.getValue(), got, System.currentTimeMillis()));
+                        changed |= keep(answered(load(), e.getValue(), got, channels, System.currentTimeMillis()));
                     }
                 }
                 if (changed) Screens.changed();
             } finally {
+                List<Runnable> waiting;
                 synchronized (Planned.class) {
                     asking = false;
+                    waiting = new ArrayList<>(whenAsked);
+                    whenAsked.clear();
                 }
+                for (Runnable r : waiting) r.run();
             }
         });
     }
 
-    /** What's kept once schedules came in ({@code got}: channel id → time, 0 when nothing is planned; one missing, or null: no answer). */
-    static Map<String, Plan> answered(Map<String, Plan> before, List<Store.Followed> asked, Map<String, Long> got, long now) {
+    static synchronized void askAgain() {
+        askAll = true;
+    }
+
+    /** Runs this once no schedule is being asked for: at once, or on the asking thread. */
+    static void whenAsked(Runnable then) {
+        synchronized (Planned.class) {
+            if (asking) {
+                whenAsked.add(then);
+                return;
+            }
+        }
+        then.run();
+    }
+
+    /**
+     * What's kept once schedules came in ({@code got}: channel id → its planned streams; one missing, or null: no answer).
+     * {@code checked}: the live check they were asked for after; a channel live in it may be on with one of them already.
+     */
+    static Map<String, Plan> answered(Map<String, Plan> before, List<Store.Followed> asked, Map<String, List<Stream>> got, Map<String, Channel> checked, long now) {
         Map<String, Plan> out = new HashMap<>(before);
         for (Store.Followed f : asked) {
             String k = LiveState.key(f);
-            Long at = got == null ? null : got.get(f.id);
-            Plan p = before.get(k);
-            out.put(k, at != null ? new Plan(at, now) : new Plan(p == null ? 0 : p.at, now - ASK_MS + AGAIN_MS));
+            List<Stream> streams = got == null ? null : got.get(f.id);
+            Plan p = before.getOrDefault(k, NONE);
+            if (streams == null) {
+                out.put(k, new Plan(p.streams, now - ASK_MS + AGAIN_MS, p.begun));
+                continue;
+            }
+            Channel c = checked.get(k);
+            long begun = c != null && c.live ? Math.max(p.begun, begun(tidy(streams, now, 0), c.liveStartedAt, now)) : p.begun;
+            out.put(k, new Plan(tidy(withBegun(streams, p), now, begun), now, begun));
         }
         return out;
     }
 
-    /** Keeps and saves these if they differ; true when a planned time did (what tiles show). */
+    /** A schedule may list a stream without an end only until it begins: it stays listed while it may be on. */
+    private static List<Stream> withBegun(List<Stream> got, Plan p) {
+        List<Stream> out = new ArrayList<>(got);
+        for (Stream s : p.streams) if (s.at == p.begun) out.add(s); // the same time again: the new answer's is kept
+        return out;
+    }
+
+    private static final Plan NONE = new Plan(java.util.Collections.emptyList(), 0, 0);
+
+    /** Keeps and saves these if they differ; true when a planned stream did (what screens show). */
     private static boolean keep(Map<String, Plan> now) {
         boolean times = false, any = plans.size() != now.size();
         for (Map.Entry<String, Plan> e : now.entrySet()) {
             Plan was = plans.get(e.getKey());
-            times |= (was == null ? 0 : was.at) != e.getValue().at;
+            times |= !e.getValue().sameStreams(was);
             any |= was == null || was.askedAt != e.getValue().askedAt;
         }
-        for (Map.Entry<String, Plan> e : plans.entrySet()) times |= e.getValue().at != 0 && !now.containsKey(e.getKey());
+        for (Map.Entry<String, Plan> e : plans.entrySet()) times |= !e.getValue().streams.isEmpty() && !now.containsKey(e.getKey());
         if (!times && !any) return false;
         plans = now;
         if (times) changes++;
@@ -167,8 +326,12 @@ final class Planned {
     static String toJson(Map<String, Plan> plans) {
         JSONObject o = new JSONObject();
         try {
-            for (Map.Entry<String, Plan> e : plans.entrySet())
-                o.put(e.getKey(), new JSONArray().put(e.getValue().at).put(e.getValue().askedAt));
+            for (Map.Entry<String, Plan> e : plans.entrySet()) {
+                Plan p = e.getValue();
+                JSONArray streams = new JSONArray();
+                for (Stream s : p.streams) streams.put(new JSONArray().put(s.at).put(s.end).put(s.title).put(s.category).put(s.picture));
+                o.put(e.getKey(), new JSONObject().put("asked", p.askedAt).put("begun", p.begun).put("streams", streams));
+            }
         } catch (JSONException ignored) {
         }
         return o.toString();
@@ -180,8 +343,15 @@ final class Planned {
             JSONObject o = new JSONObject(s);
             for (Iterator<String> it = o.keys(); it.hasNext(); ) {
                 String k = it.next();
-                JSONArray a = o.optJSONArray(k);
-                if (a != null) out.put(k, new Plan(a.optLong(0), a.optLong(1)));
+                JSONObject p = o.optJSONObject(k); // until 1.5.7 only the next time was kept: asked for again
+                JSONArray a = p == null ? null : p.optJSONArray("streams");
+                if (a == null) continue;
+                List<Stream> streams = new ArrayList<>();
+                for (int i = 0; i < a.length(); i++) {
+                    JSONArray f = a.optJSONArray(i);
+                    if (f != null) streams.add(new Stream(f.optLong(0), f.optLong(1), f.optString(2), f.optString(3), f.optString(4)));
+                }
+                out.put(k, new Plan(streams, p.optLong("asked"), p.optLong("begun")));
             }
         } catch (JSONException ignored) { // asked for again
         }

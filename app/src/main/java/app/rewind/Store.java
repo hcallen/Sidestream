@@ -670,6 +670,15 @@ final class Store {
         settings.edit().putBoolean("chatBadges", on).apply();
     }
 
+    /** The streamer's @name in chat, and replies to them, stand out. */
+    boolean streamerMentions() {
+        return settings.getBoolean("streamerMentions", true);
+    }
+
+    void setStreamerMentions(boolean on) {
+        settings.edit().putBoolean("streamerMentions", on).apply();
+    }
+
     /** Chatters' profile pictures before their names, where the chat has them (YouTube, Rumble): shown, like badges. */
     boolean chatAvatars() {
         return settings.getBoolean("chatAvatars", true);
@@ -1643,13 +1652,14 @@ final class Store {
 
     // ---------------- home screen rows: order and which are shown ----------------
 
-    static final String[] HOME_ROWS = {"continue", "watchlater", "live", "past", "following", "groups", "recent", "lineups"};
+    static final String[] HOME_ROWS = {"live", "continue", "groups", "watchlater", "guide", "past", "following", "recent", "lineups"};
 
     static String homeRowLabel(String id) {
         switch (id) {
             case "continue": return "Continue watching";
             case "watchlater": return "Watch later";
             case "live": return "Live now";
+            case "guide": return "Guide";
             case "past": return "Past streams";
             case "following": return "Following";
             case "groups": return "Your groups";
@@ -1659,13 +1669,14 @@ final class Store {
         }
     }
 
-    /** Saved order, plus any row added in a later version, in its default place at the end. */
+    /** Saved order, plus any row added in a later version, after the one it comes after by default. */
     List<String> homeRows() {
         List<String> out = new ArrayList<>();
         for (String id : settings.getString("homeRows", "").split(",")) {
             for (String known : HOME_ROWS) if (known.equals(id) && !out.contains(id)) out.add(id);
         }
-        for (String id : HOME_ROWS) if (!out.contains(id)) out.add(id);
+        for (int i = 0; i < HOME_ROWS.length; i++)
+            if (!out.contains(HOME_ROWS[i])) out.add(i == 0 ? 0 : out.indexOf(HOME_ROWS[i - 1]) + 1, HOME_ROWS[i]);
         return out;
     }
 
@@ -1783,6 +1794,15 @@ final class Store {
     /** "Past streams" settings in one string, so the row reloads when they change. */
     String pastSettingsKey() {
         return pastCount() + "/" + pastDays() + "/" + pastPerService();
+    }
+
+    /** Whether the Guide, and its row on Home, leave out planned streams that are on. */
+    boolean guideHideLive() {
+        return settings.getBoolean("guideHideLive", false);
+    }
+
+    void setGuideHideLive(boolean on) {
+        settings.edit().putBoolean("guideHideLive", on).apply();
     }
 
     /** One switch for Live now and follow groups. */

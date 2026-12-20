@@ -1071,7 +1071,8 @@ final class NativeStream extends StreamView {
                 && player.getCurrentLiveOffset() < 60_000;
     }
 
-    private void save() {
+    @Override
+    void save() {
         if (video == null) {
             saveLive();
             return;
@@ -1159,21 +1160,6 @@ final class NativeStream extends StreamView {
                 finish();
             }, false));
         })).options(this::reopenMenu).onClose(this::scheduleHide);
-    }
-
-    /** A stream that's still live: its live stream takes this one's place. */
-    @Override
-    void jumpToLive() {
-        if (released || player == null) return;
-        save();
-        Channel c = Ui.channelOf(video);
-        c.live = true;
-        if (growing() && video.service != Service.KICK) {
-            player.seekToDefaultPosition(); // Rumble: the recording reaches live itself
-            player.play();
-            return;
-        }
-        host.switchTo(this, c);
     }
 
     @Override

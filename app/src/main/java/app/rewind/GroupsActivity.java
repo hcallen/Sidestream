@@ -3,16 +3,12 @@ package app.rewind;
 import android.app.Activity;
 import android.os.Bundle;
 import android.text.TextUtils;
-import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
-import android.widget.FrameLayout;
 import android.widget.AdapterView;
 import android.widget.ListView;
-import android.widget.HorizontalScrollView;
-import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -35,18 +31,14 @@ public final class GroupsActivity extends Activity implements Screens.Told {
     private SideBar side;
     private LinearLayout bar;
     private ListView list;
-    private ImageView infoPicture;
-    private TextView infoInitial, infoName, infoLine, infoTitle, infoWatched;
-    private LinearLayout infoBox, hints;
-    private Channel infoShown;
-    private String hintsSig = "";
+    private ChannelPage page;
     /** The channel being moved (Hold OK → Move up or down), the order to put back, and OK / BACK pressed while moving. */
     private Channel moving;
     private List<Channel> beforeMove;
     private final Press ok = new Press(), back = new Press();
     /** A refresh came while moving and was held back: read the group again when the move ends. */
     private boolean refreshSkipped;
-    private TextView count, empty;
+    private TextView count;
     private Store.Group group;
     private Service serviceFilter;
     private String barSig = "";
@@ -65,36 +57,10 @@ public final class GroupsActivity extends Activity implements Screens.Told {
         Provider.init(this);
         Ui.fullScreenBg(this);
         store = new Store(this);
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        int pad = Ui.dp(this, 22);
-        page.setPadding(pad, pad, 0, 0);
-        LinearLayout head = new LinearLayout(this);
-        head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(Ui.title(this, "Groups"), new LinearLayout.LayoutParams(0, -2, 1));
-        count = Ui.text(this, "", 14, Ui.MUTED, true);
-        head.addView(count);
-        page.addView(head);
-        HorizontalScrollView strip = new HorizontalScrollView(this);
-        strip.setHorizontalScrollBarEnabled(false);
-        strip.setFocusable(false);
-        strip.setClipToPadding(false);
-        bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 16));
-        strip.addView(bar);
-        page.addView(strip);
-        empty = Ui.text(this, "No streams in this group yet", 15, Ui.MUTED, false);
-        empty.setPadding(0, Ui.dp(this, 16), 0, 0);
-        empty.setVisibility(View.GONE);
-        page.addView(empty);
-        list = new ListView(this);
-        list.setDivider(new android.graphics.drawable.ColorDrawable(0));
-        list.setDividerHeight(Ui.dp(this, 6));
-        list.setSelector(Ui.rowBg(this));
-        list.setVerticalScrollBarEnabled(false);
-        list.setClipToPadding(false);
-        list.setPadding(0, 0, 0, Ui.dp(this, 24));
+        page = new ChannelPage(this, "Groups", "No streams in this group yet", images);
+        bar = page.bar;
+        count = page.count;
+        list = page.list;
         list.setAdapter(new Rows());
         list.setOnItemClickListener((parent, row, position, id) -> openStream(channels.get(position)));
         list.setOnItemLongClickListener((parent, row, position, id) -> {
@@ -108,14 +74,8 @@ public final class GroupsActivity extends Activity implements Screens.Told {
             @Override public void onNothingSelected(AdapterView<?> parent) {
             }
         });
-        page.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
-        LinearLayout root = new LinearLayout(this);
-        root.addView(page, new LinearLayout.LayoutParams(0, -1, 1.3f));
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, -1, 1f);
-        ilp.leftMargin = Ui.dp(this, 32);
-        root.addView(buildInfo(), ilp);
         side = SideBar.secondary(this, () -> reload(true));
-        setContentView(side.wrap(root));
+        setContentView(side.wrap(page.root));
         reload(true);
     }
 
@@ -220,18 +180,13 @@ public final class GroupsActivity extends Activity implements Screens.Told {
             // Recordings arriving can re-sort the rows: keep the highlight on the same channel, not the same slot.
             int moved = movedTo(highlighted, channels);
             if (!inList) list.setSelection(0);
-            else if (moved >= 0 && moved != pos) selectInPlace(moved, 0);
+            else if (moved >= 0 && moved != pos) page.selectInPlace(moved, 0);
         }
         int at = list.getSelectedItemPosition();
         showInfo(at >= 0 && at < channels.size() ? channels.get(at) : channels.isEmpty() ? null : channels.get(0));
         updateHints();
         boolean showEmpty = group != null && channels.isEmpty();
-        if (showEmpty) {
-            String msg = I18n.t(followed.isEmpty() ? "Follow channels to see them here" : "No streams in this group yet");
-            if (!msg.contentEquals(empty.getText())) empty.setText(msg);
-        }
-        empty.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
-        list.setVisibility(showEmpty ? View.GONE : View.VISIBLE);
+        page.empty(showEmpty ? I18n.t(followed.isEmpty() ? "Follow channels to see them here" : "No streams in this group yet") : null);
         actions(focusBar, full, channels);
         Sheet.returnTo(this, bar, bar.getChildAt(0));
         fetchMissingData(full);
@@ -330,26 +285,17 @@ public final class GroupsActivity extends Activity implements Screens.Told {
             int index = bar.indexOfChild(getCurrentFocus());
             String focusedName = index >= 0 ? pillName(bar.getChildAt(index)) : null;
             bar.removeAllViews();
-            String label = group == null ? "＋  " + I18n.t("New group") : "📁  " + group.name + "  ▾";
-            TextView picker = GroupBar.pill(this, label, true, v -> Ui.pickGroup(this, v, store, group, this::select));
+            TextView picker = GroupBar.named(this, group == null ? Icons.ADD : Icons.FOLDER, group == null ? I18n.t("New group") : group.name + "  ▾", v -> Ui.pickGroup(this, v, store, group, this::select));
             picker.setMaxWidth(Ui.dp(this, 270));
             picker.setEllipsize(TextUtils.TruncateAt.END);
             bar.addView(picker);
             if (group != null) {
                 final Store.Group g = group;
                 if (hasServices) {
-                    TextView svc = GroupBar.iconPill(this, Icons.TV);
-                    CompactChip.action(svc, (serviceFilter == null ? I18n.t("All services") : serviceFilter.label) + " ▾", serviceFilter != null);
-                    ServiceIcons.applyFilterIcon(svc, serviceFilter, 16);
-                    svc.setOnClickListener(this::serviceSheet);
-                    LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    slp.rightMargin = Ui.dp(this, 8);
-                    bar.addView(svc, slp);
+                    bar.addView(GroupBar.servicePill(this, serviceFilter, this::serviceSheet));
                 }
                 if (canAdd) {
-                    TextView add = GroupBar.pill(this, "", false, v -> Ui.groupMembers(this, store, g.name, () -> select(g.name, false)));
-                    CompactChip.symbol(add, I18n.t("Add stream"), "＋");
-                    bar.addView(add);
+                    bar.addView(GroupBar.action(this, Icons.ADD, I18n.t("Add stream"), false, v -> Ui.groupMembers(this, store, g.name, () -> select(g.name, false))));
                 }
                 GroupBar.add(this, bar, store, g, full.size() > 1, barLive, barChoices, () -> select(g.name, true));
             }
@@ -367,74 +313,11 @@ public final class GroupsActivity extends Activity implements Screens.Told {
         public Channel getItem(int i) { return channels.get(i); }
         public long getItemId(int i) { return i; }
         public View getView(int i, View recycled, ViewGroup parent) {
-            Row row = recycled == null ? new Row() : (Row) recycled;
+            ChannelPage.Row row = recycled == null ? page.new Row(36) : (ChannelPage.Row) recycled;
             Channel c = getItem(i);
-            row.bind(c, i, c == moving);
+            row.bind(c, String.valueOf(i + 1), (c == moving ? Icons.MOVE_HERE + "  " : "") + c.name, rowLine(c, MainActivity.groupVideos), c.live, color(c));
             return row;
         }
-    }
-
-    /** One numbered row: the number, the avatar, the name, and the service, live state and what it's doing. */
-    private final class Row extends LinearLayout {
-        private final TextView number, name, meta;
-        private final LinearLayout icons;
-        private Channel bound;
-
-        Row() {
-            super(GroupsActivity.this);
-            setGravity(Gravity.CENTER_VERTICAL);
-            int pad = Ui.dp(getContext(), 10);
-            setPadding(pad, pad, Ui.dp(getContext(), 16), pad);
-            number = Ui.rawText(getContext(), "", 16, Ui.MUTED, false);
-            number.setGravity(Gravity.CENTER);
-            addView(number, new LinearLayout.LayoutParams(Ui.dp(getContext(), 36), -2));
-            LinearLayout labels = new LinearLayout(getContext());
-            labels.setOrientation(VERTICAL);
-            labels.setPadding(Ui.dp(getContext(), 14), 0, 0, 0);
-            name = Ui.rawText(getContext(), "", 17, Ui.TEXT, true);
-            name.setSingleLine(true);
-            name.setEllipsize(TextUtils.TruncateAt.END);
-            labels.addView(name);
-            LinearLayout line = new LinearLayout(getContext());
-            line.setGravity(Gravity.CENTER_VERTICAL);
-            line.setPadding(0, Ui.dp(getContext(), 4), 0, 0);
-            icons = new LinearLayout(getContext());
-            icons.setGravity(Gravity.CENTER_VERTICAL);
-            line.addView(icons);
-            meta = Ui.rawText(getContext(), "", 13, Ui.MUTED, false);
-            meta.setSingleLine(true);
-            meta.setEllipsize(TextUtils.TruncateAt.END);
-            meta.setPadding(Ui.dp(getContext(), 8), 0, 0, 0);
-            line.addView(meta);
-            labels.addView(line);
-            addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
-        }
-
-        void bind(Channel c, int position, boolean moved) {
-            Ui.setText(number, String.valueOf(position + 1));
-            Ui.setText(name, (moved ? "↕  " : "") + c.name);
-            Ui.setText(meta, rowLine(c, MainActivity.groupVideos));
-            liveColor(meta, c.live);
-            if (bound == c) return;
-            if (bound != null) removeViewAt(1);
-            addView(Ui.avatarView(getContext(), images, c.name, c.avatar, 48, c.live), 1);
-            bound = c;
-            icons.removeAllViews();
-            icons.addView(Ui.serviceIcon(getContext(), c.service),
-                    new LinearLayout.LayoutParams(Ui.dp(getContext(), 18), Ui.dp(getContext(), 18)));
-            if (c.live) {
-                ImageView liveDot = Ui.liveIcon(getContext());
-                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(getContext(), 14), Ui.dp(getContext(), 14));
-                dlp.leftMargin = Ui.dp(getContext(), 6);
-                icons.addView(liveDot, dlp);
-            }
-        }
-    }
-
-    /** Red while live, as on Home's tiles; set only when it changes. */
-    private static void liveColor(TextView t, boolean live) {
-        int color = live ? Ui.LIVE : Ui.MUTED;
-        if (t.getCurrentTextColor() != color) t.setTextColor(color);
     }
 
     /** A row's second line: live, what and how many watching; or offline and when it last streamed. */
@@ -446,85 +329,27 @@ public final class GroupsActivity extends Activity implements Screens.Told {
 
     // ---------------- the panel beside the list ----------------
 
-    private View buildInfo() {
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(0, Ui.dp(this, 30), Ui.dp(this, 36), Ui.dp(this, 24));
-        infoBox = new LinearLayout(this);
-        infoBox.setOrientation(LinearLayout.VERTICAL);
-        FrameLayout frame = new FrameLayout(this) {
-            @Override protected void onMeasure(int w, int h) {
-                int width = MeasureSpec.getSize(w);
-                int height = width * 9 / 16; // a 16:9 picture, whatever the panel's width
-                super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-                        MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
-            }
-        };
-        frame.setBackground(Ui.rounded(Ui.CARD, Ui.dp(this, 12)));
-        frame.setClipToOutline(true);
-        // The channel's initial shows behind the picture, so a channel without one isn't an empty box.
-        infoInitial = Ui.initial(this, "", 72);
-        frame.addView(infoInitial, new FrameLayout.LayoutParams(-1, -1));
-        infoPicture = new ImageView(this);
-        infoPicture.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        frame.addView(infoPicture, new FrameLayout.LayoutParams(-1, -1));
-        infoBox.addView(frame, new LinearLayout.LayoutParams(-1, -2));
-        infoName = Ui.rawText(this, "", 22, Ui.TEXT, true);
-        infoName.setSingleLine(true);
-        infoName.setEllipsize(TextUtils.TruncateAt.END);
-        infoName.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 4));
-        infoBox.addView(infoName);
-        infoLine = Ui.rawText(this, "", 15, Ui.MUTED, false);
-        infoLine.setSingleLine(true);
-        infoLine.setEllipsize(TextUtils.TruncateAt.END);
-        infoBox.addView(infoLine);
-        infoTitle = Ui.rawText(this, "", 14, Ui.MUTED, false);
-        infoTitle.setMaxLines(2);
-        infoTitle.setEllipsize(TextUtils.TruncateAt.END);
-        infoTitle.setPadding(0, Ui.dp(this, 4), 0, 0);
-        infoBox.addView(infoTitle);
-        infoWatched = Ui.rawText(this, "", 14, Ui.MUTED, false);
-        infoWatched.setPadding(0, Ui.dp(this, 4), 0, 0);
-        infoBox.addView(infoWatched);
-        infoBox.setVisibility(View.GONE);
-        panel.addView(infoBox);
-        hints = new LinearLayout(this);
-        hints.setOrientation(LinearLayout.VERTICAL);
-        hints.setPadding(0, Ui.dp(this, 22), 0, 0);
-        panel.addView(hints);
-        return panel;
+    /** Red while live, as on Home's tiles. */
+    private static int color(Channel c) {
+        return c.live ? Ui.LIVE : Ui.MUTED;
     }
 
     /** The highlighted channel's picture and details; nothing is redrawn while it stays the same channel. */
     private void showInfo(Channel c) {
-        int visible = c == null ? View.GONE : View.VISIBLE;
-        if (infoBox.getVisibility() != visible) infoBox.setVisibility(visible);
         if (c == null) {
-            infoShown = null;
+            page.noInfo();
             return;
         }
         Video last = c.live ? null : GroupSort.latest(c, MainActivity.groupVideos);
-        String picture = c.live && !c.liveThumb.isEmpty() ? c.liveThumb : last != null && !last.thumb.isEmpty() ? last.thumb : c.avatar;
-        if (c != infoShown || !ImageLoader.belongs(infoPicture.getTag(), picture)) {
-            infoPicture.setImageDrawable(null);
-            if (!picture.isEmpty()) images.load(picture, infoPicture, Ui.dp(this, 480));
-        }
-        infoShown = c;
-        Ui.setText(infoInitial, Ui.initialOf(c.name));
-        Ui.setText(infoName, c.name);
-        Ui.setText(infoLine, Ui.join(c.service.label, c.live ? Ui.liveLine(c) : last == null || Planned.next(c) > 0 ? Ui.offline(c)
-                : Ui.join("Offline", Ui.when(this, last.startedAt))));
-        liveColor(infoLine, c.live);
-        String title = c.live ? c.liveTitle : last == null ? "" : last.title;
-        Ui.setText(infoTitle, title);
-        infoTitle.setVisibility(title.isEmpty() ? View.GONE : View.VISIBLE);
+        String picture = c.live && !c.thumbUrl().isEmpty() ? c.thumbUrl() : last != null && !last.thumb.isEmpty() ? last.thumb : c.avatar;
+        String line = c.live ? Ui.liveLine(c) : last == null || Planned.next(c) > 0 ? Ui.offline(c)
+                : Ui.join("Offline", Ui.when(this, last.startedAt));
         long watched = Stats.channel(c);
-        String w = watched >= 60_000 ? I18n.f("📊 You've watched %s", Stats.time(watched)) : "";
-        Ui.setText(infoWatched, w);
-        infoWatched.setVisibility(w.isEmpty() ? View.GONE : View.VISIBLE);
+        page.info(c, picture, line, color(c), c.live ? c.liveTitle : last == null ? "" : last.title,
+                watched >= 60_000 ? Icons.STATS_HERE + " " + I18n.f("You've watched %s", Stats.time(watched)) : "");
     }
 
-    /** The keys, one per line, for what the list can do right now; built again only when that changes. */
+    /** The keys, one per line, for what the list can do right now. */
     static List<String> hintLines(boolean moving, boolean canMove, boolean hasChannels) {
         List<String> out = new ArrayList<>();
         if (moving) {
@@ -543,17 +368,8 @@ public final class GroupsActivity extends Activity implements Screens.Told {
     }
 
     private void updateHints() {
-        List<String> lines = hintLines(moving != null, moveRow(group == null ? null : group.sort, channels.size(), null) != null,
-                !channels.isEmpty());
-        String sig = String.join("\n", lines);
-        if (sig.equals(hintsSig)) return;
-        hintsSig = sig;
-        hints.removeAllViews();
-        for (String line : lines) {
-            TextView t = Ui.keys(this, line, 15, Ui.MUTED, false);
-            t.setPadding(0, Ui.dp(this, 5), 0, Ui.dp(this, 5));
-            hints.addView(t);
-        }
+        page.hints(hintLines(moving != null, moveRow(group == null ? null : group.sort, channels.size(), null) != null,
+                !channels.isEmpty()));
     }
 
     // ---------------- moving a channel in a Custom group ----------------
@@ -632,7 +448,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
         if (to == at) return;
         Store.moveItem(channels, at, to);
         ((Rows) list.getAdapter()).notifyDataSetChanged();
-        selectInPlace(to, direction);
+        page.selectInPlace(to, direction);
     }
 
     private void finishMove(boolean keep) {
@@ -656,30 +472,10 @@ public final class GroupsActivity extends Activity implements Screens.Told {
             channels.addAll(before);
         }
         ((Rows) list.getAdapter()).notifyDataSetChanged();
-        selectInPlace(channels.indexOf(c), 0);
+        page.selectInPlace(channels.indexOf(c), 0);
         updateHints();
         // Left where it started with nothing changed meanwhile: nothing to read again.
         if (reread && group != null) select(group.name, false);
-    }
-
-    /**
-     * Highlights row {@code to} at the highlighted row's place on screen, moved {@code rows} rows (setSelection alone
-     * scrolls the highlighted row to the top on a TV).
-     */
-    private void selectInPlace(int to, int rows) {
-        View v = list.getSelectedView();
-        if (to < 0) return;
-        if (v == null) {
-            list.setSelection(to);
-            return;
-        }
-        list.setSelectionFromTop(to, rowTop(v.getTop(), rows, v.getHeight() + list.getDividerHeight(),
-                list.getPaddingTop(), list.getHeight() - list.getPaddingBottom() - v.getHeight()));
-    }
-
-    /** Where a row moved {@code rows} rows from {@code top} goes, kept between {@code min} and {@code max}. */
-    static int rowTop(int top, int rows, int rowStep, int min, int max) {
-        return Math.max(min, Math.min(top + rows * rowStep, Math.max(min, max)));
     }
 
     @Override protected void onPause() {

@@ -53,7 +53,12 @@ final class Sources {
 
     /** The translations table (i18n.tsv) as text. */
     static String i18n() throws Exception {
-        return text(under("src/main/assets/i18n.tsv"));
+        return asset("i18n.tsv");
+    }
+
+    /** A file that comes with the app, as text. */
+    static String asset(String name) throws Exception {
+        return text(under("src/main/assets/" + name));
     }
 
     /** How many times `what` occurs in `text` (overlapping ones included). */

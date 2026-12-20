@@ -154,9 +154,28 @@ class ChatLines extends LinearLayout {
         t.setText(text);
         t.setTextColor(Ui.TEXT);
         t.setTextSize(sizeSp);
-        t.setPadding(0, Ui.dp(c, 3), 0, Ui.dp(c, 3));
+        pad(t, 0, 3);
         shadow(t, seeThrough);
         return t;
+    }
+
+    private static void pad(View line, int sideDp, int endsDp) {
+        int side = Ui.dp(line.getContext(), sideDp), ends = Ui.dp(line.getContext(), endsDp);
+        line.setPadding(side, ends, side, ends);
+    }
+
+    /** A green box around a line, or none; a line that's already so is left alone. */
+    static void box(View line, boolean on) {
+        if (on == (line.getBackground() != null)) return;
+        Context c = line.getContext();
+        android.graphics.drawable.GradientDrawable d = null;
+        if (on) {
+            d = Ui.rounded(0, Ui.dp(c, 8));
+            d.setStroke(Ui.dp(c, 2), Ui.ACCENT);
+        }
+        // Boxes one after the other don't touch
+        line.setBackground(on ? new android.graphics.drawable.InsetDrawable(d, 0, Ui.dp(c, 2), 0, Ui.dp(c, 2)) : null);
+        pad(line, on ? 8 : 0, on ? 8 : 3);
     }
 
     /** With the video showing behind it (a clear background) text gets a shadow to stay readable; on the solid panel, none. */

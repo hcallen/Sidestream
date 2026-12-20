@@ -188,7 +188,7 @@ public class ChatStatsTest {
         // read, Rumble on joining, Vaughn's history. (Twitch's chat has none.)
         String s = DriftTest.src("LiveChat.java");
         for (String use : new String[]{
-                "Service.KICK, c0.id, myGen, due, null, counted(first, x.roles));", // Kick
+                "Service.KICK, c0.id, myGen, due, null, counted(first, x.roles), NO_SUPPORT, x.reply);", // Kick
                 "ChatStats cs = statsFor(first);\n                    double tip", // Odysee's tips
                 "myGen, due, null, counted(first, kind[0] == SUPPORT_ONLY", // Odysee's messages
                 "ChatStats cs = statsFor(first);\n                    if (cs != null && myGen == gen) cs.youTube(m, 0);", // YouTube

@@ -178,24 +178,26 @@ final class KickProvider extends Provider {
     }
 
     @Override
-    Map<String, Long> schedules(List<Store.Followed> list) throws IOException {
+    Map<String, List<Planned.Stream>> schedules(List<Store.Followed> list) throws IOException {
         long now = System.currentTimeMillis();
         String days = "/calendar/events?from_utc=" + Clips.iso(now) + "&to_utc=" + Clips.iso(now + 14 * 86_400_000L);
         return eachSchedule(list, slug -> {
             Long number = numbers.get(slug);
-            return planned(Http.getJsonObject("https://web.kick.com/api/v1/channels/" + (number != null ? number : channel(slug).numericId) + days), now);
+            return planned(Http.getJsonObject("https://web.kick.com/api/v1/channels/" + (number != null ? number : channel(slug).numericId) + days));
         });
     }
 
-    /** The next stream on a channel's calendar (one that began hours ago and isn't over comes first in it). */
-    static long planned(JSONObject answer, long now) {
+    /** The streams on a channel's calendar (one that began hours ago and isn't over comes first in it). */
+    static List<Planned.Stream> planned(JSONObject answer) {
         JSONObject data = answer.optJSONObject("data");
         JSONArray a = data == null ? null : data.optJSONArray("events");
-        long next = 0;
+        List<Planned.Stream> out = new ArrayList<>();
         for (int i = 0; a != null && i < a.length(); i++) {
-            next = Planned.sooner(next, J.utc(J.str(a.optJSONObject(i), "utc_start_datetime")), now);
+            JSONObject e = a.optJSONObject(i);
+            if (e != null) out.add(new Planned.Stream(J.utc(J.str(e, "utc_start_datetime")), J.utc(J.str(e, "utc_end_datetime")),
+                    J.str(e, "title"), J.str(e.optJSONObject("category"), "name"), ""));
         }
-        return next;
+        return out;
     }
 
     @Override
@@ -353,7 +355,19 @@ final class KickProvider extends Provider {
         x.color = LiveChat.nameColor(id == null ? "" : J.str(id, "color"), user);
         x.badges = Badges.kick(id);
         x.roles = ChatStats.kickRoles(id);
+        if ("reply".equals(type)) x.reply = reply(m.opt("metadata"));
         return x;
+    }
+
+    /** Who a reply answers, and their message: Kick sends it beside the line, as JSON or as its text. */
+    private static ChatReply reply(Object metadata) {
+        JSONObject d = null;
+        try {
+            d = metadata instanceof JSONObject ? (JSONObject) metadata : new JSONObject(String.valueOf(metadata));
+        } catch (org.json.JSONException none) { // shown as an ordinary line
+        }
+        JSONObject to = d == null ? null : d.optJSONObject("original_sender"), said = d == null ? null : d.optJSONObject("original_message");
+        return to == null ? null : ChatReply.of(J.str(to, "username"), Emotes.kickParts(said == null ? "" : J.str(said, "content")));
     }
 
     // ---------------- parsing ----------------

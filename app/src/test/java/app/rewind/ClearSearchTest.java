@@ -63,10 +63,10 @@ public class ClearSearchTest {
             assertTrue(earlier, at > 0 && at < randomAt);
         }
         String bar = DriftTest.src("GroupBar.java");
-        int groupRandom = bar.indexOf("\"🎲\"");
-        assertTrue(groupRandom > bar.indexOf("\"⇅\""));
-        assertTrue(groupRandom > bar.indexOf("\"✎\""));
-        assertTrue(groupRandom > bar.indexOf("\"▦\""));
+        int groupRandom = bar.indexOf("Icons.DICE");
+        assertTrue(groupRandom > bar.indexOf("Icons.SORT"));
+        assertTrue(groupRandom > bar.indexOf("Icons.EDIT"));
+        assertTrue(groupRandom > bar.indexOf("Icons.GRID"));
     }
 
     /** A menu with a search box: Clear shows with a search term or an active filter; not for spaces alone. */
@@ -104,8 +104,8 @@ public class ClearSearchTest {
     @Test
     public void allFilterBarsUseCollapsiblePills() throws Exception {
         String main = DriftTest.src("MainActivity.java");
-        assertTrue(main.contains("GroupBar.iconPill(this, Icons.TV)"));
-        assertFalse(main.contains("GroupBar.serviceFilterPill("));
+        assertTrue(main.contains("GroupBar.servicePill(this, selected, "));
+        assertTrue(Sources.method(Sources.main("GroupBar"), "static TextView servicePill(Activity a, Service service, String label").contains("action(a, Icons.TV, label, service != null, action)"));
         String mv = DriftTest.src("MultiView.java");
         assertTrue(mv.contains(".filters(pickerFilters("));
         assertFalse(mv.contains(".chips("));

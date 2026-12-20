@@ -43,7 +43,7 @@ public class GroupCardsTest {
     @Test public void groupsScreenUsesTheHighlightAndPillHelpers() throws Exception {
         String src = Sources.main("GroupsActivity");
         assertTrue(src.contains("int moved = movedTo(highlighted, channels);"));
-        assertTrue(src.contains("else if (moved >= 0 && moved != pos) selectInPlace(moved, 0);"));
+        assertTrue(src.contains("else if (moved >= 0 && moved != pos) page.selectInPlace(moved, 0);"));
         assertTrue(src.contains("barFocusAfterRebuild(focus, index, focusedName, names)"));
     }
 

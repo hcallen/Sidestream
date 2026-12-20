@@ -361,8 +361,8 @@ public class SupportTest {
         String em = DriftTest.src("Emotes.java");
         assertTrue(em.contains("if (supportFrom >= 0 && !p.support) {"));
         // …drawn as a badge is (badgeSpan: not a profile picture, no gap, always shown: the label hides it), over the picture's place
-        assertTrue(em.contains("Badges.Span d = badgeSpan(c, p, pic, false, textPx, 0, () -> true);"));
-        assertTrue(em.contains("b.setSpan(d, start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);"));
+        assertTrue(em.contains("if (p.kind == Pending.SUPPORT) return badgeSpan(c, new Part(\"\", p.url), pic, false, textPx, 0, () -> true);"));
+        assertTrue(em.contains("if (span != null && b.length() > start) b.setSpan(span, start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);"));
         assertTrue(DriftTest.src("Support.java").contains("l.text = b.subSequence(l.at, end); // pictures and all"));
     }
 

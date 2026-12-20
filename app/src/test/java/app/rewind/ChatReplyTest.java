@@ -1,0 +1,241 @@
+package app.rewind;
+
+import org.json.JSONObject;
+import org.junit.Test;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+/** Chat shows who a line answers and what they had said, and marks the @names in what people say. */
+public class ChatReplyTest {
+    private static Emotes.Part text(String t) {
+        return new Emotes.Part(t, null);
+    }
+
+    private static Emotes.Part pic(String t) {
+        return new Emotes.Part(t, "https://pics.example/" + t);
+    }
+
+    /** A line in words; a picture as [name]. */
+    private static String read(List<Emotes.Part> parts) {
+        StringBuilder b = new StringBuilder();
+        for (Emotes.Part p : parts) b.append(p.emote() ? "[" + p.text + "]" : p.text);
+        return b.toString();
+    }
+
+    private static String names(String said) {
+        StringBuilder b = new StringBuilder();
+        for (int[] at : ChatReply.mentions(said)) b.append(said, at[0], at[1]).append(' ');
+        return b.toString().trim();
+    }
+
+    /** Kick says who a reply answers beside the line, as JSON written as text; its words alone name nobody. */
+    @Test
+    public void aKickReplyQuotesTheMessageItAnswers() throws Exception {
+        JSONObject line = new JSONObject().put("id", "r1").put("type", "reply").put("content", "me too")
+                .put("sender", new JSONObject().put("username", "RiverAtlas"));
+        JSONObject to = new JSONObject().put("original_sender", new JSONObject().put("id", 7).put("username", "Comet_Kid"))
+                .put("original_message", new JSONObject().put("id", "m1").put("content", "love this [emote:37226:KEKW]"));
+        for (Object sent : new Object[]{to.toString(), to}) {
+            ChatSource.Message m = KickProvider.chatLine(line.put("metadata", sent));
+            assertEquals("Comet_Kid", m.reply.to);
+            assertEquals("love this [KEKW]", read(m.reply.said));
+            assertEquals("me too", read(m.parts));
+        }
+        line.put("metadata", new JSONObject().put("original_sender", new JSONObject().put("username", "Comet_Kid")).toString());
+        assertEquals("the message is gone: still who it answers", "Comet_Kid", KickProvider.chatLine(line).reply.to);
+        line.put("metadata", "not json");
+        assertNull("shown as an ordinary line", KickProvider.chatLine(line).reply);
+        line.remove("metadata");
+        assertNull(KickProvider.chatLine(line).reply);
+        line.put("type", "message").put("metadata", to.toString());
+        assertNull(KickProvider.chatLine(line).reply);
+    }
+
+    /** YouTube's page reader (youtube-chat.js runs it) gives who was answered and their words; a line without stays ordinary. */
+    @Test
+    public void aYouTubeReplyQuotesTheMessageItAnswers() throws Exception {
+        ChatSource.Message m = LiveChat.youTubeMessage(new JSONObject("{\"u\":\"@Host\",\"p\":[[\"thank you!\"]],"
+                + "\"r\":{\"u\":\"@Comet-Kid\",\"p\":[[\"great show \"],[\":wave:\",\"https://yt3.ggpht.com/w.png\"]]}}"));
+        assertEquals("Comet-Kid", m.reply.to);
+        assertEquals("great show [:wave:]", read(m.reply.said));
+        assertEquals("thank you!", read(m.parts));
+        assertNull(LiveChat.youTubeMessage(new JSONObject("{\"u\":\"@Host\",\"p\":[[\"hi\"]],\"r\":null}")).reply);
+        assertTrue("live", Sources.main("LiveChat").contains("ChatStats.NOT_COUNTED, line.support, line.reply);"));
+    }
+
+    /** Twitch sends the answered message in the line's tags, which can't hold a space or a semicolon. */
+    @Test
+    public void twitchTagsAreReadAsTheyWereWritten() {
+        assertEquals("so; that's it \\ really", LiveChat.untag("so\\:\\sthat's\\sit\\s\\\\\\sreally"));
+        assertEquals("two lines", LiveChat.untag("two\\nlines"));
+        assertEquals("cut off", LiveChat.untag("cut\\soff\\"));
+        assertEquals("plain", LiveChat.untag("plain"));
+    }
+
+    @Test
+    public void aTwitchReplyQuotesTheMessageItAnswers() {
+        String line = "@color=;display-name=Orbit;reply-parent-display-name=Comet_Kid;reply-parent-msg-body=so\\sgood\\:);reply-parent-msg-id=ab-1;"
+                + "reply-parent-user-login=comet_kid :orbit!orbit@orbit.tmi.twitch.tv PRIVMSG #demo :@Comet_Kid same here";
+        ChatReply r = LiveChat.twitchReply(line);
+        assertEquals("Comet_Kid", r.to);
+        assertEquals("so good;)", read(r.said));
+        assertEquals("no name given: the login", "comet_kid", LiveChat.twitchReply(line.replace("display-name=Comet_Kid", "display-name=")).to);
+        assertNull(LiveChat.twitchReply("@display-name=Orbit :orbit!orbit@orbit.tmi.twitch.tv PRIVMSG #demo :reply-parent-user-login=x"));
+    }
+
+    private static List<Emotes.Part> without(String to, String login, Emotes.Part... said) {
+        return ChatReply.withoutName(Arrays.asList(said), ChatReply.of(to, null), login);
+    }
+
+    /** Twitch starts an answer with "@name ": the quote above says it already. Other names in it stay. */
+    @Test
+    public void theAnsweredNameIsSaidOnce() {
+        assertEquals("same here @Orbit", read(without("Comet_Kid", "comet_kid", text("@Comet_Kid same here @Orbit"))));
+        assertEquals("by the login, for a name in another script", "hi", read(without("彗星", "comet_kid", text("@comet_kid hi"))));
+        assertEquals("[LUL]", read(without("Comet_Kid", "", text("@Comet_Kid "), pic("LUL"))));
+        assertEquals("nothing else said", "@Comet_Kid ", read(without("Comet_Kid", "", text("@Comet_Kid "))));
+        assertEquals("someone else", "@Comet_Kid2 hi", read(without("Comet_Kid", "", text("@Comet_Kid2 hi"))));
+        assertEquals("[LUL]@Comet_Kid hi", read(without("Comet_Kid", "", pic("LUL"), text("@Comet_Kid hi"))));
+        assertEquals("an ordinary line", "@Comet_Kid hi", read(ChatReply.withoutName(Arrays.asList(text("@Comet_Kid hi")), null, "")));
+    }
+
+    /** The filters go by what was said, not by the name before it: the same for a Twitch reply as for Kick's, which has none. */
+    @Test
+    public void aReplysNameDoesntKeepItFromTheFilters() {
+        assertTrue(LiveChat.isBot("Orbit", read(without("Comet_Kid", "", text("@Comet_Kid !discord")))));
+        assertTrue(Emotes.emoteOnly(without("Comet_Kid", "", text("@Comet_Kid "), pic("LUL"))));
+        assertTrue("a cheer on its own is support only", Support.withoutCheers(without("Comet_Kid", "", text("@Comet_Kid Cheer100")), 100).isEmpty());
+    }
+
+    /** Moving pictures are shared by every line: one in a quote is drawn smaller without changing its size. */
+    @Test
+    public void aQuotedEmoteLeavesTheOtherLinesAlone() throws Exception {
+        String emotes = Sources.main("Emotes");
+        assertTrue(emotes.contains("if (p.kind == Pending.QUOTE) return new QuotedEmote(emoteSpan(c, pic, textPx).getDrawable());"));
+        int at = emotes.indexOf("private static final class QuotedEmote");
+        String span = emotes.substring(at, emotes.indexOf("private static ImageSpan emoteSpan(", at));
+        assertTrue(span.contains("canvas.scale(ChatReply.SIZE, ChatReply.SIZE);"));
+        assertEquals(0, Sources.count(span, "setBounds("));
+    }
+
+    /** All of the message answered, however long, on one line. */
+    @Test
+    public void aQuoteIsTheWholeMessageOnOneLine() {
+        assertEquals("Comet", ChatReply.of(" @Comet ", null).to);
+        assertTrue(ChatReply.of("Comet", null).said.isEmpty());
+        assertNull(ChatReply.of("", Arrays.asList(text("hi"))));
+        assertNull(ChatReply.of(null, null));
+        assertEquals("one two", read(ChatReply.of("a", Arrays.asList(text("one\n  two"))).said));
+        StringBuilder all = new StringBuilder();
+        for (int i = 1; i <= 100; i++) all.append("word").append(i).append(' ');
+        assertEquals(all + "[a][b]😀 end", read(ChatReply.of("Comet_Kid", Arrays.asList(text(all.toString()), pic("a"), pic("b"), text("😀 end"))).said));
+    }
+
+    /** The streamer's own @name, however a chat writes it; nobody else's. */
+    @Test
+    public void mentionsOfTheStreamerAreKnown() {
+        java.util.Set<String> kick = ChatReply.names("Comet_Kid", "comet-kid", null), odysee = ChatReply.names("Comet Kid TV", "@CometKid:5", "");
+        for (String n : new String[]{"@Comet_Kid", "@comet_kid", "@comet-kid", "@CometKid"}) assertTrue(n, ChatReply.isStreamer(n, kick));
+        assertTrue(ChatReply.isStreamer("@CometKid:5", odysee));
+        assertTrue(ChatReply.isStreamer("@CometKidTV", odysee));
+        assertTrue("typed without the number of their link", ChatReply.isStreamer("@CometKid", odysee));
+        assertTrue("any script", ChatReply.isStreamer("@彗星", ChatReply.names("彗星")));
+        for (String n : new String[]{"@Comet_Kid2", "@Comet", "@Orbit", "@_"}) assertFalse(n, ChatReply.isStreamer(n, kick));
+        assertFalse("no name known", ChatReply.isStreamer("@_", ChatReply.names("", null, "__")));
+    }
+
+    /** Only an @mention of the streamer is marked: the name in a reply's quote, and the reply itself, look like any other's (owner, 2026-12-20). */
+    @Test
+    public void repliesToTheStreamerArentHighlighted() throws Exception {
+        String quote = Sources.method(Sources.main("Emotes"), "private static void quote(");
+        assertTrue(quote.contains("append(m.reply.to)"));
+        assertFalse(quote.contains("StreamerMark") || quote.contains("isStreamer"));
+        assertFalse(Sources.main("ChatReply").contains("ChatLines.box("));
+    }
+
+    /** A message that @mentions the streamer has a green box around it, new or already shown, while the setting is on. */
+    @Test
+    public void aMentionOfTheStreamerIsBoxed() throws Exception {
+        String live = Sources.main("LiveChat"), box = Sources.method(live, "private static void boxMention(");
+        assertTrue("told by the mark on the name, which a quote never has", box.contains("Emotes.StreamerMark.class).length > 0;"));
+        assertTrue(box.contains("ChatLines.box(line, mentions && store.streamerMentions());"));
+        assertTrue("a new line", Sources.method(live, "static void tag(View line, String user, boolean emoteOnly, boolean bot, int support").contains("boxMention((TextView) line, store);"));
+        assertTrue("switched while it's shown", Sources.method(live, "static void applyFilters(").contains("boxMention((TextView) v, store);"));
+        assertTrue("a line that's already so isn't laid out again", Sources.method(Sources.main("ChatLines"), "static void box(").contains("if (on == (line.getBackground() != null)) return;"));
+    }
+
+    /** The streamer's @name looks like any other @name, in every chat: only the box tells, and only it follows the switch (owner, 2026-12-20). */
+    @Test
+    public void mentionsLookTheSameForEveryone() throws Exception {
+        FakePrefs.App app = new FakePrefs.App();
+        Store store = FakePrefs.store(app);
+        assertTrue("on by default", store.streamerMentions());
+        store.setStreamerMentions(false);
+        assertFalse(store.streamerMentions());
+        String emotes = Sources.main("Emotes");
+        String piece = Sources.method(emotes, "private static void piece(");
+        assertTrue(piece.contains("if (ChatReply.isStreamer(p.text.substring(at[0], at[1]), m.streamer))"));
+        assertEquals("one colour for every name", piece.indexOf("ForegroundColorSpan"), piece.lastIndexOf("ForegroundColorSpan"));
+        assertTrue("given before it's known whose name it is", piece.indexOf("ForegroundColorSpan") < piece.indexOf("isStreamer("));
+        assertTrue("the mark draws nothing", emotes.contains("static final class StreamerMark {"));
+        assertFalse("the switch is only the box's", emotes.contains("streamerMentions()"));
+        assertTrue(Sources.main("LiveChat").contains("streamer = c == null ? java.util.Collections.emptySet() : ChatReply.names(c.name, c.login, c.id);"));
+        assertTrue(Sources.main("ChatPanel").contains("streamer = ChatReply.names(video.channelName, video.channelLogin, video.channelId);"));
+        assertTrue("a past stream's lines follow a change too", Sources.main("ChatPanel").contains("| (store.streamerMentions() ? 32 : 0)"));
+        // Its switch: the TV's settings, the website and the stream's chat options
+        assertTrue(Sources.main("SettingsActivity").contains("store.streamerMentions(), store::setStreamerMentions);"));
+        assertTrue(Sources.main("WebSettings").contains("s::streamerMentions, s::setStreamerMentions);"));
+        assertTrue(Sources.method(Sources.main("ChatMenu"), "private void lookRows(").contains("v.store.setStreamerMentions(!v.store.streamerMentions());"));
+        assertTrue(Backup.valid("settings", "streamerMentions", "b", false));
+        assertFalse(Backup.valid("settings", "streamerMentions", "s", "false"));
+    }
+
+    @Test
+    public void theChannelsEmotesShowInAQuote() {
+        ChatReply r = ChatReply.withWords(ChatReply.of("Comet", Arrays.asList(text("so catJAM good"))), Collections.singletonMap("catJAM", "https://pics.example/cat"));
+        assertEquals("so [catJAM] good", read(r.said));
+        assertNull(ChatReply.withWords(null, Collections.singletonMap("a", "b")));
+    }
+
+    @Test
+    public void namesWithAnAtAreFound() {
+        assertEquals("@Comet_Kid @orbit-fan.2", names("@Comet_Kid, and (@orbit-fan.2)!"));
+        assertEquals("a full stop isn't part of it", "@Comet", names("ask @Comet."));
+        assertEquals("Odysee's handles", "@Comet:5 @Orbit", names("@Comet:5 hi @Orbit: yes"));
+        assertEquals("any script", "@彗星 @ольга @नमस्ते", names("hi @彗星 @ольга @नमस्ते"));
+        assertEquals("no address, no lone sign", "", names("me@mail.example @ 5 https://site.example/@comet @@ @_@x"));
+    }
+
+    /** Every service's line goes through the same drawing: the quote first, the names marked in what's said, not in the quote or support. */
+    @Test
+    public void everyChatDrawsThemTheSameWay() throws Exception {
+        String emotes = Sources.main("Emotes"), draw = Sources.method(emotes, "static SpannableStringBuilder spannable(");
+        assertTrue(draw.indexOf("if (m.reply != null) quote(c, b, m, textPx, store);") < draw.indexOf("if (m.badges != null)"));
+        assertTrue(draw.contains("if (m.reply != null) quote(c, b, m, textPx, store);"));
+        String piece = Sources.method(emotes, "private static void piece(");
+        assertTrue(piece.indexOf("if (kind != Pending.EMOTE) return;") > 0);
+        assertTrue(piece.indexOf("ChatReply.mentions(p.text)") > piece.indexOf("if (kind != Pending.EMOTE) return;"));
+        String live = Sources.main("LiveChat"), replay = Sources.main("ChatPanel");
+        assertTrue(live.contains("ChatReply.withWords(reply, w)"));
+        assertTrue(replay.contains("ChatReply.withWords(m.reply, words)"));
+        assertTrue("Kick, live", live.contains("counted(first, x.roles), NO_SUPPORT, x.reply);"));
+    }
+
+    /** A chatter you hid isn't read in someone else's quote, on new lines and on those already shown. */
+    @Test
+    public void aHiddenChatterIsntQuoted() throws Exception {
+        String live = Sources.main("LiveChat");
+        assertTrue(Sources.method(live, "static void tag(View line, String user, boolean emoteOnly, boolean bot, int support").contains("ChatReply.dropHidden((TextView) line, store, service);"));
+        assertTrue(Sources.method(live, "static void applyFilters(").contains("ChatReply.dropHidden((TextView) v, store, service);"));
+        String drop = Sources.method(Sources.main("ChatReply"), "static void dropHidden(");
+        assertTrue(drop.contains("if (all.length == 0 || !store.chatterHidden(service, all[0].to)) return;"));
+        assertTrue("taken-out support goes back in its place", drop.contains("Support.shift(line, from - to);"));
+    }
+}

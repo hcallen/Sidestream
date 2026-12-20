@@ -12,6 +12,7 @@ import android.widget.TextView;
 /**
  * A TextView that lines up ◀ ▶ ▲ ▼ with the text beside them: each triangle is moved so its middle sits at the
  * middle of the capital letters, whatever the TV's font. (Fonts put these triangles lower, on the small letters.)
+ * It also draws the icons that stand among words ({@link Icons#inText}).
  */
 class TriText extends TextView {
     TriText(Context c) { super(c); }
@@ -23,17 +24,20 @@ class TriText extends TextView {
 
     static boolean isTri(char ch) { return ch == '▶' || ch == '◀' || ch == '▲' || ch == '▼'; }
 
-    /** The text with every triangle centred; the same text when there's none. */
+    /** The text with every triangle centred and every icon drawn; the same text when there's none. */
     static CharSequence centred(CharSequence s) {
         if (s == null) return null;
         int n = s.length(), first = -1;
-        if (s instanceof Spanned && ((Spanned) s).getSpans(0, n, Centre.class).length > 0) return s; // already centred
-        for (int i = 0; i < n && first < 0; i++) if (isTri(s.charAt(i)) && !emoji(s, i)) first = i;
+        if (s instanceof Spanned && ((Spanned) s).getSpans(0, n, Centre.class).length + ((Spanned) s).getSpans(0, n, Icons.InText.class).length > 0) return s; // already done
+        for (int i = 0; i < n && first < 0; i++) if (isTri(s.charAt(i)) && !emoji(s, i) || Icons.inText(s.charAt(i)) != null) first = i;
         if (first < 0) return s;
         SpannableString out = new SpannableString(s);
-        for (int i = first; i < n; i++)
-            if (isTri(s.charAt(i)) && !emoji(s, i) && out.getSpans(i, i + 1, KeyHints.Keycap.class).length == 0) // a keycap centres its own
+        for (int i = first; i < n; i++) {
+            String icon = Icons.inText(s.charAt(i));
+            if (icon != null) out.setSpan(new Icons.InText(icon), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            else if (isTri(s.charAt(i)) && !emoji(s, i) && out.getSpans(i, i + 1, KeyHints.Keycap.class).length == 0) // a keycap centres its own
                 out.setSpan(new Centre(s.charAt(i)), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
         return out;
     }
 

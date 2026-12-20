@@ -21,8 +21,8 @@ import java.util.regex.Pattern;
  */
 final class StreamHealth {
     enum State {
-        LOADING("Loading…", 0xFFEBC16B), PLAYING("Playing", Ui.ACCENT),
-        BUFFERING("Buffering", 0xFFFFB454), PAUSED("Paused", 0xFF9CCEFF),
+        LOADING("Loading…", Ui.LOADING), PLAYING("Playing", Ui.ACCENT),
+        BUFFERING("Buffering", Ui.WAIT), PAUSED("Paused", 0xFF9CCEFF),
         ENDED("The stream has ended.", Ui.MUTED), ERROR("Playback error", 0xFFFF7878);
 
         final String label;
@@ -173,9 +173,17 @@ final class StreamHealth {
         return Math.max(least, width - 2 * (left + pad) - chat);
     }
 
+    /**
+     * The gaps (dp) the panels leave: {at the sides, at the top and bottom}. With several streams none: they sit right
+     * at the screen's edges and the chat column, as chat does, and their own padding keeps the words off them.
+     */
+    static int[] gaps(boolean onScreen, boolean small) {
+        return onScreen ? new int[]{0, 0} : small ? new int[]{8, 6} : new int[]{20, 10};
+    }
+
     /** The gap between the panels and the view's side. */
     private int pad(Context c) {
-        return Ui.dp(c, small ? 8 : 20);
+        return Ui.dp(c, gaps(screen != null && pane != null, small)[0]);
     }
 
     /** Chat is drawn in this view (over or beside the video), not in multi-view's own chat column. */
@@ -404,7 +412,7 @@ final class StreamHealth {
     private void margins() {
         Context c = root.getContext();
         boolean onScreen = screen != null && pane != null;
-        int pad = pad(c), edge = Ui.dp(c, small ? 6 : 10), h = onScreen ? screen.getHeight() : root.getHeight();
+        int pad = pad(c), edge = Ui.dp(c, gaps(onScreen, small)[1]), h = onScreen ? screen.getHeight() : root.getHeight();
         int w = onScreen ? screen.getWidth() : root.getWidth();
         // On the screen the corners are the screen's: no black bars to keep inside; the stream's chat is at its place.
         int vl = onScreen ? 0 : left, vt = onScreen ? 0 : top, py = onScreen ? pane[1] : 0, ph = onScreen ? pane[3] : h;
@@ -417,13 +425,13 @@ final class StreamHealth {
         int bars = 0; // the stream's bars run along the screen's bottom only when it's at the bottom
         if (!onScreen || py + ph >= h - 2)
             for (View bar : bottomBars) if (bar.getVisibility() == View.VISIBLE && bar.getParent() == root) bars = Math.max(bars, reach(bar));
-        // in a small pane, below its name; on the screen, the same small gap from the top as from the bottom
+        // in a small pane, below its name; on the screen, right at its top
         int topT = onScreen ? edge : Math.max(vt + edge, small ? Ui.dp(c, 54) : 0);
         for (int i = 0; i < columns.length; i++) {
             LinearLayout col = columns[i];
             if (col == null) continue;
             boolean topCorner = i < 2, right = i % 2 == 1;
-            // The same small gap from the top and the bottom edge (or the bar along the bottom, while it shows).
+            // The same gap from the top and the bottom edge (or the bar along the bottom, while it shows).
             LinearLayout above = topCorner ? null : columns[i - 2]; // the top corner on the same side
             int aboveEnd = above == null || above.getMeasuredHeight() == 0 ? 0 : topT + above.getMeasuredHeight();
             // On the screen, the stream's bars are under this corner only when the stream reaches this side.

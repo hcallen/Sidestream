@@ -31,6 +31,8 @@ final class Ui {
     static final int TEXT = 0xFFF2F4F5;
     static final int MUTED = 0xFF9AA3A8;
     static final int LIVE = 0xFFE5383B;
+    /** Something that should be going and isn't: a stream that's buffering, or late. */
+    static final int LOADING = 0xFFEBC16B, WAIT = 0xFFFFB454;
     /** Docked menus: Home's menu and Settings' sections. */
     static final int PANEL = 0xFF0A0C0D;
     /** Settings' section list: a step lighter than the main menu (PANEL) beside it, so the two read apart. */
@@ -593,12 +595,38 @@ final class Ui {
     /** When an offline channel next goes live: "Today 9:00 AM", "Tomorrow …", "Sat …", "Dec 28, …"; "" when nothing is planned. */
     static String planned(Channel c) {
         long at = Planned.next(c);
-        if (at <= 0) return "";
-        java.util.Calendar now = java.util.Calendar.getInstance();
-        int days = days(now.getTimeInMillis(), at);
-        String time = android.text.format.DateFormat.is24HourFormat(Provider.app) ? "Hm" : "hm"; // as the TV's clock
-        if (days <= 1) return I18n.t(days <= 0 ? "Today" : "Tomorrow") + " " + date(at, time);
-        return date(at, plannedDay(days) + time);
+        return at <= 0 ? "" : plannedAt(at);
+    }
+
+    /** "Today 9:00 AM", "Tomorrow …", "Sat …", "Dec 28, …". */
+    static String plannedAt(long at) {
+        int days = days(System.currentTimeMillis(), at);
+        if (days == 0 || days == 1) return I18n.t(days == 0 ? "Today" : "Tomorrow") + " " + time(at);
+        return date(at, plannedDay(days) + timeSkeleton());
+    }
+
+    private static String timeSkeleton() {
+        return android.text.format.DateFormat.is24HourFormat(Provider.app) ? "Hm" : "hm"; // as the TV's clock
+    }
+
+    /** "9:00 AM". */
+    static String time(long at) {
+        return date(at, timeSkeleton());
+    }
+
+    /** A day {@code days} from today, as a heading: "Today", "Tomorrow", "Wednesday, Dec 23". */
+    static String dayName(long at, int days) {
+        return days <= 1 ? I18n.t(days <= 0 ? "Today" : "Tomorrow") : date(at, "EEEEMMMd");
+    }
+
+    /** The same with today's and tomorrow's date too: "Tomorrow · Monday, December 21". */
+    static String dayAndDate(long at, int days) {
+        return days <= 1 ? dots(dayName(at, days), date(at, "EEEEMMMd")) : dayName(at, days);
+    }
+
+    /** When the day after this moment's begins, where the TV is. */
+    static long nextDay(long at) {
+        return midnight(midnight(at) + 36 * 3_600_000L); // a day may have 23 or 25 hours
     }
 
     /** The day, or the date from a week on; no year, as plans are months ahead at most. */
@@ -609,7 +637,7 @@ final class Ui {
     /** What a line says where a live channel's says LIVE: when it next goes live, or that it's offline. */
     static String offline(Channel c) {
         String planned = planned(c);
-        return planned.isEmpty() ? I18n.t("Offline") : "🗓 " + planned;
+        return planned.isEmpty() ? I18n.t("Offline") : Icons.PLANNED_HERE + " " + planned;
     }
 
     /** "Dec 15" this year; "Dec 15, 2022" from another year, so an old stream never reads like this week's. */
@@ -626,14 +654,27 @@ final class Ui {
         return String.join(", ", names);
     }
 
+    /** The parts in the TV's language, with dots between. */
     static String join(String... parts) {
+        String[] t = new String[parts.length];
+        for (int i = 0; i < t.length; i++) t[i] = I18n.t(parts[i]);
+        return dots(t);
+    }
+
+    /** The parts as they are (a streamer's title may be a word the app translates), with dots between; empty ones left out. */
+    static String dots(String... parts) {
         StringBuilder b = new StringBuilder();
         for (String p : parts) {
             if (p == null || p.isEmpty()) continue;
             if (b.length() > 0) b.append(" · ");
-            b.append(I18n.t(p));
+            b.append(p);
         }
         return b.toString();
+    }
+
+    /** {@code s} null: none of the services. */
+    static String couldntReach(Service s) {
+        return I18n.f("Couldn't reach %s. Choose Refresh to try again.", s == null ? I18n.t("the services") : s.label);
     }
 
     /** Subtitle under a past-stream card, including where you left off. */
@@ -645,7 +686,7 @@ final class Ui {
         if (p != null && p.resumable()) return join(I18n.f("%s left", clock(p.durationMs - p.positionMs)), when(c, v.startedAt));
         // Not opened yet and from the last day.
         boolean fresh = p == null && v.startedAt > 0 && System.currentTimeMillis() - v.startedAt < 86_400_000L;
-        return join(fresh ? "🆕 NEW" : "", when(c, v.startedAt), v.category);
+        return join(fresh ? Icons.NEW_HERE + " NEW" : "", when(c, v.startedAt), v.category);
     }
 
     // ---------------- service badges ----------------
@@ -1338,7 +1379,7 @@ final class Ui {
 
     /** Collapsible service dropdown filter pill for Sheet pickers. */
     static Sheet.Filter serviceFilter(java.util.List<Service> services, Service[] selected, Runnable onChanged) {
-        return new Sheet.Filter(Icons.TV, null,
+        return new Sheet.Filter(Icons.TV,
                 () -> (selected[0] == null ? I18n.t("All services") : selected[0].label) + " ▾",
                 () -> selected[0] != null,
                 rows -> serviceFilterRows(rows, services, null, -1, selected[0], s -> {

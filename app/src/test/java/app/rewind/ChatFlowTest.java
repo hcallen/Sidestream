@@ -117,12 +117,12 @@ public class ChatFlowTest {
         assertTrue(body.contains("Emotes.wordsNow(service, channelId)"));
         assertFalse(body.contains("Emotes.words("));
         assertTrue(body.contains("behind ? Emotes.Load.MEMORY : Emotes.Load.LOCAL"));
-        assertTrue(body.contains("Badges.resolve(badges, channelId, false), store.chatAvatars());"));
+        assertTrue(body.contains("Badges.resolve(badges, channelId, false), store.chatAvatars(), ChatReply.withWords(reply, w));"));
         assertFalse(s.contains("Emotes.words("));
         assertTrue(s.contains("if (r.pending) Emotes.fill(t, store.chatAvatars());"));
         // The replay panel's lines read off a page show as they come, the same way.
         String p = DriftTest.src("ChatPanel.java");
-        assertTrue(p.contains("m.rendered = rendered(Emotes.withWords(parts, words), m, Emotes.Load.LOCAL);"));
+        assertTrue(p.contains("m.rendered = rendered(parts, words, m, Emotes.Load.LOCAL);"));
         assertTrue(p.contains("Emotes.cheerNames(emoteChannel, false)"));
         assertFalse(p.contains("Emotes.words("));
         assertTrue(p.contains("if (m.rendered != null && m.rendered.pending) Emotes.fill(t, store.chatAvatars());"));
@@ -296,13 +296,46 @@ public class ChatFlowTest {
         assertEquals("[emote:x:bad] plain", Emotes.kickText("[emote:x:bad] plain"));
         assertEquals("", Emotes.kickText(null));
         assertTrue(DriftTest.src("KickProvider.java").contains("x.text = Emotes.kickText(raw);"));
-        List<Emotes.Part> none = Emotes.rumbleParts("hi :r+smh: there", Collections.emptyMap());
+        List<Emotes.Part> none = Emotes.codeParts("hi :r+smh: there", Collections.emptyMap());
         assertEquals(1, none.size());
         assertEquals("hi :r+smh: there", none.get(0).text);
-        List<Emotes.Part> some = Emotes.rumbleParts("hi :r+smh: there", Collections.singletonMap("r+smh", "https://e/smh"));
+        List<Emotes.Part> some = Emotes.codeParts("hi :r+smh: there", Collections.singletonMap("r+smh", "https://e/smh"));
         assertEquals(3, some.size());
         assertEquals("https://e/smh", some.get(1).url);
         assertEquals(":r+smh:", some.get(1).text);
+    }
+
+    /** Odysee's codes: an emoji's is the emoji itself, in the text; its own emotes' and stickers' are pictures; any other stays. */
+    @Test
+    public void odyseeCodesAreEmojiAndPictures() throws Exception {
+        java.util.Map<String, String> m = new java.util.HashMap<>();
+        m.put("black_heart", "🖤");
+        m.put("+1", "👍");
+        m.put("alien", "https://e/alien.png");
+        List<Emotes.Part> emoji = Emotes.codeParts("@Ann:5 :black_heart: :+1::+1: at 10:30:15", m);
+        assertEquals(1, emoji.size());
+        assertEquals("@Ann:5 🖤 👍👍 at 10:30:15", emoji.get(0).text);
+        assertFalse(emoji.get(0).emote());
+        List<Emotes.Part> mixed = Emotes.codeParts(":+1: :alien::alien: yes", m);
+        assertEquals(4, mixed.size());
+        assertEquals("👍 ", mixed.get(0).text);
+        assertEquals("https://e/alien.png", mixed.get(1).url);
+        assertEquals("https://e/alien.png", mixed.get(2).url);
+        assertEquals(" yes", mixed.get(3).text);
+        // the list that comes with the app
+        int pictures = 0, n = 0;
+        for (String line : Sources.asset("odysee_emotes.tsv").split("\n")) {
+            String[] f = line.split("\t");
+            assertEquals(line, 2, f.length);
+            assertTrue(line, f[0].matches("[\\w+-]+")); // what the splitter can find
+            boolean picture = f[1].endsWith(".png");
+            assertTrue(line, picture ? f[1].matches("(emoticons|stickers)/[\\w%./$-]+") : f[1].codePoints().anyMatch(c -> c > 127 || Character.isDigit(c)));
+            if (picture) pictures++;
+            n++;
+        }
+        assertTrue(pictures + " of " + n, pictures > 100 && n > 800);
+        assertTrue(DriftTest.src("LiveChat.java").contains("Support.line(label, Emotes.odyseeParts(text), kind)"));
+        assertTrue(Sources.method(DriftTest.src("Emotes.java"), "static List<Part> odyseeParts(String text)").contains("is.endsWith(\".png\") ? ODYSEE_PICS + is : is"));
     }
 
     // ---------------- connections ----------------

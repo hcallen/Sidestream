@@ -422,4 +422,16 @@ public class SettingsScreensTest {
         assertTrue(body.contains("if (on != open) setOpen(on);"));
         assertEquals(1, Sources.count(body, "setOpen("));
     }
+
+    /** Held ▼ on the last row (or ▲ on the first) leaves the highlight there: it used to flash on the section list. */
+    @Test
+    public void aHeldKeyPastTheLastRowStaysInTheSettings() throws Exception {
+        String keys = Sources.method(Sources.main("SettingsActivity"), "public boolean dispatchKeyEvent(");
+        int inPane = keys.indexOf("Ui.isInside(f, pane)"), look = keys.indexOf(".findNextFocus(pane, f, k == KeyEvent.KEYCODE_DPAD_DOWN ? View.FOCUS_DOWN : View.FOCUS_UP) == null) {");
+        assertTrue(inPane > 0 && look > inPane);
+        String past = keys.substring(look, keys.indexOf("}", look));
+        int scrolls = past.indexOf("super.dispatchKeyEvent(e);");
+        assertTrue("a note below the last row still scrolls in", scrolls > 0 && !past.contains("return super"));
+        assertTrue("and Android looks no further", past.indexOf("return true;") > scrolls);
+    }
 }

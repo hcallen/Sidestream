@@ -49,6 +49,28 @@ public class ReplaysTest {
         assertTrue(Replays.reachable(Service.RUMBLE, null, started, 0, NOW));
     }
 
+    /** Jump to live leaves the recording for the live stream itself on every service: Rumble's stayed in it, without its live chat. */
+    @Test
+    public void jumpToLiveOpensTheLiveStream() throws Exception {
+        for (Service service : Service.values()) {
+            Video v = new Video();
+            v.service = service;
+            v.id = "rec1";
+            v.channelId = "user/ann";
+            v.channelName = "Ann";
+            v.live = true;
+            Channel c = StreamView.liveOf(v);
+            assertTrue(service + " opens live", c.live);
+            assertEquals(service, c.service);
+            assertEquals("user/ann", c.id);
+            assertEquals("Ann", c.name);
+            assertEquals(service + ": only YouTube's recording is the live video", service == Service.YOUTUBE ? "rec1" : "", c.liveVideoId);
+        }
+        assertTrue(Sources.method(Sources.main("StreamView"), "final void jumpToLive()").contains("host.switchTo(this, liveOf(video()));"));
+        for (String player : new String[]{"NativeStream", "WebStream"})
+            assertFalse(player + " has no way of its own", Sources.main(player).contains("void jumpToLive("));
+    }
+
     /** Read off the live watch page (real pages, 2026-12-15: Lofi Girl's on, NASA's off). */
     @Test
     public void youTubeSaysWhetherItRewinds() {

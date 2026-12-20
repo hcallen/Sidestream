@@ -132,15 +132,29 @@ final class Alerts {
             ((MultiView) a).liveAlert(c);
             return;
         }
+        toast(card(Provider.app, c));
+    }
+
+    /** A planned stream you asked to be reminded of is about to begin, or has begun. */
+    static void remind(Channel c, Planned.Stream s) {
+        if (c.live) show(c);
+        else if (App.visible()) toast(card(Provider.app, c.service, Icons.BELL_HERE + " " + I18n.f("Reminder: %s", c.name), Ui.dots(Ui.plannedAt(s.at), s.title)));
+    }
+
+    private static void toast(LinearLayout card) {
         Toast toast = new Toast(Provider.app);
-        toast.setView(card(Provider.app, c));
+        toast.setView(card);
         toast.setDuration(Toast.LENGTH_LONG);
         toast.setGravity(Gravity.TOP | Gravity.END, Ui.dp(Provider.app, 24), Ui.dp(Provider.app, 24));
         toast.show();
     }
 
-    /** "🔴 Name is live" with the stream title. */
+    /** "Name is live" with the stream title. */
     static LinearLayout card(Context ctx, Channel c) {
+        return card(ctx, c.service, Icons.LIVE_HERE + " " + I18n.f("%s is live", c.name), c.liveTitle);
+    }
+
+    private static LinearLayout card(Context ctx, Service service, String heading, String line) {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(Ui.rounded(0xF2121619, Ui.dp(ctx, 12)));
@@ -148,12 +162,12 @@ final class Alerts {
         box.setPadding(p, p, p, p);
         LinearLayout top = new LinearLayout(ctx);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(ServiceIcons.badge(ctx, c.service, 22, false));
-        TextView name = Ui.text(ctx, "  🔴 " + I18n.f("%s is live", c.name), 16, Ui.TEXT, true);
+        top.addView(ServiceIcons.badge(ctx, service, 22, false));
+        TextView name = Ui.rawText(ctx, "  " + heading, 16, Ui.TEXT, true);
         top.addView(name);
         box.addView(top);
-        if (!c.liveTitle.isEmpty()) {
-            TextView t = Ui.text(ctx, c.liveTitle, 13, Ui.MUTED, false);
+        if (!line.isEmpty()) {
+            TextView t = Ui.rawText(ctx, line, 13, Ui.MUTED, false);
             t.setMaxLines(2);
             t.setPadding(0, Ui.dp(ctx, 4), 0, 0);
             box.addView(t);

@@ -516,29 +516,31 @@ final class TwitchProvider extends Provider {
     }
 
     @Override
-    Map<String, Long> schedules(List<Store.Followed> list) throws IOException {
+    Map<String, List<Planned.Stream>> schedules(List<Store.Followed> list) throws IOException {
         return eachSchedule(list, id -> {
             try {
-                return planned(helix("schedule?first=10&broadcaster_id=" + Http.enc(id)), System.currentTimeMillis());
+                return planned(helix("schedule?first=" + Planned.MOST + "&broadcaster_id=" + Http.enc(id)));
             } catch (Http.HttpError e) {
-                if (e.code == 404) return 0; // keeps no schedule
+                if (e.code == 404) return new ArrayList<>(); // keeps no schedule
                 throw e;
             }
         });
     }
 
-    /** The next stream on a channel's schedule that isn't called off, nor during its time away. */
-    static long planned(JSONObject answer, long now) {
+    /** The streams on a channel's schedule that aren't called off, nor during its time away. */
+    static List<Planned.Stream> planned(JSONObject answer) {
         JSONObject data = answer.optJSONObject("data"), away = data == null ? null : data.optJSONObject("vacation");
         JSONArray a = data == null ? null : data.optJSONArray("segments");
-        long from = away == null ? 0 : J.utc(J.str(away, "start_time")), to = away == null ? 0 : J.utc(J.str(away, "end_time")), next = 0;
+        long from = away == null ? 0 : J.utc(J.str(away, "start_time")), to = away == null ? 0 : J.utc(J.str(away, "end_time"));
+        List<Planned.Stream> out = new ArrayList<>();
         for (int i = 0; a != null && i < a.length(); i++) {
             JSONObject s = a.optJSONObject(i);
             if (s == null || !J.str(s, "canceled_until").isEmpty()) continue;
             long at = J.utc(J.str(s, "start_time"));
-            if (at < from || at >= to) next = Planned.sooner(next, at, now);
+            if (at >= from && at < to) continue;
+            out.add(new Planned.Stream(at, J.utc(J.str(s, "end_time")), J.str(s, "title"), J.str(s.optJSONObject("category"), "name"), ""));
         }
-        return next;
+        return out;
     }
 
     @Override

@@ -205,7 +205,7 @@ public class SearchActivity extends Activity {
         top.addView(strip, slp);
         serviceBtn = button(Icons.TV);
         serviceBtn.setOnClickListener(v -> serviceSheet());
-        categoryBtn = button(null);
+        categoryBtn = button(Icons.GRID);
         categoryBtn.setOnClickListener(v -> categorySheet());
         followBtn = button(Icons.PEOPLE);
         followBtn.setOnClickListener(v -> {
@@ -234,8 +234,8 @@ public class SearchActivity extends Activity {
             liveSeen.clear();
             refreshAll();
         });
-        randomBtn = button(null);
-        CompactChip.symbol(randomBtn, I18n.t("Random"), "🎲");
+        randomBtn = button(Icons.DICE);
+        CompactChip.action(randomBtn, I18n.t("Random"), false);
         randomBtn.setOnClickListener(v -> {
             int count = liveGrid.getChildCount();
             if (count > 1) liveGrid.getChildAt(GroupBar.randomIndex(count)).performClick();
@@ -489,8 +489,7 @@ public class SearchActivity extends Activity {
 
     private void categoryLabel() {
         showButton(categoryBtn, categoryVisible(query(), categories, selectedCat));
-        CompactChip.active(categoryBtn, selectedCat != null);
-        CompactChip.symbol(categoryBtn, I18n.t(selectedCat == null ? "All categories" : selectedCat) + " ▾", "▦");
+        CompactChip.action(categoryBtn, I18n.t(selectedCat == null ? "All categories" : selectedCat) + " ▾", selectedCat != null);
     }
 
     private void categorySheet() {
@@ -817,7 +816,7 @@ public class SearchActivity extends Activity {
         showButton(randomBtn, list.size() > 1);
         if (list.isEmpty()) {
             if (couldntLoad) { // not "nothing is live": the service didn't answer
-                liveTitle.setText(I18n.f("Couldn't reach %s. Choose Refresh to try again.", filter == null ? I18n.t("the services") : filter.label));
+                liveTitle.setText(Ui.couldntReach(filter));
                 return;
             }
             String on = filter == null ? null : filter.label, in = I18n.t(topic);

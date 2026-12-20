@@ -191,7 +191,7 @@ public class ScreensToldTest {
         assertEquals(1, s.told);
         Screens.tell(null); // nothing in front
         Screens.tell(new Activity()); // a player, say
-        for (Class<?> c : Arrays.asList(MainActivity.class, GroupsActivity.class, ChannelActivity.class, SettingsActivity.class))
+        for (Class<?> c : Arrays.asList(MainActivity.class, GroupsActivity.class, GuideActivity.class, ChannelActivity.class, SettingsActivity.class))
             assertTrue(c.getSimpleName(), Screens.Told.class.isAssignableFrom(c));
     }
 
@@ -224,7 +224,7 @@ public class ScreensToldTest {
 
     @Test public void aNewMenuLanguageRedrawsEveryScreenButAPlayer() {
         for (Class<? extends Activity> c : Arrays.asList(MainActivity.class, SearchActivity.class, SettingsActivity.class,
-                PhoneActivity.class, StatsActivity.class, GroupsActivity.class, ChannelActivity.class))
+                PhoneActivity.class, StatsActivity.class, GroupsActivity.class, GuideActivity.class, ChannelActivity.class))
             assertTrue(c.getSimpleName(), WebSettings.redrawn(c, true, true));
         assertFalse(WebSettings.redrawn(MultiView.class, true, true));
         assertFalse(WebSettings.redrawn(TwitchPlayerLogin.class, true, true));

@@ -120,23 +120,23 @@ public class GroupMoveTest {
     }
 
     @Test public void channelWithoutAPictureShowsItsInitialAndLiveLinesAreRed() throws Exception {
-        String src = Sources.main("GroupsActivity");
-        String build = Sources.method(src, "private View buildInfo(");
+        String src = Sources.main("ChannelPage");
+        String build = Sources.method(src, "ChannelPage(Activity a, String title");
         int initial = build.indexOf("frame.addView(infoInitial");
         assertTrue("the initial sits behind the picture", initial > 0 && initial < build.indexOf("frame.addView(infoPicture"));
-        String show = Sources.method(src, "private void showInfo(");
+        String show = Sources.method(src, "void info(Channel c");
         assertTrue(show.contains("Ui.setText(infoInitial, Ui.initialOf(c.name));"));
-        assertTrue(show.contains("liveColor(infoLine, c.live);"));
-        assertTrue(Sources.method(src, "void bind(Channel c, int position, boolean moved)").contains("liveColor(meta, c.live);"));
+        assertTrue(show.contains("color(infoLine, color);"));
+        assertTrue(Sources.method(src, "void bind(Channel c, String leadText").contains("color(meta, color);"));
     }
 
     @Test public void aMovedRowStaysWhereItIsOnScreenInsideTheList() {
         // Rows 100 px apart, the list's rows between 0 and 800 from the top.
-        assertEquals(400, GroupsActivity.rowTop(300, 1, 100, 0, 800));
-        assertEquals(200, GroupsActivity.rowTop(300, -1, 100, 0, 800));
-        assertEquals(300, GroupsActivity.rowTop(300, 0, 100, 0, 800));
-        assertEquals("not past the bottom", 800, GroupsActivity.rowTop(750, 1, 100, 0, 800));
-        assertEquals("not above the top", 0, GroupsActivity.rowTop(50, -1, 100, 0, 800));
-        assertEquals("a list shorter than a row", 20, GroupsActivity.rowTop(20, 1, 100, 20, 10));
+        assertEquals(400, ChannelPage.rowTop(300, 1, 100, 0, 800));
+        assertEquals(200, ChannelPage.rowTop(300, -1, 100, 0, 800));
+        assertEquals(300, ChannelPage.rowTop(300, 0, 100, 0, 800));
+        assertEquals("not past the bottom", 800, ChannelPage.rowTop(750, 1, 100, 0, 800));
+        assertEquals("not above the top", 0, ChannelPage.rowTop(50, -1, 100, 0, 800));
+        assertEquals("a list shorter than a row", 20, ChannelPage.rowTop(20, 1, 100, 20, 10));
     }
 }

@@ -402,6 +402,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         String[][] t = {
                 {"streamLang", "Live stream language", "For live lists in Search and multi-view (Kick, Odysee and Twitch say a stream's language)"},
                 {"watchTogether", "Watch together in Live now and groups", "Show a one-click multi-view card when 2+ followed channels are live"},
+                {"guideHideLive", "Hide live streamers from the guide", "The Guide and its row on the home screen list only streams that haven't started"},
                 {"lowMemory", "Low memory mode", "Use smaller thumbnails, a smaller picture cache and shorter video buffers"},
                 {"preload", "Preload channels", "Keep live channel details ready for quick switching"},
                 {"autoRecover", "Recover frozen streams", "Retry a stalled player up to three times"},
@@ -428,6 +429,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 {"chatBackground", "Chat background", "Behind chat over the video: black, or transparent so the video shows through"},
                 {"chatBadges", "Show chat badges", "Moderator, VIP, subscriber and other badges before names · Kick, Twitch and Rumble chat, and YouTube chat replay"},
                 {"chatAvatars", "Show profile pictures", "Chatters' pictures before their names · YouTube and Rumble chat"},
+                {"streamerMentions", "Highlight streamer mentions", "A green box around messages that @mention the streamer · all chats"},
                 {"emoteOnly", "Show emote-only messages", "Messages with only emotes or emoji · Kick, Odysee, Twitch, Vaughn and YouTube chat"},
                 {"showSupport", "Show support", "Subs, gifts, raids, Bits, Kicks, Super Chats, rants and tips · live chat, and Twitch and YouTube chat replay"},
                 {"bots", "Show bots & !commands", "Chat bots like Nightbot and StreamElements, and messages starting with ! · Kick, Odysee, Twitch, Vaughn and YouTube chat"},
@@ -604,6 +606,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 names(Store.LIVE_CHECK_SECS, Store::liveCheckLabel), at(Store.LIVE_CHECK_SECS, Store.liveCheckSec()),
                 i -> store.setLiveCheckSec(Store.LIVE_CHECK_SECS[i]));
         toggle(label("liveRefreshInfo"), note("liveRefreshInfo"), Store.liveRefreshInfo(), store::setLiveRefreshInfo);
+        group("Guide");
+        toggle(label("guideHideLive"), note("guideHideLive"), store.guideHideLive(), store::setGuideHideLive);
         group("Past streams row");
         choose("How many", "Newest first, from every service together", I18n.streams(store.pastCount()),
                 names(Store.PAST_COUNTS, I18n::streams), at(Store.PAST_COUNTS, store.pastCount()), i -> store.setPastCount(Store.PAST_COUNTS[i]));
@@ -793,6 +797,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         toggle(label("chatBadges"), note("chatBadges"), store.chatBadges(), store::setChatBadges);
         if (StreamView.avatarsShown())
             toggle(label("chatAvatars"), note("chatAvatars"), store.chatAvatars(), store::setChatAvatars);
+        toggle(label("streamerMentions"), note("streamerMentions"), store.streamerMentions(), store::setStreamerMentions);
         toggle(label("emoteOnly"), note("emoteOnly"), !store.hideEmoteOnly(), on -> store.setHideEmoteOnly(!on));
         toggle(label("bots"), note("bots"), !store.hideBots(), on -> store.setHideBots(!on));
         if (Support.anyShown()) toggle(label("showSupport"), note("showSupport"), store.showSupport(), store::setShowSupport);
@@ -1215,6 +1220,13 @@ public class SettingsActivity extends Activity implements Screens.Told {
                     if (down) focusNav();
                     return true;
                 }
+            }
+            if ((k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) && android.view.FocusFinder.getInstance()
+                    .findNextFocus(pane, f, k == KeyEvent.KEYCODE_DPAD_DOWN ? View.FOCUS_DOWN : View.FOCUS_UP) == null) {
+                // The first or last row: what's past it may still scroll in, but the highlight stays. Android would
+                // take it to the section list, which hands it back: a flash there for every repeat of a held key.
+                super.dispatchKeyEvent(e);
+                return true;
             }
             if (k == KeyEvent.KEYCODE_BACK) {
                 // Back from the settings goes to the section list first (a text box's keyboard closes before that).

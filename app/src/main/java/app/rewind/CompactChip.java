@@ -5,21 +5,16 @@ import android.widget.TextView;
 
 /** An action's accessible name stays available when the remote moves away. */
 final class CompactChip implements View.OnFocusChangeListener {
-    private final String collapsed, expanded;
+    private final String expanded;
 
-    CompactChip(String collapsed, String expanded) {
-        this.collapsed = collapsed;
-        this.expanded = expanded;
+    CompactChip(String name) {
+        expanded = "  " + name;
     }
 
-    static void symbol(TextView chip, String name, String symbol) {
-        bind(chip, name, symbol, symbol + "  " + name);
-    }
-
-    /** A Ui.button with a compound drawable already supplies the icon. */
+    /** A chip with its icon ({@link GroupBar#iconPill}): its name shows beside it while it's highlighted. */
     static void action(TextView chip, String name, boolean active) {
         active(chip, active);
-        bind(chip, name, "", "  " + name);
+        bind(chip, name);
     }
 
     static void active(TextView chip, boolean active) {
@@ -30,19 +25,19 @@ final class CompactChip implements View.OnFocusChangeListener {
         }
     }
 
-    private static void bind(TextView chip, String name, String collapsed, String expanded) {
+    private static void bind(TextView chip, String name) {
         if (name.equals(chip.getContentDescription())
                 && chip.getOnFocusChangeListener() instanceof CompactChip) return;
         chip.setContentDescription(name);
         chip.setSingleLine(true);
         if (chip.getCompoundDrawablePadding() != 0) chip.setCompoundDrawablePadding(0);
-        CompactChip listener = new CompactChip(collapsed, expanded);
+        CompactChip listener = new CompactChip(name);
         chip.setOnFocusChangeListener(listener);
         listener.onFocusChange(chip, chip.hasFocus());
     }
 
     String display(boolean focused) {
-        return focused ? expanded : collapsed;
+        return focused ? expanded : "";
     }
 
     @Override public void onFocusChange(View view, boolean focused) {

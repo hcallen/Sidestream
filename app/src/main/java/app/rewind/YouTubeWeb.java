@@ -256,6 +256,10 @@ final class YouTubeWeb {
         return u.startsWith("//") ? "https:" + u : u;
     }
 
+    private static String picture(String id, String size) {
+        return "https://i.ytimg.com/vi/" + id + "/" + size + ".jpg";
+    }
+
     /** When a stream that's planned begins; 0 when it doesn't say. */
     static long startOf(JSONObject v) {
         JSONObject e = v.optJSONObject("upcomingEventData");
@@ -321,7 +325,7 @@ final class YouTubeWeb {
         c.live = true;
         c.liveVideoId = J.str(v, "videoId");
         c.liveTitle = text(v.optJSONObject("headline"));
-        c.liveThumb = "https://i.ytimg.com/vi/" + c.liveVideoId + "/hqdefault_live.jpg";
+        c.liveThumb = picture(c.liveVideoId, "hqdefault_live");
         c.viewers = J.count(text(v.optJSONObject("shortViewCountText")));
         return c;
     }
@@ -417,7 +421,7 @@ final class YouTubeWeb {
         c.service = Service.YOUTUBE;
         c.id = id;
         c.login = id;
-        c.nextLiveAt = 0;
+        c.planned = new ArrayList<>();
         JSONObject md = d.optJSONObject("metadata") == null ? null : d.optJSONObject("metadata").optJSONObject("channelMetadataRenderer");
         if (md != null) {
             c.name = J.str(md, "title");
@@ -435,14 +439,14 @@ final class YouTubeWeb {
         for (JSONObject v : find(d, "videoWithContextRenderer", new ArrayList<>())) {
             String style = overlay(v);
             String vid = J.str(v, "videoId");
-            if ("UPCOMING".equals(style)) c.nextLiveAt = Planned.sooner(c.nextLiveAt, startOf(v), System.currentTimeMillis());
+            if ("UPCOMING".equals(style) && startOf(v) > 0) c.planned.add(new Planned.Stream(startOf(v), 0, text(v.optJSONObject("headline")), "", picture(vid, "hqdefault")));
             if (vid.isEmpty() || "UPCOMING".equals(style) || "SHORTS".equals(style)) continue;
             if ("LIVE".equals(style)) {
                 if (!c.live) {
                     c.live = true;
                     c.liveVideoId = vid;
                     c.liveTitle = text(v.optJSONObject("headline"));
-                    c.liveThumb = "https://i.ytimg.com/vi/" + vid + "/hqdefault_live.jpg";
+                    c.liveThumb = picture(vid, "hqdefault_live");
                     c.viewers = J.count(text(v.optJSONObject("shortViewCountText")));
                 }
                 continue;
@@ -451,7 +455,7 @@ final class YouTubeWeb {
             x.service = Service.YOUTUBE;
             x.id = vid;
             x.title = text(v.optJSONObject("headline"));
-            x.thumb = "https://i.ytimg.com/vi/" + vid + "/hqdefault.jpg";
+            x.thumb = picture(vid, "hqdefault");
             x.durationMs = J.clock(text(v.optJSONObject("lengthText")));
             if (x.durationMs > 0 && x.durationMs < 61_000) continue; // Shorts
             x.startedAt = ago(text(v.optJSONObject("publishedTimeText")));
@@ -501,7 +505,7 @@ final class YouTubeWeb {
         v.channelId = J.str(d, "channelId");
         v.channelLogin = v.channelId;
         v.channelName = J.str(d, "author");
-        v.thumb = "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg";
+        v.thumb = picture(id, "hqdefault");
         Matcher pic = OWNER_PICTURE.matcher(h);
         if (pic.find()) v.avatar = pic.group(1).replaceFirst("=s\\d+-", "=s176-");
         v.live = d.optBoolean("isLive");
@@ -531,7 +535,7 @@ final class YouTubeWeb {
         v.id = id;
         v.title = J.str(o, "title");
         v.channelName = J.str(o, "author_name");
-        v.thumb = J.first(J.str(o, "thumbnail_url"), "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg");
+        v.thumb = J.first(J.str(o, "thumbnail_url"), picture(id, "hqdefault"));
         String authorUrl = J.str(o, "author_url");
         if (!authorUrl.isEmpty()) {
             try {

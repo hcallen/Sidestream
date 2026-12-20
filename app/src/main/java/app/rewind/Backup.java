@@ -13,7 +13,7 @@ import java.util.Set;
 /** Sidestream's follows, places in streams, settings and saved multi-views as one JSON file. */
 final class Backup {
     /** Never in a backup: sign-ins and cookies stay on the TV they were made on. */
-    private static final String[] FILES = {"settings", "follows", "progress", "stats"};
+    private static final String[] FILES = {"settings", "follows", "progress", "stats", "reminders"};
 
     /**
      * What a backup, and a TV answering another one, says it's from. Still the app's first name: Rewind 1.4.5 and older
@@ -58,7 +58,9 @@ final class Backup {
         int n = 0;
         // Everything is read first; nothing is saved unless the whole file is good (no half-restored TV).
         Map<SharedPreferences, SharedPreferences.Editor> ready = new java.util.LinkedHashMap<>();
-        for (String f : new String[]{"settings", "follows", "progress", "stats", "keys"}) {
+        java.util.List<String> files = new java.util.ArrayList<>(java.util.Arrays.asList(FILES));
+        files.add("keys");
+        for (String f : files) {
             JSONObject d = section(o, f);
             if (d == null) continue;
             SharedPreferences.Editor e = prefs(f).edit();
@@ -108,13 +110,14 @@ final class Backup {
             ImageLoader.configure(new Store(Provider.app).lowMemory());
             MultiView.clearCache();
             Alerts.startFresh(); // other channels, and maybe another time between checks
+            App.MAIN.post(Reminders::restored);
         }
         return n;
     }
 
-    /** One part of the file; null when it may be missing (keys are optional, and the first backups had no stats). */
+    /** One part of the file; null when it may be missing (keys are optional, and older backups had no stats or reminders). */
     static JSONObject section(JSONObject o, String name) throws Exception {
-        if (!o.has(name) && (name.equals("keys") || name.equals("stats"))) return null;
+        if (!o.has(name) && (name.equals("keys") || name.equals("stats") || name.equals("reminders"))) return null;
         JSONObject d = o.optJSONObject(name);
         if (d == null) throw new Exception("Missing or invalid " + name);
         return d;
@@ -146,7 +149,7 @@ final class Backup {
             else if (key.equals("updateCheckedAt")) expected = "l";
             else if (key.matches("mvQuality|maxQuality|chatSize|chatBackground|liveCheckSec|chatArea|seekStep|chatStatsKeep|groupTotal|groupPerStreamer|recentLimit|continueLimit|pastCount|pastDays|pastPerService|cacheMaxMb")) expected = "i";
             else if (key.startsWith("show_") || key.startsWith(ChatMetric.PREFIX)
-                    || key.matches("keptEndedLive|chat|chatClear|mvFocus|mvMergeChat|mvSideBySide|catFollowing|liveRefreshInfo|liveChat|captions|lowMemory|preload|autoRecover|autoNext|hypeMap|showRemoved|chatStats|chatAvatars|chatStatsShown|evenVolume|clipsShown|replaysShown|healthShown|deviceShown|hideBots|chatBadges|hideEmoteOnly|showSupport|watchTogetherCard|liveAlerts|updateCheck")) expected = "b";
+                    || key.matches("keptEndedLive|chat|chatClear|mvFocus|mvMergeChat|mvSideBySide|catFollowing|liveRefreshInfo|liveChat|captions|lowMemory|preload|autoRecover|autoNext|hypeMap|showRemoved|chatStats|chatAvatars|streamerMentions|chatStatsShown|evenVolume|clipsShown|replaysShown|healthShown|deviceShown|hideBots|chatBadges|hideEmoteOnly|showSupport|watchTogetherCard|guideHideLive|liveAlerts|updateCheck")) expected = "b";
             else if (!key.startsWith("filter_") && !key.startsWith("hiddenChatters")
                     && !key.matches("mvChatSide|lastMulti|hidden|startScreen|catService|liveSort|chatPosition|language|liveEnd|chatStatsEditor|chatStatsPosition|healthPosition|devicePosition|lineups|homeRows|recentChannels|watchLater|recentSearches|bookmarks|streamLanguage"))
                 expected = type; // preserve settings from newer versions
@@ -154,6 +157,7 @@ final class Backup {
             if (key.equals("sessions") || key.equals("remindHours")) expected = "i";
             else if (!key.startsWith("chn:") && !key.equals("remindedOn") && !key.equals("recapFor")) expected = "l";
         }
+        if (file.equals("reminders")) expected = "set";
         if (!type.equals(expected)) return false;
         switch (type) {
             case "s": return value instanceof String;

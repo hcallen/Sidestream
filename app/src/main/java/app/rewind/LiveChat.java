@@ -60,6 +60,8 @@ final class LiveChat {
     /** It's being read; and its lines are shown too (they aren't when only Chat stats is on). */
     private boolean running, lines;
     private volatile Channel currentChannel;
+    /** What its streamer may be called in chat. */
+    private java.util.Set<String> streamer = java.util.Collections.emptySet();
     private String ircLogin;
     private volatile boolean ircActive;
     private volatile Socket ircSocket;
@@ -156,6 +158,7 @@ final class LiveChat {
     void show(Channel c, boolean here) {
         if (nativePanel == null) return;
         currentChannel = c;
+        streamer = c == null ? java.util.Collections.emptySet() : ChatReply.names(c.name, c.login, c.id);
         this.here = here;
         lines = here && (wanted != null ? wanted.getAsBoolean() : store.liveChat());
         boolean on = runs(lines, here, stats != null, several != null && several.getAsBoolean(), store.chatStats(), store.chatStatsPanel());
@@ -312,11 +315,22 @@ final class LiveChat {
         tag(line, user, emoteOnly, bot, support ? SUPPORT_ONLY : NO_SUPPORT, store, service);
     }
 
+    /** A message that @mentions the streamer has a box around it while the setting is on. */
+    private static void boxMention(TextView line, Store store) {
+        CharSequence s = line.getText();
+        boolean mentions = s instanceof android.text.Spanned && ((android.text.Spanned) s).getSpans(0, s.length(), Emotes.StreamerMark.class).length > 0;
+        ChatLines.box(line, mentions && store.streamerMentions());
+    }
+
     /** A line's support: none, shown beside what was said, or nothing else (hidden while support isn't shown). */
     static final int NO_SUPPORT = 0, WITH_SUPPORT = 1, SUPPORT_ONLY = 2;
 
     static void tag(View line, String user, boolean emoteOnly, boolean bot, int support, Store store, Service service) {
         line.setTag(R.id.chat_sender, user);
+        if (line instanceof TextView) {
+            ChatReply.dropHidden((TextView) line, store, service);
+            boxMention((TextView) line, store);
+        }
         line.setTag(R.id.chat_service, service); // in the merged chat, lines of several services sit together
         int f = flags(emoteOnly, bot, support, store.chatterHidden(service, user));
         line.setTag(f == 0 ? null : f);
@@ -354,6 +368,10 @@ final class LiveChat {
             Object sender = v.getTag(R.id.chat_sender);
             if (!(sender instanceof String)) continue;
             Service service = v.getTag(R.id.chat_service) instanceof Service ? (Service) v.getTag(R.id.chat_service) : defaultService;
+            if (v instanceof TextView) {
+                ChatReply.dropHidden((TextView) v, store, service);
+                boxMention((TextView) v, store);
+            }
             int flags = v.getTag() instanceof Integer ? (Integer) v.getTag() : 0;
             flags &= ~HIDDEN_USER;
             if (store.chatterHidden(service, (String) sender)) flags |= HIDDEN_USER;
@@ -375,7 +393,7 @@ final class LiveChat {
         StringBuilder hidden = new StringBuilder(store.hiddenChattersText(null));
         for (Service s : Service.values()) hidden.append('\n').append(s).append(' ').append(store.hiddenChattersText(s));
         return java.util.Arrays.asList(clear + " " + store.chatSize() + " " + store.hideEmoteOnly() + " " + store.hideBots() + " " + store.showSupport()
-                + " " + store.showRemoved() + " " + store.chatBadges() + " " + store.chatAvatars(), hidden.toString());
+                + " " + store.showRemoved() + " " + store.chatBadges() + " " + store.chatAvatars() + " " + store.streamerMentions(), hidden.toString());
     }
 
     /** Lines on screen take on the settings as they are now; those that have them already are left alone. */
@@ -411,7 +429,7 @@ final class LiveChat {
             // Like every service: support on its own hides with the setting; words sent with Kicks always show.
             int[] kind = new int[1];
             java.util.List<Emotes.Part> parts = Support.line(Support.kick(e), e.said.isEmpty() ? null : Emotes.kickParts(e.said), kind);
-            post(e.who, parseColor("", e.who), parts, null, Service.KICK, c.id, myGen, 0, null, ChatStats.NOT_COUNTED, kind[0]);
+            post(e.who, parseColor("", e.who), parts, null, Service.KICK, c.id, myGen, 0, null, ChatStats.NOT_COUNTED, kind[0], null);
         });
     }
 
@@ -581,7 +599,7 @@ final class LiveChat {
                     if (x == null) continue;
                     long due = base + spacing * n++;
                     kickDue = due;
-                    post(x.user, x.color, x.parts, x.badges, Service.KICK, c0.id, myGen, due, null, counted(first, x.roles));
+                    post(x.user, x.color, x.parts, x.badges, Service.KICK, c0.id, myGen, due, null, counted(first, x.roles), NO_SUPPORT, x.reply);
                 }
                 first = false;
                 failures = 0;
@@ -599,8 +617,8 @@ final class LiveChat {
 
     /** Odysee: its live chat is the live stream's comments, checked every 2 s; each shown once, oldest first. */
     private static final long ODYSEE_POLL_MS = 2000;
-    private static final java.util.regex.Pattern LEADING_AT = java.util.regex.Pattern.compile("^@"),
-            ODYSEE_STICKER = java.util.regex.Pattern.compile("<stkr>(:[^<]*:)<stkr>"), SPACES = java.util.regex.Pattern.compile("\\s+"),
+    private static final java.util.regex.Pattern LEADING_AT = java.util.regex.Pattern.compile("^@");
+    static final java.util.regex.Pattern ODYSEE_STICKER = java.util.regex.Pattern.compile("<stkr>(:[^<]*:)<stkr>"), SPACES = java.util.regex.Pattern.compile("\\s+"),
             HEX6 = java.util.regex.Pattern.compile("[0-9a-fA-F]{6}");
 
     /** A message on one line: every run of spaces and line breaks is one space, none at the ends. */
@@ -652,16 +670,14 @@ final class LiveChat {
                     double tip = m.optDouble("support_amount", 0);
                     // Tips in dollars count towards Support earnings (LBC tips ended in 2025: counted, not priced)
                     if (cs != null && cs.on() && tip > 0) cs.support("Tips", 1, m.optBoolean("is_fiat") ? Math.round(tip * 100) : 0);
-                    // Stickers come as <stkr>:NAME:<stkr>; their pictures aren't public, so the name stands in.
+                    // Stickers come as <stkr>:NAME:<stkr>: the code alone, as an emote's.
                     String text = oneSpaced(ODYSEE_STICKER.matcher(J.str(m, "comment")).replaceAll("$1"));
                     String label = Support.odysee(tip, m.optBoolean("is_fiat"));
                     if (text.isEmpty() && label == null) continue;
                     due = base + spacing * n++;
-                    java.util.List<Emotes.Part> said = new java.util.ArrayList<>();
-                    if (!text.isEmpty()) said.add(new Emotes.Part(text, null));
                     int[] kind = new int[1];
-                    java.util.List<Emotes.Part> parts = Support.line(label, said, kind);
-                    post(user, parseColor("", user), parts, null, Service.ODYSEE, c0.id, myGen, due, null, counted(first, kind[0] == SUPPORT_ONLY ? ChatStats.NOT_COUNTED : 0), kind[0]);
+                    java.util.List<Emotes.Part> parts = Support.line(label, Emotes.odyseeParts(text), kind);
+                    post(user, parseColor("", user), parts, null, Service.ODYSEE, c0.id, myGen, due, null, counted(first, kind[0] == SUPPORT_ONLY ? ChatStats.NOT_COUNTED : 0), kind[0], null);
                 }
                 first = false;
                 failures = 0;
@@ -676,13 +692,38 @@ final class LiveChat {
         }
     }
 
+    /** A YouTube reply waits this long at most for the message it answers. */
+    private static final int YT_REPLY_WAIT_MS = 2500;
+
     /**
      * YouTube: its own live chat page, kept out of sight, is read for new messages twice a second; they show
      * in Sidestream's chat like every other service. Standard emoji become text, channel emoji pictures.
      */
-    static final String YT_READ = "(function(){var d=document,out=[],first=!window.__rwInit;window.__rwInit=1;"
+    static String ytRead(boolean joining, boolean shown) {
+        return "window.__rwQ={join:" + joining + ",lines:" + shown + "};" + YT_READ;
+    }
+
+    static final String YT_READ = "(function(){var d=document,out=[],Q=window.__rwQ||{},wait=0;"
+            // Who and what a line answers: YouTube names the person on a button, and gives their message (a Super Chat:
+            // only those can be answered) when asked for the thread. The line waits for it, the others go on.
+            + "function answers(e,id){if(e.__rrId===id)return e.__rr;e.__rrId=id;e.__rr=null;"
+            + "var D=e.data||(e.polymerController||{}).data||{},bs=D.beforeContentButtons||[],b=null;"
+            + "for(var k=0;k<bs.length;k++){var v=bs[k].buttonViewModel;if(v&&v.iconName=='MESSAGE')b=v;}if(!b||!b.title)return null;"
+            + "var r=e.__rr={u:b.title,p:[],at:Date.now()};"
+            + "try{var ep=b.onTap.innertubeCommand.showEngagementPanelEndpoint;"
+            + "fetch('/youtubei/v1/get_panel?prettyPrint=false',{method:'POST',headers:{'Content-Type':'application/json'},"
+            + "body:JSON.stringify({context:window.ytcfg.get('INNERTUBE_CONTEXT'),panelId:ep.identifier.tag,params:ep.globalConfiguration.params})})"
+            + ".then(function(x){return x.json();}).then(function(o){var m=null;(function look(n){if(m||!n||typeof n!='object')return;"
+            + "var s=n.liveChatItemDisplayRenderer;if(s&&s.item){m=s.item[Object.keys(s.item)[0]];return;}for(var k in n)look(n[k]);})(o);"
+            + "var runs=m&&m.message&&m.message.runs||[];for(var k=0;k<runs.length;k++){var j=runs[k].emoji,t=j&&j.image&&j.image.thumbnails;"
+            + "if(!j)r.p.push([runs[k].text||'']);else if(!j.isCustomEmoji)r.p.push([j.emojiId||'']);else if(t&&t.length)r.p.push([(j.shortcuts||[''])[0],t[t.length-1].url]);}"
+            + "if(!runs.length&&m&&m.purchaseAmountText)r.p.push([m.purchaseAmountText.simpleText||'']);r.done=1;}).catch(function(){r.done=1;});}catch(x){r.done=1;}return r;}"
             + "var els=d.querySelectorAll('yt-live-chat-text-message-renderer,yt-live-chat-paid-message-renderer');"
-            + "for(var i=0;i<els.length;i++){var e=els[i],id=e.id;if(e.__rw===(id||true))continue;e.__rw=id||true;"
+            + "if(Q.lines)for(var i=Q.join?Math.max(0,els.length-" + JOIN_LINES + "):0;i<els.length;i++){var e=els[i];if(e.__rw===(e.id||true))continue;"
+            + "var re=answers(e,e.id);e.__wait=!!re&&!re.done&&Date.now()-re.at<" + YT_REPLY_WAIT_MS + ";if(e.__wait)wait++;}"
+            + "if(Q.join&&wait)return JSON.stringify({o:[],w:wait,ok:true});" // on joining they all come together, in their order
+            + "for(var i=0;i<els.length;i++){var e=els[i],id=e.id;if(e.__rw===(id||true)||(Q.lines&&!Q.join&&e.__wait))continue;e.__rw=id||true;"
+            + "var re=e.__rrId===id?e.__rr:null;"
             + "var an=e.querySelector('#author-name'),name='';if(an)for(var n=an.firstChild;n;n=n.nextSibling)if(n.nodeType==3)name+=n.nodeValue;"
             + "var m=e.querySelector('#message'),p=[];if(m)for(var n=m.firstChild;n;n=n.nextSibling){"
             + "if(n.nodeType==3)p.push([n.nodeValue]);else if(n.tagName=='IMG'){var al=n.alt||'';"
@@ -690,14 +731,14 @@ final class LiveChat {
             + "else p.push([n.textContent||'']);}"
             + "var am=e.querySelector('#purchase-amount,#purchase-amount-chip'),ph=e.querySelector('#author-photo img');"
             + "out.push({id:id,u:name.trim(),t:e.getAttribute('author-type')||'',p:p,paid:e.tagName.toLowerCase().indexOf('paid-message')>=0,a:am?am.textContent.trim():'',"
-            + "ph:ph&&ph.src&&ph.src.indexOf('https://')==0?ph.src:''});}"
+            + "ph:ph&&ph.src&&ph.src.indexOf('https://')==0?ph.src:'',r:re?{u:re.u,p:re.p}:null});}"
             // Support that isn't a chat line (for Chat stats): Super Stickers, memberships and gifted memberships.
             + "var xs=d.querySelectorAll('yt-live-chat-paid-sticker-renderer,yt-live-chat-membership-item-renderer,ytd-sponsorships-live-chat-gift-purchase-announcement-renderer');"
             + "for(var i=0;i<xs.length;i++){var e=xs[i];if(e.__rw===(e.id||true))continue;e.__rw=e.id||true;var tg=e.tagName.toLowerCase();"
             + "var an=e.querySelector('#author-name'),mm=e.querySelector('#message'),am=e.querySelector('#purchase-amount-chip,#purchase-amount'),gt=e.querySelector('#primary-text,#header-primary-text'),g=((gt||mm||e).textContent||'').replace(an?an.textContent:'','').match(/\\b(\\d+)\\b/);"
             + "out.push({id:e.id,k:tg.indexOf('sticker')>=0?'sticker':tg.indexOf('gift')>=0?'gift':'member',u:an?an.textContent.trim():'',"
             + "t:e.getAttribute('author-type')||'',x:mm?mm.textContent.trim():'',a:am?am.textContent.trim():'',g:g?+g[1]:1});}"
-            + "return JSON.stringify({o:out,f:first,ok:!!d.querySelector('yt-live-chat-item-list-renderer')});})()";
+            + "return JSON.stringify({o:out,w:wait,ok:!!d.querySelector('yt-live-chat-item-list-renderer')});})()";
     private static final long YOUTUBE_POLL_MS = 500;
 
     /**
@@ -766,12 +807,13 @@ final class LiveChat {
             }
             final String[] res = new String[1];
             java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            final boolean joining = first;
             main.post(() -> {
                 if (web == null || myGen != gen || !url.equals(loaded)) {
                     done.countDown();
                     return;
                 }
-                web.evaluateJavascript(YT_READ, r -> {
+                web.evaluateJavascript(ytRead(joining, lines), r -> {
                     res[0] = r;
                     done.countDown();
                 });
@@ -787,6 +829,10 @@ final class LiveChat {
                 pageLoad.worked();
                 org.json.JSONArray arr = o.optJSONArray("o");
                 if (arr == null || arr.length() == 0) {
+                    if (o.optInt("w") > 0) { // a reply waits for what it answers: not a quiet chat
+                        quiet = 0;
+                        continue;
+                    }
                     first = stillJoining(first, false, ++quiet);
                     continue;
                 }
@@ -807,7 +853,7 @@ final class LiveChat {
                     ChatSource.Message line = youTubeMessage(m);
                     if (line == null) continue;
                     due = base + spacing * n++;
-                    post(line.user, line.color, line.parts, line.badges, Service.YOUTUBE, c0.id, myGen, due, null, ChatStats.NOT_COUNTED, line.support);
+                    post(line.user, line.color, line.parts, line.badges, Service.YOUTUBE, c0.id, myGen, due, null, ChatStats.NOT_COUNTED, line.support, line.reply);
                 }
                 first = stillJoining(first, true, 0);
             } catch (Exception ignored) {
@@ -840,6 +886,8 @@ final class LiveChat {
         out.text = textOf(parts);
         out.badges = Badges.withAvatar(J.str(m, "ph"), null, user, out.color);
         out.support = kind[0];
+        org.json.JSONObject to = m.optJSONObject("r");
+        if (to != null) out.reply = ChatReply.of(J.str(to, "u"), youTubeParts(to));
         return out;
     }
 
@@ -943,7 +991,7 @@ final class LiveChat {
             String picture = J.first(as == null ? "" : J.str(as, "image.1"), user == null ? "" : J.str(user, "image.1"));
             int color = parseColor(user == null ? "" : J.str(user, "color"), name);
             post(name, color, parts,
-                    Badges.withAvatar(picture, Badges.rumble(user == null ? null : user.optJSONArray("badges"), badges), name, color), Service.RUMBLE, chatId, myGen, 0, null, roles, kind[0]);
+                    Badges.withAvatar(picture, Badges.rumble(user == null ? null : user.optJSONArray("badges"), badges), name, color), Service.RUMBLE, chatId, myGen, 0, null, roles, kind[0], null);
         }
     }
 
@@ -1105,15 +1153,16 @@ final class LiveChat {
 
     private void post(String user, int color, java.util.List<Emotes.Part> parts, java.util.List<Emotes.Part> badges,
                       Service service, String channelId, int myGen, long dueAt, String[] twitch, int roles) {
-        post(user, color, parts, badges, service, channelId, myGen, dueAt, twitch, roles, NO_SUPPORT);
+        post(user, color, parts, badges, service, channelId, myGen, dueAt, twitch, roles, NO_SUPPORT, null);
     }
 
     /**
      * {@code twitch}: a Twitch line's {message id, lower-case login, send time}, or null. {@code roles}: see {@link ChatStats}.
      * {@code support}: {@link #NO_SUPPORT}, {@link #WITH_SUPPORT} or {@link #SUPPORT_ONLY} (see {@link Support}).
+     * {@code reply}: the message it answers, or null.
      */
     private void post(String user, int color, java.util.List<Emotes.Part> parts, java.util.List<Emotes.Part> badges,
-                      Service service, String channelId, int myGen, long dueAt, String[] twitch, int roles, int support) {
+                      Service service, String channelId, int myGen, long dueAt, String[] twitch, int roles, int support, ChatReply reply) {
         ChatStats cs = roles == ChatStats.NOT_COUNTED ? null : stats;
         if (cs != null && myGen == gen) cs.message(user, roles, 0);
         if (pending.get() > MAX_WAITING) return; // hopelessly behind: skip rather than grow forever
@@ -1134,7 +1183,7 @@ final class LiveChat {
                 java.util.List<Emotes.Part> all = Support.pictured(Emotes.withWords(parts, w), service, channelId);
                 if (cs != null) cs.emotes(all);
                 Emotes.Rendered r = Emotes.render(all, behind ? Emotes.Load.MEMORY : Emotes.Load.LOCAL, // behind: not even the disk
-                        Badges.resolve(badges, channelId, false), store.chatAvatars());
+                        Badges.resolve(badges, channelId, false), store.chatAvatars(), ChatReply.withWords(reply, w));
                 Runnable show = () -> {
                     if (myGen != gen || nativePanel == null || a.isFinishing() || a.isDestroyed()) return;
                     appendNative(user, color, r, twitch, support);
@@ -1316,7 +1365,9 @@ final class LiveChat {
         ChatStats cs = stats;
         if (cs != null && cs.on() && bits > 0) cs.bits((int) Math.min(Integer.MAX_VALUE, bits));
         // A cheer on its own is support, not chat (its bits count under Support); with words beside it, it's a message too.
-        java.util.List<Emotes.Part> said = text.isEmpty() ? null : Support.withoutCheers(Emotes.twitchParts(text, emotes), bits);
+        ChatReply reply = twitchReply(line);
+        java.util.List<Emotes.Part> said = text.isEmpty() ? null : Support.withoutCheers(
+                ChatReply.withoutName(Emotes.twitchParts(text, emotes), reply, tag(line, "reply-parent-user-login")), bits);
         boolean counted = said != null && !said.isEmpty();
         String label = notice ? Support.twitch(kind, months, recipient, massCount, viewers, inMassGift, plan) : Support.bits(bits);
         if (notice && label == null && text.isEmpty()) return; // a notice that isn't support, or a gift its mass gift's line already says
@@ -1324,7 +1375,7 @@ final class LiveChat {
         java.util.List<Emotes.Part> parts = Support.line(label, said, shape);
         // A notice's words aren't counted as a message, as before: Chat stats count the notice under Support.
         post(user, color, parts, Badges.twitch(badges), Service.TWITCH, channelId, myGen, 0,
-                new String[]{msgId, login, sentAt}, counted && !notice ? ChatStats.twitchRoles(badges) : ChatStats.NOT_COUNTED, shape[0]);
+                new String[]{msgId, login, sentAt}, counted && !notice ? ChatStats.twitchRoles(badges) : ChatStats.NOT_COUNTED, shape[0], reply);
     }
 
     // ---------------- lines a Twitch moderator removed: kept, dimmed and labelled ----------------
@@ -1348,6 +1399,29 @@ final class LiveChat {
             if (kv.startsWith(key + "=")) return kv.substring(key.length() + 1);
         }
         return "";
+    }
+
+    /** Who and what a Twitch line answers, from its tags; null for an ordinary line. */
+    static ChatReply twitchReply(String line) {
+        String login = tag(line, "reply-parent-user-login");
+        return login.isEmpty() ? null : ChatReply.of(J.first(untag(tag(line, "reply-parent-display-name")), login),
+                java.util.Collections.singletonList(new Emotes.Part(untag(tag(line, "reply-parent-msg-body")), null)));
+    }
+
+    /** A tag's value as it was written: IRC tags can't hold a space, a semicolon, a backslash or a new line. */
+    static String untag(String v) {
+        if (v.indexOf('\\') < 0) return v;
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            if (c == '\\') {
+                if (++i == v.length()) break;
+                c = v.charAt(i);
+                c = c == 's' || c == 'r' || c == 'n' ? ' ' : c == ':' ? ';' : c;
+            }
+            b.append(c);
+        }
+        return b.toString();
     }
 
     /** An IRC line's command (PRIVMSG, CLEARMSG …): the word after the tags and the sender, never the message text. */
@@ -1446,6 +1520,7 @@ final class LiveChat {
 
     private void appendNative(String user, int color, Emotes.Rendered r, String[] twitch, int support) {
         if (nativeEmpty.getParent() != null) nativePanel.removeView(nativeEmpty);
+        r.streamer = streamer;
         SpannableStringBuilder b = Emotes.spannable(a, user, ChatLines.readable(color), r, store);
         TextView t = ChatLines.line(a, b, store.chatSize(), ChatLayout.seeThrough(store));
         // Filtered lines stay in the list, hidden, so switching a setting applies at once both ways.

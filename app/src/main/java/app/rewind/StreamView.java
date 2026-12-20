@@ -274,7 +274,7 @@ abstract class StreamView {
         ChatSource src = Provider.of(video.service).chat(video);
         if (src == null || video.startedAt <= 0) return null;
         ChatPanel p = new ChatPanel(a, src, store);
-        p.emotesFor(video.service, J.first(video.channelLogin, video.channelId));
+        p.chatOf(video, J.first(video.channelLogin, video.channelId));
         place.accept(p);
         p.lookForChat(video.startedAt, video.live ? System.currentTimeMillis() - video.startedAt : video.durationMs, relayout);
         return p;
@@ -684,7 +684,22 @@ abstract class StreamView {
     }
 
     /** A recording of a stream that's still live: its live stream takes over. */
-    abstract void jumpToLive();
+    final void jumpToLive() {
+        if (isFinishing()) return;
+        save();
+        host.switchTo(this, liveOf(video()));
+    }
+
+    /** The live stream this recording is of. */
+    static Channel liveOf(Video v) {
+        Channel c = Ui.channelOf(v);
+        c.live = true;
+        if (v.service == Service.YOUTUBE) c.liveVideoId = v.id; // the recording is the live video itself
+        return c;
+    }
+
+    /** Keeps the place in what's playing. */
+    abstract void save();
 
     /** A live stream that's behind (it was paused) goes to where the stream is now. */
     abstract void playAtLive();

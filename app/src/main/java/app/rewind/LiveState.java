@@ -53,6 +53,11 @@ final class LiveState {
             return answered.containsAll(keys);
         }
 
+        /** When this channel was looked at; 0 when its service didn't answer. */
+        long answeredAt(Channel c) {
+            return answered.contains(key(c)) ? at : 0;
+        }
+
         long age() {
             return System.currentTimeMillis() - at;
         }
@@ -112,7 +117,10 @@ final class LiveState {
         final Set<String> unknown = new HashSet<>();
         /** Services that failed or didn't answer in time. */
         final Set<Service> failed = EnumSet.noneOf(Service.class);
-        /** A service answered, or there was none to ask: there is something new to show. */
+        /**
+         * A service said something about a channel, or there was none to ask: there is something new to show. Without a
+         * network some services come back with nothing at all instead of failing: no answer either.
+         */
         boolean answered;
         /** Stopped before the answers were in (the screen closed): nothing to use. */
         boolean interrupted;
@@ -198,6 +206,7 @@ final class LiveState {
             batch.shutdownNow();
         }
         for (List<Store.Followed> l : by.values()) for (Store.Followed f : l) if (!r.channels.containsKey(key(f))) r.unknown.add(key(f));
+        if (r.channels.isEmpty() && !r.unknown.isEmpty()) r.answered = false;
         return r;
     }
 

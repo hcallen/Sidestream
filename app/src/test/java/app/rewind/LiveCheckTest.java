@@ -100,6 +100,25 @@ public class LiveCheckTest {
         assertTrue(LiveState.ask(new HashMap<>(), (s, l) -> null, 0, null).answered);
     }
 
+    /** Without a network some services come back with no channels instead of failing: no answer either, so no "checked just now". */
+    @Test(timeout = 15_000)
+    public void comingBackWithNothingIsNotAnAnswer() {
+        LiveState.Result r = LiveState.ask(twoServices(), (s, l) -> {
+            if (s == Service.TWITCH) throw new IOException("offline");
+            return Collections.emptyList();
+        }, 0, null);
+        assertFalse(r.answered);
+        assertEquals(set("kick:a", "kick:b", "twitch:t"), r.unknown);
+    }
+
+    /** Home then says it couldn't reach them, not that nobody is live. */
+    @Test
+    public void homeSaysWhenNothingAnswered() throws Exception {
+        String home = Sources.main("MainActivity");
+        assertTrue(home.contains("unreached = !r.answered;"));
+        assertTrue(home.contains("liveStatus.setText(!checking && unreached ? Ui.couldntReach(null)"));
+    }
+
     /** Each service is reported as it answers: its channels and a time, or null and -1 when it failed. */
     @Test(timeout = 15_000)
     public void eachServiceIsReported() {

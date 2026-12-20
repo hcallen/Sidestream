@@ -735,7 +735,7 @@ final class Stats {
         if (today.equals(p.getString("remindedOn", ""))) return;
         if (p.getLong("day:" + today, 0) < h * 3_600_000L) return;
         p.edit().putString("remindedOn", today).apply();
-        Ui.notice(Provider.app, "⏰ " + I18n.f("You've watched %s today", Stats.time(p.getLong("day:" + today, 0))));
+        Ui.notice(Provider.app, Icons.ALARM_HERE + " " + I18n.f("You've watched %s today", Stats.time(p.getLong("day:" + today, 0))));
     }
 
     /**

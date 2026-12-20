@@ -207,6 +207,18 @@ public class DevicePanelTest {
         assertEquals("TiVo Stream 4K", TvSync.model("TIVO", "TiVo Stream 4K"));
     }
 
+    /** With several streams the panels sit right at the screen's edges, like chat; a stream's own view keeps its gaps. */
+    @Test
+    public void severalStreamsPanelsSitAtTheEdges() throws Exception {
+        assertArrayEquals(new int[]{0, 0}, StreamHealth.gaps(true, true));
+        assertArrayEquals(new int[]{0, 0}, StreamHealth.gaps(true, false));
+        for (boolean small : new boolean[]{true, false}) for (int gap : StreamHealth.gaps(false, small)) assertTrue(gap > 0);
+        String h = DriftTest.src("StreamHealth.java"); // both what places them and what says how wide they may be
+        assertTrue(Sources.method(h, "private void margins()").contains("int pad = pad(c), edge = Ui.dp(c, gaps(onScreen, small)[1])"));
+        assertTrue(Sources.method(h, "private int pad(Context c)").contains("gaps(screen != null && pane != null, small)[0]"));
+        assertTrue(Sources.method(h, "int roomPx(String corner)").contains("room(in.getWidth() - insetL - insetR, 0, pad(c), 0,"));
+    }
+
     /** A bottom corner lifts over the bar along the bottom only while that keeps it off the panels in the top corner above. */
     @Test
     public void bottomPanelsKeepOffTheTop() {

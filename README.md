@@ -8,7 +8,7 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 
 | | |
 |---|---|
-| ![Live now and the Relax group with Multi-view selected](docs/screenshots/home.jpg) | ![Options over two streams, in sections: Streams (add, change, full screen, remove), then This stream](docs/screenshots/multiview-options.jpg) |
+| ![Home: Live now, then the Relax group with its buttons](docs/screenshots/home.jpg) | ![Options over four streams, in sections: Streams (change, full screen, remove), then This stream](docs/screenshots/multiview-options.jpg) |
 | **Home:** Live now and your follow groups with **Multi-view** | **Multi-view options (`Hold OK` / `Menu`):** grouped into Streams, This stream and All streams |
 | ![Multi-view grid: four live streams at once, with their names, services and which one is heard](docs/screenshots/multiview.jpg) | ![Multi-view focus layout: one large stream with three beside it](docs/screenshots/multiview-focus.jpg) |
 | **Multi-view:** up to four streams at once; steer the sound with `◀ ▲ ▼ ▶` | **Focus layout:** one large stream with the rest beside it |
@@ -53,12 +53,14 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 - **Home:** Live now, past streams, groups and more, in any order.
 - **Search:** channels on all seven services, and live streams by category or language.
 - **Groups:** sort channels into your own groups, in any order. Pick a random stream or watch several together.
+- **Guide:** planned streams day by day (Kick, Odysee, Rumble, Twitch and YouTube), with reminders and who's running late. Also a row on Home. Live streamers can be left out.
 - **Filters:** show one service at a time.
 - **Hide channels:** hold OK on a tile.
 
 ### Chat
 - **Beside or over the video:** at a side or corner, on black or transparent.
 - **Badges and emotes:** including 7TV, BetterTTV and FrankerFaceZ.
+- **Replies and mentions:** replies show the whole message they answer (Kick, Twitch and YouTube), and mentions of the streamer stand out.
 - **Support:** subs, gifts, raids, Bits, Kicks, Super Chats, rants and tips.
 - **Profile pictures:** in YouTube and Rumble chat.
 - **Filters:** hide bots, commands, emote-only lines, support or chatters you name.

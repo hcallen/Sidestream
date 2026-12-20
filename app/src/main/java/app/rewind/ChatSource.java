@@ -19,6 +19,8 @@ interface ChatSource {
         java.util.List<Emotes.Part> badges;
         /** {@link LiveChat#NO_SUPPORT}, {@link LiveChat#WITH_SUPPORT} or {@link LiveChat#SUPPORT_ONLY} (see {@link Support}). */
         int support;
+        /** Who and what it answers; null for an ordinary line. */
+        ChatReply reply;
         /** What the sender's badges say, for Chat stats (see {@link ChatStats}). */
         int roles;
         /** Filled in off the main thread before showing: pieces with their pictures loaded. */

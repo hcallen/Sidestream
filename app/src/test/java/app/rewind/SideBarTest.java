@@ -57,7 +57,7 @@ public class SideBarTest {
     @Test public void allDestinationsShareTheHomeRail() throws Exception {
         String rail = Sources.main("SideBar");
         assertTrue(Sources.main("MainActivity").contains("SideBar.home("));
-        for (String screen : new String[]{"SearchActivity", "GroupsActivity", "StatsActivity", "PhoneActivity", "SettingsActivity"}) {
+        for (String screen : new String[]{"SearchActivity", "GroupsActivity", "GuideActivity", "StatsActivity", "PhoneActivity", "SettingsActivity"}) {
             String source = Sources.main(screen);
             assertTrue(screen, rail.contains(screen + ".class"));
             assertTrue(screen, source.contains("SideBar.secondary("));

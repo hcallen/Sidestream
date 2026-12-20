@@ -758,7 +758,7 @@ final class WebStream extends StreamView {
                 setupYtChat();
             } else if (video.service == Service.TWITCH) {
                 feed = new ChatPanel(a, null, store);
-                feed.emotesFor(Service.TWITCH, video.channelId);
+                feed.chatOf(video, video.channelId);
                 feed.setVisibility(View.GONE);
                 root.addView(feed, new FrameLayout.LayoutParams(Ui.dp(a, CHAT_W), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
             }
@@ -1355,7 +1355,7 @@ final class WebStream extends StreamView {
         }
         if (ytFeed == null) {
             ytFeed = new ChatPanel(a, null, store);
-            ytFeed.emotesFor(Service.YOUTUBE, video.channelId);
+            ytFeed.chatOf(video, video.channelId);
             ytFeed.setVisibility(View.GONE);
             root.addView(ytFeed, new FrameLayout.LayoutParams(Ui.dp(a, CHAT_W), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
             routeChat();
@@ -1388,7 +1388,7 @@ final class WebStream extends StreamView {
             }
             main.postDelayed(this, feeding ? YT_FEED_MS : 2000);
             final ChatPanel to = feeding ? ytFeed : null;
-            ytChat.evaluateJavascript(LiveChat.YT_READ, r -> {
+            ytChat.evaluateJavascript(LiveChat.ytRead(!ytJoined, to != null), r -> {
                 if (isFinishing() || !resumed || r == null || r.equals("null")) return;
                 final long lineAt = pageLineAt(1); // from the start of the video: when it began is often known only to the day
                 io.execute(() -> {
@@ -1757,7 +1757,8 @@ final class WebStream extends StreamView {
         if (overlay.getVisibility() == View.VISIBLE) updateOverlay();
     }
 
-    private void save() {
+    @Override
+    void save() {
         save(posMs);
     }
 
@@ -1843,16 +1844,6 @@ final class WebStream extends StreamView {
         }
         double s = ms / 1000.0;
         js("m.currentTime=" + s + ";" + (paused ? "" : TWITCH_PLAY_JS + "(m,true);"), "r.seek(" + s + ");");
-    }
-
-    @Override
-    void jumpToLive() {
-        if (isFinishing()) return;
-        save();
-        Channel c = Ui.channelOf(video);
-        c.live = true;
-        if (video.service == Service.YOUTUBE) c.liveVideoId = video.id; // the recording is the live video itself
-        host.switchTo(this, c); // takes this stream's place
     }
 
     /** Moves a Twitch past stream from the plain player to its page, which has the chat replay. */

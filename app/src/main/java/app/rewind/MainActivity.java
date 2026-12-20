@@ -31,7 +31,7 @@ public class MainActivity extends Activity implements Screens.Told {
     private ImageLoader images;
     private Store store;
 
-    private LinearLayout continueRow, watchLaterRow, liveRow, pastRow, followRow, groupsCol, recentRow, lineupsRow;
+    private LinearLayout continueRow, watchLaterRow, liveRow, guideRow, pastRow, followRow, groupsCol, recentRow, lineupsRow;
     private LinearLayout continueFilterBar, liveFilterBar, pastFilterBar, followFilterBar, watchLaterFilterBar, recentFilterBar;
     private Service continueFilter, liveFilter, pastFilter, followFilter, watchLaterFilter, recentFilter;
     /** One block per home row, so rows can be put in the order chosen in Settings. */
@@ -86,10 +86,13 @@ public class MainActivity extends Activity implements Screens.Told {
         return box;
     }
     private long liveRefreshedAt;
+    /** The last check had no answer from any service. */
+    private boolean unreached;
     private final Runnable clockTick = new Runnable() {
         @Override
         public void run() {
             showLiveClock();
+            if (System.currentTimeMillis() >= guideChangesAt) steady(() -> fillGuide(Ui.shownFollowed(store)));
             main.postDelayed(this, 30_000);
         }
     };
@@ -191,6 +194,9 @@ public class MainActivity extends Activity implements Screens.Told {
         liveStatus.setPadding(Ui.dp(this, 22), Ui.dp(this, 8), Ui.dp(this, 22), Ui.dp(this, 8));
         liveStatus.setVisibility(View.GONE);
         section("live").addView(liveStatus);
+        guideRow = Ui.row(this, section("guide"), "Guide");
+        guideFilterBar = addFilterBar(section("guide"));
+        Ui.setRowVisible(guideRow, false);
         pastRow = Ui.row(this, section("past"), "Past streams");
         pastFilterBar = addFilterBar(section("past"));
         Ui.setRowVisible(pastRow, false);
@@ -205,6 +211,7 @@ public class MainActivity extends Activity implements Screens.Told {
         continueFilter = store.homeFilter("continue");
         watchLaterFilter = store.homeFilter("watchlater");
         liveFilter = store.homeFilter("live");
+        guideFilter = store.homeFilter("guide");
         pastFilter = store.homeFilter("past");
         followFilter = store.homeFilter("following");
         recentFilter = store.homeFilter("recent");
@@ -750,15 +757,10 @@ public class MainActivity extends Activity implements Screens.Told {
         String label = (selected == null
                 ? I18n.t("All services") + " (" + allCount + ")"
                 : selected.label + " (" + (selCount == null ? 0 : selCount) + ")") + " ▾";
-        TextView pill = GroupBar.iconPill(this, Icons.TV);
-        CompactChip.action(pill, label, selected != null);
-        ServiceIcons.applyFilterIcon(pill, selected, 16);
         final Service current = selected;
-        pill.setOnClickListener(v -> Ui.serviceSheet(this, v, present, counts, allCount, current, onSelect));
+        TextView pill = GroupBar.servicePill(this, selected, label, v -> Ui.serviceSheet(this, v, present, counts, allCount, current, onSelect));
         pill.setTag("service");
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = Ui.dp(this, 8);
-        bar.addView(pill, lp);
+        bar.addView(pill);
         if (hadBarFocus) pill.requestFocus();
         return selected;
     }
@@ -1073,7 +1075,8 @@ public class MainActivity extends Activity implements Screens.Told {
                 boolean checking = followLoading && fresh == null;
                 // While it checks, the top-right note says so (one indicator); this line only when that's turned off.
                 liveStatus.setVisibility(checking && Store.liveRefreshInfo() ? View.GONE : View.VISIBLE);
-                liveStatus.setText(I18n.t(checking ? "Checking who's live…" : "None of your followed channels are live right now."));
+                liveStatus.setText(!checking && unreached ? Ui.couldntReach(null)
+                        : I18n.t(checking ? "Checking who's live…" : "None of your followed channels are live right now."));
             }
             if (!liveOnly && showFollowing) {
                 // Following: all followed channels (live ones first with live ring), filterable by service.
@@ -1095,6 +1098,7 @@ public class MainActivity extends Activity implements Screens.Told {
             }
         }
         if (!liveOnly) {
+            fillGuide(list);
             fillGroups(list);
             fillRecent();
         }
@@ -1160,15 +1164,23 @@ public class MainActivity extends Activity implements Screens.Told {
         row.addView(card, Ui.cardParams(this, Ui.WIDE_W));
     }
 
-    private void addFollowedLiveCard(LinearLayout row, Channel c) {
+    private static View tagged(View card, String tag) {
+        card.setTag(tag);
+        return card;
+    }
+
+    private LinearLayout liveTile(Channel c) {
         LinearLayout card = Ui.liveCard(this, Ui.WIDE_W, images, c, store);
         card.setOnClickListener(v -> Ui.openLive(this, c, store));
         card.setOnLongClickListener(v -> {
             followedOptions(c);
             return true;
         });
-        card.setTag("c:" + c.key());
-        row.addView(card, Ui.cardParams(this, Ui.WIDE_W));
+        return card;
+    }
+
+    private void addFollowedLiveCard(LinearLayout row, Channel c) {
+        row.addView(tagged(liveTile(c), "c:" + c.key()), Ui.cardParams(this, Ui.WIDE_W));
     }
 
     private void addChannelCard(LinearLayout row, Channel c) {
@@ -1514,6 +1526,74 @@ public class MainActivity extends Activity implements Screens.Told {
         groupsLoading = true;
     }
 
+    // ---------------- Guide ----------------
+
+    /** A row is a look ahead: the Guide itself has the rest. */
+    private static final int GUIDE_TILES = 15;
+    private LinearLayout guideFilterBar;
+    private Service guideFilter;
+    /** What the tiles show: only those that changed are drawn again. */
+    private List<GuideActivity.Item> guideDrawn = new ArrayList<>();
+    /** What a live one's tile shows besides. */
+    private List<String> guideLive = new ArrayList<>();
+    /** When the row next changes by itself: a stream begins or is over, or the day is. */
+    private long guideChangesAt;
+
+    /** The planned streams of the channels you follow: those on now, then the next ones. */
+    private void fillGuide(List<Store.Followed> follows) {
+        boolean hadFocus = holdFocus(getCurrentFocus(), guideRow);
+        long now = System.currentTimeMillis();
+        List<GuideActivity.Item> next = store.homeRowShown("guide") ? GuideActivity.forHome(follows, store.guideHideLive(), now) : new ArrayList<>();
+        guideChangesAt = GuideActivity.changesAt(next, now, Ui.nextDay(now));
+        Map<Service, Integer> counts = new EnumMap<>(Service.class);
+        for (GuideActivity.Item i : next) counts.merge(i.c.service, 1, Integer::sum);
+        Service only = fillFilterBar(guideFilterBar, counts, guideFilter, s -> {
+            guideFilter = s;
+            store.setHomeFilter("guide", s);
+            ((android.widget.HorizontalScrollView) guideRow.getParent()).scrollTo(0, 0);
+            fillGuide(Ui.shownFollowed(store));
+        });
+        if (only != null) next.removeIf(i -> i.c.service != only);
+        if (next.size() > GUIDE_TILES) next = new ArrayList<>(next.subList(0, GUIDE_TILES));
+        Ui.setRowVisible(guideRow, !next.isEmpty());
+        List<String> live = new ArrayList<>();
+        for (GuideActivity.Item i : next) live.add(i.on ? i.c.thumbUrl() + " " + Ui.liveStarted(store, i.c) : "");
+        boolean all = next.size() != guideDrawn.size();
+        if (all) guideRow.removeAllViews();
+        for (int n = 0; n < next.size(); n++) {
+            if (!all && next.get(n).looksLike(guideDrawn.get(n)) && live.get(n).equals(guideLive.get(n))) continue;
+            if (!all) guideRow.removeViewAt(n);
+            guideRow.addView(guideTile(next.get(n)), n, Ui.cardParams(this, Ui.WIDE_W));
+        }
+        guideDrawn = next;
+        guideLive = live;
+        if (hadFocus) restoreFocus(guideRow, guideFilterBar);
+    }
+
+    /** "Today 8:30 PM", with a bell while its reminder is set, or saying it's late. */
+    private static String guideBadge(GuideActivity.Item i) {
+        return (i.reminder ? Icons.BELL_HERE + " " : "") + Ui.dots(i.late ? I18n.t("Late") : "", Ui.plannedAt(i.s.at));
+    }
+
+    /** OK does what it does in the Guide. One that's on looks as it does in Live now. */
+    private View guideTile(GuideActivity.Item i) {
+        if (i.on) return tagged(liveTile(i.c), "g:" + i.id());
+        String category = I18n.t(i.s.category);
+        LinearLayout card = Ui.tag(Ui.wideCard(this, images, i.picture(), guideBadge(i), 0xCC000000, 0,
+                i.s.title.isEmpty() ? i.c.name : i.s.title, i.s.title.isEmpty() ? category : Ui.dots(i.c.name, category)), i.c.service);
+        card.setOnClickListener(v -> {
+            if (GuideActivity.action(i, System.currentTimeMillis()) == GuideActivity.REMIND) {
+                GuideActivity.remind(this, i);
+                fillGuide(Ui.shownFollowed(store));
+            } else ChannelActivity.open(this, i.c);
+        });
+        card.setOnLongClickListener(v -> {
+            followedOptions(i.c);
+            return true;
+        });
+        return tagged(card, "g:" + i.id());
+    }
+
     private void fillRecent() {
         View focused = getCurrentFocus();
         boolean hadFocus = holdFocus(focused, recentRow);
@@ -1657,6 +1737,7 @@ public class MainActivity extends Activity implements Screens.Told {
                 if (gen != followGen || gone()) return;
                 followLoading = false;
                 startup.checked();
+                unreached = !r.answered;
                 if (r.answered) { // not when every service failed: the note keeps saying when home last really knew
                     liveRefreshedAt = System.currentTimeMillis();
                     if (r.at > 0) seenSavedAt = r.at;

@@ -370,6 +370,45 @@ public class StoreTest {
 
     // ---- read, change, save: one at a time (the phone page and the TV change the same things)
 
+    /** The Guide's reminders go into a backup, and an older one without them still restores. */
+    @Test
+    public void remindersAreBackedUp() throws Exception {
+        android.content.Context was = Provider.app;
+        try {
+            FakePrefs.App app = new FakePrefs.App();
+            Provider.app = app;
+            app.file("reminders").edit().putStringSet("on", java.util.Collections.singleton("kick:ann@5")).apply();
+            org.json.JSONObject on = Backup.export(false).getJSONObject("reminders").getJSONObject("on");
+            assertEquals("kick:ann@5", on.getJSONArray("v").getString(0));
+            assertTrue(Backup.valid("reminders", "on", on.getString("t"), on.get("v")));
+            assertFalse(Backup.valid("reminders", "on", "s", "kick:ann@5"));
+            assertEquals(null, Backup.section(new org.json.JSONObject(), "reminders"));
+        } finally {
+            Provider.app = was;
+        }
+        assertTrue("what was read before is forgotten", Sources.method(Sources.main("Backup"), "static int restore(").contains("App.MAIN.post(Reminders::restored);"));
+    }
+
+    /** Home's order until you change it (owner, 2026-12-20); one you made stays. */
+    @Test
+    public void homeStartsInTheDefaultOrder() {
+        FakePrefs.App app = new FakePrefs.App();
+        Store store = FakePrefs.store(app);
+        assertEquals(Arrays.asList("live", "continue", "groups", "watchlater", "guide", "past", "following", "recent", "lineups"), store.homeRows());
+        List<String> own = Arrays.asList("past", "live", "continue", "groups", "watchlater", "guide", "following", "recent", "lineups");
+        app.file("settings").edit().putString("homeRows", String.join(",", own)).apply();
+        assertEquals(own, store.homeRows());
+    }
+
+    /** A row that came with an update goes after the one it follows by default, not to the very end of an order you made. */
+    @Test
+    public void aNewHomeRowTakesItsPlaceInYourOrder() {
+        FakePrefs.App app = new FakePrefs.App();
+        Store store = FakePrefs.store(app);
+        app.file("settings").edit().putString("homeRows", "following,live,past,continue,watchlater,groups,recent,lineups").apply();
+        assertEquals(Arrays.asList("following", "live", "past", "continue", "watchlater", "guide", "groups", "recent", "lineups"), store.homeRows());
+    }
+
     @Test
     public void homeRowsHiddenFromTwoPlacesAtOnceBothStay() throws Exception {
         app.file("settings").inBetween("homeHidden", () -> store.setHomeRowShown("past", false),

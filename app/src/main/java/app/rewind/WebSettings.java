@@ -156,6 +156,8 @@ final class WebSettings {
                 .choice("liveSort", SettingsActivity.label("liveSort"), SettingsActivity.note("liveSort"), sortOpts, s::liveSort, s::setLiveSort)
                 .ints("liveCheck", SettingsActivity.label("liveCheck"), SettingsActivity.note("liveCheck"), Store.LIVE_CHECK_SECS, Store::liveCheckLabel, Store::liveCheckSec, s::setLiveCheckSec)
                 .bool("liveRefreshInfo", SettingsActivity.label("liveRefreshInfo"), SettingsActivity.note("liveRefreshInfo"), Store::liveRefreshInfo, s::setLiveRefreshInfo)
+                .heading("Guide")
+                .bool("guideHideLive", SettingsActivity.label("guideHideLive"), SettingsActivity.note("guideHideLive"), s::guideHideLive, s::setGuideHideLive)
                 .heading("Past streams row")
                 .ints("pastCount", "How many", "Newest first, from every service together", Store.PAST_COUNTS, I18n::streams, s::pastCount, s::setPastCount)
                 .ints("pastDays", "How far back", "Leave out older streams", Store.PAST_DAYS, SettingsActivity::pastDaysLabel, s::pastDays, s::setPastDays)
@@ -240,6 +242,7 @@ final class WebSettings {
         // Like the TV: only when a chat that shows profile pictures is in use.
         if (StreamView.avatarsShown())
             chat.bool("chatAvatars", SettingsActivity.label("chatAvatars"), SettingsActivity.note("chatAvatars"), s::chatAvatars, s::setChatAvatars);
+        chat.bool("streamerMentions", SettingsActivity.label("streamerMentions"), SettingsActivity.note("streamerMentions"), s::streamerMentions, s::setStreamerMentions);
         chat.bool("emoteOnly", SettingsActivity.label("emoteOnly"), SettingsActivity.note("emoteOnly"), () -> !s.hideEmoteOnly(), on -> s.setHideEmoteOnly(!on))
                 .bool("bots", SettingsActivity.label("bots"), SettingsActivity.note("bots"), () -> !s.hideBots(), on -> s.setHideBots(!on));
         // Like the TV: only when a service that's shown can put support in its chat.
@@ -345,6 +348,6 @@ final class WebSettings {
     static boolean redrawn(Class<? extends Activity> screen, boolean lists, boolean words) {
         if (screen == SettingsActivity.class) return true;
         if (screen == MainActivity.class || screen == SearchActivity.class) return lists;
-        return words && (screen == PhoneActivity.class || screen == StatsActivity.class || screen == GroupsActivity.class || screen == ChannelActivity.class);
+        return words && (screen == PhoneActivity.class || screen == StatsActivity.class || screen == GroupsActivity.class || screen == GuideActivity.class || screen == ChannelActivity.class);
     }
 }

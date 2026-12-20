@@ -24,7 +24,7 @@ public class ChatMenuTest {
             String player = file;
             // No chat rows of its own: they would drift apart from the shared menu.
             for (String row : new String[]{"Chat position", "Chat width", "Chat background", "Chat text size", "Emote-only messages",
-                    "Bots & !commands", "Chat badges", "Chat on your phone", "Manage chat settings"})
+                    "Bots & !commands", "Chat badges", "Highlight streamer mentions", "Chat on your phone", "Manage chat settings"})
                 assertFalse(player + " builds " + row, s.contains("\"" + row) || s.contains("  " + row + "\""));
         }
     }
@@ -62,17 +62,6 @@ public class ChatMenuTest {
         int sheets = s.split("Ui.choiceSheet\\(", -1).length - 1;
         int backs = s.split(", back\\(again, ", -1).length - 1;
         assertEquals(sheets, backs);
-    }
-
-    /** A row icon that draws as a flat glyph is asked as a colour emoji, so its words line up with every other row's. */
-    @Test
-    public void rowIconsLineUp() {
-        assertEquals("⚙\uFE0F  Chat options", Sheet.colorIcon("⚙  Chat options"));
-        assertEquals("↔\uFE0F  Chat width", Sheet.colorIcon("↔  Chat width"));
-        assertEquals("⏮\uFE0F  Start from the beginning", Sheet.colorIcon("⏮  Start from the beginning"));
-        assertEquals("⚙\uFE0F  Chat options", Sheet.colorIcon("⚙\uFE0F  Chat options")); // already asked: once
-        assertEquals("📍  Chat position", Sheet.colorIcon("📍  Chat position")); // already colour
-        assertEquals("★  Unfollow", Sheet.colorIcon("★  Unfollow")); // no colour form: as is
     }
 
     /** A row's leading icon is found up to its two-space gap; titles without one are left alone. */

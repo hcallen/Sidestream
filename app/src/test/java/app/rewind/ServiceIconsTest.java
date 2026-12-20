@@ -88,9 +88,11 @@ public class ServiceIconsTest {
         assertFalse("text serviceChip should be retired in favor of website favicons", ui.contains("serviceChip("));
         assertTrue(ui.contains("ServiceIcons.badge(card.getContext(), s, 24, true)"));
         assertTrue(ui.contains("ServiceIcons.badge(c, s, 20, false)"));
-        assertTrue(DriftTest.src("MainActivity.java").contains("ServiceIcons.applyFilterIcon(pill, selected, 16)"));
+        assertTrue(DriftTest.src("MainActivity.java").contains("GroupBar.servicePill(this, selected, "));
+        assertTrue(DriftTest.src("GuideActivity.java").contains("GroupBar.servicePill(this, serviceFilter, "));
+        assertTrue(DriftTest.src("GroupBar.java").contains("ServiceIcons.applyFilterIcon(pill, service, 16)"));
         assertTrue(DriftTest.src("SearchActivity.java").contains("ServiceIcons.applyFilterIcon(serviceBtn, filter, 16)"));
-        assertTrue(DriftTest.src("GroupsActivity.java").contains("ServiceIcons.applyFilterIcon(svc, serviceFilter, 16)"));
+        assertTrue(DriftTest.src("GroupsActivity.java").contains("GroupBar.servicePill(this, serviceFilter, "));
         assertTrue(DriftTest.src("Sheet.java").contains("ServiceIcons.applyFilterIcon(tv, f.serviceIcon.get(), 16)"));
         assertTrue(DriftTest.src("PhoneLink.java").contains("route.startsWith(\"/favicon/\")"));
     }

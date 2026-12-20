@@ -226,7 +226,7 @@ final class YouTubeProvider extends Provider {
                 c.service = Service.YOUTUBE;
                 c.id = f.id;
                 c.login = f.id;
-                c.nextLiveAt = p == null ? 0 : p.channel.nextLiveAt; // a planned stream's page is read too
+                c.planned = p == null ? new ArrayList<>() : p.channel.planned; // a planned stream's page is read too
             }
             String resolvedName = c.name;
             String resolvedAvatar = c.avatar;

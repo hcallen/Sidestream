@@ -149,6 +149,10 @@ final class ChatMenu {
             }, true));
         if (badges) rows.add(badgesRow(all));
         if (avatars) rows.add(avatarsRow(all));
+        rows.add(new Sheet.Row("📣  Highlight streamer mentions", v.store.streamerMentions() ? "On" : "Off", () -> {
+            v.store.setStreamerMentions(!v.store.streamerMentions());
+            refresh(all);
+        }, true));
     }
 
     /** Support in chat, where any of {@code all} shows it. */

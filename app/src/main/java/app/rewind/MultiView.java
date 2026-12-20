@@ -214,7 +214,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         List<Sheet.Filter> out = new ArrayList<>();
         if (services.size() > 1) out.add(Ui.serviceFilter(services, filterRef, onChanged));
         if (!groups.isEmpty()) {
-            out.add(new Sheet.Filter(null, "📁",
+            out.add(new Sheet.Filter(Icons.FOLDER,
                     () -> (groupRef[0] == null ? I18n.t("All groups") : groupRef[0].name) + " ▾",
                     () -> groupRef[0] != null,
                     rows -> {
@@ -682,11 +682,11 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     }
 
     /** Settings that change what chat lines already shown look like (changed on the phone page, say): hidden chatters,
-     *  badges, profile pictures and the filters. */
+     *  badges, profile pictures, mentions and the filters. */
     static boolean chatFilterKey(String key) {
         if (key == null) return false;
         switch (key) {
-            case "chatBadges": case "chatAvatars": case "hideEmoteOnly": case "hideBots": case "showSupport": case "showRemoved":
+            case "chatBadges": case "chatAvatars": case "streamerMentions": case "hideEmoteOnly": case "hideBots": case "showSupport": case "showRemoved":
                 return true;
             default:
                 return key.startsWith("hiddenChatters");
@@ -1137,7 +1137,9 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             lp.topMargin = Ui.dp(this, 16);
             root.addView(seekBanner, lp);
         }
-        seekBanner.setText(android.text.TextUtils.concat("⏪ ⏩  " + p.s.name(), "      ", KeyHints.of("◀ ▶  move"), "    ", KeyHints.of("OK  done")));
+        android.text.SpannableString seeking = new android.text.SpannableString("⏪ ⏩  " + p.s.name());
+        Icons.draw(seeking, 0, 3);
+        seekBanner.setText(android.text.TextUtils.concat(seeking, "      ", KeyHints.of("◀ ▶  move"), "    ", KeyHints.of("OK  done")));
         seekBanner.setVisibility(View.VISIBLE);
         seekBanner.bringToFront();
         hideHud.run();
@@ -1546,6 +1548,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 android.graphics.drawable.Drawable fav = ServiceIcons.drawable(this, s.service(), 14);
                 android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(
                         (on && !allMuted ? "🔊  " : "🔇  ") + s.name() + "  ");
+                Icons.draw(sb, 0, 2);
                 if (fav != null) {
                     int start = sb.length();
                     sb.append("\uFFFC");

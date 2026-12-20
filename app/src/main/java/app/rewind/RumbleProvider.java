@@ -194,7 +194,7 @@ final class RumbleProvider extends Provider {
         c.id = path;
         c.login = path;
         c.name = path.substring(path.indexOf('/') + 1);
-        c.nextLiveAt = 0;
+        c.planned = new ArrayList<>();
         JSONArray live = items(path + "/livestreams");
         JSONObject by = null;
         for (int i = 0; i < live.length(); i++) {
@@ -204,7 +204,8 @@ final class RumbleProvider extends Provider {
             if (it.optBoolean("live") && !c.live) {
                 markLive(c, it);
             }
-            c.nextLiveAt = Planned.sooner(c.nextLiveAt, plannedAt(it), System.currentTimeMillis());
+            long at = plannedAt(it);
+            if (at > 0) c.planned.add(new Planned.Stream(at, 0, J.str(it, "title"), "", J.str(it, "thumb")));
         }
         if (by == null) by = owners.get(path, System.currentTimeMillis());
         if (by == null) {

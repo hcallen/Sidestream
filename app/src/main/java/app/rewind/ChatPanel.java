@@ -123,8 +123,13 @@ final class ChatPanel extends ChatLines {
         addView(empty);
     }
 
-    /** Whose emotes to show as pictures: Twitch's numeric user id, or Kick's channel slug. */
-    void emotesFor(Service service, String channel) {
+    /** What the streamer may be called in this chat. */
+    private java.util.Set<String> streamer = java.util.Collections.emptySet();
+
+    /** Whose chat it is: emotes shown as pictures by {@code channel} (Twitch's numeric user id, or Kick's channel slug), and mentions of them. */
+    void chatOf(Video video, String channel) {
+        Service service = video.service;
+        streamer = ChatReply.names(video.channelName, video.channelLogin, video.channelId);
         emoteService = service;
         emoteChannel = channel == null ? "" : channel;
         Emotes.preload(service, emoteChannel, this);
@@ -258,7 +263,7 @@ final class ChatPanel extends ChatLines {
                 for (ChatSource.Message m : got) {
                     if (Thread.currentThread().isInterrupted()) break;
                     List<Emotes.Part> parts = m.parts != null ? m.parts : java.util.Collections.singletonList(new Emotes.Part(m.text, null));
-                    m.rendered = rendered(Emotes.withWords(parts, words), m, behind ? Emotes.Load.LOCAL : Emotes.Load.ALL);
+                    m.rendered = rendered(parts, words, m, behind ? Emotes.Load.LOCAL : Emotes.Load.ALL);
                     m.emoteOnly = m.rendered.emoteOnly;
                 }
             }
@@ -296,6 +301,7 @@ final class ChatPanel extends ChatLines {
         if (empty.getParent() != null) removeView(empty);
         SpannableStringBuilder b;
         if (m.rendered != null) {
+            m.rendered.streamer = streamer;
             b = Emotes.spannable(getContext(), m.user, readable(m.color), m.rendered, store);
         } else {
             b = new SpannableStringBuilder();
@@ -371,7 +377,7 @@ final class ChatPanel extends ChatLines {
                 m.support = kind[0];
             }
         }
-        m.rendered = rendered(Emotes.withWords(parts, words), m, Emotes.Load.LOCAL);
+        m.rendered = rendered(parts, words, m, Emotes.Load.LOCAL);
         m.emoteOnly = m.rendered.emoteOnly;
     }
 
@@ -381,16 +387,17 @@ final class ChatPanel extends ChatLines {
     }
 
     /** A line's pictures loaded (off the main thread): its emotes, badges, and the channel's own pictures in its support. */
-    private Emotes.Rendered rendered(List<Emotes.Part> parts, ChatSource.Message m, Emotes.Load how) {
+    private Emotes.Rendered rendered(List<Emotes.Part> said, java.util.Map<String, String> words, ChatSource.Message m, Emotes.Load how) {
+        List<Emotes.Part> parts = Emotes.withWords(said, words);
         return Emotes.render(Support.pictured(parts, emoteService, emoteChannel), how,
-                Badges.resolve(m.badges, emoteChannel, how == Emotes.Load.ALL), store.chatAvatars());
+                Badges.resolve(m.badges, emoteChannel, how == Emotes.Load.ALL), store.chatAvatars(), ChatReply.withWords(m.reply, words));
     }
 
     private int shownFilters;
 
     private int filters() {
         return (store.hideEmoteOnly() ? 1 : 0) | (store.hideBots() ? 2 : 0) | (store.chatBadges() ? 4 : 0) | (store.showSupport() ? 8 : 0)
-                | (store.chatAvatars() ? 16 : 0);
+                | (store.chatAvatars() ? 16 : 0) | (store.streamerMentions() ? 32 : 0);
     }
 
     /** Shows or hides the filtered lines already on screen (after a filter setting changes). */

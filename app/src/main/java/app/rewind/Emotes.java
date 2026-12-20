@@ -99,6 +99,10 @@ final class Emotes {
         final boolean emoteOnly;
         /** Shown before the name; may be null. */
         List<Part> badges;
+        /** Shown above the line; may be null. */
+        ChatReply reply;
+        /** What the streamer may be called in this chat ({@link ChatReply#names}): mentions of them stand out. */
+        java.util.Set<String> streamer = java.util.Collections.emptySet();
         /** Some of its pictures weren't loaded when it was drawn ({@link #spannable} marks their places for {@link #fill}). */
         boolean pending;
 
@@ -157,20 +161,39 @@ final class Emotes {
     private static Map<String, String> vaughnEmotes() {
         Map<String, String> m = vaughn;
         if (m != null) return m;
-        m = new HashMap<>();
+        return vaughn = fromApp("vaughn_emotes.tsv");
+    }
+
+    /** A list that comes with the app: an emote's code, a tab, and what it stands for. */
+    private static Map<String, String> fromApp(String file) {
+        Map<String, String> m = new HashMap<>();
         try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(
-                Provider.app.getAssets().open("vaughn_emotes.tsv"), java.nio.charset.StandardCharsets.UTF_8))) {
+                Provider.app.getAssets().open(file), java.nio.charset.StandardCharsets.UTF_8))) {
             for (String line; (line = r.readLine()) != null; ) {
                 int tab = line.indexOf('\t');
                 if (tab > 0) m.put(line.substring(0, tab), line.substring(tab + 1));
             }
         } catch (Exception ignored) {
         }
-        vaughn = m;
         return m;
     }
 
-    private static final java.util.regex.Pattern RUMBLE_CODE = java.util.regex.Pattern.compile(":([\\w+-]+)(?=:)");
+    private static final String ODYSEE_PICS = "https://static.odycdn.com/";
+    private static volatile Map<String, String> odysee;
+
+    /** An Odysee chat line split into text, with its emoji codes as emoji (":black_heart:"), and its own emotes and stickers (":alien:"). */
+    static List<Part> odyseeParts(String text) {
+        if (text.indexOf(':') < 0) return codeParts(text, java.util.Collections.emptyMap()); // most lines need no list
+        Map<String, String> m = odysee;
+        if (m == null) {
+            m = fromApp("odysee_emotes.tsv");
+            m.replaceAll((code, is) -> is.endsWith(".png") ? ODYSEE_PICS + is : is);
+            odysee = m;
+        }
+        return codeParts(text, m);
+    }
+
+    private static final java.util.regex.Pattern CODE = java.util.regex.Pattern.compile(":([\\w+-]+)(?=:)");
 
     private static Map<String, String> rumbleEmotes(String chatId, boolean wait) {
         return list("rumble:" + chatId, () -> RumbleProvider.chatEmotes(chatId), false, wait);
@@ -178,24 +201,31 @@ final class Emotes {
 
     /** A Rumble chat line split into text and emotes (":r+usa:"), with the chat's emote list as far as it's loaded (never waits). */
     static List<Part> rumbleParts(String text, String chatId) {
-        return rumbleParts(text, rumbleEmotes(chatId, false));
+        return codeParts(text, rumbleEmotes(chatId, false));
     }
 
-    static List<Part> rumbleParts(String text, Map<String, String> m) {
+    /** Text with ":codes:" in it, each one in {@code m} as its picture, or as the emoji it stands for. */
+    static List<Part> codeParts(String text, Map<String, String> m) {
         List<Part> out = new ArrayList<>();
-        java.util.regex.Matcher c = RUMBLE_CODE.matcher(text);
+        StringBuilder plain = new StringBuilder();
+        java.util.regex.Matcher c = CODE.matcher(text);
         int from = 0, at = 0;
         while (at < text.length() && c.find(at)) {
-            String url = m.get(c.group(1));
-            if (url == null) {
+            String is = m.get(c.group(1));
+            if (is == null) {
                 at = c.end(); // its last colon may begin the next code
                 continue;
             }
-            if (c.start() > from) out.add(new Part(text.substring(from, c.start()), null));
-            out.add(new Part(text.substring(c.start(), c.end() + 1), url));
+            plain.append(text, from, c.start());
+            if (is.startsWith("http")) {
+                if (plain.length() > 0) out.add(new Part(plain.toString(), null));
+                plain.setLength(0);
+                out.add(new Part(text.substring(c.start(), c.end() + 1), is));
+            } else plain.append(is);
             from = at = c.end() + 1;
         }
-        if (from < text.length()) out.add(new Part(text.substring(from), null));
+        plain.append(text, from, text.length());
+        if (plain.length() > 0) out.add(new Part(plain.toString(), null));
         return out;
     }
 
@@ -1112,19 +1142,21 @@ final class Emotes {
     }
 
     static Rendered render(List<Part> parts, boolean fetch, List<Part> badges) {
-        return render(parts, fetch ? Load.ALL : Load.MEMORY, badges, true);
+        return render(parts, fetch ? Load.ALL : Load.MEMORY, badges, true, null);
     }
 
     /**
      * {@code avatars}: whether profile pictures show. A line's pictures that aren't found this far are left for
      * {@link #fill}, which brings them into the line once it's on screen.
      */
-    static Rendered render(List<Part> parts, Load how, List<Part> badges, boolean avatars) {
+    static Rendered render(List<Part> parts, Load how, List<Part> badges, boolean avatars, ChatReply reply) {
         Map<String, Pic> got = new HashMap<>();
         load(parts, how, false, avatars, got);
         if (badges != null) load(badges, how, true, avatars, got);
+        if (reply != null) load(reply.said, how, false, avatars, got);
         Rendered r = new Rendered(parts, got, emoteOnly(parts));
         r.badges = badges;
+        r.reply = reply;
         return r;
     }
 
@@ -1454,7 +1486,7 @@ final class Emotes {
      * there when it has loaded. A profile picture or badge holds its place with {@code standIn} meanwhile.
      */
     static final class Pending {
-        static final int EMOTE = 0, BADGE = 1, AVATAR = 2, SUPPORT = 3;
+        static final int EMOTE = 0, BADGE = 1, AVATAR = 2, SUPPORT = 3, QUOTE = 4;
         final String url;
         final int kind;
         final Object standIn;
@@ -1558,9 +1590,39 @@ final class Emotes {
     /** The span that shows a picture where {@code p} marked its place; null when it can't be drawn that way. */
     private static Object spanFor(Context c, Pending p, Pic pic, float textPx) {
         if (p.kind == Pending.EMOTE) return emoteSpan(c, pic, textPx);
+        if (p.kind == Pending.QUOTE) return new QuotedEmote(emoteSpan(c, pic, textPx).getDrawable());
         if (p.kind == Pending.SUPPORT) return badgeSpan(c, new Part("", p.url), pic, false, textPx, 0, () -> true);
         boolean avatar = p.kind == Pending.AVATAR;
         return badgeSpan(c, new Part("", p.url), pic, avatar, textPx, Math.round(textPx * (avatar ? 0.35f : 0.25f)), p.on);
+    }
+
+    /**
+     * An emote in a quote, smaller as the words are. A moving picture is shared by every line that shows it, so its size
+     * isn't touched: it's scaled as it's drawn.
+     */
+    private static final class QuotedEmote extends ImageSpan {
+        QuotedEmote(Drawable d) {
+            super(d, ALIGN_BOTTOM);
+        }
+
+        @Override
+        public int getSize(android.graphics.Paint paint, CharSequence text, int start, int end, android.graphics.Paint.FontMetricsInt fm) {
+            android.graphics.Rect r = getDrawable().getBounds();
+            if (fm != null) {
+                fm.ascent = fm.top = -Math.round(r.height() * ChatReply.SIZE);
+                fm.descent = fm.bottom = 0;
+            }
+            return Math.round(r.width() * ChatReply.SIZE);
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas canvas, CharSequence text, int start, int end, float x, int top, int y, int bottom, android.graphics.Paint paint) {
+            canvas.save();
+            canvas.translate(x, bottom - getDrawable().getBounds().height() * ChatReply.SIZE);
+            canvas.scale(ChatReply.SIZE, ChatReply.SIZE);
+            getDrawable().draw(canvas);
+            canvas.restore();
+        }
     }
 
     private static ImageSpan emoteSpan(Context c, Pic pic, float textPx) {
@@ -1592,14 +1654,53 @@ final class Emotes {
         return new Badges.Span(none, 0, () -> false);
     }
 
+    /** One piece of a line: its words, with the @names in them marked; or its picture, {@code kind} saying how it's drawn. */
+    private static void piece(Context c, SpannableStringBuilder b, Part p, Rendered m, float textPx, int kind, Store store) {
+        int start = b.length();
+        if (!p.emote()) {
+            b.append(p.text);
+            if (kind != Pending.EMOTE) return;
+            for (int[] at : ChatReply.mentions(p.text)) {
+                b.setSpan(new ForegroundColorSpan(Ui.ACCENT), start + at[0], start + at[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                b.setSpan(new StyleSpan(Typeface.BOLD), start + at[0], start + at[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                if (ChatReply.isStreamer(p.text.substring(at[0], at[1]), m.streamer))
+                    b.setSpan(new StreamerMark(), start + at[0], start + at[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            return;
+        }
+        Pic pic = m.pictures.get(p.url);
+        b.append(pic != null && p.text.isEmpty() ? "\uFFFC" : p.text);
+        Object span = new Pending(p.url, kind, null, null);
+        if (pic != null) span = spanFor(c, (Pending) span, pic, textPx); // null: can't be drawn, its words stay
+        else if (b.length() > start) m.pending = true; // shown as its name until the picture comes
+        if (span != null && b.length() > start) b.setSpan(span, start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    /** Marks an @mention of the streamer, for the box around its message ({@link LiveChat}); the name itself looks like any other's. */
+    static final class StreamerMark {
+    }
+
+    /** The message this line answers, small and muted above it. */
+    private static void quote(Context c, SpannableStringBuilder b, Rendered m, float textPx, Store store) {
+        b.append("↩ @").append(m.reply.to);
+        b.setSpan(new StyleSpan(Typeface.BOLD), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.append("  ");
+        for (Part p : m.reply.said) piece(c, b, p, m, textPx, Pending.QUOTE, store);
+        b.append("\n");
+        b.setSpan(new ForegroundColorSpan(Ui.MUTED), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new android.text.style.RelativeSizeSpan(ChatReply.SIZE), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(m.reply, 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
     /**
-     * The line as shown: badges (when on), the name in its colour and bold, then the message with its emote pictures.
+     * The line as shown: the message it answers, badges (when on), the name in its colour and bold, then the message with its emote pictures.
      * A picture that isn't loaded leaves its place marked ({@link Pending}; {@code m.pending} says so): a profile
      * picture shows the chatter's initial meanwhile, an emote its name.
      */
     static SpannableStringBuilder spannable(Context c, String user, int color, Rendered m, Store store) {
         SpannableStringBuilder b = new SpannableStringBuilder();
         float textPx = store.chatSize() * c.getResources().getDisplayMetrics().scaledDensity;
+        if (m.reply != null) quote(c, b, m, textPx, store);
         if (m.badges != null) for (Part p : m.badges) {
             Pic pic = m.pictures.get(p.url);
             boolean avatar = Badges.AVATAR.equals(p.text);
@@ -1633,25 +1734,7 @@ final class Emotes {
                 supportFrom = -1;
             }
             if (p.support && supportFrom < 0) supportFrom = b.length();
-            Pic pic = p.emote() ? m.pictures.get(p.url) : null;
-            if (pic == null) {
-                int start = b.length();
-                b.append(p.text);
-                if (p.emote() && b.length() > start) { // shown as its name until the picture comes
-                    b.setSpan(new Pending(p.url, p.support ? Pending.SUPPORT : Pending.EMOTE, null, null), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    m.pending = true;
-                }
-                continue;
-            }
-            int start = b.length();
-            b.append(p.text.isEmpty() ? "￼" : p.text);
-            if (p.support) { // the channel's own picture for it, as big as a badge
-                Badges.Span d = badgeSpan(c, p, pic, false, textPx, 0, () -> true);
-                if (d == null) continue; // its emoji stays
-                b.setSpan(d, start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                continue;
-            }
-            b.setSpan(emoteSpan(c, pic, textPx), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            piece(c, b, p, m, textPx, p.support ? Pending.SUPPORT : Pending.EMOTE, store);
         }
         if (supportFrom >= 0) b.setSpan(new Support.Label(), supportFrom, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return b;

@@ -127,12 +127,11 @@ public class MenusMatchTest {
         assertTrue(method(sheet, "private View rowView(").contains("option(a, r)"));
         assertTrue(method(sheet, "private static void showDropdown(").contains("option(a, r)"));
         assertTrue(method(sheet, "private static LinearLayout option(").contains("Ui.rowBg(a)"));
-        assertTrue(method(Sources.main("GroupBar"), "static TextView serviceFilterPill(").contains("Ui.chip(tv, color, active, false)"));
         assertTrue(method(Sources.main("GroupBar"), "static TextView iconPill(").contains("Ui.chip(tv, Ui.ACCENT, false, false)"));
         assertTrue(method(sheet, "private void styleChips()").contains("Ui.chip("));
         assertTrue(method(Sources.main("CompactChip"), "static void active(").contains("Ui.chip(chip, Ui.ACCENT, active, false)"));
-        for (String screen : new String[]{"StatsActivity", "PhoneActivity", "CodeLogin", "SettingsActivity", "GroupsActivity"})
-            assertTrue(screen + " uses the shared title", Sources.main(screen).contains("Ui.title(this, "));
+        for (String screen : new String[]{"StatsActivity", "PhoneActivity", "CodeLogin", "SettingsActivity", "ChannelPage"})
+            assertTrue(screen + " uses the shared title", Sources.main(screen).matches("(?s).*Ui\\.title\\((this|a), .*"));
         for (String f : new String[]{"SettingsActivity", "Sheet", "MainActivity", "SearchActivity", "SideBar"})
             assertFalse(f + " builds no focus drawables of its own", Sources.main(f).contains("new StateListDrawable()")
                     || Sources.main(f).contains("new android.graphics.drawable.StateListDrawable()"));
