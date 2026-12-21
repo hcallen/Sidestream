@@ -67,9 +67,11 @@ public class DriftTest {
         assertTrue(search.contains("Ui.channelSheet(this, store, c,"));
         for (String s : new String[]{main, search})
             assertFalse("a channel menu of its own", s.contains("\"▶  Watch live\"") || s.contains("\"➕  Multi-view\""));
-        // Watch live from the menu asks Resume / Watch from the start, like a click on the card.
+        // OK on a live channel plays it already: holding OK doesn't offer to watch it, alone or with others (owner, 2026-12-20).
         String sheet = ui.substring(ui.indexOf("static void channelSheet("), ui.indexOf("static Sheet.Row hideRow("));
-        assertTrue(sheet.contains("openLive(a, c, store)"));
+        assertFalse(sheet.contains("Watch live"));
+        assertFalse(sheet.contains("Multi-view"));
+        assertTrue(sheet.contains("Open channel"));
         assertTrue(src("ChannelActivity.java").contains("Ui.openLive(this, c, store)"));
     }
 

@@ -206,11 +206,13 @@ public class ReplaysTest {
     @Test
     public void bothMenusCheckBeforeOfferingActions() throws Exception {
         String ui = DriftTest.src("Ui.java");
-        for (String method : new String[]{"    static void videoOptions(", "    private static void liveChoices("}) {
-            String code = Sources.method(ui, method);
-            assertTrue(code.contains("withReplay("));
-            assertTrue(code.indexOf("withReplay(") < code.indexOf("replayRows("));
-        }
+        String code = Sources.method(ui, "    private static void liveChoices(");
+        assertTrue(code.contains("withReplay("));
+        assertTrue(code.indexOf("withReplay(") < code.indexOf("replayRows("));
+        // Holding OK on a video doesn't offer what OK itself does (watch live, resume, start over), so it checks nothing first (owner, 2026-12-20).
+        String hold = Sources.method(ui, "    static void videoOptions(");
+        for (String no : new String[]{"replayRows(", "withReplay(", "resumeRow(", "startOverRow(", "Watch live"}) assertFalse(no, hold.contains(no));
+        assertTrue(hold.contains("Watch later"));
         assertTrue(ui.contains("final Video v = Replays.recording(c, 0);"));
         assertTrue(DriftTest.src("LiveScrub.java").contains("final Video v = Replays.recording(ch, at);"));
         String sheet = DriftTest.src("Sheet.java");

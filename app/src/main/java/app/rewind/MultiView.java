@@ -41,7 +41,6 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     static final String EXTRA_AT_LIVE = "atLive";
     static final String EXTRA_FOCUS = "focus";
     /** Opens the "Add a stream" picker straight away. */
-    static final String EXTRA_PICK = "pick";
     static final int MAX = 4;
     private static final long HUD_MS = 5000;
     /** Line-ups: web players start one after another so the TV isn't loading four pages at once. */
@@ -473,11 +472,6 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         a.startActivity(i);
     }
 
-    /** A live channel with the "Add a stream" picker open, to watch it with others. */
-    static void open(Activity a, Channel c) {
-        a.startActivity(new Intent(a, MultiView.class).putExtra(EXTRA_CHANNEL, c).putExtra(EXTRA_PICK, true));
-    }
-
     static void openLineup(Activity a, Store.Lineup l) {
         if (l == null || l.channels.isEmpty()) return;
         applyChatColumn(new Store(a), l);
@@ -845,7 +839,6 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         Pane p = newPane(c, v, getIntent().getLongExtra(EXTRA_START_MS, 0), getIntent().getBooleanExtra(EXTRA_AT_LIVE, false));
         settle();
         p.s.begin();
-        if (getIntent().getBooleanExtra(EXTRA_PICK, false)) main.postDelayed(() -> pick(true), 300);
     }
 
     /** Opened as a multi-view (Watch together, a line-up): Back leaves it. Streams added to one stream: Back keeps one. */

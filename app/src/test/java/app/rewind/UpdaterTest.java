@@ -17,6 +17,12 @@ public class UpdaterTest {
         assertEquals(0, Updater.compare("1.0", "1.0.0"));
         assertTrue(Updater.compare("0.10.13", "0.9.20") > 0);
         assertTrue(Updater.compare("1.0.1", "1.0.0") > 0);
+        // Calendar versions from 2026-12-20 (YEAR.MONTH.N): newer than the old numbers, and in order by month and count
+        assertTrue("an installed 1.5.9 is offered the first", Updater.compare("v2026.12.1", "1.5.9") > 0);
+        assertTrue("December after September", Updater.compare("2026.12.1", "2026.9.4") > 0);
+        assertTrue("a new year", Updater.compare("2027.1.1", "2026.12.9") > 0);
+        assertTrue("the tenth of a month after the ninth", Updater.compare("2026.12.10", "2026.12.9") > 0);
+        assertEquals(0, Updater.compare("2026.12.1", "2026.12.1"));
     }
 
     private static JSONObject asset(String name, String url, long size) throws Exception {

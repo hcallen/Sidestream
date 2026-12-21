@@ -108,7 +108,7 @@ public class GroupMoveTest {
                     || Sources.method(src, m).contains("list.setSelection(channels.indexOf"));
         assertTrue(Sources.method(src, "private void step(").contains("selectInPlace(to, direction);"));
         String sheet = Sources.method(Sources.main("Ui"), "static void channelSheet(Activity a, Store store, Channel c, Runnable changed, Sheet.Row first");
-        assertTrue("Move is the first choice", sheet.indexOf("rows.add(first)") < sheet.indexOf("Watch live"));
+        assertTrue("Move is the first choice", sheet.indexOf("rows.add(first)") < sheet.indexOf("Open channel"));
     }
 
     @Test public void initialIsTheWholeFirstCharacterUpperCase() {

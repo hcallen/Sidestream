@@ -1058,11 +1058,10 @@ final class Ui {
         return c;
     }
 
-    /** Hold OK on a video: start over, watch later, mark watched, forget position, open channel. */
+    /** Hold OK on a video: watch later, mark watched, forget position, its channel (OK itself offers Resume and the start). */
     static void videoOptions(Activity a, Video v, Store store, Runnable changed) {
-        withReplay(a, v, saved -> Sheet.show(a, v.title.isEmpty() ? "Video" : v.title, rows -> {
+        Sheet.show(a, v.title.isEmpty() ? "Video" : v.title, rows -> {
             Store.Progress p = store.get(v);
-            replayRows(rows, a, v, p, saved, System.currentTimeMillis(), () -> startVideoAtLive(a, v));
             boolean queued = store.inWatchLater(v);
             if (!v.live) rows.add(new Sheet.Row(queued ? "✓  Remove from Watch later" : "🕒  Add to Watch later",
                     queued ? "In your Watch later row on home" : "Save to Watch later on home", () -> {
@@ -1082,7 +1081,7 @@ final class Ui {
             rows.add(new Sheet.Row("👤  " + v.channelName, "Open the channel", () -> ChannelActivity.open(a, c), false));
             addGroupsRow(rows, a, store, c);
             rows.add(hideRow(a, store, c, changed));
-        }).options());
+        }).options();
     }
 
     /**
@@ -1097,8 +1096,6 @@ final class Ui {
     static void channelSheet(Activity a, Store store, Channel c, Runnable changed, Sheet.Row first, Sheet.Row[] extra) {
         Sheet.show(a, c.name, rows -> {
             if (first != null) rows.add(first);
-            if (c.live) rows.add(new Sheet.Row("▶  Watch live", null, () -> openLive(a, c, store), false));
-            if (c.live) rows.add(new Sheet.Row("➕  Multi-view", "Watch with other live streams", () -> MultiView.open(a, c), false));
             rows.add(new Sheet.Row("👤  Open channel", "Past streams and info", () -> ChannelActivity.open(a, c), false));
             boolean fol = addGroupsRow(rows, a, store, c);
             rows.add(new Sheet.Row(fol ? "★  Unfollow" : "☆  Follow", null, () -> {

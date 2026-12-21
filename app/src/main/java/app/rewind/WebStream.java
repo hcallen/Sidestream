@@ -134,7 +134,7 @@ final class WebStream extends StreamView {
                     + "html.__rw_nobadges .__tw_chat [data-a-target='chat-badge'],html.__rw_nobadges .__tw_chat .chat-badge{display:none!important}";
 
     static final String TWITCH_VOD_POLL_JS =
-            "(function(on,showChat,vl,vw,cl,cr,ct,cb,cw,ch,co,cbg,cfs,csh,badges,scrape,health,count){var w=window,d=document,K=w.__ktv;if(!K){K=w.__ktv={mod:[]};}"
+            "(function(on,showChat,vl,vw,cl,cr,ct,cb,cw,ch,co,cbg,cfs,csh,badges,scrape,health,count,mu){var w=window,d=document,K=w.__ktv;if(!K){K=w.__ktv={mod:[]};}"
                     + "var R=d.documentElement;R.classList.add('tw-root--theme-dark');R.classList.remove('tw-root--theme-light');"
                     + "if(!d.getElementById('__tw_css')){var st=d.createElement('style');st.id='__tw_css';st.textContent=" + JSONObject.quote(TWITCH_VOD_CSS) + ";(d.head||R).appendChild(st);}"
                     + "var P=['transform','filter','perspective','contain','clip-path','backdrop-filter','will-change'];"
@@ -193,6 +193,9 @@ final class WebStream extends StreamView {
                     + "var pe=nd.nodeType===3?nd.parentElement:nd;if(pe&&pe.closest&&pe.closest('.__tw_ts,button,[class*=\"timestamp\"]'))continue;"
                     + "if(nd.nodeType===3){if(nd.nodeValue)ps.push(['t',nd.nodeValue]);}else if(nd.tagName==='IMG')ps.push(['e',nd.alt||'',nd.currentSrc||nd.src||'']);}"
                     + "ms.push({u:(au.textContent||'').trim(),c:getComputedStyle(au).color,b:bd,p:ps});}if(ms.length>60)ms=ms.slice(-60);}"
+                    // Sound as Sidestream wants it ({@code mu}; null: left alone), put back each time: the page can mute itself
+                    // later (its own saved state), as the embeds' adapter does too. Not during an ad: that's Twitch's to play.
+                    + "if(m&&mu!==null&&!(a&&a!==m)&&m.muted!==mu){m.muted=mu;if(!mu&&m.volume<0.05)m.volume=1;}"
                     + "return JSON.stringify({health:health?health(m):null,ms:ms,f:!!m,t:m?m.currentTime:0,d:m&&isFinite(m.duration)?m.duration:0,p:m?m.paused:true,"
                     + "e:m?m.ended:false,ad:!!(a&&a!==m),r:m?m.readyState:0,ch:!!c,cm:!!(c&&c.querySelector('li .chat-author__display-name,li .video-chat__message'))});})";
 
@@ -676,7 +679,8 @@ final class WebStream extends StreamView {
         String csh = clear ? "0 1px 3px rgba(0,0,0,0.9)" : "none";
         String args = on + "," + show + ",'" + vl + "','" + vw + "','" + cl + "','" + cr + "','" + ct + "','" + cb
                 + "','" + cw + "','" + ch + "','" + co + "','" + cbg + "','" + cfs + "','" + csh + "'," + store.chatBadges() + "," + scrape + "," + (health.shown() ? Embed.VIDEO_HEALTH : "null")
-                + "," + (!pictureOnly && !scrape && chatStats != null && chatStats.on() && (show || (store.chatStatsPanel() && chatHere()))); // single view: the page's own chat, read only to count it
+                + "," + (!pictureOnly && !scrape && chatStats != null && chatStats.on() && (show || (store.chatStatsPanel() && chatHere()))) // single view: the page's own chat, read only to count it
+                + "," + (pictureOnly ? "null" : String.valueOf(muted || holdingFirst)); // a page held behind a paused picture keeps the sound it was given
         return args;
     }
     @Override
