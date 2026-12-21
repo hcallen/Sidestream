@@ -9,8 +9,9 @@ import java.util.function.BooleanSupplier;
 
 /**
  * A live Kick channel's subs, gifted subs, Kicks and hosts, as they happen, for Chat stats and for chat. Kick's chat list
- * doesn't have them, so this listens to the live feed Kick's own site uses for its alerts. Kick says where that
- * feed is each time (no sign-in, no key kept here). Only runs while the channel's chat and Chat stats do.
+ * doesn't have them, so this listens to the live feed Kick's own site uses for its alerts and its chat. Kick says where
+ * that feed is each time (no sign-in, no key kept here). Only runs while the channel's chat and Chat stats do. Its chat
+ * messages, as they're said, go to live chat ({@code lines}), which reads Kick's chat list only to catch up.
  */
 final class KickSupport implements AutoCloseable {
     private static final String WHERE = "https://web.kick.com/api/v1/realtime/connection";
@@ -27,12 +28,17 @@ final class KickSupport implements AutoCloseable {
     private volatile boolean closed;
     private volatile WebSocketLite socket;
 
-    /** {@code stats}: may be null; {@code chat}: where each one goes for live chat (off the main thread), or null. */
-    KickSupport(String slug, ChatStats stats, BooleanSupplier wanted, java.util.function.Consumer<Event> chat) {
+    /**
+     * {@code stats}: may be null; {@code chat}: where each one goes for live chat (off the main thread), or null;
+     * {@code lines}: where each chat message goes as it's said (as Kick's chat list has it), or null.
+     */
+    KickSupport(String slug, ChatStats stats, BooleanSupplier wanted, java.util.function.Consumer<Event> chat,
+                java.util.function.Consumer<JSONObject> lines) {
         this.slug = slug;
         this.stats = stats;
         this.wanted = wanted;
         this.chat = chat;
+        this.lines = lines;
         thread = new Thread(this::run, "kick-support");
         thread.setDaemon(true);
         thread.start();
@@ -47,6 +53,18 @@ final class KickSupport implements AutoCloseable {
     }
 
     private final java.util.function.Consumer<Event> chat;
+    private final java.util.function.Consumer<JSONObject> lines;
+    /** The connection whose chat messages come now (counted from 1; a new one after each reconnect), 0 while none do. */
+    private volatile int chatFeed;
+    private int connections;
+
+    /**
+     * Which connection brings the chat's messages now: 0 while none does (not yet, or dropped), else a number that
+     * changes each time it connects anew (what was said meanwhile is read off the chat list then).
+     */
+    int chatFeed() {
+        return chatFeed;
+    }
 
     private boolean running() {
         return !closed && wanted.getAsBoolean();
@@ -106,7 +124,7 @@ final class KickSupport implements AutoCloseable {
                     if (!ws.ask("{\"event\":\"pusher:ping\",\"data\":{}}")) break;
                     continue;
                 }
-                if (msg.contains(CHAT_LINE) && !msg.contains(RENEWED)) continue; // chat itself is read elsewhere: not worth parsing
+                if (lines == null && msg.contains(CHAT_LINE) && !msg.contains(RENEWED)) continue; // nobody wants chat itself: not worth parsing
                 JSONObject o = frame(msg);
                 if (o == null) continue; // one unreadable message: the feed itself is fine
                 String event = J.str(o, "event");
@@ -118,8 +136,16 @@ final class KickSupport implements AutoCloseable {
                     ws.send("{\"event\":\"pusher:pong\",\"data\":{}}");
                 } else if (event.equals("pusher:error")) {
                     break;
+                } else if (event.equals("pusher_internal:subscription_succeeded")) {
+                    if (lines != null && ("chatrooms." + room + ".v2").equals(J.str(o, "channel"))) chatFeed = ++connections;
                 } else {
-                    Event e = parse(event, o.opt("data"));
+                    Object data = o.opt("data");
+                    JSONObject said = lines == null ? null : chatMessage(event, data);
+                    if (said != null) {
+                        lines.accept(said);
+                        data = said; // read once
+                    }
+                    Event e = parse(event, data);
                     if (e != null && seen.first(e.id)) {
                         if (stats != null) stats.kick(e.kind, e.count, e.viewers);
                         if (chat != null) chat.accept(e);
@@ -129,9 +155,25 @@ final class KickSupport implements AutoCloseable {
         } catch (java.io.IOException e) {
             if (!ready) throw e;
         } finally {
+            chatFeed = 0; // the chat list is read again until it's back
             socket = null;
         }
         return ready;
+    }
+
+    /**
+     * A chat message the feed brought, as Kick's chat list has it (id, content, type, created_at, sender…); null for
+     * anything else, or one that can't be read (the chat list, read now and then, has it then).
+     */
+    static JSONObject chatMessage(String event, Object data) {
+        if (!event.endsWith("\\ChatMessageEvent") && !event.equals("ChatMessageEvent")) return null;
+        JSONObject d;
+        try {
+            d = data instanceof JSONObject ? (JSONObject) data : new JSONObject(String.valueOf(data));
+        } catch (JSONException e) {
+            return null;
+        }
+        return J.str(d, "id").isEmpty() || d.optJSONObject("sender") == null ? null : d;
     }
 
     /** One message of the feed as JSON; null for one that can't be read (it's skipped, the connection kept). */

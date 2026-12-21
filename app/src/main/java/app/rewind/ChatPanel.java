@@ -91,6 +91,13 @@ final class ChatPanel extends ChatLines {
             return wantsMore();
         }
 
+        /** Lines waiting for their moment that were read without looking for their pictures (their chat didn't show). */
+        List<ChatSource.Message> light() {
+            List<ChatSource.Message> out = new java.util.ArrayList<>();
+            for (ChatSource.Message m : pending) if (m.light && m.rendered != null) out.add(m);
+            return out;
+        }
+
         /** The lines whose moment has come. */
         List<ChatSource.Message> due() {
             List<ChatSource.Message> out = new java.util.ArrayList<>();
@@ -135,7 +142,9 @@ final class ChatPanel extends ChatLines {
         Emotes.preload(service, emoteChannel, this);
     }
 
-    private boolean available;
+    private volatile boolean available;
+    /** A fetch found lines: there's chat, so looking for it stops ({@link #lookForChat}). */
+    private volatile boolean gotLines;
     private Runnable onAvailable;
 
     /** Whether this stream has any recorded chat, as far as is known (see {@link #lookForChat}). */
@@ -156,22 +165,45 @@ final class ChatPanel extends ChatLines {
      */
     void lookForChat(long startMs, long durMs, Runnable found) {
         onAvailable = found;
-        final int points = 24;
-        io.execute(() -> {
-            int failed = 0;
-            boolean any = false;
-            for (int i = 0; i < points && !any && !Thread.currentThread().isInterrupted(); i++) {
+        look(io, source, startMs, durMs, () -> available || gotLines || io.isShutdown(), () -> main.post(() -> {
+            if (!io.isShutdown()) setAvailable();
+        }));
+    }
+
+    /** Moments looked at for chat, at most. */
+    static final int LOOK_POINTS = 24;
+
+    /**
+     * Looks for chat one moment at a time, each a task of its own on {@code on} (the panel's one reading thread), so the
+     * replay's own reading, asked for meanwhile, comes before the next one rather than after all of them; it stops at
+     * the first message, once {@code stop} says so (chat was found by reading it), or after {@link #LOOK_POINTS}.
+     */
+    static void look(java.util.concurrent.Executor on, ChatSource source, long startMs, long durMs,
+                     java.util.function.BooleanSupplier stop, Runnable found) {
+        new Runnable() {
+            int i, failed;
+
+            void next() {
+                try {
+                    on.execute(this);
+                } catch (java.util.concurrent.RejectedExecutionException ignored) { // closed
+                }
+            }
+
+            @Override
+            public void run() {
+                if (stop.getAsBoolean() || Thread.currentThread().isInterrupted()) return;
                 long at = startMs + Math.round(durMs * ((0.1 + i * 0.618) % 1) * 0.98); // evenly spread, in a mixed order
+                boolean any;
                 try {
                     any = !source.after(at).isEmpty();
                 } catch (Exception e) {
-                    if (++failed >= 3) any = true;
+                    any = ++failed >= 3;
                 }
+                if (any) found.run();
+                else if (++i < LOOK_POINTS) next();
             }
-            if (any) main.post(() -> {
-                if (!io.isShutdown()) setAvailable();
-            });
-        });
+        }.next();
     }
 
     /** How often {@link #update} is called. */
@@ -240,6 +272,7 @@ final class ChatPanel extends ChatLines {
         joining = true;
         due = 0;
         startOver(empty);
+        held.clear(); // lines from before the seek
         read.startAt(from);
         if (stats != null) stats.jumped();
     }
@@ -250,6 +283,7 @@ final class ChatPanel extends ChatLines {
         final int gen = generation;
         final long from = read.until;
         final boolean behind = from < read.now; // catching up: pictures come into the lines afterwards
+        final boolean light = hiddenForNow(); // only counted for now: no pictures looked for
         io.execute(() -> {
             List<ChatSource.Message> got = null;
             try {
@@ -257,13 +291,15 @@ final class ChatPanel extends ChatLines {
             } catch (Exception ignored) {
             }
             if (got != null) {
+                if (!got.isEmpty()) gotLines = true;
                 // Read ahead of the video there's time: the channel's lists are waited for, and pictures downloaded.
                 if (emoteService != null) Emotes.awaitLists(emoteService, emoteChannel, 10_000);
                 java.util.Map<String, String> words = emoteService == null ? null : Emotes.wordsNow(emoteService, emoteChannel);
                 for (ChatSource.Message m : got) {
                     if (Thread.currentThread().isInterrupted()) break;
                     List<Emotes.Part> parts = m.parts != null ? m.parts : java.util.Collections.singletonList(new Emotes.Part(m.text, null));
-                    m.rendered = rendered(parts, words, m, behind ? Emotes.Load.LOCAL : Emotes.Load.ALL);
+                    m.light = light;
+                    m.rendered = rendered(parts, words, m, light ? Emotes.Load.MEMORY : behind ? Emotes.Load.LOCAL : Emotes.Load.ALL);
                     m.emoteOnly = m.rendered.emoteOnly;
                 }
             }
@@ -297,7 +333,81 @@ final class ChatPanel extends ChatLines {
 
     private void show(ChatSource.Message m) {
         count(m);
-        setAvailable();
+        setAvailable(); // its first line: the panel may show now, and this line with it
+        checkShown();
+        if (held.keep(m)) return; // only counted while it doesn't show: drawn if it does
+        TextView t = lineView(m);
+        addLine(t);
+        if (m.rendered != null && m.rendered.pending) Emotes.fill(t, store.chatAvatars()); // pictures it was shown without
+    }
+
+    /** The last lines that came while this chat didn't show (only Chat stats counted them), drawn when it does. */
+    private final LiveChat.HeldLines<ChatSource.Message> held = new LiveChat.HeldLines<>(MAX_LINES);
+    private boolean wasShown;
+
+    /** Its lines show: in this panel, or in the merged chat. */
+    private boolean shown() {
+        return getVisibility() == VISIBLE || merged();
+    }
+
+    /**
+     * Its lines don't show though its chat is known to be there (another stream is highlighted, or chat is off): they're
+     * read without their pictures. Before chat is known to be there the panel waits out of sight for it, its lines about
+     * to show: their pictures are loaded ahead as ever.
+     */
+    private boolean hiddenForNow() {
+        return available && !shown();
+    }
+
+    @Override
+    public void setVisibility(int visibility) {
+        super.setVisibility(visibility);
+        if (held != null) checkShown(); // null while it's being made
+    }
+
+    @Override
+    void mergeInto(ChatLines target, CharSequence mark) {
+        super.mergeInto(target, mark);
+        checkShown();
+    }
+
+    /**
+     * As its lines start to show: those kept meanwhile are drawn together, and the lines read ahead without their
+     * pictures get them before their moment.
+     */
+    private void checkShown() {
+        boolean on = shown();
+        if (on == wasShown) return;
+        wasShown = on;
+        addHeld(held.shown(on), m -> m.rendered, (m, r) -> lineView(m), store.chatAvatars());
+        if (on) picturesAhead();
+    }
+
+    /** Lines read ahead while hidden get their pictures (downloaded if need be, as any read ahead) before they show. */
+    private void picturesAhead() {
+        List<ChatSource.Message> light = read.light();
+        if (light.isEmpty() || io.isShutdown()) return;
+        final int gen = generation;
+        final boolean avatars = store.chatAvatars();
+        try {
+            io.execute(() -> {
+                List<Emotes.Rendered> got = new java.util.ArrayList<>(light.size());
+                for (ChatSource.Message m : light) got.add(Emotes.again(m.rendered, Emotes.Load.ALL, avatars));
+                main.post(() -> {
+                    if (gen != generation) return;
+                    for (int i = 0; i < light.size(); i++) {
+                        ChatSource.Message m = light.get(i);
+                        m.rendered = got.get(i);
+                        m.light = false;
+                    }
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+        }
+    }
+
+    /** A line's view, tagged for the filters. */
+    private TextView lineView(ChatSource.Message m) {
         if (empty.getParent() != null) removeView(empty);
         SpannableStringBuilder b;
         if (m.rendered != null) {
@@ -313,8 +423,7 @@ final class ChatPanel extends ChatLines {
         TextView t = line(getContext(), b, store.chatSize(), clear);
         // Filtered lines stay in the list, hidden, so switching a setting applies at once both ways.
         LiveChat.tag(t, m.user, m.emoteOnly, LiveChat.isBot(m.user, m.text), m.support, store, emoteService);
-        addLine(t);
-        if (m.rendered != null && m.rendered.pending) Emotes.fill(t, store.chatAvatars()); // pictures it was shown without
+        return t;
     }
 
     /**
@@ -325,6 +434,7 @@ final class ChatPanel extends ChatLines {
     void push(List<ChatSource.Message> list, long everyMs) {
         if (list.isEmpty() || io.isShutdown()) return;
         final int gen = generation;
+        final boolean light = hiddenForNow(); // only counted for now: no pictures looked for
         try {
             io.execute(() -> {
                 // These lines show as they come: nothing here asks the network. Only the first ones wait, a moment
@@ -338,7 +448,7 @@ final class ChatPanel extends ChatLines {
                 for (ChatSource.Message m : list) {
                     if (gen != generation || Thread.currentThread().isInterrupted()) return;
                     try {
-                        prepare(m, words, cheers);
+                        prepare(m, words, cheers, light);
                     } catch (RuntimeException odd) { // one line that can't be read never takes the others with it
                         m.rendered = null;
                     }
@@ -357,7 +467,7 @@ final class ChatPanel extends ChatLines {
     private volatile boolean listsAwaited;
 
     /** One line read off a page, made ready to show: its support counted and said as live chat says it, its pictures looked up. */
-    private void prepare(ChatSource.Message m, java.util.Map<String, String> words, java.util.Set<String> cheers) {
+    private void prepare(ChatSource.Message m, java.util.Map<String, String> words, java.util.Set<String> cheers, boolean light) {
         List<Emotes.Part> parts = m.parts != null ? m.parts : java.util.Collections.singletonList(new Emotes.Part(m.text, null));
         Support.countPage(stats, m.user, m.text, m.at, parts, cheers);
         // A sub, resub or gift: Twitch's page writes it as a line from the person, starting with their own name.
@@ -377,7 +487,8 @@ final class ChatPanel extends ChatLines {
                 m.support = kind[0];
             }
         }
-        m.rendered = rendered(parts, words, m, Emotes.Load.LOCAL);
+        m.light = light;
+        m.rendered = rendered(parts, words, m, light ? Emotes.Load.MEMORY : Emotes.Load.LOCAL);
         m.emoteOnly = m.rendered.emoteOnly;
     }
 

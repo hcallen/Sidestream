@@ -183,6 +183,10 @@ final class Sheet extends FrameLayout {
         this.source = source;
         setBackgroundColor(0x55000000);
         setClickable(true);
+        // The panel itself can hold the focus while a row is swapped, or as a picture with no rows (a QR code): a focused
+        // view taken away hands the focus to the screen underneath, which scrolls and animates there (Home jumps to its top).
+        setFocusable(true);
+        if (android.os.Build.VERSION.SDK_INT >= 26) setDefaultFocusHighlightEnabled(false); // no grey wash over the screen
 
         panel = new LinearLayout(a);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -222,6 +226,7 @@ final class Sheet extends FrameLayout {
     }
 
     static Sheet show(Activity a, String title, Rows rows) {
+        Ui.CHECKING.forget(a); // something else chosen on this screen: a stream still being checked for it opens nothing
         Sheet open = current(a);
         View from = open != null ? open.from : a.getCurrentFocus(); // a menu opened from a menu goes back to the same place
         close(a);
@@ -262,6 +267,7 @@ final class Sheet extends FrameLayout {
         s.panel.setLayoutParams(new LayoutParams(Ui.dp(a, 340), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         s.setOnClickListener(v -> s.back());
         s.attach();
+        s.requestFocus(); // on the code, not on the menu's row underneath: closing hands it back there
     }
 
     /** Only something to look at: OK and Back both go back. */
@@ -607,6 +613,9 @@ final class Sheet extends FrameLayout {
 
     /** Empties the search box and resets every filter, then waits in the box for a new search. */
     private void clear() {
+        // Into the box first: the Clear chip hides as the filters reset, and a hidden focused chip would hand the focus
+        // to the screen underneath.
+        if (search != null) search.requestFocus();
         if (search != null) search.setText("");
         if (!filterList.isEmpty()) {
             for (Filter f : filterList) if (f.active.getAsBoolean()) f.reset.run();
@@ -620,7 +629,6 @@ final class Sheet extends FrameLayout {
         chipFocus = 0;
         clearShown();
         if (getParent() != null) refresh();
-        if (search != null) search.requestFocus();
     }
 
     private int defaultChip() {
@@ -709,15 +717,16 @@ final class Sheet extends FrameLayout {
 
     void dismiss() {
         if (getParent() == null) return;
-        boolean hadFocus = hasFocus();
-        ((ViewGroup) getParent()).removeView(this);
-        if (hadFocus) {
-            if (from != null && from.isAttachedToWindow() && from.isShown()) from.requestFocus();
-            else {
+        if (hasFocus()) {
+            // The focus goes back before the menu goes: taken away with it, it would land on the screen's first view on
+            // the way (Home scrolls to its top and the tile the menu came from ends up at the edge).
+            boolean back = from != null && from.isAttachedToWindow() && from.isShown() && from.requestFocus();
+            if (!back) {
                 View content = a.findViewById(android.R.id.content);
                 if (content != null) content.requestFocus();
             }
         }
+        ((ViewGroup) getParent()).removeView(this);
         if (onClose != null) onClose.run();
     }
 
@@ -732,19 +741,16 @@ final class Sheet extends FrameLayout {
         for (int i = 0; i < rows.size(); i++) {
             Row r = rows.get(i);
             View old = list.getChildAt(i);
-            if (old != null) {
-                if (r.sameView((Row) old.getTag())) {
-                    old.setTag(r);
-                    continue;
-                }
-                list.removeViewAt(i);
+            if (old != null && r.sameView((Row) old.getTag())) {
+                old.setTag(r);
+                continue;
             }
             View view = rowView(r);
             view.setTag(r);
             list.addView(view, i, rowParams());
+            if (old != null) removeRow(old, view); // the new row is in first, so the focus has somewhere to go
         }
-        int extra = list.getChildCount() - rows.size();
-        if (extra > 0) list.removeViews(rows.size(), extra);
+        for (int i = list.getChildCount() - 1; i >= rows.size(); i--) removeRow(list.getChildAt(i), null);
         if (rows.isEmpty()) {
             if (allowDismiss && search == null && chipViews.isEmpty()) dismiss();
             else if (moveFocus && !chipViews.isEmpty()) focusChip(chipSelected);
@@ -754,6 +760,15 @@ final class Sheet extends FrameLayout {
         int idx = Math.max(0, Math.min(returnIndex(rows, title, focusIndex), rows.size() - 1));
         if (moveFocus) setFocus(idx);
         else focus = idx;
+    }
+
+    /**
+     * Takes a row out. When it has the focus, {@code instead} (or else the panel) takes it first: a focused view taken
+     * away hands the focus to the screen underneath on the way, which scrolls and animates there.
+     */
+    private void removeRow(View old, View instead) {
+        if (old.hasFocus() && (instead == null || !instead.requestFocus())) requestFocus();
+        list.removeView(old);
     }
 
     private LinearLayout.LayoutParams rowParams() {

@@ -40,7 +40,17 @@ final class BitChuteProvider extends Provider {
     /** How many streams the live rows and Search get: each is checked to be sending video, a request apiece. */
     static final int SHOWN = 40;
     /** The list, kept for a minute. One fetch at a time: the home screen and Search asking together share it. */
-    private static final Cached<Live> LIVE_NOW = new Cached<>(60_000);
+    private final Cached<Live> checkedNow = new Cached<>(60_000);
+    /**
+     * The same list with no stream looked at yet (one request), for a check of who's live among followed channels:
+     * it looks at just theirs, not at the {@link #SHOWN} most watched (two requests apiece) every few minutes.
+     */
+    private final Cached<Live> bareNow = new Cached<>(60_000);
+
+    /** BitChute's list of every stream on now: BitChute, unless a test stands in for it. */
+    Cached.Fetch<JSONArray> onNow = () -> Http.postJson(LIVE, new JSONObject()).optJSONArray("videos");
+    /** Where a stream's playlist is: BitChute, unless a test stands in for it. */
+    Address address = BitChuteProvider::liveUrl;
 
     /** BitChute's streams on now. */
     static final class Live {
@@ -67,8 +77,14 @@ final class BitChuteProvider extends Provider {
         return new ArrayList<>(live().shown);
     }
 
-    private static Live live() throws IOException {
-        return LIVE_NOW.get(() -> sending(listed(Http.postJson(LIVE, new JSONObject()).optJSONArray("videos")), BitChuteProvider::liveUrl));
+    private Live live() throws IOException {
+        return checkedNow.get(() -> sending(listed(onNow.get()), address));
+    }
+
+    /** Who's live on BitChute, for asking about particular channels: the live rows' list when it's fresh, else the bare list. */
+    private Live listedNow() throws IOException {
+        Live checked = checkedNow.peek(); // its streams already looked at
+        return checked != null ? checked : bareNow.get(() -> new Live(listed(onNow.get()), new ArrayList<>()));
     }
 
     /** Every stream in BitChute's list that is for everyone, the most watched first. */
@@ -166,11 +182,11 @@ final class BitChuteProvider extends Provider {
      * The channel's stream on now, with its playlist address; null when it's offline, or listed as live but
      * sending nothing (which is then dropped from the list, so it isn't asked about again this minute).
      */
-    private static Channel sendingNow(Live live, String channelId) {
+    private static Channel sendingNow(Live live, String channelId, Address address) {
         Channel l = live.byChannel.get(channelId);
         if (l == null || !l.playUrl.isEmpty()) return l;
         try {
-            return sends(live, l) ? l : null;
+            return sends(live, l, address) ? l : null;
         } catch (IOException couldNotTell) { // a slow or failed answer: not live as far as is known, still listed
             return null;
         }
@@ -180,9 +196,9 @@ final class BitChuteProvider extends Provider {
      * Whether a listed stream sends video, its playlist address kept when it does. One that doesn't is dropped from
      * the list for the minute; a failed or slow answer throws, as it says nothing about the stream.
      */
-    private static boolean sends(Live live, Channel l) throws IOException {
+    private static boolean sends(Live live, Channel l, Address address) throws IOException {
         try {
-            String u = liveUrl(l.liveVideoId);
+            String u = address.of(l.liveVideoId);
             l.playUrl = u;
             return true;
         } catch (NotSending none) {
@@ -274,18 +290,17 @@ final class BitChuteProvider extends Provider {
         c.avatar = J.str(o, "thumbnail_url");
         c.bio = J.html(J.str(o, "description")).replaceAll("\\s+", " ").trim();
         c.followers = J.parseLong(o.opt("subscriber_count"));
-        return withLive(c, BitChuteProvider::live, BitChuteProvider::liveUrl);
+        return withLive(c, this::listedNow, address); // withLive looks at its stream itself
     }
 
     /**
-     * Live status for followed channels from the one live list. A followed stream not checked yet (past the most-watched
-     * ones, or too slow then) is looked at too (side by side); one whose answer fails or is slow is left out, so it
-     * stays as it was.
+     * Live status for followed channels from the one live list. Each followed stream not looked at yet is looked at
+     * (side by side), and only those; one whose answer fails or is slow is left out, so it stays as it was.
      */
     @Override
     List<Channel> refresh(List<Store.Followed> list) throws IOException {
-        Live live = live();
-        return followed(live, list, l -> sends(live, l));
+        Live live = listedNow();
+        return followed(live, list, l -> sends(live, l, address));
     }
 
     /** Looks at whether a listed stream sends video: true or false, or throws when it can't tell. */
@@ -352,7 +367,7 @@ final class BitChuteProvider extends Provider {
             c.avatar = J.str(o, "thumbnail_url");
             c.bio = J.html(J.str(o, "description")).replaceAll("\\s+", " ").trim();
             c.followers = J.parseLong(o.opt("subscriber_count"));
-            Channel l = live == null ? null : sendingNow(live, c.id);
+            Channel l = live == null ? null : sendingNow(live, c.id, address);
             if (l != null) copyLive(c, l);
             out.add(c);
         }

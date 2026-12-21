@@ -117,12 +117,13 @@ public class ChatFlowTest {
         assertTrue(body.contains("Emotes.wordsNow(service, channelId)"));
         assertFalse(body.contains("Emotes.words("));
         assertTrue(body.contains("behind ? Emotes.Load.MEMORY : Emotes.Load.LOCAL"));
-        assertTrue(body.contains("Badges.resolve(badges, channelId, false), store.chatAvatars(), ChatReply.withWords(reply, w));"));
+        assertTrue(body.contains("ChatReply.withWords(reply, w), action);"));
+        assertTrue(s.contains("Emotes.render(parts, how, Badges.resolve(badges, channelId, false), avatars, reply);")); // the line's own render, never waiting
         assertFalse(s.contains("Emotes.words("));
         assertTrue(s.contains("if (r.pending) Emotes.fill(t, store.chatAvatars());"));
         // The replay panel's lines read off a page show as they come, the same way.
         String p = DriftTest.src("ChatPanel.java");
-        assertTrue(p.contains("m.rendered = rendered(parts, words, m, Emotes.Load.LOCAL);"));
+        assertTrue(p.contains("m.rendered = rendered(parts, words, m, light ? Emotes.Load.MEMORY : Emotes.Load.LOCAL);"));
         assertTrue(p.contains("Emotes.cheerNames(emoteChannel, false)"));
         assertFalse(p.contains("Emotes.words("));
         assertTrue(p.contains("if (m.rendered != null && m.rendered.pending) Emotes.fill(t, store.chatAvatars());"));
@@ -285,7 +286,7 @@ public class ChatFlowTest {
         }
         String em = DriftTest.src("Emotes.java");
         assertTrue(em.contains("return downloading.run(url, () -> {")); // one download per picture at a time
-        assertTrue(em.contains("            downloading.run(url, () -> {\n                saveNow(url);")); // loading ahead waits for a line's download, and the other way
+        assertTrue(em.contains("            return downloading.run(url, () -> saveNow(url));")); // loading ahead waits for a line's download, and the other way
     }
 
     /** Kick's emote codes as words, compiled once and shared; Rumble's codes become pictures from the list already loaded. */
@@ -563,7 +564,7 @@ public class ChatFlowTest {
         assertTrue(most, most.contains("9,999"));
         // …and whatever else goes wrong in one line, the others still show.
         String s = DriftTest.src("ChatPanel.java");
-        assertTrue(s.contains("prepare(m, words, cheers);\n                    } catch (RuntimeException odd) {"));
+        assertTrue(s.contains("prepare(m, words, cheers, light);\n                    } catch (RuntimeException odd) {"));
     }
 
     // ---------------- pacing, parsing ----------------
@@ -665,10 +666,10 @@ public class ChatFlowTest {
         assertTrue(ChatStatsHistory.alternate(true, true, false));
         String s = DriftTest.src("ChatStats.java");
         // The checkpoint's copy of everything is made on the history's thread, not on the main one while chat runs.
-        assertTrue(s.contains("final Snapshot atEnd = ending ? new Snapshot(this) : null;"));
-        assertTrue(s.contains("if (sessionStart == session) snapshot = new Snapshot(ChatStats.this);"));
-        assertTrue(s.contains("retryLive();\n            save(false);"));
-        assertTrue(s.contains("checkpointPending = false;\n        save(true);"));
+        assertTrue(s.contains("final java.util.function.Supplier<Snapshot> atEnd = ending ? snapshot(true) : null;"));
+        assertTrue(s.contains("if (sessionStart == session) snapshot = snapshot(false).get();"));
+        assertTrue(s.contains("retryLive();\n            save(false, false);"));
+        assertTrue(s.contains("checkpointPending = false;\n        save(true, false);"));
         assertTrue(DriftTest.src("ChatStatsHistory.java").contains("entry.put(\"alternate\", alternate(true, prior.optBoolean(\"alternate\"), detail != null));"));
     }
 

@@ -214,6 +214,37 @@ class ChatLines extends LinearLayout {
         }
     }
 
+    /**
+     * Lines read while this chat didn't show, put here together as it shows (in this column itself, where they'd have
+     * gone then): one layout for all of them, and no slide, since they're not new.
+     */
+    private void addLines(java.util.List<? extends View> lines) {
+        if (lines.isEmpty()) return;
+        if (note != null && note.getParent() == this) removeView(note);
+        for (View t : lines) addView(t);
+        trim(MAX_LINES, MAX_LINES * 4);
+    }
+
+    /**
+     * Lines kept while this chat didn't show ({@link LiveChat.HeldLines}), live and in replays alike, drawn together as
+     * it shows ({@link #addLines}): each one's pictures as {@code render} found them, and those it was drawn without
+     * come into it as they load (as for any line drawn in a hurry).
+     */
+    <T> void addHeld(java.util.List<T> back, java.util.function.Function<T, Emotes.Rendered> render,
+                     java.util.function.BiFunction<T, Emotes.Rendered, android.widget.TextView> view, boolean avatars) {
+        if (back.isEmpty()) return;
+        java.util.List<android.widget.TextView> views = new java.util.ArrayList<>(back.size());
+        java.util.List<android.widget.TextView> waiting = new java.util.ArrayList<>();
+        for (T line : back) {
+            Emotes.Rendered r = render.apply(line);
+            android.widget.TextView t = view.apply(line, r);
+            views.add(t);
+            if (r != null && r.pending) waiting.add(t);
+        }
+        addLines(views);
+        for (android.widget.TextView t : waiting) Emotes.fill(t, avatars);
+    }
+
     /** A chatter's colour made readable on dark: too dark a colour shows grey. */
     static int readable(int c) {
         int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, bl = c & 0xFF;

@@ -91,13 +91,42 @@ abstract class Provider {
     /** How many channels a service is asked about together when each takes a request of its own. */
     static final int AT_ONCE = 4;
 
-    /** Live status for followed channels. Returns only those it could load. */
+    /**
+     * Live status for followed channels. Returns only those it could load, and a channel the service says it has no
+     * more (renamed, banned, deleted) as offline ({@link #gone}). When none could be loaded the service didn't answer:
+     * that throws (the first channel's failure), so it isn't taken for a check that found nobody live.
+     */
     List<Channel> refresh(List<Store.Followed> list) throws IOException {
+        IOException[] failed = new IOException[list.size()];
         List<java.util.concurrent.Callable<Channel>> asks = new ArrayList<>();
-        for (Store.Followed f : list) asks.add(() -> channel(f.id));
+        for (int i = 0; i < list.size(); i++) {
+            Store.Followed f = list.get(i);
+            int at = i;
+            asks.add(() -> {
+                try {
+                    return channel(f.id);
+                } catch (IOException e) {
+                    if (missing(e)) return gone(f);
+                    failed[at] = e;
+                    throw e;
+                }
+            });
+        }
         List<Channel> out = Workers.atOnce(AT_ONCE, asks);
         out.removeIf(java.util.Objects::isNull);
+        if (out.isEmpty() && !list.isEmpty()) {
+            for (IOException e : failed) if (e != null) throw e;
+            throw new IOException(service().label + " didn't answer");
+        }
         return out;
+    }
+
+    /**
+     * A followed channel its service says it doesn't have (any more): an answer all the same, offline, so a check
+     * that asked about it counts as checked and other screens can share it, instead of it being unknown every time.
+     */
+    static Channel gone(Store.Followed f) {
+        return f.channel();
     }
 
     /** Whether {@link #schedules} answers here: not where the live check already says what's planned, or nothing does. */

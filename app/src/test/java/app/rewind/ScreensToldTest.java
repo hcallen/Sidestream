@@ -62,6 +62,7 @@ public class ScreensToldTest {
         @Override public boolean isFinishing() { return finishing; }
         @Override public boolean isDestroyed() { return destroyed; }
         @Override public boolean hasWindowFocus() { return focused; }
+        @Override public <T extends android.view.View> T findViewById(int id) { return null; } // nothing on it: no menu open
     }
 
     // ---- Who's live, with no check to go by

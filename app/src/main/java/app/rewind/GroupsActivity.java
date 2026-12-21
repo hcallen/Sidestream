@@ -225,7 +225,19 @@ public final class GroupsActivity extends Activity implements Screens.Told {
                     actions(false, full, channels);
                     fetchMissingData(full);
                 }
+                // A row's line says its channel's last stream, which just came in: in the same order the list isn't
+                // drawn again, so the rows on screen are told (only those whose line changed redraw).
+                rebindShown();
             })) loadingVideos = true;
+        }
+    }
+
+    /** The rows on screen bound again to their channels: each changes only what it shows differently now. */
+    private void rebindShown() {
+        Rows rows = (Rows) list.getAdapter();
+        int first = list.getFirstVisiblePosition();
+        for (int i = 0; i < list.getChildCount(); i++) {
+            if (first + i < rows.getCount()) rows.getView(first + i, list.getChildAt(i), list);
         }
     }
 
@@ -284,6 +296,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
             barSig = sig;
             int index = bar.indexOfChild(getCurrentFocus());
             String focusedName = index >= 0 ? pillName(bar.getChildAt(index)) : null;
+            FocusHold.take(bar); // the highlight on a pill waits on the bar, not on the menu
             bar.removeAllViews();
             TextView picker = GroupBar.named(this, group == null ? Icons.ADD : Icons.FOLDER, group == null ? I18n.t("New group") : group.name + "  ▾", v -> Ui.pickGroup(this, v, store, group, this::select));
             picker.setMaxWidth(Ui.dp(this, 270));
@@ -303,6 +316,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
             for (int i = 0; i < bar.getChildCount(); i++) names.add(pillName(bar.getChildAt(i)));
             int target = barFocusAfterRebuild(focus, index, focusedName, names);
             if (target >= 0) bar.getChildAt(target).requestFocus();
+            FocusHold.release(bar, () -> bar.getChildAt(0).requestFocus());
         } else if (focus && bar.getChildCount() > 0 && getCurrentFocus() == null) {
             bar.getChildAt(0).requestFocus();
         }

@@ -113,10 +113,10 @@ public class DevicePanelTest {
         assertTrue(h.contains("this.kept = s != null ? kept : null;")); // a stream's own view: its own size
         // at the screen's corners the top panels sit as close to the top as the bottom ones to the bottom
         assertTrue(h.contains("int topT = onScreen ? edge : Math.max(vt + edge, small ? Ui.dp(c, 54) : 0);"));
-        assertTrue(h.contains("col.setMinimumWidth(kept == null ? 0 : kept[i][0]);"));
+        assertTrue(h.contains("holdAt(col, kept == null ? 0 : kept[i][0], kept == null ? 0 : kept[i][1]);"));
         assertTrue(h.contains("col.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> keep(i, v));"));
         // the panel's background too: the corner's last panel takes the height the corner is held at
-        assertTrue(h.contains("fillTo(col, kept == null ? 0 : kept[i][1]);"));
+        assertTrue(Sources.method(h, "    private static void holdAt(LinearLayout col, int w, int h) {").contains("fillTo(col, h);"));
         assertTrue(h.contains("int min = h <= 0 ? 0 : Math.max(0, h - used);"));
         String mv = DriftTest.src("MultiView.java");
         assertTrue(mv.contains("insetL, insetR, cornerSizes);"));

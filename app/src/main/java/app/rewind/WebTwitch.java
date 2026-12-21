@@ -23,16 +23,39 @@ final class WebTwitch {
         return (TwitchProvider) Provider.of(Service.TWITCH);
     }
 
+    /** Goes up with each start and cancel: a code that arrives after either is no longer wanted. */
+    private static int asks;
+
     /** Asks Twitch for a new code and starts waiting for it. */
-    static synchronized JSONObject start() throws JSONException {
+    static JSONObject start() throws JSONException {
         if (Keys.get(Keys.TWITCH_CLIENT_ID).isEmpty()) return new JSONObject().put("error", "Add your Twitch client ID first.");
         TwitchProvider t = tw();
+        return start(() -> t.auth().start(), d -> begin(t, d));
+    }
+
+    /**
+     * {@code ask} goes to Twitch outside the lock: on a slow network, holding it would freeze the TV when signing out
+     * there (which cancels on the main thread) and the page's polls. The code it brings is kept ({@code waitFor} starts
+     * waiting for it) only when nothing was cancelled or started meanwhile; else it's dropped.
+     */
+    static JSONObject start(java.util.concurrent.Callable<OAuth.DeviceCode> ask, java.util.function.Consumer<OAuth.DeviceCode> waitFor)
+            throws JSONException {
+        int mine;
+        synchronized (WebTwitch.class) {
+            mine = ++asks;
+        }
         try {
-            OAuth.DeviceCode d = t.auth().start();
-            if (code != null) code.cancel();
-            save(d);
-            begin(t, d);
-            return state();
+            OAuth.DeviceCode d = ask.call();
+            synchronized (WebTwitch.class) {
+                if (mine != asks) {
+                    d.cancel();
+                    return state();
+                }
+                if (code != null) code.cancel();
+                save(d);
+                waitFor.accept(d);
+                return state();
+            }
         } catch (Http.HttpError e) {
             return new JSONObject().put("error", "Couldn't start sign-in: " + OAuth.friendlyError(e));
         } catch (Exception e) {
@@ -97,6 +120,7 @@ final class WebTwitch {
     }
 
     static synchronized void cancel() {
+        asks++; // a code still on its way is dropped when it comes
         if (code != null) code.cancel();
         forget();
         gen++;

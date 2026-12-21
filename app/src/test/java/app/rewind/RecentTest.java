@@ -61,6 +61,89 @@ public class RecentTest {
         assertEquals(2, made[0]);
     }
 
+    /** Nothing made (null) isn't kept: it doesn't push out one that was, and it's made again next time. */
+    @Test
+    public void keepDoesNotKeepNothing() {
+        Recent<String> r = new Recent<>(1, 10_000);
+        r.keep("a", 0, () -> "A");
+        int[] tries = {0};
+        assertNull(r.keep("b", 0, () -> { tries[0]++; return null; }));
+        assertEquals("A", r.get("a", 1));
+        assertNull(r.keep("b", 1, () -> { tries[0]++; return null; }));
+        assertEquals(2, tries[0]);
+    }
+
+    /** fetch: kept for its time, by the clock when the fetch ended; a failure or nothing keeps nothing. */
+    @Test
+    public void fetchKeepsAnswersForTheirTime() throws Exception {
+        Recent<String> r = new Recent<>(2, 60_000);
+        long[] now = {1_000};
+        int[] fetched = {0};
+        Cached.Fetch<String> slow = () -> {
+            fetched[0]++;
+            now[0] += 5_000; // the fetch took five seconds: kept from when it came
+            return "page";
+        };
+        assertEquals("page", r.fetch("a", () -> now[0], slow));
+        now[0] = 6_000 + 59_999;
+        assertEquals("page", r.fetch("a", () -> now[0], slow));
+        assertEquals(1, fetched[0]);
+        now[0] = 6_000 + 60_000;
+        r.fetch("a", () -> now[0], slow);
+        assertEquals("a minute on: fetched again", 2, fetched[0]);
+        java.io.IOException down = new java.io.IOException("down");
+        try {
+            r.fetch("b", () -> now[0], () -> { throw down; });
+            org.junit.Assert.fail();
+        } catch (java.io.IOException e) {
+            assertSame(down, e);
+        }
+        assertNull(r.fetch("b", () -> now[0], () -> null));
+        assertEquals("b", r.fetch("b", () -> now[0], () -> "b"));
+    }
+
+    /** Asked for the same key at once: fetched once, and the one that waited takes that answer. Other keys go meanwhile. */
+    @Test(timeout = 20_000)
+    public void fetchIsSharedByThoseAskingAtOnce() throws Exception {
+        Recent<String> r = new Recent<>(4, 60_000);
+        java.util.concurrent.atomic.AtomicInteger fetched = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.CountDownLatch inside = new java.util.concurrent.CountDownLatch(1), go = new java.util.concurrent.CountDownLatch(1);
+        Cached.Fetch<String> slow = () -> {
+            fetched.incrementAndGet();
+            inside.countDown();
+            try {
+                go.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                throw new java.io.IOException(e);
+            }
+            return "page";
+        };
+        String[] got = new String[2];
+        Thread first = new Thread(() -> {
+            try {
+                got[0] = r.fetch("a", () -> 0, slow);
+            } catch (java.io.IOException ignored) {
+            }
+        });
+        first.start();
+        assertTrue(inside.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        Thread second = new Thread(() -> {
+            try {
+                got[1] = r.fetch("a", () -> 0, slow);
+            } catch (java.io.IOException ignored) {
+            }
+        });
+        second.start();
+        assertEquals("another key isn't held up", "b", r.fetch("b", () -> 0, () -> "b"));
+        Thread.sleep(100); // the second is waiting now
+        go.countDown();
+        first.join(5000);
+        second.join(5000);
+        assertEquals(1, fetched.get());
+        assertEquals("page", got[0]);
+        assertEquals("page", got[1]);
+    }
+
     /** Review, 2026-12-21: hand-written size-limited caches with times were copies of this; these use it now. */
     @Test
     public void timedCachesUseRecent() throws Exception {
@@ -71,5 +154,17 @@ public class RecentTest {
         assertFalse(DriftTest.src("Replays.java").contains("removeEldestEntry"));
         assertFalse(DriftTest.src("Clips.java").contains("removeEldestEntry"));
         assertFalse(DriftTest.src("YouTubeWeb.java").contains("PAGES = pageCache("));
+        // And those that shared one fetch per key and kept its answer: YouTube's channel pages, each channel's past streams.
+        String yt = DriftTest.src("YouTubeProvider.java");
+        assertTrue(yt.contains("private final Recent<YouTubeWeb.Page> pages = new Recent<>(80, 60_000);"));
+        assertTrue(yt.contains("return pages.fetch(id, clock, () -> readPage(id));"));
+        assertFalse(yt.contains("pageCache"));
+        assertFalse(yt.contains("Workers.PerKey"));
+        String past = DriftTest.src("PastStreams.java");
+        assertTrue(past.contains("new Recent<>(MAX_CHANNELS, KEEP_MS);"));
+        assertTrue(past.contains("new Recent<>(MAX_CHANNELS, RETRY_MS);"));
+        assertTrue(past.contains("KEPT.fetch(key, clock, () -> {"));
+        assertFalse(past.contains("LinkedHashMap"));
+        assertFalse(past.contains("FutureTask"));
     }
 }

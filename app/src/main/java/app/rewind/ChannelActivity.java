@@ -37,10 +37,24 @@ public class ChannelActivity extends Activity implements Screens.Told {
     private TextView status;
     private String focusId;
 
+    static final String EXTRA_PLAY = "play", EXTRA_AT = "at";
+
     static void open(Context c, Channel ch) {
+        c.startActivity(intent(c, ch));
+    }
+
+    /**
+     * A past stream sent from the phone while no Sidestream screen is in front: its channel's page opens (as a live
+     * stream's does then), and the stream on it: from {@code atMs} when over 0, else as Home would (asking to resume).
+     */
+    static void openPlaying(Context c, Video v, long atMs) {
+        c.startActivity(intent(c, Ui.channelOf(v)).putExtra(EXTRA_PLAY, v).putExtra(EXTRA_AT, atMs));
+    }
+
+    private static Intent intent(Context c, Channel ch) {
         Intent i = new Intent(c, ChannelActivity.class).putExtra(EXTRA_CHANNEL, ch);
         if (!(c instanceof Activity)) i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        c.startActivity(i);
+        return i;
     }
 
     @Override
@@ -88,14 +102,25 @@ public class ChannelActivity extends Activity implements Screens.Told {
         fillHeader(); // what we know already, while the rest loads
         header.findViewWithTag("primary").requestFocus();
         load();
+        if (b == null) playSent();
+    }
+
+    /** The past stream the page was opened for ({@link #openPlaying}), once: not again when the page is made anew. */
+    private void playSent() {
+        Video v = (Video) getIntent().getSerializableExtra(EXTRA_PLAY);
+        if (v == null) return;
+        long at = getIntent().getLongExtra(EXTRA_AT, 0);
+        getIntent().removeExtra(EXTRA_PLAY);
+        main.post(() -> {
+            if (!isFinishing() && !isDestroyed()) Links.play(this, v, at); // once the page is up: its menu can ask
+        });
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         if (videos == null) return;
-        fillGrid(); // positions may have changed while watching
-        fillHeader();
+        savedChanged(); // positions may have changed while watching: the top is built again only if something it shows did
     }
 
     @Override
@@ -109,8 +134,12 @@ public class ChannelActivity extends Activity implements Screens.Told {
         Channel c = channel;
         Video rec = c.live ? liveVideo(videos) : null;
         Store.Progress p = rec == null ? null : store.get(rec);
+        long now = System.currentTimeMillis();
+        // The live line ("Live for 2 h 13 min") and whether the start can still be reached change as time goes by.
+        String buttons = rec == null ? "" : Replays.canContinue(rec, p, liveSaved, now) + " " + Replays.canPlay(rec, liveSaved, 0, now);
         return java.util.Arrays.asList(c, rec, store.isFollowed(c) + " " + store.isHidden(c) + " " + store.groupsOf(c).size()
-                + " " + (videos != null) + " " + Ui.planned(c) + " " + Stats.time(Stats.channel(c)) + " " + (p == null ? "" : p.positionMs + " " + p.resumable()));
+                + " " + (videos != null) + " " + Ui.planned(c) + " " + Stats.time(Stats.channel(c)) + " " + (p == null ? "" : p.positionMs + " " + p.resumable())
+                + " " + (c.live ? Ui.liveLine(c) : "") + " " + buttons);
     }
 
     @Override
@@ -193,6 +222,7 @@ public class ChannelActivity extends Activity implements Screens.Told {
         View curFocus = getCurrentFocus();
         boolean inHeader = Ui.isInside(curFocus, header);
         Object restoreTag = inHeader ? curFocus.getTag() : null;
+        FocusHold.take(header); // the highlight on a button waits on the header, not anywhere else
         header.removeAllViews();
         drawn.same(header, headerFrom()); // remembered, for the next change from outside
         Channel c = channel;
@@ -273,6 +303,7 @@ public class ChannelActivity extends Activity implements Screens.Told {
         if (inHeader) { // on the same button, or the first when that one's gone
             View target = restoreTag == null ? null : header.findViewWithTag(restoreTag);
             (target != null ? target : header.findViewWithTag("primary")).requestFocus();
+            FocusHold.release(header, () -> { });
         } else Sheet.returnTo(this, header, header.findViewWithTag("primary")); // its Groups menu is open over it
     }
 
@@ -309,13 +340,17 @@ public class ChannelActivity extends Activity implements Screens.Told {
         View f = getCurrentFocus();
         focusId = focusedId(f != null, f == null ? null : f.getTag(), focusId);
         List<Object> from = new java.util.ArrayList<>();
+        List<Store.Progress> places = new java.util.ArrayList<>(); // looked up once: compared, then drawn
         for (Video v : videos) {
             Store.Progress p = store.getFor(v);
+            places.add(p);
             MainActivity.drawnFrom(from, v, true, p, Ui.videoSubtitle(this, v, p));
         }
         if (drawn.same(grid, from) && !videos.isEmpty()) return;
+        FocusHold.take(grid); // the highlight on a tile waits on the grid, then goes to the same one
         grid.removeAllViews();
         if (videos.isEmpty()) {
+            FocusHold.release(grid, () -> header.findViewWithTag("primary").requestFocus());
             status.setVisibility(channel.service.pastStreams() ? View.VISIBLE : View.GONE);
             status.setText(I18n.t(channel.hasPastStreams ? "No past streams yet." : "This channel doesn't keep past streams."));
             return;
@@ -325,9 +360,9 @@ public class ChannelActivity extends Activity implements Screens.Told {
         int availDp = Math.round(getResources().getDisplayMetrics().widthPixels / density) - 80;
         int cardWdp = availDp / COLUMNS - 16;
         View toFocus = null;
-        for (Video v : videos) {
-            Store.Progress p = store.getFor(v);
-            LinearLayout card = Ui.videoCard(this, cardWdp, images, v, p);
+        for (int i = 0; i < videos.size(); i++) {
+            Video v = videos.get(i);
+            LinearLayout card = Ui.videoCard(this, cardWdp, images, v, places.get(i));
             card.setTag("v:" + v.id);
             card.setOnClickListener(x -> Ui.openVideo(this, v, store));
             card.setOnLongClickListener(x -> {
@@ -341,6 +376,7 @@ public class ChannelActivity extends Activity implements Screens.Told {
             if (v.id.equals(focusId)) toFocus = card;
         }
         if (toFocus != null) toFocus.requestFocus();
+        FocusHold.give(grid);
         Sheet.returnTo(this, grid, grid.getChildAt(0)); // a tile's menu may be open over it
     }
 }

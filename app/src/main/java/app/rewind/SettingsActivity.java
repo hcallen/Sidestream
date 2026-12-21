@@ -635,10 +635,10 @@ public class SettingsActivity extends Activity implements Screens.Told {
             final int pos = i, my = idx;
             boolean shown = store.homeRowShown(id);
             row((i + 1) + ".  " + Store.homeRowLabel(id), null, shown ? "Shown ›" : "Hidden ›", () -> Sheet.show(this, Store.homeRowLabel(id), rows -> {
-                if (pos > 0) rows.add(new Sheet.Row("▲  Move up", null, () -> moveRow(order, pos, pos - 1, my - pos), false));
-                if (pos < order.size() - 1) rows.add(new Sheet.Row("▼  Move down", null, () -> moveRow(order, pos, pos + 1, my - pos), false));
-                if (pos > 0) rows.add(new Sheet.Row("⏫  Move to the top", null, () -> moveRow(order, pos, 0, my - pos), false));
-                if (pos < order.size() - 1) rows.add(new Sheet.Row("⏬  Move to the bottom", null, () -> moveRow(order, pos, order.size() - 1, my - pos), false));
+                if (pos > 0) rows.add(new Sheet.Row("▲  Move up", null, () -> moveRow(id, -1, my - pos), false));
+                if (pos < order.size() - 1) rows.add(new Sheet.Row("▼  Move down", null, () -> moveRow(id, 1, my - pos), false));
+                if (pos > 0) rows.add(new Sheet.Row("⏫  Move to the top", null, () -> moveRow(id, -order.size(), my - pos), false));
+                if (pos < order.size() - 1) rows.add(new Sheet.Row("⏬  Move to the bottom", null, () -> moveRow(id, order.size(), my - pos), false));
                 rows.add(new Sheet.Row(shown ? "🙈  Hide this row" : "👁  Show this row", null, () -> {
                     store.setHomeRowShown(id, !shown);
                     rebuild(my);
@@ -902,11 +902,12 @@ public class SettingsActivity extends Activity implements Screens.Told {
                     return;
                 }
                 ProgressPill pill = ProgressPill.of(this);
-                pill.begin("import", I18n.t("Adding…"));
+                String wait = ProgressPill.key("import", new Object()); // this press's own: another Add still running keeps the pill up
+                pill.begin(wait, I18n.t("Adding…"));
                 Workers.run(() -> { // not on io: History & storage's counts would wait behind a long import
                     Outcome done = Importer.run(names, s.name().toLowerCase(Locale.ROOT));
                     main.post(() -> {
-                        pill.end("import");
+                        pill.end(wait);
                         if (isFinishing() || isDestroyed()) return;
                         Ui.notice(this, J.brief(done.text));
                         if (done.ok) {
@@ -993,7 +994,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     private void backup() {
         title("Backup & sync", "Copy your follows, groups and settings to another TV, or save them to a file.");
         link("Sync with another TV", "Find other TVs running Sidestream on your network and transfer follows, groups, settings and keys directly",
-                () -> TvSync.openSheet(this, io, main));
+                () -> TvSync.openSheet(this, main));
         link("Save or restore a backup", "Opens the phone & computer page: choose Backup & sync there", () -> PhoneActivity.open(this));
     }
 
@@ -1178,11 +1179,19 @@ public class SettingsActivity extends Activity implements Screens.Told {
         return s.equals("newest") ? "Most recently started" : s.equals("name") ? "By name" : "Most viewers";
     }
 
-    private void moveRow(List<String> order, int from, int to, int firstIdx) {
+    /** Moves Home's row {@code id} in the order saved now: the phone page may have changed it since this was drawn. */
+    private void moveRow(String id, int step, int firstIdx) {
+        List<String> now = store.homeRows(), o = movedRow(now, id, step);
+        if (!o.equals(now)) store.setHomeRows(o);
+        rebuild(firstIdx + o.indexOf(id));
+    }
+
+    /** {@code order} with {@code id} moved {@code step} places (up: less than 0), no further than the top or bottom. */
+    static List<String> movedRow(List<String> order, String id, int step) {
         List<String> o = new ArrayList<>(order);
-        Store.moveItem(o, from, to);
-        store.setHomeRows(o);
-        rebuild(firstIdx + to);
+        int from = o.indexOf(id);
+        if (from >= 0) Store.moveItem(o, from, Math.max(0, Math.min(o.size() - 1, from + step)));
+        return o;
     }
 
     // ---------------- keys ----------------

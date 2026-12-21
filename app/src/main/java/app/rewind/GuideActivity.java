@@ -271,7 +271,7 @@ public final class GuideActivity extends Activity implements Screens.Told {
         String sig = services.size() < 2 ? "" : services + "|" + serviceFilter;
         if (sig.equals(barSig)) return;
         barSig = sig;
-        boolean focused = bar.hasFocus();
+        FocusHold.take(bar); // the highlight on the pill waits on the bar, not on the menu
         bar.removeAllViews();
         if (services.size() > 1) {
             TextView pill = GroupBar.servicePill(this, serviceFilter, null);
@@ -280,9 +280,9 @@ public final class GuideActivity extends Activity implements Screens.Told {
                 reload();
             }));
             bar.addView(pill);
-            if (focused) pill.requestFocus();
+            FocusHold.give(bar);
         }
-        if (focused && getCurrentFocus() == null) focusPage();
+        FocusHold.release(bar, this::focusPage); // no pill now
         Sheet.returnTo(this, bar, bar.getChildAt(0));
     }
 

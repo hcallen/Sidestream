@@ -58,7 +58,8 @@ final class LiveChat {
     /** Chat belongs with this stream (in multi-view, the highlighted one). */
     private boolean here;
     /** It's being read; and its lines are shown too (they aren't when only Chat stats is on). */
-    private boolean running, lines;
+    private boolean running;
+    private volatile boolean lines;
     private volatile Channel currentChannel;
     /** What its streamer may be called in chat. */
     private java.util.Set<String> streamer = java.util.Collections.emptySet();
@@ -159,6 +160,7 @@ final class LiveChat {
         if (nativePanel == null) return;
         currentChannel = c;
         streamer = c == null ? java.util.Collections.emptySet() : ChatReply.names(c.name, c.login, c.id);
+        twitchChannelId = c != null && c.service == Service.TWITCH ? numericId(c.id) : ""; // once, not for every line
         this.here = here;
         lines = here && (wanted != null ? wanted.getAsBoolean() : store.liveChat());
         boolean on = runs(lines, here, stats != null, several != null && several.getAsBoolean(), store.chatStats(), store.chatStatsPanel());
@@ -177,9 +179,14 @@ final class LiveChat {
             stats.reset(c.service, false);
         }
         if (stats != null && c != null && sk.equals(statsKey)) stats.live(c);
-        removedIds.clear(); // another chat: its removals start over
-        removedUsers.clear();
-        clearedAt = 0;
+        if (c == null || !sk.equals(ircLogin)) { // another chat: its removals start over, and its lines kept unshown go
+            removedIds.clear();
+            removedUsers.clear();
+            clearedAt = 0;
+            synchronized (held) {
+                held.clear();
+            }
+        }
         if (!on || c == null || !c.live || c.service == Service.BITCHUTE) { // BitChute streams have no chat
             stopIrc();
             setVisible(false);
@@ -194,7 +201,7 @@ final class LiveChat {
             }
             applyNativeStyle();
             setVisible(true);
-            if (c.id.matches("\\d+")) Emotes.preload(Service.TWITCH, c.id, this);
+            if (!twitchChannelId.isEmpty()) Emotes.preload(Service.TWITCH, c.id, this);
             startIrc(login, g);
             return;
         }
@@ -244,6 +251,7 @@ final class LiveChat {
         running = on;
         if (stats != null) stats.active(on);
         if (nativePanel != null) {
+            drawHeld(held.shown(on && lines)); // read while hidden: drawn while the panel is still out of sight, in one layout
             boolean shown = on && lines && !nativePanel.merged(); // merged: its lines show in the one chat for all streams
             nativePanel.setVisibility(shown ? View.VISIBLE : View.GONE);
             ChatLayout.place(nativePanel, video, shown, ChatLayout.overVideo(store), store);
@@ -419,18 +427,195 @@ final class LiveChat {
         startNative("twitch:" + login, () -> runIrc(login, myGen));
     }
 
-    /** Kick's subs, gifts, Kicks and hosts, for Chat stats and chat: they aren't in its chat list. */
-    private KickSupport kickSupport;
+    /** Kick's live feed: its chat messages as they're said, and its subs, gifts, Kicks and hosts (they aren't in its chat list). */
+    private volatile KickSupport kickSupport;
+    /** Whether this Kick chat comes over its feed, or is read off its list (see {@link KickFeed}); one for each start. */
+    private volatile KickFeed kickFeed = new KickFeed();
+    /** Lines the feed brought before the chat list was first read: shown with it, in their order ({@link #kickJoin}). */
+    private final java.util.List<org.json.JSONObject> kickEarly = new java.util.ArrayList<>();
+    /** The reader (its generation) that has read the chat list on joining: the feed's lines show as they come from then on. */
+    private int kickJoined;
 
     private void startKick(Channel c, int myGen) {
-        startNative("kick:" + c.id, () -> runKick(c, myGen));
+        synchronized (kickEarly) {
+            kickEarly.clear();
+            kickJoined = 0;
+        }
+        KickFeed feed = new KickFeed();
+        kickFeed = feed;
+        startNative("kick:" + c.id, () -> runKick(c, myGen, feed));
         if (kickSupport == null) kickSupport = new KickSupport(c.id, stats, () -> ircActive && !a.isFinishing() && !a.isDestroyed(), e -> {
             if (e.who.isEmpty() || myGen != gen) return;
             // Like every service: support on its own hides with the setting; words sent with Kicks always show.
             int[] kind = new int[1];
             java.util.List<Emotes.Part> parts = Support.line(Support.kick(e), e.said.isEmpty() ? null : Emotes.kickParts(e.said), kind);
             post(e.who, parseColor("", e.who), parts, null, Service.KICK, c.id, myGen, 0, null, ChatStats.NOT_COUNTED, kind[0], null);
-        });
+        }, m -> kickPushed(m, c.id, myGen, feed));
+    }
+
+    /**
+     * A chat message Kick's feed brought as it was said: shown at once, after the lines still due (once: the chat list
+     * may have it too). Until the list has been read past where the feed started (on joining, and each time it
+     * connects anew), it waits, so the lines said just before come first ({@link #kickJoin}).
+     */
+    private void kickPushed(org.json.JSONObject m, String slug, int myGen, KickFeed feed) {
+        KickSupport ks = kickSupport;
+        int conn = ks == null ? 0 : ks.chatFeed();
+        synchronized (kickEarly) {
+            if (myGen != gen) return; // under the lock: a reader stopped meanwhile can't leave a line here
+            if (kickJoined != myGen || feed.holds(conn)) {
+                kickEarly.add(m);
+                if (kickEarly.size() > KICK_EARLY) kickEarly.remove(0); // the newest are kept: the list has the older ones
+                return;
+            }
+        }
+        String id = J.str(m, "id");
+        if (id.isEmpty() || !firstTime(id, myGen)) return;
+        ChatSource.Message x = KickProvider.chatLine(m);
+        if (x == null) return;
+        feed.pushed(x.at);
+        post(x.user, x.color, x.parts, x.badges, Service.KICK, slug, myGen, kickNext(android.os.SystemClock.uptimeMillis()), null,
+                counted(false, x.roles), NO_SUPPORT, x.reply);
+    }
+
+    /** Lines the feed brings while they wait for the list, kept at most (a busy chat's for several seconds). */
+    static final int KICK_EARLY = 200;
+
+    /** When a Kick line shows: at {@code at}, or after the last one still due, so lines that came either way keep their order. */
+    private synchronized long kickNext(long at) {
+        long due = Math.max(at, kickDue);
+        kickDue = due;
+        return due;
+    }
+
+    /** The oldest time (Kick's clock) of these lines; {@link Long#MIN_VALUE} for none. */
+    static long oldest(java.util.List<org.json.JSONObject> lines) {
+        long min = Long.MIN_VALUE;
+        for (org.json.JSONObject m : lines) {
+            long at = J.utc(J.str(m, "created_at"));
+            if (at > 0 && (min == Long.MIN_VALUE || at < min)) min = at;
+        }
+        return min;
+    }
+
+    /**
+     * Joining: the chat list's last lines and those the feed brought meanwhile, each once, in the order they were said
+     * (by their own time, Kick's clock).
+     */
+    static java.util.List<org.json.JSONObject> kickJoin(java.util.List<org.json.JSONObject> listed, java.util.List<org.json.JSONObject> pushed) {
+        if (pushed.isEmpty()) return listed;
+        java.util.Map<String, org.json.JSONObject> byId = new java.util.LinkedHashMap<>();
+        for (org.json.JSONObject m : listed) byId.put(J.str(m, "id"), m);
+        for (org.json.JSONObject m : pushed) byId.putIfAbsent(J.str(m, "id"), m);
+        java.util.List<org.json.JSONObject> out = new java.util.ArrayList<>(byId.values());
+        java.util.Map<org.json.JSONObject, Long> at = new java.util.IdentityHashMap<>();
+        for (org.json.JSONObject m : out) at.put(m, J.utc(J.str(m, "created_at")));
+        java.util.Collections.sort(out, (x, y) -> Long.compare(at.get(x), at.get(y))); // stable: the list's order for the same second
+        return out;
+    }
+
+    /**
+     * Kick's chat: pushed over its live feed ({@link KickSupport}) as it's said, or read off its chat list. The list is
+     * read on joining (the last few lines); each time the feed connects anew, every second until it has been read past
+     * where the feed started (what was said while it was away: the feed's lines wait meanwhile, then all show in order);
+     * and, while the feed brings the chat, every {@link #CHECK_MS} only, to catch what it missed. While the feed is down,
+     * or once it was found to miss lines, the list is read as often as before, until it has missed none for a while
+     * again. Lines are shown once whichever way they come (both mark them seen).
+     */
+    static final class KickFeed {
+        static final long CHECK_MS = 15_000;
+        /** The list surely has what was said by now this long after the feed connected (it's kept up to 10 s, and slack). */
+        static final long SETTLE_MS = KICK_WAIT_MAX_MS + 1500;
+        /** A line the list has that the feed didn't bring, this much older than the newest it did bring: it was missed. */
+        static final long MISSED_MS = 2000;
+        /** Reads in a row that found nothing missed (the feed bringing lines meanwhile) before it's trusted again. */
+        static final int CLEAN_READS = 10;
+        /** The connection bringing the chat (0: none), and the one whose start the list has been read past. */
+        private int feed, covered;
+        private int clean;
+        private boolean trusted, pushedSinceRead, everPushed, pushedClean;
+        private long newestPushed = Long.MIN_VALUE, connectedAt;
+
+        /** A line came over the feed, said at {@code at} (Kick's clock). */
+        synchronized void pushed(long at) {
+            pushedSinceRead = everPushed = true;
+            newestPushed = Math.max(newestPushed, at);
+        }
+
+        /** Whether the feed's lines wait: {@code conn}, the connection bringing them, started after the list was last read whole. */
+        synchronized boolean holds(int conn) {
+            return conn != 0 && conn != covered;
+        }
+
+        /**
+         * Whether the chat list is read now, {@code lastRead} the last time it was, {@code waitMs} how long until it's
+         * new while it's read for every line; {@code feedNow} the connection bringing the chat ({@link KickSupport#chatFeed}).
+         */
+        synchronized boolean readNow(long now, long lastRead, long waitMs, int feedNow) {
+            if (feedNow != feed) { // connected anew (what was said while it was away is read now), or dropped
+                feed = feedNow;
+                trusted = feedNow != 0;
+                clean = 0;
+                pushedSinceRead = pushedClean = false;
+                newestPushed = Long.MIN_VALUE;
+                connectedAt = now;
+                return true;
+            }
+            if (feed != 0 && feed != covered) return now - lastRead >= KICK_POLL_MS; // catching up: until the list has it all
+            return now - lastRead >= (trusted ? CHECK_MS : waitMs);
+        }
+
+        /**
+         * A read of the list, made at {@code now} (this device's clock) of what Kick held at {@code listAt}, whose newest
+         * line was said at {@code newest} (Kick's clock): whether it reaches where the feed started, the oldest of the
+         * feed's lines that wait ({@code oldestWaiting}), or with none, the moment it connected. It surely does
+         * {@link #SETTLE_MS} after. From then on, the feed's lines show as they come.
+         */
+        synchronized boolean covers(long now, long listAt, long newest, long oldestWaiting) {
+            if (feed == 0 || feed == covered) return true;
+            boolean past = oldestWaiting != Long.MIN_VALUE ? newest >= oldestWaiting : listAt >= connectedAt;
+            if (!past && now - connectedAt < SETTLE_MS) return false;
+            covered = feed;
+            return true;
+        }
+
+        /** The feed connected anew and the list hasn't been read past where it started yet. */
+        synchronized boolean catchingUp() {
+            return feed != 0 && feed != covered;
+        }
+
+        /** Whether the feed brings the chat: the list is only checked now and then. */
+        synchronized boolean trusted() {
+            return trusted && feed != 0 && feed == covered;
+        }
+
+        /** The feed has brought lines in this chat: the list holds them too, so it's read back by time, not to the first line seen. */
+        synchronized boolean everPushed() {
+            return everPushed;
+        }
+
+        /** A read of the list found these lines not shown yet (their times, Kick's clock). */
+        synchronized void read(java.util.List<Long> unseen) {
+            boolean pushed = pushedSinceRead;
+            pushedSinceRead = false;
+            if (feed == 0 || feed != covered) return; // what was said before it connected: none of it came over the feed
+            if (!trusted) { // found missing lines before: trusted again once it misses none for a while, bringing some
+                if (!unseen.isEmpty()) {
+                    clean = 0;
+                    pushedClean = false;
+                } else {
+                    clean++;
+                    pushedClean |= pushed;
+                }
+                if (clean >= CLEAN_READS && pushedClean) trusted = true;
+                return;
+            }
+            if (unseen.isEmpty()) return;
+            // The feed brings lines in order, sooner than the list (it's kept for a few seconds): a line older than one it
+            // brought was missed; and lines when it brought none since the last read means it's silent.
+            for (long at : unseen) if (newestPushed != Long.MIN_VALUE && at < newestPushed - MISSED_MS) trusted = false;
+            if (!pushed) trusted = false;
+        }
     }
 
     /** The key a channel's own chat reader runs under (see startIrc / startKick). */
@@ -465,6 +650,9 @@ final class LiveChat {
         stopIrc();
         if (!key.equals(ircLogin)) {
             nativePanel.startOver(nativeEmpty); // its lines in the merged chat go too
+            synchronized (held) { // after nextGen: a line of the chat before can't be kept any more
+                held.clear();
+            }
             synchronized (seen) {
                 seen.clear(); // another chat: none of its lines has been shown
                 vaughnShown.clear();
@@ -484,7 +672,7 @@ final class LiveChat {
      * over the time until the next one, so chat flows instead of arriving in bursts. The reply says how old the list
      * is, so it's asked for again when the next one is due, not every second in between.
      */
-    private static final long KICK_POLL_MS = 1000;
+    static final long KICK_POLL_MS = 1000;
     private static final long KICK_WAIT_MAX_MS = 10_000;
     private static final java.util.regex.Pattern MAX_AGE = java.util.regex.Pattern.compile("(?:^|[\\s,])max-age=(\\d{1,6})");
 
@@ -513,6 +701,14 @@ final class LiveChat {
 
     /** Kick's newest lines, oldest first, going back until they meet the ones already {@code seen}, so none is skipped. */
     static java.util.List<org.json.JSONObject> kickLines(KickPages pages, java.util.function.Predicate<String> seen, int most) throws Exception {
+        return kickLinesTo(pages, m -> seen.test(J.str(m, "id")), most);
+    }
+
+    /**
+     * …going back until a page has a line that {@code reached} says was read before (with the feed bringing lines,
+     * those it brought are everywhere in the list: it goes back by time then, to where the list was last read whole).
+     */
+    static java.util.List<org.json.JSONObject> kickLinesTo(KickPages pages, java.util.function.Predicate<org.json.JSONObject> reached, int most) throws Exception {
         java.util.Map<String, org.json.JSONObject> lines = new java.util.LinkedHashMap<>();
         String cursor = "";
         for (int n = 0; n < most; n++) {
@@ -529,9 +725,8 @@ final class LiveChat {
             for (int i = 0; arr != null && i < arr.length(); i++) {
                 org.json.JSONObject m = arr.optJSONObject(i);
                 if (m == null) continue;
-                String id = J.str(m, "id");
-                if (seen.test(id)) met = true;
-                if (lines.put(id, m) == null) more = true;
+                if (reached.test(m)) met = true;
+                if (lines.put(J.str(m, "id"), m) == null) more = true;
             }
             String next = data == null ? "" : J.str(data, "cursor");
             if (met || !more || next.isEmpty() || next.equals(cursor)) break;
@@ -562,52 +757,87 @@ final class LiveChat {
     /** When the last Kick line is due on screen. */
     private volatile long kickDue;
 
-    private void runKick(Channel c0, int myGen) {
+    private void runKick(Channel c0, int myGen, KickFeed kickFeed) {
         int failures = 0, quiet = 0;
         long numeric = c0.numericId;
         boolean first = true; // joining, or coming back after a pause: the newest list only, and just what wasn't shown before
-        long waitMs = KICK_POLL_MS;
+        long waitMs = KICK_POLL_MS, lastRead = 0;
         String[] cacheInfo = new String[2]; // the reply's Cache-Control and Age
         long lastBatch = 0, gapMs = 0; // when the last new lines came, and the usual time between batches
+        long whole = Long.MIN_VALUE; // the list was read whole up to here (Kick's clock): read back to it next time
         while (ircActive && myGen == gen && !a.isFinishing() && !a.isDestroyed()) {
-            try {
-                if (numeric == 0) numeric = Provider.of(Service.KICK).channel(c0.id).numericId;
-                String url = KickProvider.SITE + "/api/v2/channels/" + numeric + "/messages";
-                java.util.List<org.json.JSONObject> list = kickLines(cursor -> cursor.isEmpty() ? Http.getCachedJson(url, cacheInfo)
-                        : Http.getJsonObject(url + "?cursor=" + Http.enc(cursor)), seen::has, first ? 1 : KICK_PAGES);
-                int skip = first ? Math.max(0, list.size() - JOIN_LINES) : 0; // on joining, just the last few
-                int fresh = 0;
-                for (int i = skip; i < list.size(); i++) if (!seen.has(J.str(list.get(i), "id"))) fresh++;
-                quiet = fresh == 0 ? quiet + 1 : 0;
-                waitMs = kickWait(cacheInfo[0], cacheInfo[1], quiet);
-                long now = android.os.SystemClock.uptimeMillis();
-                if (fresh > 0 && !first) {
-                    long gap = Math.max(KICK_POLL_MS, Math.min(15_000, now - lastBatch));
-                    gapMs = gapMs == 0 ? gap : (gapMs * 2 + gap) / 3; // steadied: one late batch doesn't swing it
+            KickSupport ks = kickSupport;
+            boolean due = kickFeed.readNow(android.os.SystemClock.uptimeMillis(), lastRead, waitMs, ks == null ? 0 : ks.chatFeed());
+            if (first || due) {
+                boolean fed = !first && kickFeed.trusted(); // the feed brings the lines: the list only catches what it missed
+                long now = lastRead = android.os.SystemClock.uptimeMillis();
+                java.util.List<org.json.JSONObject> list = null;
+                try {
+                    if (numeric == 0) numeric = Provider.of(Service.KICK).channel(c0.id).numericId;
+                    String url = KickProvider.SITE + "/api/v2/channels/" + numeric + "/messages";
+                    long to = whole;
+                    list = kickLinesTo(cursor -> cursor.isEmpty() ? Http.getCachedJson(url, cacheInfo)
+                                    : Http.getJsonObject(url + "?cursor=" + Http.enc(cursor)),
+                            kickFeed.everPushed() && to != Long.MIN_VALUE ? m -> J.utc(J.str(m, "created_at")) < to : m -> seen.has(J.str(m, "id")),
+                            first ? 1 : KICK_PAGES);
+                    if (!list.isEmpty()) whole = Math.max(whole, J.utc(J.str(list.get(list.size() - 1), "created_at"))); // the newest
+                    failures = 0;
+                } catch (Exception ignored) {
+                    failures++;
                 }
-                if (fresh > 0) lastBatch = now;
-                long span = gapMs == 0 ? KICK_POLL_MS : gapMs;
-                long base = kickBase(now, kickDue, span);
-                long spacing = first || fresh == 0 ? 0 : kickSpacing(now, base, span, fresh);
-                int n = 0;
-                for (int i = 0; i < list.size(); i++) {
-                    org.json.JSONObject m = list.get(i);
-                    String id = J.str(m, "id");
-                    if (id.isEmpty() || !firstTime(id, myGen)) continue;
-                    if (i < skip) continue;
-                    ChatSource.Message x = KickProvider.chatLine(m);
-                    if (x == null) continue;
-                    long due = base + spacing * n++;
-                    kickDue = due;
-                    post(x.user, x.color, x.parts, x.badges, Service.KICK, c0.id, myGen, due, null, counted(first, x.roles), NO_SUPPORT, x.reply);
+                boolean joins = first && (list != null || failures >= 3); // (the list won't answer: the feed's lines show anyway)
+                if (list != null || joins) try { // (a list that didn't answer is asked again after the wait below)
+                    // Shown under the lock the feed's lines wait on: one that comes meanwhile goes after these.
+                    synchronized (kickEarly) {
+                        long listAt = now - 1000 * Math.max(0, J.parseLong(cacheInfo[1])); // what the list held, as of then
+                        boolean catchingUp = kickFeed.catchingUp(); // what was said before the feed connected: expected
+                        java.util.Set<org.json.JSONObject> early = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+                        if ((joins || kickJoined == myGen) && (list == null || kickFeed.covers(now, listAt, whole, oldest(kickEarly)))) {
+                            early.addAll(kickEarly); // the feed's lines that waited: shown with the list's, in order
+                            list = kickJoin(list == null ? java.util.Collections.emptyList() : list, kickEarly);
+                            kickEarly.clear();
+                        }
+                        int skip = first ? Math.max(0, list.size() - JOIN_LINES) : 0; // on joining, just the last few
+                        int fresh = 0;
+                        for (int i = skip; i < list.size(); i++) if (!seen.has(J.str(list.get(i), "id"))) fresh++;
+                        long base = now, spacing = 0; // caught from the list while the feed brings the chat: at once (after what's due)
+                        if (!fed) {
+                            quiet = fresh == 0 ? quiet + 1 : 0;
+                            waitMs = kickWait(cacheInfo[0], cacheInfo[1], quiet);
+                            if (fresh > 0 && !first) {
+                                long gap = Math.max(KICK_POLL_MS, Math.min(15_000, now - lastBatch));
+                                gapMs = gapMs == 0 ? gap : (gapMs * 2 + gap) / 3; // steadied: one late batch doesn't swing it
+                            }
+                            if (fresh > 0) lastBatch = now;
+                            long span = gapMs == 0 ? KICK_POLL_MS : gapMs;
+                            base = kickBase(now, kickDue, span);
+                            spacing = first || fresh == 0 ? 0 : kickSpacing(now, base, span, fresh);
+                        }
+                        java.util.List<Long> unseen = new java.util.ArrayList<>();
+                        int n = 0;
+                        for (int i = 0; i < list.size(); i++) {
+                            org.json.JSONObject m = list.get(i);
+                            String id = J.str(m, "id");
+                            if (id.isEmpty() || !firstTime(id, myGen)) continue;
+                            if (i < skip) continue;
+                            ChatSource.Message x = KickProvider.chatLine(m);
+                            if (x == null) continue;
+                            if (!early.contains(m)) unseen.add(x.at);
+                            long at = fed ? kickNext(now) : base + spacing * n++; // read for every line: spread, as before
+                            if (!fed) kickDue = at;
+                            post(x.user, x.color, x.parts, x.badges, Service.KICK, c0.id, myGen, at, null,
+                                    counted(first && !early.contains(m), x.roles), NO_SUPPORT, x.reply);
+                        }
+                        if (!first && !catchingUp) kickFeed.read(unseen);
+                        if (joins) kickJoined = myGen; // the feed's lines show as they come from now on (once it's read past their start)
+                        first = false;
+                    }
+                } catch (RuntimeException odd) { // a list that can't be read never stops the chat
+                    failures++;
                 }
-                first = false;
-                failures = 0;
-            } catch (Exception ignored) {
-                failures++;
             }
             try {
-                Thread.sleep(failures == 0 ? waitMs
+                Thread.sleep(failures == 0 ? KICK_POLL_MS // looked at every second: the feed may drop, or connect anew
                         : Math.min(15_000, KICK_POLL_MS * (1L << Math.min(3, failures))));
             } catch (InterruptedException e) {
                 break;
@@ -740,6 +970,19 @@ final class LiveChat {
             + "t:e.getAttribute('author-type')||'',x:mm?mm.textContent.trim():'',a:am?am.textContent.trim():'',g:g?+g[1]:1});}"
             + "return JSON.stringify({o:out,w:wait,ok:!!d.querySelector('yt-live-chat-item-list-renderer')});})()";
     private static final long YOUTUBE_POLL_MS = 500;
+    /** Reads a page that's still loading takes at the usual pace: a chat that's just loading starts as fast as ever. */
+    static final int YT_LOADING_READS = 30;
+
+    /**
+     * Time before the next read of the chat page: every half second, less often while the chat is quiet (up to every
+     * 2 s); a page that still shows no chat after {@link #YT_LOADING_READS} reads (15 s: a slow TV's page has loaded by
+     * then; its chat is off, say) every 2 s, and after half a minute more every 10 s, not twice a second all stream long.
+     */
+    static long ytWait(int quiet, int notReady) {
+        if (notReady >= YT_LOADING_READS + 15) return 10_000;
+        if (notReady >= YT_LOADING_READS) return 2000;
+        return YOUTUBE_POLL_MS * (quiet >= 8 ? 4 : quiet >= 3 ? 2 : 1);
+    }
 
     /**
      * A page that has to load before its chat can be read: one that failed to (no network yet as the TV wakes, say) is
@@ -791,15 +1034,16 @@ final class LiveChat {
         main.post(load);
         boolean first = true;
         long due = 0;
-        int quiet = 0;
+        int quiet = 0, notReady = 0;
         while (ircActive && myGen == gen && !a.isFinishing() && !a.isDestroyed()) {
             try {
                 // A quiet chat is read less often (up to every 2 s); the first new line brings it back to every half second.
-                Thread.sleep(YOUTUBE_POLL_MS * (quiet >= 8 ? 4 : quiet >= 3 ? 2 : 1));
+                Thread.sleep(ytWait(quiet, notReady));
                 long again = pageLoad.again();
                 if (again >= 0) {
                     Thread.sleep(again);
                     main.post(load);
+                    notReady = 0; // loading anew: read as a page that's just loading
                     continue;
                 }
             } catch (InterruptedException e) {
@@ -825,7 +1069,11 @@ final class LiveChat {
             }
             try {
                 org.json.JSONObject o = new org.json.JSONObject(String.valueOf(new org.json.JSONTokener(res[0]).nextValue()));
-                if (!o.optBoolean("ok")) continue; // still loading
+                if (!o.optBoolean("ok")) { // still loading, or a page with no chat on it: read less often the longer it goes on
+                    notReady++;
+                    continue;
+                }
+                notReady = 0;
                 pageLoad.worked();
                 org.json.JSONArray arr = o.optJSONArray("o");
                 if (arr == null || arr.length() == 0) {
@@ -1089,9 +1337,9 @@ final class LiveChat {
 
     /**
      * A Vaughn chat line ("name;color;…;id CHAT #vl-x :text", or a HISTORY line from before joining) as
-     * {user, text, history?}; null for anything else.
+     * {user, text, history?, color, /me?}; null for anything else. Its chat is IRC's: a /me comes as Twitch's does.
      */
-    private static String[] vaughnLine(String line, String chan) {
+    static String[] vaughnLine(String line, String chan) {
         String low = chan.toLowerCase(Locale.ROOT);
         int at = line.indexOf(" CHAT " + low + " :");
         String marker = " CHAT " + low + " :";
@@ -1109,6 +1357,8 @@ final class LiveChat {
             hist = true;
         }
         String info = line.substring(0, at), text = line.substring(at + marker.length());
+        String action = actionText(text);
+        if (action != null) text = action;
         String user = info.split(";", 2)[0].trim();
         if (user.isEmpty() || user.startsWith(":") || user.equalsIgnoreCase("vn")) return null;
         // The site's own notices: who came and went.
@@ -1118,7 +1368,7 @@ final class LiveChat {
         if (text.isEmpty() || text.equals("<purged message>")) return null;
         String[] parts = info.split(";");
         String color = parts.length > 1 ? parts[1].trim() : "";
-        return new String[]{user, text, hist ? "h" : null, color};
+        return new String[]{user, text, hist ? "h" : null, color, action != null ? "me" : null};
     }
 
     private void vaughnPost(String[] m, Channel c0, int myGen, boolean saidBefore) {
@@ -1133,7 +1383,7 @@ final class LiveChat {
             vaughnShown.addLast(vaughnKey(m));
             if (vaughnShown.size() > VAUGHN_CONTEXT) vaughnShown.removeFirst();
         }
-        post(m[0], color, Emotes.vaughnParts(m[1]), null, Service.VAUGHN, c0.id, myGen, 0, null, counted(saidBefore, 0));
+        post(m[0], color, Emotes.vaughnParts(m[1]), null, Service.VAUGHN, c0.id, myGen, 0, null, counted(saidBefore, 0), NO_SUPPORT, null, m[4] != null);
     }
 
     /** Turns the channel's emote words into pictures (off the chat thread), then shows the line. */
@@ -1152,17 +1402,18 @@ final class LiveChat {
     }
 
     private void post(String user, int color, java.util.List<Emotes.Part> parts, java.util.List<Emotes.Part> badges,
-                      Service service, String channelId, int myGen, long dueAt, String[] twitch, int roles) {
-        post(user, color, parts, badges, service, channelId, myGen, dueAt, twitch, roles, NO_SUPPORT, null);
+                      Service service, String channelId, int myGen, long dueAt, String[] twitch, int roles, int support, ChatReply reply) {
+        post(user, color, parts, badges, service, channelId, myGen, dueAt, twitch, roles, support, reply, false);
     }
 
     /**
      * {@code twitch}: a Twitch line's {message id, lower-case login, send time}, or null. {@code roles}: see {@link ChatStats}.
      * {@code support}: {@link #NO_SUPPORT}, {@link #WITH_SUPPORT} or {@link #SUPPORT_ONLY} (see {@link Support}).
-     * {@code reply}: the message it answers, or null.
+     * {@code reply}: the message it answers, or null. {@code action}: a /me ({@link Emotes.Rendered#action}).
      */
     private void post(String user, int color, java.util.List<Emotes.Part> parts, java.util.List<Emotes.Part> badges,
-                      Service service, String channelId, int myGen, long dueAt, String[] twitch, int roles, int support, ChatReply reply) {
+                      Service service, String channelId, int myGen, long dueAt, String[] twitch, int roles, int support, ChatReply reply,
+                      boolean action) {
         ChatStats cs = roles == ChatStats.NOT_COUNTED ? null : stats;
         if (cs != null && myGen == gen) cs.message(user, roles, 0);
         if (pending.get() > MAX_WAITING) return; // hopelessly behind: skip rather than grow forever
@@ -1182,11 +1433,14 @@ final class LiveChat {
                 java.util.Map<String, String> w = Emotes.wordsNow(service, channelId);
                 java.util.List<Emotes.Part> all = Support.pictured(Emotes.withWords(parts, w), service, channelId);
                 if (cs != null) cs.emotes(all);
-                Emotes.Rendered r = Emotes.render(all, behind ? Emotes.Load.MEMORY : Emotes.Load.LOCAL, // behind: not even the disk
-                        Badges.resolve(badges, channelId, false), store.chatAvatars(), ChatReply.withWords(reply, w));
+                Held line = new Held(user, color, all, badges, channelId, twitch, support, ChatReply.withWords(reply, w), action);
+                synchronized (held) { // not shown (only Chat stats counts it): kept, and drawn if it shows (drawHeld)
+                    if (myGen != gen || held.keep(line)) return;
+                }
+                Emotes.Rendered r = line.render(behind ? Emotes.Load.MEMORY : Emotes.Load.LOCAL, store.chatAvatars()); // behind: not even the disk
                 Runnable show = () -> {
                     if (myGen != gen || nativePanel == null || a.isFinishing() || a.isDestroyed()) return;
-                    appendNative(user, color, r, twitch, support);
+                    appendNative(line, r);
                 };
                 if (dueAt > android.os.SystemClock.uptimeMillis()) main.postAtTime(show, dueAt);
                 else main.post(show);
@@ -1195,6 +1449,74 @@ final class LiveChat {
             pending.decrementAndGet();
         }
     }
+
+    /** A line read and counted, with its words looked up, before its pictures are loaded and its view made. */
+    static final class Held {
+        final String user, channelId;
+        final int color, support;
+        final java.util.List<Emotes.Part> parts, badges;
+        final String[] twitch;
+        final ChatReply reply;
+        final boolean action;
+
+        Held(String user, int color, java.util.List<Emotes.Part> parts, java.util.List<Emotes.Part> badges, String channelId,
+             String[] twitch, int support, ChatReply reply, boolean action) {
+            this.user = user;
+            this.color = color;
+            this.parts = parts;
+            this.badges = badges;
+            this.channelId = channelId;
+            this.twitch = twitch;
+            this.support = support;
+            this.reply = reply;
+            this.action = action;
+        }
+
+        /** Its pictures, looked for as far as {@code how} says. */
+        Emotes.Rendered render(Emotes.Load how, boolean avatars) {
+            Emotes.Rendered r = Emotes.render(parts, how, Badges.resolve(badges, channelId, false), avatars, reply);
+            r.action = action;
+            return r;
+        }
+    }
+
+    /**
+     * The last lines read while they don't show (only Chat stats counts the chat: another stream is highlighted, or chat
+     * is off): no view is made for them, nor their pictures loaded, until they show; then the last {@link ChatLines#MAX_LINES}
+     * are drawn together. Filled on the render thread, taken on the main thread.
+     */
+    static final class HeldLines<T> {
+        private final java.util.ArrayDeque<T> lines = new java.util.ArrayDeque<>();
+        private final int most;
+        private boolean shown;
+
+        HeldLines(int most) {
+            this.most = most;
+        }
+
+        /** Keeps {@code line} while lines don't show (the oldest go past the last {@code most}); false when it's to be shown now. */
+        synchronized boolean keep(T line) {
+            if (shown) return false;
+            lines.addLast(line);
+            if (lines.size() > most) lines.removeFirst();
+            return true;
+        }
+
+        /** Lines show from now on (or not); the ones kept meanwhile, oldest first, to be drawn now. */
+        synchronized java.util.List<T> shown(boolean on) {
+            shown = on;
+            if (!on || lines.isEmpty()) return java.util.Collections.emptyList();
+            java.util.List<T> out = new java.util.ArrayList<>(lines);
+            lines.clear();
+            return out;
+        }
+
+        synchronized void clear() {
+            lines.clear();
+        }
+    }
+
+    private final HeldLines<Held> held = new HeldLines<>(ChatLines.MAX_LINES);
 
     /** Room for two of Kick's largest batches (25 lines a list). */
     static final int MAX_WAITING = 2 * 25 * KICK_PAGES;
@@ -1281,15 +1603,8 @@ final class LiveChat {
                         parseRemoval(line, myGen);
                         continue;
                     }
-                    if (cmd.equals("USERNOTICE")) { // subs, gifted subs, raids: for Chat stats, and shown in chat
-                        ChatStats cs = stats;
-                        if (cs != null && cs.on())
-                            cs.notice(tag(line, "msg-id"), (int) J.parseLong(tag(line, "msg-param-viewerCount")), tag(line, "msg-param-sub-plan"));
-                        parseAndPost(line, myGen);
-                        continue;
-                    }
-                    if (!cmd.equals("PRIVMSG")) continue;
-                    parseAndPost(line, myGen);
+                    // USERNOTICE: subs, gifted subs, raids: for Chat stats, and shown in chat
+                    if (cmd.equals("PRIVMSG") || cmd.equals("USERNOTICE")) parseAndPost(line, myGen);
                 }
             } catch (Exception ignored) {
             } finally {
@@ -1305,77 +1620,147 @@ final class LiveChat {
         }
     }
 
-    private void parseAndPost(String line, int myGen) {
-        String tags = "";
-        int pos = 0;
-        if (line.startsWith("@")) {
-            int sp = line.indexOf(' ');
-            if (sp < 0) return;
-            tags = line.substring(1, sp);
-            pos = sp + 1;
+    /**
+     * A Twitch chat line (PRIVMSG) or notice (USERNOTICE), read in one pass over its tags: what the line shows and what
+     * Chat stats count. Tags' values are as sent (escaped), except the quoted reply's, which {@link #reply} reads.
+     */
+    static final class TwitchLine implements IrcTags {
+        /** A USERNOTICE: a sub, gift or raid, with what they said if they said something. */
+        boolean notice;
+        /** A /me: shown as Twitch does, the name and then what they did ({@link #actionText}). */
+        boolean action;
+        String text = "", user = "", login = "", colorHex = "", emotes = "", badges = "", msgId = "", sentAt = "";
+        String kind = "", recipient = "", plan = "", tagLogin = "", replyLogin = "", replyName = "", replyBody = "";
+        long bits, months, massCount, viewers;
+        boolean inMassGift;
+
+        @Override
+        public void tag(String k, String v) {
+            switch (k) {
+                case "id": msgId = v; break;
+                case "tmi-sent-ts": sentAt = v; break;
+                case "display-name": user = v; break;
+                case "color": colorHex = v; break;
+                case "emotes": emotes = v; break;
+                case "badges": badges = v; break;
+                case "bits": bits = J.parseLong(v); break;
+                case "msg-id": kind = v; break;
+                case "login": tagLogin = v; break;
+                case "msg-param-cumulative-months": months = J.parseLong(v); break;
+                case "msg-param-recipient-display-name": recipient = v; break;
+                case "msg-param-mass-gift-count": massCount = J.parseLong(v); break;
+                case "msg-param-viewerCount": viewers = J.parseLong(v); break;
+                case "msg-param-community-gift-id": inMassGift = !v.isEmpty(); break;
+                case "msg-param-sub-plan": plan = v; break;
+                case "reply-parent-user-login": replyLogin = v; break;
+                case "reply-parent-display-name": replyName = v; break;
+                case "reply-parent-msg-body": replyBody = v; break;
+                default:
+            }
         }
+
+        /** Whether there's a line to show: someone said it, and it says something (a notice may say nothing itself). */
+        boolean shown() {
+            return !user.isEmpty() && (notice || !text.isEmpty());
+        }
+
+        /** Who and what it answers, from its tags; null for an ordinary line. */
+        ChatReply reply() {
+            return replyLogin.isEmpty() ? null : ChatReply.of(J.first(untag(replyName), replyLogin),
+                    java.util.Collections.singletonList(new Emotes.Part(untag(replyBody), null)));
+        }
+    }
+
+    /** Where an IRC line's tags go as {@link #readTags} reads them: each key with its value as sent (escaped). */
+    interface IrcTags {
+        void tag(String key, String value);
+    }
+
+    /**
+     * An IRC line's tags ({@code @key=value;key=value … } before the rest), each handed to {@code into} as it's read, in
+     * one pass over the line (it runs for every chat line): where the rest of the line starts, 0 with no tags, or -1 for a
+     * line that's only tags. A tag with no '=' is left out; a value keeps any '=' after the first.
+     */
+    static int readTags(String line, IrcTags into) {
+        if (!line.startsWith("@")) return 0;
+        int sp = line.indexOf(' ');
+        if (sp < 0) return -1;
+        for (int i = 1; i < sp; ) {
+            int semi = line.indexOf(';', i);
+            if (semi < 0 || semi > sp) semi = sp;
+            int eq = line.indexOf('=', i);
+            if (eq > i && eq < semi) into.tag(line.substring(i, eq), line.substring(eq + 1, semi));
+            i = semi + 1;
+        }
+        return sp + 1;
+    }
+
+    /** One IRC line read as a Twitch chat line or notice; {@link TwitchLine#shown} is false for one with nothing to show. */
+    static TwitchLine twitchLine(String line) {
+        TwitchLine t = new TwitchLine();
+        int pos = readTags(line, t); // a notice's are read even when it shows nothing: Chat stats count it
+        if (pos < 0) return t;
         int priv = line.indexOf(" PRIVMSG #", pos);
-        boolean notice = false; // a USERNOTICE: a sub, gift or raid, with what they said if they said something
         if (priv < 0) {
             priv = line.indexOf(" USERNOTICE #", pos);
-            notice = priv >= 0;
+            t.notice = priv >= 0;
         }
-        if (priv < 0) return;
-        int colon = line.indexOf(" :", priv + (notice ? 13 : 10));
-        if (colon < 0 && !notice) return;
-        String text = colon < 0 ? "" : line.substring(colon + 2).trim();
-        if (text.isEmpty() && !notice) return;
-        if (text.startsWith("\u0001ACTION ") && text.endsWith("\u0001")) {
-            text = text.substring(8, text.length() - 1).trim();
-        }
-        String user = "";
-        String colorHex = "";
-        String emotes = "", badges = "", msgId = "", sentAt = "", kind = "", recipient = "", tagLogin = "", plan = "";
-        long bits = 0, months = 0, massCount = 0, viewers = 0;
-        boolean inMassGift = false;
-        for (String kv : tags.split(";")) {
-            int eq = kv.indexOf('=');
-            if (eq <= 0) continue;
-            String k = kv.substring(0, eq), v = kv.substring(eq + 1);
-            if (k.equals("id")) msgId = v;
-            else if (k.equals("tmi-sent-ts")) sentAt = v;
-            else if (k.equals("display-name")) user = v;
-            else if (k.equals("color")) colorHex = v;
-            else if (k.equals("emotes")) emotes = v;
-            else if (k.equals("badges")) badges = v;
-            else if (k.equals("bits")) bits = J.parseLong(v);
-            else if (k.equals("msg-id")) kind = v;
-            else if (k.equals("login")) tagLogin = v;
-            else if (k.equals("msg-param-cumulative-months")) months = J.parseLong(v);
-            else if (k.equals("msg-param-recipient-display-name")) recipient = v;
-            else if (k.equals("msg-param-mass-gift-count")) massCount = J.parseLong(v);
-            else if (k.equals("msg-param-viewerCount")) viewers = J.parseLong(v);
-            else if (k.equals("msg-param-community-gift-id")) inMassGift = !v.isEmpty();
-            else if (k.equals("msg-param-sub-plan")) plan = v;
-        }
-        String login = "";
+        if (priv < 0) return t;
+        int colon = line.indexOf(" :", priv + (t.notice ? 13 : 10));
+        if (colon < 0 && !t.notice) return t;
+        String said = colon < 0 ? "" : line.substring(colon + 2);
+        String action = actionText(said);
+        t.action = action != null;
+        // A /me keeps its words as sent: Twitch counts its emotes' places in them.
+        t.text = action == null ? said.trim() : action.trim().isEmpty() ? "" : action;
         int bang = line.indexOf('!', pos);
-        if (bang > pos + 1 && line.charAt(pos) == ':') login = line.substring(pos + 1, bang).toLowerCase(Locale.ROOT);
-        if (notice) login = tagLogin.toLowerCase(Locale.ROOT); // a notice comes from the server, not the person
-        if (user.isEmpty()) user = login;
-        if (user.isEmpty()) return;
-        int color = parseColor(colorHex, user);
-        Channel c = currentChannel;
-        String channelId = c != null && c.service == Service.TWITCH && c.id.matches("\\d+") ? c.id : "";
+        if (bang > pos + 1 && line.charAt(pos) == ':') t.login = line.substring(pos + 1, bang).toLowerCase(Locale.ROOT);
+        if (t.notice) t.login = t.tagLogin.toLowerCase(Locale.ROOT); // a notice comes from the server, not the person
+        if (t.user.isEmpty()) t.user = t.login;
+        return t;
+    }
+
+    /**
+     * A /me, as IRC writes it ("\u0001ACTION waves\u0001"): what it says, as sent (with no trimming, since Twitch counts its
+     * emotes' places in these words); null for an ordinary message. A chat that drops the closing mark still counts.
+     */
+    static String actionText(String said) {
+        if (!said.startsWith("\u0001ACTION")) return null;
+        String rest = said.substring(7);
+        if (rest.endsWith("\u0001")) rest = rest.substring(0, rest.length() - 1);
+        if (rest.isEmpty()) return "";
+        return rest.charAt(0) == ' ' ? rest.substring(1) : null; // "\u0001ACTIONS…" isn't one
+    }
+
+    /** The channel's numeric Twitch id, worked out once when its chat starts (its badges and cheers are looked up by it). */
+    private volatile String twitchChannelId = "";
+
+    /** A Twitch channel id as its badges and cheers are looked up by: Twitch's number, or "" for a login. */
+    static String numericId(String id) {
+        if (id == null || id.isEmpty()) return "";
+        for (int i = 0; i < id.length(); i++) if (id.charAt(i) < '0' || id.charAt(i) > '9') return "";
+        return id;
+    }
+
+    private void parseAndPost(String line, int myGen) {
+        TwitchLine t = twitchLine(line);
         ChatStats cs = stats;
-        if (cs != null && cs.on() && bits > 0) cs.bits((int) Math.min(Integer.MAX_VALUE, bits));
+        if (t.notice && cs != null && cs.on()) cs.notice(t.kind, (int) t.viewers, t.plan); // subs, gifted subs, raids
+        if (!t.shown()) return;
+        int color = parseColor(t.colorHex, t.user);
+        if (cs != null && cs.on() && t.bits > 0) cs.bits((int) Math.min(Integer.MAX_VALUE, t.bits));
         // A cheer on its own is support, not chat (its bits count under Support); with words beside it, it's a message too.
-        ChatReply reply = twitchReply(line);
-        java.util.List<Emotes.Part> said = text.isEmpty() ? null : Support.withoutCheers(
-                ChatReply.withoutName(Emotes.twitchParts(text, emotes), reply, tag(line, "reply-parent-user-login")), bits);
+        ChatReply reply = t.reply();
+        java.util.List<Emotes.Part> said = t.text.isEmpty() ? null : Support.withoutCheers(
+                ChatReply.withoutName(Emotes.twitchParts(t.text, t.emotes), reply, t.replyLogin), t.bits);
         boolean counted = said != null && !said.isEmpty();
-        String label = notice ? Support.twitch(kind, months, recipient, massCount, viewers, inMassGift, plan) : Support.bits(bits);
-        if (notice && label == null && text.isEmpty()) return; // a notice that isn't support, or a gift its mass gift's line already says
+        String label = t.notice ? Support.twitch(t.kind, t.months, t.recipient, t.massCount, t.viewers, t.inMassGift, t.plan) : Support.bits(t.bits);
+        if (t.notice && label == null && t.text.isEmpty()) return; // a notice that isn't support, or a gift its mass gift's line already says
         int[] shape = new int[1];
         java.util.List<Emotes.Part> parts = Support.line(label, said, shape);
         // A notice's words aren't counted as a message, as before: Chat stats count the notice under Support.
-        post(user, color, parts, Badges.twitch(badges), Service.TWITCH, channelId, myGen, 0,
-                new String[]{msgId, login, sentAt}, counted && !notice ? ChatStats.twitchRoles(badges) : ChatStats.NOT_COUNTED, shape[0], reply);
+        post(t.user, color, parts, Badges.twitch(t.badges), Service.TWITCH, twitchChannelId, myGen, 0,
+                new String[]{t.msgId, t.login, t.sentAt}, counted && !t.notice ? ChatStats.twitchRoles(t.badges) : ChatStats.NOT_COUNTED, shape[0], reply, t.action);
     }
 
     // ---------------- lines a Twitch moderator removed: kept, dimmed and labelled ----------------
@@ -1391,21 +1776,9 @@ final class LiveChat {
     /** The whole chat was cleared at this send time (lines sent before it are marked). */
     private long clearedAt;
 
-    /** One tag's value from an IRC line ("" when it has none). */
-    static String tag(String line, String key) {
-        if (!line.startsWith("@")) return "";
-        int sp = line.indexOf(' ');
-        for (String kv : line.substring(1, sp < 0 ? line.length() : sp).split(";")) {
-            if (kv.startsWith(key + "=")) return kv.substring(key.length() + 1);
-        }
-        return "";
-    }
-
     /** Who and what a Twitch line answers, from its tags; null for an ordinary line. */
     static ChatReply twitchReply(String line) {
-        String login = tag(line, "reply-parent-user-login");
-        return login.isEmpty() ? null : ChatReply.of(J.first(untag(tag(line, "reply-parent-display-name")), login),
-                java.util.Collections.singletonList(new Emotes.Part(untag(tag(line, "reply-parent-msg-body")), null)));
+        return twitchLine(line).reply();
     }
 
     /** A tag's value as it was written: IRC tags can't hold a space, a semicolon, a backslash or a new line. */
@@ -1439,21 +1812,30 @@ final class LiveChat {
         return e < 0 ? line.substring(p) : line.substring(p, e);
     }
 
-    /** CLEARMSG (one message deleted) or CLEARCHAT (someone timed out or banned, or the whole chat cleared). */
-    private void parseRemoval(String line, int myGen) {
-        if (!line.startsWith("@")) return;
-        int sp = line.indexOf(' ');
-        if (sp < 0) return;
-        String target = "", duration = null;
-        long at = System.currentTimeMillis();
-        for (String kv : line.substring(1, sp).split(";")) {
-            int eq = kv.indexOf('=');
-            if (eq <= 0) continue;
-            String k = kv.substring(0, eq), v = kv.substring(eq + 1);
+    /** A CLEARMSG's or CLEARCHAT's tags: the message removed, how long a timeout is (none for a ban), and when. */
+    static final class RemovalTags implements IrcTags {
+        String target = "", duration;
+        long at;
+
+        RemovalTags(long now) {
+            at = now;
+        }
+
+        @Override
+        public void tag(String k, String v) {
             if (k.equals("target-msg-id")) target = v;
             else if (k.equals("ban-duration")) duration = v;
             else if (k.equals("tmi-sent-ts") && J.parseLong(v) > 0) at = J.parseLong(v);
         }
+    }
+
+    /** CLEARMSG (one message deleted) or CLEARCHAT (someone timed out or banned, or the whole chat cleared). */
+    private void parseRemoval(String line, int myGen) {
+        if (!line.startsWith("@")) return;
+        RemovalTags tags = new RemovalTags(System.currentTimeMillis());
+        if (readTags(line, tags) < 0) return;
+        String target = tags.target, duration = tags.duration;
+        long at = tags.at;
         boolean one = ircCommand(line).equals("CLEARMSG");
         int colon = line.indexOf(" :", line.indexOf(one ? " CLEARMSG #" : " CLEARCHAT #"));
         String who = colon < 0 ? "" : line.substring(colon + 2).trim().toLowerCase(Locale.ROOT);
@@ -1518,20 +1900,36 @@ final class LiveChat {
         if (hidden(f, store)) t.setVisibility(View.GONE);
     }
 
-    private void appendNative(String user, int color, Emotes.Rendered r, String[] twitch, int support) {
-        if (nativeEmpty.getParent() != null) nativePanel.removeView(nativeEmpty);
-        r.streamer = streamer;
-        SpannableStringBuilder b = Emotes.spannable(a, user, ChatLines.readable(color), r, store);
-        TextView t = ChatLines.line(a, b, store.chatSize(), ChatLayout.seeThrough(store));
-        // Filtered lines stay in the list, hidden, so switching a setting applies at once both ways.
-        tag(t, user, r.emoteOnly, isBot(user, textOf(r.parts)), support, store, currentChannel == null ? null : currentChannel.service);
-        if (twitch != null) {
-            t.setTag(R.id.chat_msg, twitch);
-            String why = removedWhy(twitch);
-            if (why != null) markRemoved(t, why);
-        }
+    private void appendNative(Held line, Emotes.Rendered r) {
+        TextView t = lineView(line, r);
         nativePanel.addLine(t);
         if (r.pending) Emotes.fill(t, store.chatAvatars()); // pictures it was shown without come in when they've loaded
+    }
+
+    /**
+     * The lines kept while this chat didn't show ({@link HeldLines}), drawn together as it shows, before what comes
+     * next: their pictures from memory now, the rest coming into them as they load (as for any line drawn in a hurry).
+     */
+    private void drawHeld(java.util.List<Held> back) {
+        if (back.isEmpty() || nativePanel == null) return;
+        boolean avatars = store.chatAvatars();
+        nativePanel.addHeld(back, h -> h.render(Emotes.Load.MEMORY, avatars), this::lineView, avatars);
+    }
+
+    /** A line's view, tagged for the filters and moderator removals. */
+    private TextView lineView(Held line, Emotes.Rendered r) {
+        if (nativeEmpty.getParent() != null) nativePanel.removeView(nativeEmpty);
+        r.streamer = streamer;
+        SpannableStringBuilder b = Emotes.spannable(a, line.user, ChatLines.readable(line.color), r, store);
+        TextView t = ChatLines.line(a, b, store.chatSize(), ChatLayout.seeThrough(store));
+        // Filtered lines stay in the list, hidden, so switching a setting applies at once both ways.
+        tag(t, line.user, r.emoteOnly, isBot(line.user, textOf(r.parts)), line.support, store, currentChannel == null ? null : currentChannel.service);
+        if (line.twitch != null) {
+            t.setTag(R.id.chat_msg, line.twitch);
+            String why = removedWhy(line.twitch);
+            if (why != null) markRemoved(t, why);
+        }
+        return t;
     }
 
     /** A chatter's name colour: their own, or one picked from their name, the same live and in replays. */

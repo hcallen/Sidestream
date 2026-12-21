@@ -234,9 +234,10 @@ public class RendererGoneTest {
     @Test
     public void theReplayChatPageWhosePageWentIsDroppedAndTheVideoGetsItsRoomBack() throws Exception {
         String ws = Sources.main("WebStream");
-        assertTrue(Sources.method(ws, "    private void setupYtChat() {").contains("setWebViewClient(new RewindWebClient(this::ytChatGone))"));
+        assertTrue(Sources.method(ws, "    private void setupYtChat(String url) {").contains("setWebViewClient(new RewindWebClient(this::ytChatGone))"));
         String gone = Sources.method(ws, "    private void ytChatGone(");
-        assertTrue(gone.contains("if (dead != ytChat) return;"));
+        assertTrue(gone.contains("if (dead != ytChat) return;") && gone.contains("forgetYtChat();"));
+        gone = Sources.method(ws, "    private void forgetYtChat() {"); // shared with a page let go when its chat isn't wanted
         assertTrue(gone.contains("ytChat = null;") && gone.contains("ytChatOk = false;"));
         assertTrue("its feed into the merged chat goes", gone.contains("feedYtChat();"));
         assertTrue("the video fills its width again", gone.contains("ChatLayout.noChatBeside(web);"));

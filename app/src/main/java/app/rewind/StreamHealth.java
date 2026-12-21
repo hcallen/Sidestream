@@ -264,9 +264,14 @@ final class StreamHealth {
         int[] k = steady(kept[i], col.getWidth(), col.getHeight(), i < 2);
         if (k[0] == kept[i][0] && k[1] == kept[i][1]) return;
         kept[i] = k;
-        col.setMinimumWidth(k[0]);
-        col.setMinimumHeight(k[1]);
-        fillTo((LinearLayout) col, k[1]);
+        holdAt((LinearLayout) col, k[0], k[1]);
+    }
+
+    /** Holds a corner's column at least {@code w} × {@code h} (0: no hold); the same size again lays nothing out again. */
+    private static void holdAt(LinearLayout col, int w, int h) {
+        if (col.getMinimumWidth() != w) col.setMinimumWidth(w);
+        if (col.getMinimumHeight() != h) col.setMinimumHeight(h);
+        fillTo(col, h);
     }
 
     /** The corner's last panel takes the height its column is held at, so the panels' backgrounds keep their size too. */
@@ -323,9 +328,7 @@ final class StreamHealth {
             LinearLayout col = columns[i];
             if (col == null) continue;
             if (col.getVisibility() != vis) col.setVisibility(vis);
-            col.setMinimumWidth(kept == null ? 0 : kept[i][0]);
-            col.setMinimumHeight(kept == null ? 0 : kept[i][1]);
-            fillTo(col, kept == null ? 0 : kept[i][1]);
+            holdAt(col, kept == null ? 0 : kept[i][0], kept == null ? 0 : kept[i][1]);
         }
         margins();
     }

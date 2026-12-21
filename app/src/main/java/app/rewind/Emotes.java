@@ -105,6 +105,8 @@ final class Emotes {
         java.util.Set<String> streamer = java.util.Collections.emptySet();
         /** Some of its pictures weren't loaded when it was drawn ({@link #spannable} marks their places for {@link #fill}). */
         boolean pending;
+        /** A /me ("waves hello"): the name, then what they did in italics, as Twitch shows it. */
+        boolean action;
 
         Rendered(List<Part> parts, Map<String, Pic> pictures, boolean emoteOnly) {
             this.parts = parts;
@@ -697,12 +699,18 @@ final class Emotes {
             answered &= w.complete;
         }
         java.util.concurrent.ConcurrentLinkedQueue<String> todo = new java.util.concurrent.ConcurrentLinkedQueue<>();
-        for (String u : urls) if (pictures.get(u) == null && moving.get(u) == null) todo.add(u);
+        for (String u : urls) if (ahead.wanted(u) && pictures.get(u) == null && moving.get(u) == null) todo.add(u);
         final boolean listsAnswered = answered;
         java.util.concurrent.atomic.AtomicInteger running = new java.util.concurrent.atomic.AtomicInteger(1); // this thread
+        java.util.concurrent.atomic.AtomicLong saved = new java.util.concurrent.atomic.AtomicLong();
         java.util.concurrent.Callable<Void> puller = () -> {
             try {
-                for (String u; preloading.get(key) == batch && !Thread.currentThread().isInterrupted() && (u = todo.poll()) != null; ) save(u);
+                for (String u; preloading.get(key) == batch && !Thread.currentThread().isInterrupted() && saved.get() < AHEAD_BUDGET
+                        && (u = todo.poll()) != null; ) {
+                    long n = save(u);
+                    if (n >= 0) ahead.done(u);
+                    saved.addAndGet(Math.max(0, n));
+                }
             } finally {
                 if (running.decrementAndGet() == 0 && preloading.remove(key, batch)) // not cancelled: done
                     preloadedAt.put(key, preloadStamp(System.currentTimeMillis(), listsAnswered));
@@ -1160,6 +1168,13 @@ final class Emotes {
         return r;
     }
 
+    /** The same line with its pictures looked for again, as far as {@code how} says (it was read looking less far). */
+    static Rendered again(Rendered r, Load how, boolean avatars) {
+        Rendered out = render(r.parts, how, r.badges, avatars, r.reply);
+        out.action = r.action;
+        return out;
+    }
+
     /**
      * How far one picture is looked for. A profile picture is never downloaded while its line waits (there's a new
      * one with every chatter: it comes into the line afterwards), and while they're hidden it isn't even read from disk.
@@ -1317,41 +1332,77 @@ final class Emotes {
         return new Pic(b);
     }
 
-    /** For loading ahead: makes sure the picture is on disk, without opening moving ones. */
-    private static void save(String url) {
+    /**
+     * For loading ahead: makes sure the picture is on disk, without opening moving ones. The bytes it took (0 when it
+     * was there already, or is left for when a line uses it), or -1 when it couldn't be had (tried again next time).
+     */
+    private static long save(String url) {
         try {
-            downloading.run(url, () -> {
-                saveNow(url);
-                return null;
-            });
+            return downloading.run(url, () -> saveNow(url));
         } catch (Exception ignored) {
+            return -1;
         }
     }
 
-    private static void saveNow(String url) {
+    private static long saveNow(String url) {
         String name = pictureName(url);
         File still = diskFile(PICS, name + ".png"), anim = diskFile(PICS, name + ".anim");
-        if (still == null || still.isFile() || anim.isFile()) return;
+        if (still == null) return -1;
+        if (still.isFile() || anim.isFile()) return 0;
         Long bad = badPictures.get(url);
-        if (bad != null && System.currentTimeMillis() - bad < FAIL_TTL_MS) return;
+        if (bad != null && System.currentTimeMillis() - bad < FAIL_TTL_MS) return -1;
         try {
             byte[] bytes = Http.getSmall(url, AHEAD_MAX, 8000);
             if (Build.VERSION.SDK_INT >= 28 && moves(bytes)) {
-                writeFile(anim, bytes);
-                return;
+                return writeFile(anim, bytes) ? bytes.length : -1;
             }
             Bitmap b = shrink(bytes);
             if (b != null) {
                 pictures.put(url, b);
                 saveStill(still, b);
-                return;
+                return still.length();
             }
         } catch (Http.TooLarge big) {
-            return; // loaded when someone first uses it
-        } catch (Exception ignored) {
+            return 0; // loaded when someone first uses it
+        } catch (Exception failed) {
+            badPictures.put(url, System.currentTimeMillis());
+            return -1; // asked for again next time
         }
         badPictures.put(url, System.currentTimeMillis());
+        return 0; // not a picture: not asked for again ahead
     }
+
+    /**
+     * Loading ahead saves at most this much in one go, well under what the saved pictures are trimmed to: a channel with
+     * more pictures than fit never pushes its own out of the disk cache while loading them ahead.
+     */
+    static final long AHEAD_BUDGET = DISK_KEEP / 2;
+
+    /**
+     * Pictures already loaded ahead in this run of the app: loading ahead again (every half hour) fetches only what's new
+     * in the lists, never again what the disk cache's trimming took out since (that loads when a line first uses it).
+     * Remembered by a bit for each address's hash: a fixed 64 KB, and a picture rarely mistaken for one loaded is only
+     * loaded when it's used.
+     */
+    static final class Ahead {
+        private final java.util.BitSet done;
+        private final int mask;
+
+        Ahead(int bits) {
+            mask = Integer.highestOneBit(Math.max(2, bits)) - 1;
+            done = new java.util.BitSet(mask + 1);
+        }
+
+        synchronized boolean wanted(String url) {
+            return !done.get(url.hashCode() & mask);
+        }
+
+        synchronized void done(String url) {
+            done.set(url.hashCode() & mask);
+        }
+    }
+
+    private static final Ahead ahead = new Ahead(1 << 19);
 
     private static void saveStill(File f, Bitmap b) {
         if (f == null) return;
@@ -1639,13 +1690,29 @@ final class Emotes {
         if (avatar) { // a profile picture: round, its still picture
             if (pic.still == null) return null;
             d = round(c, pic.still, size);
-        } else { // a moving picture is shared with other lines at emote size, so a badge uses a copy of its own
-            d = pic.moving == null ? new BitmapDrawable(c.getResources(), pic.still) : ownCopy(p.url, pic);
+        } else if (pic.moving == null) {
+            d = badgeSized(new BitmapDrawable(c.getResources(), pic.still), pic, size);
+        } else { // a moving picture is shared with other lines at emote size, so badges share a copy at theirs
+            // null: none (older Android, no file), made again next time
+            d = badgeCopies.keep(size + " " + p.url, () -> badgeSized(ownCopy(p.url, pic), pic, size));
             if (d == null) return null;
-            d.setBounds(0, 0, Math.max(1, Math.round(size * (pic.w / (float) pic.h))), size);
         }
         return new Badges.Span(d, gap, on);
     }
+
+    /** A badge's picture sized to {@code size} high, its shape kept ({@code d} null: null). */
+    private static Drawable badgeSized(Drawable d, Pic pic, int size) {
+        if (d != null) d.setBounds(0, 0, Math.max(1, Math.round(size * (pic.w / (float) pic.h))), size);
+        return d;
+    }
+
+    /**
+     * Playing copies of moving badges, one for each picture and size, shared by every line that shows it there (as
+     * emotes share theirs: each line's drawing of it moves on the screen's own thread). Few are kept, the least used
+     * going first: badges in view are a few dozen lines' worth, and the lines still showing one that went keep it
+     * until they scroll away.
+     */
+    private static final Recent<Drawable> badgeCopies = new Recent<>(24);
 
     /** Nothing, in a badge's place until its picture comes. */
     private static Badges.Span noBadge() {
@@ -1693,7 +1760,8 @@ final class Emotes {
     }
 
     /**
-     * The line as shown: the message it answers, badges (when on), the name in its colour and bold, then the message with its emote pictures.
+     * The line as shown: the message it answers, badges (when on), the name in its colour and bold, then the message with its emote pictures
+     * (a /me's in italics, a space after the name, so it reads "name waves hello").
      * A picture that isn't loaded leaves its place marked ({@link Pending}; {@code m.pending} says so): a profile
      * picture shows the chatter's initial meanwhile, an emote its name.
      */
@@ -1726,17 +1794,20 @@ final class Emotes {
         b.append(user);
         b.setSpan(new ForegroundColorSpan(color), name, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         b.setSpan(new StyleSpan(Typeface.BOLD), name, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        b.append("  ");
-        int supportFrom = -1; // the support label so far: one Label over all of it, pictures included
+        b.append(m.action ? " " : "  ");
+        int supportFrom = -1, saidFrom = -1; // the support label so far: one Label over all of it, pictures included
         for (Part p : m.parts) {
             if (supportFrom >= 0 && !p.support) {
                 b.setSpan(new Support.Label(), supportFrom, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 supportFrom = -1;
             }
             if (p.support && supportFrom < 0) supportFrom = b.length();
+            if (!p.support && saidFrom < 0) saidFrom = b.length();
             piece(c, b, p, m, textPx, p.support ? Pending.SUPPORT : Pending.EMOTE, store);
         }
         if (supportFrom >= 0) b.setSpan(new Support.Label(), supportFrom, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        // A /me's words in italics (its support label, before them, stays as every line's)
+        if (m.action && saidFrom >= 0 && saidFrom < b.length()) b.setSpan(new StyleSpan(Typeface.ITALIC), saidFrom, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return b;
     }
 }

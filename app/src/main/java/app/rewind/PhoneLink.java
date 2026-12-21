@@ -12,12 +12,10 @@ import io.nayuki.qrcodegen.QrCode;
 
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
-import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -25,7 +23,6 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * Sidestream's phone page: a small page on the home network, opened by scanning the QR code on the TV.
@@ -48,29 +45,32 @@ final class PhoneLink {
 
     /** The address to open on a phone, or null when there's no network. */
     static synchronized String url() {
-        if (url == null) startGlobal();
+        if (!up()) startGlobal();
+        else readdress();
         return url;
     }
 
-    /** Starts the page's server, or checks it's still up (safe to call often). */
-    static synchronized void startGlobal() {
+    private static boolean up() {
+        return running && server != null && !server.isClosed();
+    }
+
+    /** The page's address again from the TV's own: it may have changed (a new one from the router) while the page stayed up. */
+    private static void readdress() {
         String ip = localIp();
-        if (running && server != null && !server.isClosed()) {
-            if (ip != null) url = "http://" + ip + ":" + server.getLocalPort() + "/" + KEY; // the TV's address may change
-            return;
-        }
+        if (ip != null) url = "http://" + ip + ":" + server.getLocalPort() + "/" + KEY;
+    }
+
+    /**
+     * Starts the page's server, or checks it's still up (safe to call often: it runs every 10 s on the main thread,
+     * so the TV's addresses are only looked through when it starts; the screens that show the address ask for it fresh).
+     */
+    static synchronized void startGlobal() {
+        if (up()) return;
         stopGlobal(); // stopped by itself (e.g. the Wi-Fi dropped): start again
+        String ip = localIp();
         if (ip == null) return;
         try {
-            for (int p = FIRST_PORT; p <= LAST_PORT && server == null; p++) {
-                try {
-                    ServerSocket ss = new ServerSocket();
-                    ss.setReuseAddress(true);
-                    ss.bind(new InetSocketAddress(p));
-                    server = ss;
-                } catch (Exception ignored) {
-                }
-            }
+            server = PhoneGuard.firstFree(FIRST_PORT, LAST_PORT, ServerSocket::new);
             if (server == null) server = new ServerSocket(0);
             running = true;
             WebTwitch.resume(); // a Twitch sign-in started from the page before Sidestream restarted
@@ -97,29 +97,25 @@ final class PhoneLink {
 
     private static void serve() {
         ServerSocket s = server;
-        while (running && s != null && !s.isClosed()) {
-            try {
-                Socket c = s.accept();
-                if (!PhoneGuard.fromHome(c.getInetAddress(), localIp())) { // the page is for the home network only
-                    c.close();
-                    continue;
-                }
-                try {
-                    POOL.execute(() -> {
-                        // Throwable: a request must never close Sidestream (a stack overflow or a body too big for memory included).
-                        try (Socket cc = c) {
-                            cc.setSoTimeout(READ_TIMEOUT_MS);
-                            handle(cc);
-                        } catch (Throwable ignored) {
-                        }
-                    });
-                } catch (java.util.concurrent.RejectedExecutionException busy) {
-                    c.close(); // every worker taken and the queue full
-                }
-            } catch (Exception e) {
-                if (s.isClosed()) break;
+        // A failed accept that keeps failing (no file handles left, say) waits up to 2 s between tries rather than spinning.
+        if (s != null) PhoneGuard.accept(s, () -> running, c -> {
+            if (!PhoneGuard.fromHome(c.getInetAddress(), localIp())) { // the page is for the home network only
+                c.close();
+                return;
             }
-        }
+            try {
+                POOL.execute(() -> {
+                    // Throwable: a request must never close Sidestream (a stack overflow or a body too big for memory included).
+                    try (Socket cc = c) {
+                        cc.setSoTimeout(READ_TIMEOUT_MS);
+                        handle(cc);
+                    } catch (Throwable ignored) {
+                    }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException busy) {
+                c.close(); // every worker taken and the queue full
+            }
+        }, new Workers.Backoff(50, 2000));
         synchronized (PhoneLink.class) {
             if (server == s) stopGlobal();
         }
@@ -137,7 +133,7 @@ final class PhoneLink {
     private static final int MAX_SMALL_BODY = 256 << 10;
     /** No single read waits longer than this, and a whole request gets HEAD_MS for its headers plus BODY_MS for its body. */
     private static final int READ_TIMEOUT_MS = 15_000, HEAD_MS = 20_000, BODY_MS = 120_000;
-    /** One big body (a restore, an import, a transfer) at a time: each is held in memory several times over while read. */
+    /** One big body (a restore, an import, a transfer) at a time: each is held in memory as text, then as what it says. */
     private static final java.util.concurrent.Semaphore BIG = new java.util.concurrent.Semaphore(1);
 
     private static void handle(Socket c) throws Exception {
@@ -151,7 +147,7 @@ final class PhoneLink {
         String method = req[0], full = req.length > 1 ? req[1] : "/";
         String path = J.before(full, "?"), query = full.contains("?") ? full.substring(full.indexOf('?') + 1) : "";
         int len = 0;
-        String hostHeader = null, originHeader = null;
+        String hostHeader = null, originHeader = null, fetchSite = null, referer = null;
         String h;
         int hCount = 0;
         while ((h = PhoneGuard.readLine(in, MAX_LINE_BYTES, headBy, clock)) != null && !h.isEmpty()) {
@@ -175,9 +171,16 @@ final class PhoneLink {
                 hostHeader = h.substring(5).trim();
             } else if (low.startsWith("origin:")) {
                 originHeader = h.substring(7).trim();
+            } else if (low.startsWith("sec-fetch-site:")) {
+                fetchSite = h.substring(15).trim();
+            } else if (low.startsWith("referer:")) {
+                referer = h.substring(8).trim();
             }
         }
-        if (!PhoneGuard.allowed(hostHeader, originHeader, localIp())) {
+        String self = localIp();
+        // A link or picture on another site may open the page, but not start a scan, make a backup or list what's here.
+        if (!PhoneGuard.allowed(hostHeader, originHeader, self)
+                || (!PhoneGuard.openToLinks(PhoneGuard.route(path)) && PhoneGuard.fromAnotherSite(fetchSite, referer, hostHeader, self))) {
             send(out, "403 Forbidden", "text/plain", "Forbidden");
             return;
         }
@@ -193,12 +196,12 @@ final class PhoneLink {
             return;
         }
         try {
-            byte[] body = PhoneGuard.readBody(in, len, clock.getAsLong() + BODY_MS, clock);
+            String body = PhoneGuard.readText(in, len, clock.getAsLong() + BODY_MS, clock);
             if (body == null) { // the connection dropped part-way: never act on half a list or half a backup
                 send(out, "400 Bad Request", "text/plain", "Incomplete request");
                 return;
             }
-            answer(method, path, query, new String(body, StandardCharsets.UTF_8), out);
+            answer(method, path, query, body, out);
         } finally {
             if (held) BIG.release();
         }
@@ -225,9 +228,8 @@ final class PhoneLink {
     static void onMain(Runnable r) {
         main.post(r);
     }
-    /** Twelve requests at once and a short queue; more than that are turned away rather than piling up. */
-    private static final ExecutorService POOL = new java.util.concurrent.ThreadPoolExecutor(12, 12, 30, java.util.concurrent.TimeUnit.SECONDS,
-            new java.util.concurrent.ArrayBlockingQueue<>(24));
+    /** Twelve requests at once and a short queue; more than that are turned away rather than piling up. Gone after 30 s idle. */
+    private static final ExecutorService POOL = PhoneGuard.pool(12, 24, 30, "phone-page");
 
     private static void respond(String method, String path, String query, String text, OutputStream out) throws Exception {
         String base = "/" + KEY;
@@ -345,14 +347,15 @@ final class PhoneLink {
                 return;
             case "/backup": {
                 boolean keys = query.contains("keys=1");
-                byte[] b = Backup.export(keys).toString().getBytes(StandardCharsets.UTF_8);
-                if (b.length > MAX_BODY_BYTES) {
+                String b = Backup.export(keys).toString(); // sent as it's encoded: never a second copy as bytes
+                long size = PhoneGuard.utf8Length(b);
+                if (size > MAX_BODY_BYTES) {
                     send(out, "413 Payload Too Large", "text/plain", "Backup exceeds 8 MiB");
                     return;
                 }
                 out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Disposition: attachment; filename=\"sidestream-backup.json\"\r\n"
-                        + "Content-Length: " + b.length + "\r\nCache-Control: no-store\r\n" + PhoneGuard.HEADERS + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-                out.write(b);
+                        + "Content-Length: " + size + "\r\nCache-Control: no-store\r\n" + PhoneGuard.HEADERS + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                PhoneGuard.writeUtf8(b, out);
                 out.flush();
                 return;
             }
@@ -607,8 +610,9 @@ final class PhoneLink {
         return server != null && !server.isClosed() ? server.getLocalPort() : FIRST_PORT;
     }
 
-    /** This page's address, e.g. http://192.168.1.20:13390/sidestream. */
-    static String address() {
+    /** This page's address, e.g. http://192.168.1.20:13390/sidestream; "" while it isn't up. Doesn't start it. */
+    static synchronized String address() {
+        if (up()) readdress();
         return url == null ? "" : url;
     }
 

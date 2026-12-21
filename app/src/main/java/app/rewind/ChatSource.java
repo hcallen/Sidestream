@@ -25,6 +25,8 @@ interface ChatSource {
         int roles;
         /** Filled in off the main thread before showing: pieces with their pictures loaded. */
         Emotes.Rendered rendered;
+        /** Read while its chat didn't show: {@link #rendered} has only the pictures that were in memory. */
+        boolean light;
     }
 
     /** True when the text has no letters or digits once the site's emotes are taken out (only emoji, symbols, spaces). */

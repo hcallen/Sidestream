@@ -178,7 +178,7 @@ final class Icons {
             String icon = of(text.subSequence(i, next).toString());
             if (icon == null) continue;
             if (next < to && text.charAt(next) == '\uFE0F') next++;
-            text.setSpan(new InText(icon), i, next, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            text.setSpan(new InText(icon, true), i, next, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
     }
 
@@ -211,13 +211,31 @@ final class Icons {
         }
     }
 
-    /** An icon among words: white (dark where the words are, on the green), a little larger than the capitals and in the middle of them. */
+    /**
+     * An icon's colour beside words painted in {@code words}: white, dark where the words are (on the green). The live
+     * symbol in front of a menu row ("Watch live", "Jump to live") is red on both (owner, 2026-12-21); in Settings'
+     * list and among words it is white like the rest.
+     */
+    static int tint(String icon, boolean menuRow, int words) {
+        return menuRow && LIVE.equals(icon) ? Ui.LIVE : words == Ui.INK ? Ui.INK : Ui.TEXT;
+    }
+
+    /** An icon among words ({@link #tint} gives its colour), a little larger than the capitals and in the middle of them. */
     static final class InText extends ReplacementSpan {
         private static final float SIZE = 1.2f;
+        private final String icon;
+        private final boolean menuRow;
         private final Path path;
         private final Rect cap = new Rect();
 
         InText(String icon) {
+            this(icon, false);
+        }
+
+        /** {@code menuRow}: the symbol a menu row starts with ({@link #draw}). */
+        InText(String icon, boolean menuRow) {
+            this.icon = icon;
+            this.menuRow = menuRow;
             path = path(icon);
         }
 
@@ -236,7 +254,7 @@ final class Icons {
             float size = paint.getTextSize() * SIZE;
             paint.getTextBounds("H", 0, 1, cap);
             int color = paint.getColor();
-            if (color != Ui.INK) paint.setColor(Ui.TEXT);
+            paint.setColor(tint(icon, menuRow, color));
             canvas.save();
             canvas.translate(x, y + cap.exactCenterY() - size / 2);
             canvas.scale(size / 24, size / 24);

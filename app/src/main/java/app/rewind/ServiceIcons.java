@@ -24,8 +24,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -48,7 +46,6 @@ final class ServiceIcons {
     private static final Loads LOADS = new Loads(); // under MEMORY's lock, like the rest
     private static final java.util.WeakHashMap<TextView, String> FILTER_STATE = new java.util.WeakHashMap<>();
     private static final java.util.WeakHashMap<TextView, Runnable> FILTER_WAITERS = new java.util.WeakHashMap<>();
-    private static final ExecutorService IO = Executors.newFixedThreadPool(2);
 
     private ServiceIcons() {
     }
@@ -213,7 +210,7 @@ final class ServiceIcons {
             start = LOADS.start(s, onReady, android.os.SystemClock.uptimeMillis());
         }
         if (!start) return;
-        IO.execute(() -> {
+        Workers.IMAGES.execute(() -> { // the shared picture threads: none kept alive of its own
             Bitmap decoded = null;
             boolean hadInMemory = cached(s) != null;
             try {

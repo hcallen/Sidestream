@@ -252,7 +252,9 @@ final class Previews {
 
     void release() {
         generation++;
-        main.removeCallbacksAndMessages(null);
+        // Only the next fetch is called off: a result already on its way still comes, and being from before
+        // (its generation) it's closed there. Dropping it here would leave its players and connections open.
+        main.removeCallbacks(pump);
         if (levels != null) close(levels);
         levels = null;
         busy = false;

@@ -141,8 +141,15 @@ final class TwitchProvider extends Provider {
         return helix(path);
     }
 
+    /** Where answers from Twitch's API (with the app's token) come from: Twitch, unless a test stands in for it. */
+    interface Web {
+        JSONObject get(String path) throws IOException;
+    }
+
+    Web web = path -> helix(path, false);
+
     private JSONObject helix(String path) throws IOException {
-        return helix(path, false);
+        return web.get(path);
     }
 
     /** {@code own}: with the signed-in account's own token (needed for its follows) rather than the app's. */
@@ -562,7 +569,11 @@ final class TwitchProvider extends Provider {
             }
             out.add(c);
         }
-        addUsers(known.fill(out, System.currentTimeMillis()), true); // only the ones not asked about lately
+        try {
+            addUsers(known.fill(out, System.currentTimeMillis()), true); // only the ones not asked about lately
+        } catch (IOException namesOnly) {
+            // Names and pictures only: who's live arrived all the same, and an offline channel keeps its followed name.
+        }
         return out;
     }
 }

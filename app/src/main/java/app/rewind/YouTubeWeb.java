@@ -637,14 +637,24 @@ final class YouTubeWeb {
 
     /** Whether the channel has a stream on now, or one waiting to begin: its /live address then leads to that video. */
     static boolean hasStream(String channelId) throws IOException {
-        return leadsToVideo(whereTo(SITE + "channel/" + channelId + "/live"));
+        return !streamVideo(channelId).isEmpty();
+    }
+
+    /** The video of the channel's stream on now, or of one waiting to begin; "" when there's none. */
+    static String streamVideo(String channelId) throws IOException {
+        return videoLedTo(whereTo(SITE + "channel/" + channelId + "/live"));
     }
 
     static boolean leadsToVideo(JSONObject answer) throws IOException {
+        return !videoLedTo(answer).isEmpty();
+    }
+
+    /** The video an address leads to, "" when it leads elsewhere. */
+    static String videoLedTo(JSONObject answer) throws IOException {
         JSONObject to = answer.optJSONObject("endpoint");
         if (to == null) throw new IOException("YouTube didn't say where that leads");
         JSONObject video = to.optJSONObject("watchEndpoint");
-        return video != null && !J.str(video, "videoId").isEmpty();
+        return video == null ? "" : J.str(video, "videoId");
     }
 
     /** Some handles lead to the channel's older address first, which then leads to the channel. */

@@ -58,7 +58,7 @@ final class ProgressPill {
 
     /** Shows it with this text (already translated); just changes the text when it's already up. */
     private void display(String shownText) {
-        text.setText(shownText);
+        Ui.setText(text, shownText); // the same again (a list's wait begun on each refresh) lays nothing out
         if (shown) return;
         shown = true;
         view.setTranslationY(-lift());

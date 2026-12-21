@@ -51,7 +51,7 @@ public class ProgressPillTest {
         assertEquals("", bad.toString());
         for (String[] w : new String[][]{{"Updater", "\"download\", I18n.f(\"Downloading Sidestream %s…\""},
                 {"TvSync", "\"transfer\", I18n.f(push ? \"Waiting for confirmation on %s…"}, {"Ui", "key, I18n.t(\"Checking the stream…"},
-                {"SettingsActivity", "\"import\", I18n.t(\"Adding…"}, {"Links", "key, I18n.t(\"Opening on the TV…"}})
+                {"SettingsActivity", "wait, I18n.t(\"Adding…"}, {"Links", "key, I18n.t(\"Opening on the TV…"}})
             assertTrue(w[0] + " " + w[1], src(w[0]).contains(".begin(" + w[1]));
     }
 
@@ -263,7 +263,7 @@ public class ProgressPillTest {
         assertTrue(src("SettingsActivity").contains("final String wait = \"history#\" + request;"));
         assertTrue(src("TvSync").contains("String wait = \"tvsync#\" + (++scans[0]);"));
         assertTrue(src("Links").contains("String key = ProgressPill.key(\"link\", pill);"));
-        assertTrue(src("Ui").contains("String key = ProgressPill.key(\"open\", v);"));
+        assertTrue(src("Ui").contains("String key = ProgressPill.key(\"open\", mine);"));
         String view = src("StreamView");
         assertTrue(view.contains("p.end(ProgressPill.key(\"carryOn\", this));"));
         assertTrue(view.contains("p.end(Ui.fromStartWait(io));"));

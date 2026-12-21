@@ -1,0 +1,64 @@
+package app.rewind;
+
+import org.junit.Test;
+
+import static org.junit.Assert.*;
+
+/** Twitch's past-stream page: its chat gone over once rather than every second, and a still-live recording's reloads. */
+public class PlaybackTwitchPageTest {
+    /**
+     * The real scripts, run (node): the emote words are taken without a chat list yet (they used to be rebuilt and resent
+     * every second until one came), lines are gone over once per list, and times beside them looked for once per chat.
+     */
+    @Test
+    public void theChatIsGoneOverOnceNotEverySecond() throws Exception {
+        EmbedTest.runScript("/playback-twitch-page-passes.js", WebStream.TWITCH_EMOTES_JS, WebStream.TWITCH_VOD_POLL_JS,
+                org.json.JSONObject.quote(Support.PAGE_SUB), new org.json.JSONObject(Support.pageSubLabels()).toString(),
+                org.json.JSONObject.quote(Support.PAGE_NOTICE));
+    }
+
+    /** An answer from the page before a reload doesn't count for the new page, which then gets its emote words too. */
+    @Test
+    public void anOldPagesAnswerDoesNotCountForTheNewOne() throws Exception {
+        assertTrue(WebStream.emotesTaken("true", 3, 3));
+        assertFalse("the page was replaced since", WebStream.emotesTaken("true", 3, 4));
+        assertFalse(WebStream.emotesTaken("false", 3, 3));
+        assertFalse("the script failed", WebStream.emotesTaken(null, 3, 3));
+        String send = Sources.method(Sources.main("WebStream"), "    private void sendTwitchEmotes() {");
+        ScreensTest.inOrder(send, "final int generation = loadGeneration;", "web.evaluateJavascript(js, r -> {",
+                "if (emotesTaken(r, generation, loadGeneration)) sentEmoteWords = sent;");
+    }
+
+    /**
+     * At the end of what's loaded of a stream still going: a newer copy, unless within a minute of live (as before), or
+     * the last newer copy came hardly any longer (the recording keeps that far behind live): then the live stream, not
+     * the same last seconds loaded again and again.
+     */
+    @Test
+    public void aRecordingThatKeepsBehindLiveDoesNotReloadForever() {
+        long min = 60_000;
+        // The first time at the end, 90 s behind: a newer copy.
+        assertFalse(WebStream.copyEndGoesLive(90_000, 3_600_000, -1));
+        // It came 5 minutes longer (the copy was old): another may come longer still.
+        assertFalse(WebStream.copyEndGoesLive(90_000, 3_900_000, 3_600_000));
+        // It came only 12 s longer, still 90 s behind: the recording keeps 90 s behind, so on to live.
+        assertTrue(WebStream.copyEndGoesLive(90_000, 3_612_000, 3_600_000));
+        assertTrue("exactly the least gain", WebStream.copyEndGoesLive(90_000, 3_620_000, 3_600_000));
+        assertFalse("just past it", WebStream.copyEndGoesLive(90_000, 3_620_001, 3_600_000));
+        // Within a minute of live: live, as ever.
+        assertTrue(WebStream.copyEndGoesLive(min, 3_600_000, -1));
+        assertFalse(WebStream.copyEndGoesLive(min + 1, 3_600_000, -1));
+    }
+
+    /** Both the reload and the delayed switch to live ask it; every reload notes how long the copy was. */
+    @Test
+    public void theRuleIsWhatThePollAndTheSwitchAsk() throws Exception {
+        String src = Sources.main("WebStream");
+        ScreensTest.inOrder(src, "&& posMs >= durMs - 3000 && (ended || paused || readyState < 3)) {",
+                "if (!copyEndGoesLive(liveEdgeMs() - posMs, durMs, reloadedFromMs)) reloadAt(posMs);",
+                "else if (!switchingToLive) {",
+                "&& posMs >= durMs - 3000 && copyEndGoesLive(liveEdgeMs() - posMs, durMs, reloadedFromMs)) jumpToLive();");
+        ScreensTest.inOrder(Sources.method(src, "    private void reloadAt(long ms) {"), "reloadedFromMs = durMs;", "load(ms);");
+        assertFalse("no other caught-up rule at the copy's end", src.contains("if (liveEdgeMs() - posMs > CAUGHT_UP_MS) reloadAt(posMs);"));
+    }
+}

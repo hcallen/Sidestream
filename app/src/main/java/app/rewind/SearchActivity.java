@@ -570,9 +570,10 @@ public class SearchActivity extends Activity {
         final int gen = ++searchGen;
         if (channelJob != null) channelJob.cancel(true);
         ProgressPill.of(this).end("channels"); // an earlier search's
-        channelGrid.removeAllViews();
+        empty(channelGrid);
         if (q.isEmpty()) {
             channelTitle.setVisibility(View.GONE);
+            nothingMore(channelGrid);
             return;
         }
         channelTitle.setVisibility(View.VISIBLE);
@@ -588,6 +589,7 @@ public class SearchActivity extends Activity {
                 }
             }
             showChannels(q, res, res.isEmpty() ? I18n.f("None of the channels you follow match \"%s\".", q) : I18n.t("Channels you follow"));
+            nothingMore(channelGrid);
             return;
         }
         channelTitle.setVisibility(View.GONE); // until there's something to head
@@ -611,8 +613,9 @@ public class SearchActivity extends Activity {
                     if (last) ProgressPill.of(this).end("channels");
                     if (last || !res.isEmpty()) {
                         channelTitle.setVisibility(View.VISIBLE);
-                        keepFocus(channelGrid, () -> showChannels(q, res, title + err));
+                        showChannels(q, res, title + err);
                     }
+                    if (last) nothingMore(channelGrid);
                 });
                 return true;
             });
@@ -635,18 +638,52 @@ public class SearchActivity extends Activity {
     }
 
     private void showChannels(String q, List<Channel> res, String title) {
-        channelTitle.setText(title);
-        channelGrid.removeAllViews();
+        Ui.setText(channelTitle, title);
         int w = Math.min(Ui.CHANNEL_W + 20, tileWidthDp(CHANNEL_COLUMNS));
-        for (Channel c : asLive(res, LiveState.liveNow())) {
+        fillGrid(channelGrid, asLive(res, LiveState.liveNow()), w, c -> {
             String st = c.live ? "LIVE" : (c.followers > 0 ? I18n.f("%s followers", Ui.count(c.followers)) : "");
             LinearLayout card = Ui.channelCard(this, images, c, st, store);
             card.setOnClickListener(v -> {
                 store.addSearch(q);
                 ChannelActivity.open(this, c);
             });
-            addTile(channelGrid, card, c, w);
+            return card;
+        });
+    }
+
+    /**
+     * Puts these channels' tiles in a grid. Another service's answer only adds its tiles, each in its place, and the
+     * ones there stay as they are (the highlight too); a list that drops or reorders some is drawn anew, the highlight
+     * kept on the same channel.
+     */
+    private void fillGrid(GridLayout grid, List<Channel> list, int widthDp, java.util.function.Function<Channel, LinearLayout> tile) {
+        List<Object> shown = new ArrayList<>(), next = new ArrayList<>();
+        for (int i = 0; i < grid.getChildCount(); i++) shown.add(grid.getChildAt(i).getTag());
+        for (Channel c : list) next.add(c.key());
+        List<Integer> add = FocusHold.inserts(shown, next);
+        if (add == null) {
+            empty(grid);
+            add = new ArrayList<>();
+            for (int i = 0; i < list.size(); i++) add.add(i);
         }
+        for (int i : add) addTile(grid, tile.apply(list.get(i)), list.get(i), widthDp, i);
+        FocusHold.give(grid);
+    }
+
+    /** Empties a grid of results; the highlight in it waits there for the next ones (FocusHold). */
+    private void empty(GridLayout grid) {
+        FocusHold.take(grid);
+        grid.removeAllViews();
+    }
+
+    /** No more results are coming into this grid: if it's empty and still holding the highlight, the next row up takes it. */
+    private void nothingMore(GridLayout grid) {
+        FocusHold.release(grid, () -> {
+            View other = grid == channelGrid && liveGrid.getChildCount() > 0 ? liveGrid.getChildAt(0)
+                    : grid == liveGrid && channelGrid.getChildCount() > 0 ? channelGrid.getChildAt(0) : null;
+            if (other != null) other.requestFocus();
+            else focusTopBar();
+        });
     }
 
     /** How wide a tile is in a grid of results with this many columns, in dp. */
@@ -671,7 +708,7 @@ public class SearchActivity extends Activity {
     }
 
     /** A channel's tile into a grid of results: found again by its channel, with the hold-OK menu (hidden: the tile goes). */
-    private void addTile(GridLayout grid, LinearLayout card, Channel c, int widthDp) {
+    private void addTile(GridLayout grid, LinearLayout card, Channel c, int widthDp, int at) {
         tiles.put(card, c);
         card.setTag(c.key()); // focus stays on it while more results arrive
         card.setOnLongClickListener(v -> {
@@ -689,7 +726,7 @@ public class SearchActivity extends Activity {
         GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
         lp.width = Ui.dp(this, widthDp);
         lp.setMargins(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
-        grid.addView(card, lp);
+        grid.addView(card, at, lp);
     }
 
     /** A live list as it was shown, with the categories followed channels were in (Following only). */
@@ -715,7 +752,7 @@ public class SearchActivity extends Activity {
         if (liveJob != null) liveJob.cancel(true);
         liveLoading(false); // an earlier list's
         final Service only = filter;
-        liveGrid.removeAllViews();
+        empty(liveGrid);
         showButton(randomBtn, false);
         String head = topic == null ? I18n.t("Popular live now") : q.isEmpty() ? I18n.t(topic) : I18n.f("Live now: \"%s\"", topic);
         liveTitle.setText((only == null ? head : I18n.f("%s on %s", head, only.label)) + (mine ? " · " + I18n.t("channels you follow") : ""));
@@ -724,10 +761,14 @@ public class SearchActivity extends Activity {
         if (seen != null) {
             if (mine && q.isEmpty()) frontCategories(seen.cats);
             fillLive(topic, Store.dropHidden(seen.channels), mine, false); // hidden since: still left out
+            nothingMore(liveGrid);
             return;
         }
         List<Provider> providers = providers();
-        if (io.isShutdown()) return;
+        if (io.isShutdown()) {
+            nothingMore(liveGrid);
+            return;
+        }
         liveLoading(true);
         liveJob = io.submit(() -> {
             if (gen != liveGen) return;
@@ -773,8 +814,9 @@ public class SearchActivity extends Activity {
             if (whole) liveSeen.put(seenKey, new LiveList(res, theirCats), System.currentTimeMillis()); // a list missing a service isn't kept
             if (mine && q.isEmpty()) frontCategories(theirCats);
             if (!last && res.isEmpty()) return; // still loading: not "no live streams" yet
-            keepFocus(liveGrid, () -> fillLive(topic, res, mine, allFailed));
+            fillLive(topic, res, mine, allFailed);
             if (last) liveLoading(false); // else more to come
+            if (last) nothingMore(liveGrid);
         });
     }
 
@@ -785,25 +827,6 @@ public class SearchActivity extends Activity {
         return out;
     }
 
-    /** Redraws a grid of channels; focus inside it stays on the same channel (or its first tile, if that one's gone). */
-    private void keepFocus(GridLayout grid, Runnable redraw) {
-        View f = getCurrentFocus();
-        boolean inside = false;
-        Object key = null;
-        for (View v = f; v != null && v.getParent() instanceof View; v = (View) v.getParent()) {
-            if (v.getParent() == grid) {
-                inside = true;
-                key = v.getTag();
-                break;
-            }
-        }
-        redraw.run();
-        if (!inside) return;
-        View same = key == null ? null : grid.findViewWithTag(key);
-        if (same != null) same.requestFocus();
-        else if (grid.getChildCount() > 0) grid.getChildAt(0).requestFocus();
-    }
-
     private void frontCategories(Set<String> theirs) {
         List<String> list = new ArrayList<>(theirs);
         int before = categories.size();
@@ -812,9 +835,9 @@ public class SearchActivity extends Activity {
     }
 
     private void fillLive(String topic, List<Channel> list, boolean mine, boolean couldntLoad) {
-        liveGrid.removeAllViews();
         showButton(randomBtn, list.size() > 1);
         if (list.isEmpty()) {
+            empty(liveGrid);
             if (couldntLoad) { // not "nothing is live": the service didn't answer
                 liveTitle.setText(Ui.couldntReach(filter));
                 return;
@@ -827,11 +850,11 @@ public class SearchActivity extends Activity {
             return;
         }
         int cardWdp = tileWidthDp(LIVE_COLUMNS);
-        for (Channel c : list) {
+        fillGrid(liveGrid, list, cardWdp, c -> {
             LinearLayout card = Ui.liveCard(this, cardWdp, images, c, store);
             card.setOnClickListener(v -> Ui.openLive(this, c, store));
-            addTile(liveGrid, card, c, cardWdp);
-        }
+            return card;
+        });
     }
 
     /** Mixes the services: the best of each in turn, without repeats. */

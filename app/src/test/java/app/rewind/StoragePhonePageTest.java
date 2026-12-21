@@ -1,0 +1,369 @@
+package app.rewind;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.Test;
+
+/**
+ * The phone page's server underneath: big bodies held once, not several times; its threads and sockets let go;
+ * a failing accept that doesn't spin; and links from other sites that can't make the TV do work.
+ */
+public class StoragePhonePageTest {
+    private static final String TV = "192.168.1.20", HOST = "192.168.1.20:13390";
+
+    // ---------------- big bodies ----------------
+
+    /** Counts the bytes handed out and how big the array each read was asked to fill is. */
+    private static final class Counted extends InputStream {
+        private final byte[] data;
+        private int at;
+        int biggestArray;
+
+        Counted(byte[] data) {
+            this.data = data;
+        }
+
+        @Override
+        public int read() {
+            return at < data.length ? data[at++] & 0xff : -1;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) {
+            biggestArray = Math.max(biggestArray, b.length);
+            if (at >= data.length) return -1;
+            int n = Math.min(len, data.length - at);
+            System.arraycopy(data, at, b, off, n);
+            at += n;
+            return n;
+        }
+    }
+
+    /**
+     * A body is read straight into one array of its length, which is what's returned: before, it went into a 16 KB
+     * chunk, then a buffer that grew by copying itself, then a copy of that, so a large backup was held several times.
+     */
+    @Test
+    public void aBodyIsReadIntoOneArrayOfItsLength() throws Exception {
+        byte[] sent = new byte[100_000];
+        for (int i = 0; i < sent.length; i++) sent[i] = (byte) ('a' + i % 26);
+        Counted in = new Counted(sent);
+        byte[] got = PhoneGuard.readBody(in, sent.length, 10, () -> 0);
+        assertArrayEquals(sent, got);
+        assertEquals("the reads filled the array that came back, not a chunk to copy from", sent.length, in.biggestArray);
+        // As text, decoded once; a body cut short is still never used.
+        assertEquals("héllo", PhoneGuard.readText(new ByteArrayInputStream("héllo!".getBytes(StandardCharsets.UTF_8)), 6, 10, () -> 0));
+        assertNull(PhoneGuard.readText(new ByteArrayInputStream("hé".getBytes(StandardCharsets.UTF_8)), 50, 10, () -> 0));
+    }
+
+    /** An answer from another TV: a length over the limit is refused before anything is read, a length given sizes the buffer. */
+    @Test
+    public void anAnswerIsReadToItsEndWithinTheLimit() throws Exception {
+        String text = "{\"app\":\"Rewind\",\"name\":\"Küche\"}";
+        byte[] b = text.getBytes(StandardCharsets.UTF_8);
+        assertEquals(text, PhoneGuard.readAll(new ByteArrayInputStream(b), b.length, 1000));
+        assertEquals(text, PhoneGuard.readAll(new ByteArrayInputStream(b), -1, 1000)); // no length given
+        Counted untouched = new Counted(b);
+        IOException said = assertThrows(IOException.class, () -> PhoneGuard.readAll(untouched, 5000, 1000));
+        assertEquals("Response too large", said.getMessage());
+        assertEquals("refused before reading", 0, untouched.biggestArray);
+        // A sender that gives no length (or a wrong one) is still cut off at the limit.
+        assertThrows(IOException.class, () -> PhoneGuard.readAll(new ByteArrayInputStream(new byte[1001]), -1, 1000));
+        assertThrows(IOException.class, () -> PhoneGuard.readAll(new ByteArrayInputStream(new byte[1001]), 10, 1000));
+    }
+
+    /** Review, 2026-12-21: the read with a size cap and a size hint is written once (Http's); the TVs' answers go through it. */
+    @Test
+    public void oneCappedReadForEveryAnswer() throws Exception {
+        assertEquals("one capped read loop in the app", 1, Sources.count(Sources.allMain(), "if (total > maxBytes) throw new TooLarge();"));
+        assertEquals(0, Sources.count(Sources.allMain(), "if (total > max) throw"));
+        assertTrue(Sources.main("PhoneGuard").contains("return Http.readAll(src, max, expected).toString(\"UTF-8\");"));
+        assertTrue(Sources.main("TvSync").contains("return PhoneGuard.readAll(c.getInputStream(), c.getContentLengthLong(), maxBytes);"));
+    }
+
+    /**
+     * A backup sent is encoded as it's written, so its length must be counted the same way, or the other TV waits for
+     * bytes that never come (or stops early). Checked against Java's own encoding, broken surrogates included.
+     */
+    @Test
+    public void theLengthSentMatchesWhatIsWritten() throws Exception {
+        StringBuilder big = new StringBuilder();
+        for (int i = 0; i < 20_000; i++) big.append("Chess Hall ♞ 😀 ").append(i);
+        String[] texts = {"", "plain", "héllo wörld", "日本語のチャンネル", "emoji 😀 and 🎮", "lone \uD83D surrogate", "end \uDE00", big.toString()};
+        for (String t : texts) {
+            byte[] expected = t.getBytes(StandardCharsets.UTF_8);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            PhoneGuard.writeUtf8(t, out);
+            assertArrayEquals(t.length() > 40 ? "the long text" : t, expected, out.toByteArray());
+            assertEquals(expected.length, PhoneGuard.utf8Length(t));
+        }
+    }
+
+    // ---------------- the server underneath ----------------
+
+    /** A socket that can't have its port (here: every port) and says whether it was closed. */
+    private static final class Busy extends ServerSocket {
+        boolean closed;
+
+        Busy() throws IOException {
+        }
+
+        @Override
+        public void bind(SocketAddress at) throws IOException {
+            throw new java.net.BindException("Address already in use");
+        }
+
+        @Override
+        public void close() throws IOException {
+            closed = true;
+            super.close();
+        }
+    }
+
+    /** Ten busy ports used to leave ten open sockets behind, one per try. */
+    @Test
+    public void aSocketThatCantHaveItsPortIsClosed() throws Exception {
+        List<Busy> made = new ArrayList<>();
+        ServerSocket got = PhoneGuard.firstFree(13390, 13399, () -> {
+            Busy b = new Busy();
+            made.add(b);
+            return b;
+        });
+        assertNull(got);
+        assertEquals(10, made.size());
+        for (Busy b : made) assertTrue("every socket that failed to bind is closed", b.closed);
+
+        // A free port is taken, bound and left open; a busy one is passed over.
+        try (ServerSocket taken = new ServerSocket(0)) {
+            int busy = taken.getLocalPort();
+            ServerSocket free = PhoneGuard.firstFree(busy, Math.min(65535, busy + 5), ServerSocket::new);
+            assertNotNull("one of the five ports after " + busy + " should be free", free);
+            try {
+                assertTrue(free.isBound());
+                assertFalse(free.isClosed());
+                assertTrue(free.getLocalPort() > busy);
+            } finally {
+                free.close();
+            }
+        }
+    }
+
+    /** A server socket whose accept fails a set number of times in a row, works once, then fails until closed. */
+    private static final class Failing extends ServerSocket {
+        final List<Long> tries = new ArrayList<>();
+        private final int failFirst, total;
+        private volatile boolean shut;
+
+        Failing(int failFirst, int total) throws IOException {
+            this.failFirst = failFirst;
+            this.total = total;
+        }
+
+        @Override
+        public Socket accept() throws IOException {
+            tries.add(System.nanoTime());
+            if (tries.size() >= total) shut = true; // ends the loop
+            if (tries.size() == failFirst + 1) return new Socket();
+            throw new IOException("Too many open files");
+        }
+
+        @Override
+        public boolean isClosed() {
+            return shut;
+        }
+    }
+
+    /** "Too many open files" used to be retried at full speed, thousands of times a second, until the page was closed. */
+    @Test
+    public void aFailingAcceptWaitsLongerEachTime() throws Exception {
+        Failing s = new Failing(Integer.MAX_VALUE, Integer.MAX_VALUE);
+        Thread t = new Thread(() -> PhoneGuard.accept(s, () -> true, c -> {
+        }, new Workers.Backoff(20, 200)));
+        t.start();
+        Thread.sleep(700);
+        t.interrupt(); // the wait ends when interrupted, and the loop with it
+        t.join(2000);
+        assertFalse(t.isAlive());
+        int tries = s.tries.size();
+        // 20 + 40 + 80 + 160 + 200 + 200 ms…: about 6 tries in 0.7 s, where spinning makes thousands.
+        assertTrue("tried " + tries + " times in 0.7 s", tries >= 2 && tries <= 12);
+    }
+
+    /** A caller taken after failures brings the wait back to the short one. */
+    @Test
+    public void aWorkingAcceptMakesTheWaitShortAgain() throws Exception {
+        Failing s = new Failing(5, 8); // waits 20, 40, 80, 160, 320 ms; then one works; then a failure and its wait
+        List<Socket> taken = new ArrayList<>();
+        PhoneGuard.accept(s, () -> true, taken::add, new Workers.Backoff(20, 2000));
+        assertEquals(1, taken.size());
+        taken.get(0).close();
+        assertEquals(8, s.tries.size());
+        long afterWorking = TimeUnit.NANOSECONDS.toMillis(s.tries.get(7) - s.tries.get(6));
+        // Without going back to the short wait it would have been 640 ms.
+        assertTrue("waited " + afterWorking + " ms after a caller was taken", afterWorking < 300);
+    }
+
+    /** What's done with a caller can fail: that caller is closed and the next one still taken. */
+    @Test
+    public void aCallerThatFailsIsClosed() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())) {
+            AtomicInteger seen = new AtomicInteger();
+            List<Socket> handed = new ArrayList<>();
+            Thread t = new Thread(() -> PhoneGuard.accept(server, () -> seen.get() < 2, c -> {
+                handed.add(c);
+                if (seen.incrementAndGet() == 1) throw new IOException("bad caller");
+                c.close();
+            }, new Workers.Backoff(20, 200)));
+            t.start();
+            for (int i = 0; i < 2; i++) new Socket(server.getInetAddress(), server.getLocalPort()).close();
+            t.join(3000);
+            assertFalse(t.isAlive());
+            assertEquals(2, handed.size());
+            assertTrue(handed.get(0).isClosed());
+        }
+    }
+
+    /**
+     * The page's request threads end when idle (they used to stay for good after the first requests), and twelve
+     * requests still run at once: with a bounded line, threads past the core ones would only start once it was full.
+     */
+    @Test
+    public void requestThreadsRunTogetherAndEndWhenIdle() throws Exception {
+        ThreadPoolExecutor pool = PhoneGuard.pool(12, 24, 1, "test-page");
+        try {
+            assertTrue(pool.allowsCoreThreadTimeOut());
+            CountDownLatch all = new CountDownLatch(12), go = new CountDownLatch(1);
+            for (int i = 0; i < 12; i++) pool.execute(() -> {
+                all.countDown();
+                try {
+                    go.await();
+                } catch (InterruptedException ignored) {
+                }
+            });
+            assertTrue("twelve requests at once", all.await(2, TimeUnit.SECONDS));
+            go.countDown();
+            long until = System.currentTimeMillis() + 5000;
+            while (pool.getPoolSize() > 0 && System.currentTimeMillis() < until) Thread.sleep(50);
+            assertEquals("no thread left once idle", 0, pool.getPoolSize());
+            // Still twelve at once and 24 waiting; more are turned away rather than piling up.
+            CountDownLatch hold = new CountDownLatch(1);
+            int turnedAway = 0;
+            for (int i = 0; i < 40; i++) {
+                try {
+                    pool.execute(() -> {
+                        try {
+                            hold.await();
+                        } catch (InterruptedException ignored) {
+                        }
+                    });
+                } catch (java.util.concurrent.RejectedExecutionException busy) {
+                    turnedAway++;
+                }
+            }
+            hold.countDown();
+            assertEquals(4, turnedAway);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    // ---------------- other sites ----------------
+
+    /** A picture or link on another site may open the page, but not scan the network, make a backup or list follows. */
+    @Test
+    public void anotherSiteCantMakeTheTvDoWork() {
+        assertTrue(PhoneGuard.fromAnotherSite("cross-site", null, HOST, TV));
+        assertTrue(PhoneGuard.fromAnotherSite("Cross-Site", null, HOST, TV));
+        assertTrue("another server on the TV's address", PhoneGuard.fromAnotherSite("same-site", null, HOST, TV));
+        // Older browsers send only a Referer: one from a page elsewhere is turned away.
+        assertTrue(PhoneGuard.fromAnotherSite(null, "https://evil.example/page", HOST, TV));
+        assertTrue(PhoneGuard.fromAnotherSite(null, "http://192.168.1.20:8080/", HOST, TV)); // another port
+        assertTrue(PhoneGuard.fromAnotherSite(null, "http://192.168.1.50:13390/sidestream", HOST, TV)); // another device
+        assertTrue(PhoneGuard.fromAnotherSite("", "https://evil.example/", HOST, TV));
+    }
+
+    /** The page's own requests, an address typed or scanned, another TV and tools: all still answered. */
+    @Test
+    public void thePageTvsAndToolsAreStillAnswered() {
+        assertFalse("the page's own fetches", PhoneGuard.fromAnotherSite("same-origin", null, HOST, TV));
+        assertFalse("its own links, should a Referer come", PhoneGuard.fromAnotherSite(null, "http://192.168.1.20:13390/sidestream#backup", HOST, TV));
+        assertFalse("typed, a bookmark or the QR code", PhoneGuard.fromAnotherSite("none", null, HOST, TV));
+        // Opened from an app (the camera that read the QR code): Chrome says "none" and may name the app.
+        assertFalse(PhoneGuard.fromAnotherSite("none", "android-app://com.example.scanner/", HOST, TV));
+        assertFalse(PhoneGuard.fromAnotherSite(null, "android-app://com.example.scanner/", HOST, TV));
+        assertFalse("another TV and curl send neither", PhoneGuard.fromAnotherSite(null, null, HOST, TV));
+        assertFalse(PhoneGuard.fromAnotherSite(null, "", HOST, TV));
+        // Sec-Fetch-Site decides when it's there: a browser that says "same-origin" isn't second-guessed by a Referer.
+        assertFalse(PhoneGuard.fromAnotherSite("same-origin", "https://evil.example/", HOST, TV));
+    }
+
+    /** Only the page itself and its pictures are open to links from elsewhere; what does work or tells what's here isn't. */
+    @Test
+    public void onlyThePageAndItsPicturesAreOpenToLinks() {
+        for (String open : new String[]{"", "/", "/icon.png", "/favicon/TWITCH"}) assertTrue(open, PhoneGuard.openToLinks(open));
+        assertTrue("not the page: answered 404 or sent to it", PhoneGuard.openToLinks(null));
+        for (String closed : new String[]{"/peers", "/follows", "/backup", "/keys", "/now", "/history", "/settings", "/stats",
+                "/chatstats.json", "/crashes", "/startup", "/twitch/state", "/hello", "/status"})
+            assertFalse(closed, PhoneGuard.openToLinks(closed));
+    }
+
+    /** The server asks both checks, and reads both headers, before answering anything. */
+    @Test
+    public void theServerTurnsAwayOtherSitesBeforeAnswering() throws Exception {
+        String handle = Sources.method(Sources.main("PhoneLink"), "private static void handle(Socket c)");
+        ScreensTest.inOrder(handle, "low.startsWith(\"sec-fetch-site:\")", "low.startsWith(\"referer:\")",
+                "PhoneGuard.openToLinks(PhoneGuard.route(path)) && PhoneGuard.fromAnotherSite(fetchSite, referer, hostHeader, self)",
+                "\"403 Forbidden\"", "PhoneGuard.readText(", "answer(");
+    }
+
+    /**
+     * The check every 10 s on the main thread looked through the TV's network addresses before seeing the page was
+     * already up. Now it looks only when starting; the screens that show the address get it fresh when they ask.
+     */
+    @Test
+    public void aRunningPageIsntLookedUpAgain() throws Exception {
+        String src = Sources.main("PhoneLink");
+        String start = Sources.method(src, "    static synchronized void startGlobal() {");
+        ScreensTest.inOrder(start, "if (up()) return;", "stopGlobal();", "String ip = localIp();");
+        assertEquals("the address looked up once, when starting", 1, start.split("localIp\\(\\)", -1).length - 1);
+        assertTrue(Sources.method(src, "    static synchronized String url() {").contains("else readdress();"));
+        assertTrue(Sources.method(src, "    static synchronized String address() {").contains("if (up()) readdress();"));
+    }
+
+    /** The server is built from the pieces tested above: ports closed when busy, a paced accept, threads that end. */
+    @Test
+    public void theServerUsesThesePieces() throws Exception {
+        String src = Sources.main("PhoneLink");
+        assertTrue(Sources.method(src, "    static synchronized void startGlobal() {").contains("PhoneGuard.firstFree(FIRST_PORT, LAST_PORT, ServerSocket::new)"));
+        assertTrue(Sources.method(src, "    private static void serve() {").contains("PhoneGuard.accept(s, () -> running, c -> {"));
+        assertTrue(src.contains("POOL = PhoneGuard.pool(12, 24, 30, \"phone-page\");"));
+        assertFalse(src.contains("new java.util.concurrent.ThreadPoolExecutor("));
+        // Backups sent (to a phone, to another TV) are encoded as written, never copied whole as bytes first.
+        String backup = src.substring(src.indexOf("case \"/backup\": {"), src.indexOf("default:", src.indexOf("case \"/backup\": {")));
+        assertTrue(backup.contains("PhoneGuard.writeUtf8(b, out);"));
+        assertFalse(backup.contains("toString().getBytes"));
+        String push = Sources.method(Sources.main("TvSync"), "    static String pushTo(");
+        assertTrue(push.contains("PhoneGuard.writeUtf8(payload, out);"));
+        assertFalse(push.contains(".getBytes("));
+    }
+}

@@ -35,7 +35,8 @@ public class AddStreamCheckTest {
         // The list it has shows at once; it's checked again when who's live is due, not only when it has none.
         assertTrue(mv.contains("final boolean[] loading = {cached == null || LiveState.due()};"));
         assertTrue(mv.contains("final List<Channel>[] followedRef = new List[]{cached != null ? cached : new ArrayList<>()};"));
-        ScreensTest.inOrder(mv, "if (loading[0]) {", "List<Channel> fresh = loadFollowedLive(store);", "loading[0] = false;",
+        // Still checking after an older answer handed over when its wait ran out (ServicesCheckTest).
+        ScreensTest.inOrder(mv, "if (loading[0]) {", "List<Channel> fresh = followedOrder(r.live());", "loading[0] = r.pending != null;",
                 "followedRef[0] = fresh;", "sheetRef[0].refresh();");
         // The same words as Home's pill while who's live is checked.
         assertTrue(Sources.main("MainActivity").contains("I18n.t(\"Checking who's live…\")"));

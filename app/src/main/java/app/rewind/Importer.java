@@ -681,14 +681,16 @@ final class Importer {
         return missing.isEmpty() ? "" : I18n.f("Not found on %s: %s.", s.label, names);
     }
 
+    /** Follows what was found: the follow list is read once and saved once, however many channels there are. */
     private static Outcome saveAll(Store store, Map<String, Channel> found, boolean enrich) {
-        int added = 0, existing = 0;
-        List<Channel> list = new ArrayList<>(found.values());
+        int existing = 0;
+        java.util.Set<String> followed = store.followedKeys();
+        Map<String, Channel> adding = new LinkedHashMap<>(), known = new LinkedHashMap<>();
         List<Channel> pictures = new ArrayList<>();
         Map<Service, List<String>> missing = new java.util.EnumMap<>(Service.class);
-        for (Channel c : list) {
-            if (store.isFollowed(c)) {
-                if (!c.name.isEmpty() && !c.name.equals(c.id)) store.refreshFollowed(c);
+        for (Channel c : found.values()) {
+            if (followed.contains(c.key().toLowerCase(Locale.ROOT))) {
+                if (!c.name.isEmpty() && !c.name.equals(c.id)) known.put(c.key().toLowerCase(Locale.ROOT), c);
                 existing++;
                 continue;
             }
@@ -700,13 +702,14 @@ final class Importer {
                 }
                 c = full;
             }
-            store.follow(c);
+            if (adding.putIfAbsent(c.key().toLowerCase(Locale.ROOT), c) != null) continue; // two names for one channel
             if (c.service == Service.YOUTUBE && (c.avatar.isEmpty() || c.name.isEmpty() || c.name.equals(c.id) || YT_ID.matcher(c.name).matches())) pictures.add(c);
             if (c.service == Service.KICK && c.avatar.isEmpty()) pictures.add(c);
-            added++;
         }
+        store.refreshFollowedBatch(known);
+        store.followAll(adding.values());
         enrichLater(store, pictures);
-        return result(added, existing, missing);
+        return result(adding.size(), existing, missing);
     }
 
     /** What an import says: how many were added or already there, and the names their service doesn't have. */

@@ -962,19 +962,22 @@ final class Store {
         Map<String, ?> all = progress().getAll();
         if (all.size() <= 400) return;
         List<Map.Entry<String, Long>> at = new ArrayList<>();
-        for (Map.Entry<String, ?> e : all.entrySet()) {
-            long t = 0;
-            try {
-                t = new JSONObject(String.valueOf(e.getValue())).optLong("at");
-            } catch (JSONException ignored) {
-            }
-            at.add(new java.util.AbstractMap.SimpleEntry<>(e.getKey(), t));
-        }
+        for (Map.Entry<String, ?> e : all.entrySet()) at.add(new java.util.AbstractMap.SimpleEntry<>(e.getKey(), savedAt(String.valueOf(e.getValue()))));
         Collections.sort(at, (x, y) -> Long.compare(y.getValue(), x.getValue()));
         SharedPreferences.Editor ed = progress().edit();
         for (int i = 300; i < at.size(); i++) ed.remove(at.get(i).getKey());
         ed.apply();
         progressChanged();
+    }
+
+    /** When a saved position (as stored) was last saved; 0 for none. */
+    private static long savedAt(String saved) {
+        if (saved == null) return 0;
+        try {
+            return new JSONObject(saved).optLong("at");
+        } catch (JSONException e) {
+            return 0;
+        }
     }
 
     /** A saved stream turned out to have ended: it isn't live any more (and may be longer). */
@@ -1221,11 +1224,19 @@ final class Store {
     }
 
     void follow(Channel c) {
+        followAll(Collections.singletonList(c));
+    }
+
+    /** Follows many at once (an import): the list is read and saved once, not once per channel. Ones already followed stay as they are. */
+    void followAll(java.util.Collection<Channel> channels) {
+        if (channels.isEmpty()) return;
         synchronized (WRITE_LOCK) {
             List<Followed> list = followed();
-            for (Followed f : list) if (f.key().equalsIgnoreCase(c.key())) return;
-            list.add(Followed.of(c));
-            follows.edit().putString("local", toJson(list)).apply();
+            java.util.Set<String> have = new java.util.HashSet<>();
+            for (Followed f : list) have.add(f.key().toLowerCase(java.util.Locale.ROOT));
+            int before = list.size();
+            for (Channel c : channels) if (have.add(c.key().toLowerCase(java.util.Locale.ROOT))) list.add(Followed.of(c));
+            if (list.size() > before) follows.edit().putString("local", toJson(list)).apply();
         }
     }
 
@@ -2101,12 +2112,19 @@ final class Store {
         }
     }
 
+    /**
+     * At most this many streams keep bookmarks (the text is in the settings file, which is read whole and saved whole):
+     * bookmarking one more lets go of those of the stream watched longest ago, ones gone from the watch history first.
+     */
+    static final int BOOKMARKED_STREAMS = 300;
+
     /** Every stream's bookmarks are one saved text: read, changed and saved under WRITE_LOCK by the callers. */
     private void writeBookmarks(Video v, List<Long> list) {
         try {
             JSONObject all = new JSONObject(settings.getString("bookmarks", "{}"));
             if (list.isEmpty()) all.remove(v.key());
             else {
+                if (!all.has(v.key())) keepNewest(all, BOOKMARKED_STREAMS - 1);
                 JSONArray a = new JSONArray();
                 for (Long ms : list) a.put(ms);
                 all.put(v.key(), a);
@@ -2114,5 +2132,17 @@ final class Store {
             settings.edit().putString("bookmarks", all.toString()).apply();
         } catch (JSONException ignored) {
         }
+    }
+
+    /** Lets go of streams' bookmarks until {@code keep} are left: those watched longest ago first, unwatched (no saved place) before any. */
+    private void keepNewest(JSONObject all, int keep) {
+        if (all.length() <= keep) return;
+        List<Map.Entry<String, Long>> at = new ArrayList<>();
+        for (java.util.Iterator<String> it = all.keys(); it.hasNext(); ) {
+            String k = it.next();
+            at.add(new java.util.AbstractMap.SimpleEntry<>(k, savedAt(progress().getString(k, null))));
+        }
+        at.sort(Map.Entry.<String, Long>comparingByValue().thenComparing(Map.Entry.comparingByKey()));
+        for (int i = 0; i < at.size() - keep; i++) all.remove(at.get(i).getKey());
     }
 }

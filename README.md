@@ -65,6 +65,7 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 - **Beside or over the video:** at a side or corner, on black or transparent. Each choice shows a small picture of where chat goes.
 - **Badges and emotes:** including 7TV, BetterTTV and FrankerFaceZ.
 - **Replies and mentions:** replies show the whole message they answer (Kick, Twitch and YouTube), and mentions of the streamer stand out.
+- **Actions:** Twitch /me messages show in italics.
 - **Support:** subs, gifts, raids, Bits, Kicks, Super Chats, rants and tips.
 - **Profile pictures:** in YouTube and Rumble chat.
 - **Filters:** hide bots, commands, emote-only lines, support or chatters you name.

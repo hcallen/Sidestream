@@ -6,15 +6,22 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.function.LongSupplier;
 
 /**
  * The phone page's checks on who is asking and what they send: only the home network, only this
  * page's own origin, whole requests within a time limit, and no JSON nested deep enough to
- * overflow the stack. Nothing from Android in here, so the tests run it as it is.
+ * overflow the stack. Also the plumbing under them (the port, the waiting for callers, the request
+ * threads, big texts read and sent). Nothing from Android in here, so the tests run it as it is.
  */
 final class PhoneGuard {
     /** Deeper JSON than this is refused: the parser goes one call deeper per level. */
@@ -88,6 +95,39 @@ final class PhoneGuard {
         }
     }
 
+    /**
+     * Whether a browser says the request comes from another site: a link, picture or form on a page from somewhere
+     * else. Sec-Fetch-Site says so in today's browsers: the page's own requests are "same-origin"; an address typed,
+     * a bookmark, the QR code or a link opened from an app are "none"; "same-site" is another server on the TV's own
+     * address (another port), which {@link #sameOrigin} counts as another site too. Older browsers send only a
+     * Referer, and only when the page that linked here allows it (this page asks for none). Another TV and tools
+     * like curl send neither: they're let in, as before.
+     */
+    static boolean fromAnotherSite(String fetchSite, String referer, String hostHeader, String self) {
+        if (fetchSite != null && !fetchSite.trim().isEmpty()) {
+            String site = fetchSite.trim().toLowerCase(Locale.ROOT);
+            return site.equals("cross-site") || site.equals("same-site");
+        }
+        if (referer == null || referer.trim().isEmpty()) return false;
+        try {
+            java.net.URI from = new java.net.URI(referer.trim());
+            String scheme = from.getScheme() == null ? "" : from.getScheme().toLowerCase(Locale.ROOT);
+            // Only a web page is another site; an app that opened the link (android-app://…) isn't one.
+            if ((!scheme.equals("http") && !scheme.equals("https")) || from.getRawAuthority() == null) return false;
+            return !sameOrigin(scheme + "://" + from.getRawAuthority(), hostHeader, self);
+        } catch (java.net.URISyntaxException e) {
+            return false; // no address a browser would send
+        }
+    }
+
+    /**
+     * What anyone may link to or show from another site: the page itself (a link to it just opens it) and its
+     * pictures. Everything else either does something (a network scan, a backup made) or tells what's on this TV.
+     */
+    static boolean openToLinks(String route) {
+        return route == null || route.isEmpty() || route.equals("/") || route.equals("/icon.png") || route.startsWith("/favicon/");
+    }
+
     /** Whether a request may be answered at all. Every browser and tool sends Host; one without it is refused. */
     static boolean allowed(String hostHeader, String origin, String self) {
         return allowedHost(hostHeader, self) && sameOrigin(origin, hostHeader, self);
@@ -134,22 +174,135 @@ final class PhoneGuard {
         return ch < 0 && b.size() == 0 ? null : b.toString("UTF-8");
     }
 
-    /** Exactly `len` bytes of body, or null when the connection ended before they all came. */
+    /**
+     * Exactly `len` bytes of body, or null when the connection ended before they all came. Read straight into one
+     * array of that size: a buffer that grows and is copied out would hold a big backup two or three times over.
+     */
     static byte[] readBody(InputStream in, int len, long deadline, LongSupplier clock) throws IOException {
-        ByteArrayOutputStream body = new ByteArrayOutputStream(Math.min(len, 16384));
-        byte[] chunk = new byte[16384];
-        int rem = len;
-        while (rem > 0) {
-            int n = in.read(chunk, 0, Math.min(chunk.length, rem));
+        byte[] body = new byte[len];
+        int got = 0;
+        while (got < len) {
+            int n = in.read(body, got, Math.min(16384, len - got));
             if (n < 0) return null;
             inTime(deadline, clock);
-            body.write(chunk, 0, n);
-            rem -= n;
+            got += n;
         }
-        return body.toByteArray();
+        return body;
+    }
+
+    /** The same as text (UTF-8), decoded once; the bytes are let go as soon as it's made. Null when cut short. */
+    static String readText(InputStream in, int len, long deadline, LongSupplier clock) throws IOException {
+        byte[] body = readBody(in, len, deadline, clock);
+        return body == null ? null : new String(body, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Everything up to the end of `in` as UTF-8 text, refused past `max` bytes. `expected` is the length the sender
+     * gave (-1 when it gave none): the buffer starts at that size, so it isn't copied as it grows, and the text is
+     * decoded straight from it.
+     */
+    static String readAll(InputStream in, long expected, int max) throws IOException {
+        if (expected > max) throw new Http.TooLarge();
+        try (InputStream src = in) {
+            return Http.readAll(src, max, expected).toString("UTF-8");
+        }
+    }
+
+    /** How many bytes {@code text} takes as UTF-8, counted the way {@link #writeUtf8} writes it (no copy made). */
+    static long utf8Length(String text) throws IOException {
+        return utf8(text, null);
+    }
+
+    /** Writes {@code text} as UTF-8 a piece at a time, without a copy of it all as bytes first. */
+    static void writeUtf8(String text, OutputStream out) throws IOException {
+        utf8(text, out);
+    }
+
+    /** Both of the above with one encoder, so the length sent always matches what follows (a lone surrogate is a "?"). */
+    private static long utf8(String text, OutputStream out) throws IOException {
+        java.nio.charset.CharsetEncoder enc = StandardCharsets.UTF_8.newEncoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPLACE);
+        java.nio.CharBuffer chars = java.nio.CharBuffer.wrap(text);
+        java.nio.ByteBuffer bytes = java.nio.ByteBuffer.allocate(16384);
+        long total = 0;
+        boolean ending = false;
+        while (true) {
+            java.nio.charset.CoderResult r = ending ? enc.flush(bytes) : enc.encode(chars, bytes, true);
+            total += bytes.position();
+            if (out != null) out.write(bytes.array(), 0, bytes.position());
+            bytes.clear();
+            if (r.isOverflow()) continue;
+            if (ending) return total;
+            ending = true;
+        }
     }
 
     static final int TOO_LARGE = -1;
+
+    // ---------------- the server underneath ----------------
+
+    /**
+     * The first of the ports `first` to `last` that's free, bound; null when none is. A socket that couldn't have its
+     * port is closed before the next is tried, so ten busy ports don't leave ten open sockets behind.
+     */
+    static ServerSocket firstFree(int first, int last, java.util.concurrent.Callable<ServerSocket> make) {
+        for (int p = first; p <= last; p++) {
+            ServerSocket ss = null;
+            try {
+                ss = make.call();
+                ss.setReuseAddress(true);
+                ss.bind(new InetSocketAddress(p));
+                return ss;
+            } catch (Exception busy) {
+                if (ss != null) try {
+                    ss.close();
+                } catch (IOException ignored) {
+                }
+            }
+        }
+        return null;
+    }
+
+    /** What's done with each caller let in. */
+    interface Caller {
+        void take(Socket c) throws IOException;
+    }
+
+    /**
+     * Takes callers until {@code running} says stop or the socket is closed. A failure that keeps coming back (no file
+     * handles left, say) waits a little longer each time, up to {@code wait}'s cap, instead of spinning a core at full
+     * speed; the first caller taken after it brings the wait back to the short one.
+     */
+    static void accept(ServerSocket s, java.util.function.BooleanSupplier running, Caller each, Workers.Backoff wait) {
+        while (running.getAsBoolean() && !s.isClosed()) {
+            Socket c;
+            try {
+                c = s.accept();
+            } catch (Exception e) {
+                if (s.isClosed() || !wait.pause()) break;
+                continue;
+            }
+            wait.worked();
+            try {
+                each.take(c);
+            } catch (Exception e) {
+                try {
+                    c.close();
+                } catch (IOException ignored) {
+                }
+            }
+        }
+    }
+
+    /**
+     * Threads for requests: {@code threads} at once, {@code waiting} more in line, the rest turned away rather than
+     * piling up. They end after {@code idleSeconds} with nothing to do, so a page opened once doesn't keep them for
+     * good (the app's shared kind of pool: {@link Workers#make}).
+     */
+    static ThreadPoolExecutor pool(int threads, int waiting, int idleSeconds, String name) {
+        return Workers.make(threads, name, waiting, idleSeconds);
+    }
 
     /** How long a request says its body is: {@link #TOO_LARGE} over {@code max}. Throws NumberFormatException when it's no length. */
     static int bodyLength(String said, int max) {

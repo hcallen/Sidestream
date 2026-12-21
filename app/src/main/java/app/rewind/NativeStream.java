@@ -40,6 +40,37 @@ import java.util.concurrent.Executors;
 final class NativeStream extends StreamView {
     /** Buffer kept by a stream beside others (or on a TV low on memory): both the least and the most. */
     static final int MULTI_BUFFER_MS = 15_000;
+    /** Whether the small buffer is kept now (read on the player's own thread as it loads). */
+    private volatile boolean smallBuffer;
+
+    /** The small buffer: beside other streams, or on a TV low on memory. */
+    static boolean smallBuffer(int streams, boolean lowMemory) {
+        return streams > 1 || lowMemory;
+    }
+
+    /** Whether the player may load more: with the small buffer, not past {@link #MULTI_BUFFER_MS} ahead. */
+    static boolean keepsLoading(boolean small, long bufferedUs, boolean wouldLoad) {
+        return wouldLoad && !(small && bufferedUs >= MULTI_BUFFER_MS * 1000L);
+    }
+
+    /**
+     * Media3's usual buffer (50 s) on its own, the small one ({@link #MULTI_BUFFER_MS}) while {@code small} says so.
+     * Kept topped up rather than drained to a few seconds first: a slow server then can't stall it. Going small
+     * doesn't throw away what's loaded: it plays down to the new size. It starts playing as Media3's does (1 s, 2 s
+     * after running out), whichever the size.
+     */
+    static final class PaneLoadControl extends androidx.media3.exoplayer.DefaultLoadControl {
+        private final java.util.function.BooleanSupplier small;
+
+        PaneLoadControl(java.util.function.BooleanSupplier small) {
+            this.small = small;
+        }
+
+        @Override
+        public boolean shouldContinueLoading(Parameters p) {
+            return keepsLoading(small.getAsBoolean(), p.bufferedDurationUs, super.shouldContinueLoading(p));
+        }
+    }
 
     private ImageLoader images;
 
@@ -346,10 +377,10 @@ final class NativeStream extends StreamView {
                     public void onTransferEnd(androidx.media3.datasource.DataSource s, androidx.media3.datasource.DataSpec d, boolean net) {
                     }
                 })));
-        // Smaller buffers when it joins other streams: several players share a TV with little memory.
-        // Kept topped up rather than drained to a few seconds first: a slow server then can't stall it.
-        if (host.count() > 1 || store.lowMemory()) pb.setLoadControl(new androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(MULTI_BUFFER_MS, MULTI_BUFFER_MS, 1500, 2500).build());
+        // Smaller buffers while it's beside other streams: several players share a TV with little memory. Asked as it
+        // loads, so a stream others join (or that's left on its own) changes its buffer without a new player.
+        smallBuffer = smallBuffer(host.count(), store.lowMemory());
+        pb.setLoadControl(new PaneLoadControl(() -> smallBuffer));
         player = pb.build();
         applyQuality();
         player.setVolume(muted ? 0f : 1f);
@@ -366,6 +397,8 @@ final class NativeStream extends StreamView {
                 if (state == Player.STATE_READY || state == Player.STATE_ENDED || state == Player.STATE_IDLE) jumpLanded();
                 if (state == Player.STATE_READY) {
                     everPlayed = true;
+                    // Opened without its length (from a link): the seek bar's maps were waiting for it (only the first time counts).
+                    if (maps != null) maps.duration(streamDur());
                     startText.setVisibility(View.GONE); // playing: it's not needed again (later waits show the spinner or the pill)
                     player.setVolume(muted ? 0f : 1f);
                     message.setVisibility(View.GONE);
@@ -458,6 +491,7 @@ final class NativeStream extends StreamView {
                 } else {
                     Crashes.note("Player stopped: " + error.getErrorCodeName() + (video == null ? "" : " (" + video.service.label + (video.live ? " live)" : " past)")));
                     showMessage(I18n.f("Playback stopped: %s", error.getErrorCodeName()) + tryAgain());
+                    if (video == null && channel != null) askIfEnded(channel, liveLoads, 0);
                 }
             }
 
@@ -615,6 +649,7 @@ final class NativeStream extends StreamView {
         if (!started) return;
         if (!recovery.retry()) { // it keeps stalling: say so (hidden again if it starts moving by itself)
             showMessage(I18n.t("Playback stopped") + tryAgain());
+            if (video == null && channel != null) askIfEnded(channel, liveLoads, 0);
             return;
         }
         main.removeCallbacks(retryLoad);
@@ -1201,6 +1236,7 @@ final class NativeStream extends StreamView {
 
     @Override
     void applyQuality() {
+        smallBuffer = smallBuffer(host.count(), store.lowMemory()); // streams came or went (MultiView.settle)
         if (player == null) return;
         int q = quality();
         // The limit goes to the quality choice itself (PaneSelection), not to the player's settings, so
@@ -1233,6 +1269,35 @@ final class NativeStream extends StreamView {
     /** How long to wait before asking for a live stream again ({@code attempt}: 0 after the first try); -1: say it failed. */
     static long loadRetryDelay(int attempt) {
         return attempt == 0 ? 1000 : attempt == 1 ? 2500 : -1;
+    }
+
+    /**
+     * The player gave up on a live stream. Often it has just ended, and the service says so a little after its
+     * address stops answering: asked a few times, and then it says the stream has ended instead of the error.
+     */
+    private void askIfEnded(Channel c, int load, int n) {
+        long wait = endedAskDelay(n);
+        if (wait < 0) return;
+        main.postDelayed(() -> {
+            if (!started || isFinishing() || load != liveLoads || message.getVisibility() != View.VISIBLE) return; // tried again, or gone
+            io.execute(() -> {
+                boolean live = stillLive(c);
+                main.post(() -> {
+                    if (isFinishing() || load != liveLoads || message.getVisibility() != View.VISIBLE) return;
+                    if (live) {
+                        askIfEnded(c, load, n + 1);
+                        return;
+                    }
+                    showMessage(I18n.t("The stream has ended."));
+                    liveEnded();
+                });
+            });
+        }, wait);
+    }
+
+    /** How long after the player gave up (and after each "still live") the service is asked whether the stream ended: -1 once it's asked enough. */
+    static long endedAskDelay(int n) {
+        return n < 4 ? 15_000L << n : -1; // 15 s, 30 s, 1 min, 2 min: by then it has said so
     }
 
     /** The line under a message that OK tries again. */
@@ -1271,7 +1336,9 @@ final class NativeStream extends StreamView {
         int w = root.getWidth(), h = root.getHeight();
         if (w == 0 || h == 0) return;
         int[] box = fit(w, h, ratio);
-        surface.setLayoutParams(new FrameLayout.LayoutParams(box[2], box[3], Gravity.CENTER));
+        ViewGroup.LayoutParams lp = surface.getLayoutParams();
+        if (lp == null || lp.width != box[2] || lp.height != box[3]) // the same size again (a relayout): no new layout
+            surface.setLayoutParams(new FrameLayout.LayoutParams(box[2], box[3], Gravity.CENTER));
         health.place(several(), box[0], box[1]);
     }
 

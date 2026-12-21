@@ -487,7 +487,7 @@ public class PlannedTest {
         String ui = Sources.main("Ui");
         String card = Sources.method(ui, "    static LinearLayout channelCard(Context c, ImageLoader images, Channel ch, String status, Store store)");
         assertTrue(card.contains("String planned = planned(ch);") && card.contains("planned.isEmpty() ? status : planned"));
-        assertTrue(Sources.method(Sources.main("MainActivity"), "    private void drawnFrom(List<Object> to, Channel c, String status)").contains("to.add(Ui.planned(c));"));
+        assertTrue(Sources.method(Sources.main("MainActivity"), "    private Tile channelTileOf(Channel c, String status, Runnable hold)").contains("Ui.planned(c)"));
         for (String screen : new String[]{"GroupsActivity", "ChannelActivity", "LiveBar"}) assertTrue(screen, Sources.main(screen).contains("Ui.offline(c)"));
         assertTrue(Sources.method(Sources.main("ChannelActivity"), "    private List<Object> headerFrom()").contains("Ui.planned(c)"));
         assertTrue(Sources.method(Sources.main("GroupsActivity"), "    private String shownFrom()").contains("Planned.changes()"));

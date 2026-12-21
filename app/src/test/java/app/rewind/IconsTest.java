@@ -81,12 +81,36 @@ public class IconsTest {
         assertTrue(Support.STATS_ICONS.containsValue("🎁"));
     }
 
+    /**
+     * The live symbol in front of a menu row ("Watch live", "Jump to live") is red, on the green highlight too (owner,
+     * 2026-12-21: red again in the watch-live pop-ups). In Settings' list, on the website and among words it stays
+     * white like every other icon, and dark on the green.
+     */
+    @Test
+    public void theLiveSymbolIsRedInMenuRows() throws Exception {
+        final int red = 0xFFE5383B;
+        assertEquals(red, Ui.LIVE);
+        assertEquals("the menu's own symbol for it", Icons.LIVE, Icons.of("🔴"));
+        assertEquals("a menu row", red, Icons.tint(Icons.LIVE, true, Ui.TEXT));
+        assertEquals("a menu row on the green highlight, where words are dark", red, Icons.tint(Icons.LIVE, true, Ui.INK));
+        assertEquals("among words (an alert): white", Ui.TEXT, Icons.tint(Icons.LIVE, false, Ui.TEXT));
+        assertEquals(Ui.INK, Icons.tint(Icons.LIVE, false, Ui.INK));
+        assertEquals("any other icon in a menu row: like the words", Ui.TEXT, Icons.tint(Icons.STATS, true, Ui.TEXT));
+        assertEquals(Ui.TEXT, Icons.tint(Icons.STATS, true, Ui.MUTED));
+        assertEquals("dark on the green", Ui.INK, Icons.tint(Icons.STATS, true, Ui.INK));
+        String icons = Sources.main("Icons");
+        assertTrue("menu rows say so", Sources.method(icons, "    static void draw(android.text.Spannable text, int from, int to) {").contains("new InText(icon, true)"));
+        assertTrue("among words doesn't", Sources.main("TriText").contains("new Icons.InText(icon)"));
+        assertTrue("Settings' list and the website: like the words", Icons.svg(Icons.LIVE).contains("<path fill='currentColor' d='"));
+        assertTrue(Sources.main("SideBar").contains("iv.setImageTintList(colors);"));
+    }
+
     /** Where the app's symbols are shown, the icon is drawn; never in chat or Chat stats. */
     @Test
     public void theyAreDrawnWhereTheyShow() throws Exception {
         assertTrue("menu rows", Sources.method(Sources.main("Sheet"), "static CharSequence iconSlot(").contains("if (drawn) Icons.draw(s, 0, cut);"));
         assertTrue("phone screen", Sources.main("PhoneActivity").contains("t.setText(Sheet.iconSlot(I18n.t(s)));"));
-        assertTrue("dark on the green", Sources.main("Icons").contains("if (color != Ui.INK) paint.setColor(Ui.TEXT);"));
+        assertTrue("in the colour for where it is", Sources.main("Icons").contains("paint.setColor(tint(icon, menuRow, color));"));
         for (String[] src : sources()) assertFalse(src[0], src[1].contains("CompactChip.symbol("));
     }
 }

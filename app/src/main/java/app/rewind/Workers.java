@@ -17,6 +17,13 @@ final class Workers {
     static final ExecutorService IMAGES = make(4, "images");
     /** Look-ups someone is waiting on. Keep one batch in reserve when the network is slow. */
     private static final ThreadPoolExecutor ASKED = make(6, "asked", 6);
+    /**
+     * The services a check of who's live asks, one thread each, started at once: never queued behind other fetches
+     * (past streams for a list can fill {@link #NET}), since a check gives them only a few seconds to answer. As many
+     * as the checks running together need (a few services each), and gone when idle.
+     */
+    private static final ThreadPoolExecutor CHECKS = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 30, TimeUnit.SECONDS,
+            new java.util.concurrent.SynchronousQueue<>(), named("live-check"));
 
     private Workers() {
     }
@@ -26,7 +33,16 @@ final class Workers {
     }
 
     private static ThreadPoolExecutor make(int n, String name, int waiting) {
-        ThreadPoolExecutor p = new ThreadPoolExecutor(n, n, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(waiting), named(name));
+        return make(n, name, waiting, 30);
+    }
+
+    /**
+     * {@code n} threads called {@code name} with at most {@code waiting} tasks in line (more are turned away), gone
+     * after {@code idleSeconds} with nothing to do. All are core threads: with a bounded line, threads past the core
+     * ones only start once the line is full, so fewer core threads would run tasks one by one.
+     */
+    static ThreadPoolExecutor make(int n, String name, int waiting, int idleSeconds) {
+        ThreadPoolExecutor p = new ThreadPoolExecutor(n, n, idleSeconds, TimeUnit.SECONDS, new LinkedBlockingQueue<>(waiting), named(name));
         p.allowCoreThreadTimeOut(true);
         return p;
     }
@@ -68,6 +84,11 @@ final class Workers {
     /** One refresh's fetches on the shared threads; shutdownNow() cancels only these. */
     static Batch batch() {
         return new Batch();
+    }
+
+    /** A check of who's live: each service's question starts at once ({@link #CHECKS}). */
+    static Batch checks() {
+        return new Batch(CHECKS);
     }
 
     /** The same on threads of the caller's own (emote pictures load on theirs, not on the ones screens fetch with). */
@@ -126,6 +147,15 @@ final class Workers {
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /**
+     * Whether a fetch that failed with {@code e} was only given up on (its screen closed) rather than unanswered: that
+     * says nothing about the service, so it isn't remembered as a failure. A time-out is a real failure.
+     */
+    static boolean wasCancelled(java.io.IOException e) {
+        return Thread.currentThread().isInterrupted()
+                || e instanceof java.io.InterruptedIOException && !(e instanceof java.net.SocketTimeoutException);
     }
 
     /** What a wait throws when its thread was interrupted; marks the thread as interrupted again, so its caller can tell too. */
@@ -257,18 +287,26 @@ final class Workers {
      * Other keys aren't held up.
      */
     static final class PerKey {
-        private final java.util.concurrent.ConcurrentHashMap<String, Object> busy = new java.util.concurrent.ConcurrentHashMap<>();
+        private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.locks.ReentrantLock> busy = new java.util.concurrent.ConcurrentHashMap<>();
 
+        /** One cancelled while it waits ({@link #cancelled}) stops waiting, so it doesn't hold a shared thread for nothing. */
         <T> T run(String key, Callable<T> work) throws Exception {
             while (true) {
-                Object lock = busy.computeIfAbsent(key, k -> new Object());
-                synchronized (lock) {
+                java.util.concurrent.locks.ReentrantLock lock = busy.computeIfAbsent(key, k -> new java.util.concurrent.locks.ReentrantLock());
+                try {
+                    lock.lockInterruptibly();
+                } catch (InterruptedException e) {
+                    throw cancelled();
+                }
+                try {
                     if (busy.get(key) != lock) continue; // let go by the one before: a new turn
                     try {
                         return work.call();
                     } finally {
                         busy.remove(key, lock);
                     }
+                } finally {
+                    lock.unlock();
                 }
             }
         }

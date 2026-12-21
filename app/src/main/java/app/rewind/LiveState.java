@@ -137,6 +137,11 @@ final class LiveState {
         boolean interrupted;
         /** When it was saved as the last check; 0 when it wasn't. */
         long at;
+        /**
+         * Not null when the time limit ran out waiting for a check on its way: this is then an older answer (or none),
+         * not one as fresh as was asked for, and this completes when that check ends, to ask again then for its answer.
+         */
+        java.util.concurrent.CompletableFuture<Void> pending;
 
         List<Channel> live() {
             List<Channel> out = new ArrayList<>();
@@ -191,7 +196,7 @@ final class LiveState {
         Result r = new Result();
         r.answered = by.isEmpty();
         List<Service> services = new ArrayList<>(by.keySet());
-        Workers.Batch batch = Workers.batch();
+        Workers.Batch batch = Workers.checks(); // not behind other fetches: each service gets all of its time
         try {
             List<Future<List<Channel>>> asks = new ArrayList<>();
             for (Service s : services) {
@@ -243,16 +248,25 @@ final class LiveState {
         // A single service's check isn't saved as the last check (see save): nothing to share.
         if (only != null) return askAndSave(by, wanted, null, only, source, withinMs, each);
         // A check of these channels (or more) already on its way: its answer, rather than asking every service again.
-        // One that shows each service as it answers (home) always asks for itself.
-        Running other = null, mine = null;
-        synchronized (RUNNING) {
-            if (each == null) for (Running r : RUNNING) if (r.wanted.containsAll(wanted)) other = r;
-            if (other == null) RUNNING.add(mine = new Running(wanted));
-        }
-        if (other != null) {
-            boolean inTime = true;
+        // One that shows each service as it answers (home) always asks for itself. A time limit covers the wait and
+        // the asking together.
+        long until = withinMs > 0 ? System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(withinMs) : 0;
+        while (true) {
+            Running other = null, mine = null;
+            synchronized (RUNNING) {
+                if (each == null) for (Running r : RUNNING) if (r.wanted.containsAll(wanted)) other = r;
+                if (other == null) RUNNING.add(mine = new Running(wanted));
+            }
+            if (other == null) {
+                long left = withinMs > 0 ? leftMs(until) : 0;
+                if (withinMs > 0 && left <= 0) { // its time went on waiting for one that didn't answer for all of these
+                    done(mine);
+                    return timedOut(wanted, maxAgeMs, null);
+                }
+                return askAndSave(by, wanted, mine, null, source, left, each);
+            }
             try {
-                if (withinMs > 0) other.done.get(withinMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+                if (withinMs > 0) other.done.get(Math.max(1, leftMs(until)), java.util.concurrent.TimeUnit.MILLISECONDS);
                 else other.done.get();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -262,14 +276,34 @@ final class LiveState {
             } catch (java.util.concurrent.ExecutionException e) {
                 // asked below
             } catch (java.util.concurrent.TimeoutException e) {
-                inTime = false;
+                // Out of time: the last saved answer, rather than waiting all over again; marked as such.
+                return timedOut(wanted, maxAgeMs, other.done);
             }
-            // In time: what it found. Not: the last saved answer, rather than waiting all over again.
-            kept = saved(wanted, inTime ? other.startedAt : 0);
+            kept = saved(wanted, other.startedAt); // what it found
             if (kept != null) return kept;
-            return askAndSave(by, wanted, null, null, source, withinMs, each); // it didn't answer for all of these
+            // It didn't answer for all of these: through the sharing again, so one asking meanwhile shares this one.
         }
-        return askAndSave(by, wanted, mine, null, source, withinMs, each);
+    }
+
+    /** The time left until {@code until} (a nanoTime), in ms. */
+    private static long leftMs(long until) {
+        return java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(until - System.nanoTime());
+    }
+
+    /**
+     * For one whose time ran out: the saved answer when it is new enough after all (the check just finished), else the
+     * last one of any age (or none) marked as {@link Result#pending} on {@code running}.
+     */
+    private static Result timedOut(Set<String> wanted, long maxAgeMs, java.util.concurrent.CompletableFuture<Void> running) {
+        Result fresh = maxAgeMs > 0 ? saved(wanted, System.currentTimeMillis() - maxAgeMs + 1) : null;
+        if (fresh != null) return fresh;
+        Result r = saved(wanted, 0);
+        if (r == null) {
+            r = new Result();
+            r.unknown.addAll(wanted);
+        }
+        r.pending = running != null ? running : java.util.concurrent.CompletableFuture.completedFuture(null);
+        return r;
     }
 
     /** A check on its way: what it asks about, when it began, and done when it's over. */
@@ -309,13 +343,17 @@ final class LiveState {
             }
             return r;
         } finally {
-            if (mine != null) {
-                synchronized (RUNNING) {
-                    RUNNING.remove(mine);
-                }
-                mine.done.complete(null);
-            }
+            done(mine);
         }
+    }
+
+    /** This check's place among the running ones given up, and its waiters told. */
+    private static void done(Running mine) {
+        if (mine == null) return;
+        synchronized (RUNNING) {
+            RUNNING.remove(mine);
+        }
+        mine.done.complete(null);
     }
 
     /**

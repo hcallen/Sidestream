@@ -188,12 +188,12 @@ public class ChatStatsTest {
         // read, Rumble on joining, Vaughn's history. (Twitch's chat has none.)
         String s = DriftTest.src("LiveChat.java");
         for (String use : new String[]{
-                "Service.KICK, c0.id, myGen, due, null, counted(first, x.roles), NO_SUPPORT, x.reply);", // Kick
+                "counted(first && !early.contains(m), x.roles), NO_SUPPORT, x.reply);", // Kick
                 "ChatStats cs = statsFor(first);\n                    double tip", // Odysee's tips
                 "myGen, due, null, counted(first, kind[0] == SUPPORT_ONLY", // Odysee's messages
                 "ChatStats cs = statsFor(first);\n                    if (cs != null && myGen == gen) cs.youTube(m, 0);", // YouTube
                 "joining = init && seen.isEmpty();", "ChatStats cs = statsFor(joining);", "int roles = counted(joining,", // Rumble
-                "vaughnPost(history.get(i), c0, myGen, true);", "vaughnPost(m, c0, myGen, false);", "counted(saidBefore, 0));"}) // Vaughn
+                "vaughnPost(history.get(i), c0, myGen, true);", "vaughnPost(m, c0, myGen, false);", "counted(saidBefore, 0), NO_SUPPORT, null, m[4] != null);"}) // Vaughn
             assertTrue(use, s.contains(use));
     }
 
@@ -421,7 +421,7 @@ public class ChatStatsTest {
         assertTrue(DriftTest.src("InfoPanel.java").contains("moving.put(url, d = new android.graphics.drawable.InsetDrawable(d, 0));"));
         assertTrue(DriftTest.src("InfoPanel.java").contains("ImageSpan(d, PIC_ALIGN)"));
         assertTrue(DriftTest.src("InfoPanel.java").contains("PIC_ALIGN = android.os.Build.VERSION.SDK_INT >= 29 ? ImageSpan.ALIGN_CENTER : ImageSpan.ALIGN_BOTTOM;"));
-        assertTrue(DriftTest.src("Emotes.java").contains(": ownCopy(p.url, pic);")); // chat badges
+        assertTrue(DriftTest.src("Emotes.java").contains("badgeSized(ownCopy(p.url, pic), pic, size)")); // chat badges (one copy for each size: ChatBadgeCopiesTest)
         assertTrue(DriftTest.src("Emotes.java").contains("return anim != null && anim.isFile() ? animate(ImageDecoder.createSource(anim)) : null;"));
     }
 

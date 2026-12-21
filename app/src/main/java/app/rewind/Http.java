@@ -81,7 +81,7 @@ final class Http {
                 if (code >= 400) {
                     String err = "";
                     try (InputStream in = c.getErrorStream()) {
-                        if (in != null) err = new String(readAll(in, 64 * 1024), StandardCharsets.UTF_8);
+                        if (in != null) err = readAll(in, 64 * 1024, -1).toString("UTF-8");
                     } catch (IOException ignored) {
                     }
                     c.disconnect();
@@ -111,7 +111,7 @@ final class Http {
     private static byte[] body(HttpURLConnection c, int maxBytes) throws IOException {
         boolean ok = false;
         try (InputStream in = c.getInputStream()) {
-            byte[] b = readAll(in, maxBytes, c.getContentLength());
+            byte[] b = readAll(in, maxBytes, c.getContentLength()).toByteArray();
             ok = true;
             countChat(c, b.length);
             return b;
@@ -135,12 +135,13 @@ final class Http {
         if (CHAT_URL.matcher(c.getURL().toString()).find()) Stats.chatBytes(n);
     }
 
-    private static byte[] readAll(InputStream in, int maxBytes) throws IOException {
-        return readAll(in, maxBytes, -1);
-    }
-
-    private static byte[] readAll(InputStream in, int maxBytes, int sizeHint) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(sizeHint > 0 && sizeHint <= maxBytes ? sizeHint : 8192);
+    /**
+     * Everything up to the end of {@code in}, refused past {@code maxBytes} ({@link TooLarge}). {@code sizeHint} is the
+     * length the sender gave (-1: none): the buffer starts at that size, so it isn't copied as it grows. Handed back as
+     * the buffer, so text is decoded straight from it ({@code toString("UTF-8")}) without another copy of the bytes.
+     */
+    static ByteArrayOutputStream readAll(InputStream in, int maxBytes, long sizeHint) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream(sizeHint > 0 && sizeHint <= maxBytes ? (int) sizeHint : 8192);
         byte[] buf = new byte[16384];
         int n, total = 0;
         while ((n = in.read(buf)) > 0) {
@@ -148,7 +149,7 @@ final class Http {
             if (total > maxBytes) throw new TooLarge();
             out.write(buf, 0, n);
         }
-        return out.toByteArray();
+        return out;
     }
 
     static byte[] getBytes(String url, int maxBytes) throws IOException {

@@ -44,6 +44,8 @@ final class WebStream extends StreamView {
     private static final long PAGE_HELP_AFTER_MS = 30000;
     /** Live recordings: how close to live counts as caught up. */
     private static final long CAUGHT_UP_MS = 60_000;
+    /** A newer copy of a live recording that came less than this much longer is as close to live as it gets. */
+    static final long RELOAD_MIN_GAIN_MS = 20_000;
 
     private static final String EMBED_POLL = "(function(){return JSON.stringify(window.__rw?window.__rw.state(%b):{f:false});})()";
 
@@ -165,10 +167,13 @@ final class WebStream extends StreamView {
                     + "var oldC=d.querySelector('.__tw_chat');if(oldC&&oldC!==c)oldC.classList.remove('__tw_chat');"
                     + "if(c)c.classList.add('__tw_chat');"
                     + "if(c&&c.querySelector('li .chat-author__display-name,li .video-chat__message'))K.hadChat=1;var hasChat=!!(showChat&&c&&K.hadChat);"
-                    + "function hideTs(root){if(!root||!root.querySelectorAll)return;var ts=root.querySelectorAll('a,button,span,div');for(var k=0;k<ts.length;k++){var el=ts[k];"
+                    // Times written beside the lines are hidden: an added piece is looked at itself and inside.
+                    + "function hideTs(root){if(!root||!root.querySelectorAll)return;var ts=[].slice.call(root.querySelectorAll('a,button,span,div'));"
+                    + "if(root!==c&&root.matches&&root.matches('a,button,span,div'))ts.push(root);for(var k=0;k<ts.length;k++){var el=ts[k];"
                     + "if(!el.classList.contains('__tw_ts')&&el.children.length<=1&&/^\\d+:\\d{2}(:\\d{2})?$/.test((el.textContent||'').trim())){"
                     + "el.classList.add('__tw_ts');if(el.parentElement&&el.parentElement!==c&&el.parentElement.children.length===1)el.parentElement.classList.add('__tw_ts');}}}"
-                    + "if(hasChat){hideTs(c);if(!c.__twObs&&w.MutationObserver){c.__twObs=new MutationObserver(function(ms){"
+                    // The whole chat is gone over once, as its watcher starts; after that only what's added (not every poll).
+                    + "if(hasChat&&!c.__twObs){hideTs(c);if(w.MutationObserver){c.__twObs=new MutationObserver(function(ms){"
                     + "for(var j=0;j<ms.length;j++){var ns=ms[j].addedNodes;for(var q=0;q<ns.length;q++)hideTs(ns[q]);}"
                     + "if(c.scrollHeight>c.clientHeight)c.scrollTop=c.scrollHeight;});c.__twObs.observe(c,{childList:true,subtree:true});}}"
                     + "R.classList.toggle('__rw_nobadges',!badges);R.classList.toggle('__tw_on',on);R.classList.toggle('__tw_showchat',on&&hasChat);"
@@ -271,12 +276,15 @@ final class WebStream extends StreamView {
                     + "li.__rwWho=who;li.__rwBot=E.names.indexOf(who)>=0||/^![\\p{L}\\p{N}]/u.test(txt.trim());}"
                     + "if(li.__rwBits)li.__rwBits.style.display=E.nosup?'none':'block';" // its own line: what they said starts under it
                     + "li.style.display=E.users.indexOf(li.__rwWho)>=0||(E.hide&&li.__rwOnly)||(E.bots&&li.__rwBot)||(E.nosup&&li.__rwSup)?'none':'';}"
-                    // Twitch rebuilds the list after a seek: __rwFix (run with each poll) finds the new one.
-                    + "w.__rwFix=function(){var ul=d.querySelector('.__tw_chat ul')||d.querySelector('.video-chat__message-list-wrapper ul');if(!ul)return false;"
-                    + "[].forEach.call(ul.children,fix);"
-                    + "if(ul.__rwObs!==ul){ul.__rwObs=ul;new MutationObserver(function(ms){ms.forEach(function(x){[].forEach.call(x.addedNodes,fix);});})"
+                    // Twitch rebuilds the list after a seek: __rwFix (run with each poll) finds the new one. Its lines are gone
+                    // over once, as it's found (or, {@code all}, when these settings change); lines added later go through
+                    // the list's watcher, so a poll on the same list does nothing.
+                    + "w.__rwFix=function(all){var ul=d.querySelector('.__tw_chat ul')||d.querySelector('.video-chat__message-list-wrapper ul');if(!ul)return false;"
+                    + "var fresh=ul.__rwObs!==ul;if(fresh||all)[].forEach.call(ul.children,fix);"
+                    + "if(fresh){ul.__rwObs=ul;new MutationObserver(function(ms){ms.forEach(function(x){[].forEach.call(x.addedNodes,fix);});})"
                     + ".observe(ul,{childList:true});}"
-                    + "return true;};return w.__rwFix();})(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)";
+                    // The words are in once __rwE is set: with no list yet, the poll's __rwFix goes over it when it comes.
+                    + "return true;};w.__rwFix(true);return true;})(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)";
 
     private String hiddenChattersJson(Service service) {
         return new org.json.JSONArray(store.hiddenChatters(service)).toString();
@@ -354,7 +362,10 @@ final class WebStream extends StreamView {
      */
     private void filterYoutubeReplay() {
         if (ytChat == null || !ytChatOk) return;
-        ytChat.evaluateJavascript(YT_FILTER + "(" + hiddenChattersJson(Service.YOUTUBE) + "," + !store.showSupport() + ")", null);
+        String args = hiddenChattersJson(Service.YOUTUBE) + "," + !store.showSupport();
+        if (args.equals(ytFilter)) return; // its watcher already checks each row as it comes
+        ytFilter = args;
+        ytChat.evaluateJavascript(YT_FILTER + "(" + args + ")", null);
     }
 
     /** A YouTube chat row that's support with nothing said: a Super Sticker, gifted memberships, or a Super Chat or membership without words. */
@@ -415,9 +426,18 @@ final class WebStream extends StreamView {
                 JSONObject.quote(Support.keep(Support.bits(1))), JSONObject.quote(Support.keep(Support.BITS_ICON + " " + I18n.t("%s Bits"))),
                 JSONObject.quote(Support.PAGE_SUB), new JSONObject(Support.pageSubLabels()).toString(), JSONObject.quote(Support.PAGE_NOTICE));
         final java.util.Map<String, String> sent = twitchEmoteWords;
+        final int generation = loadGeneration;
         web.evaluateJavascript(js, r -> {
-            if ("true".equals(r)) sentEmoteWords = sent;
+            if (emotesTaken(r, generation, loadGeneration)) sentEmoteWords = sent;
         });
+    }
+
+    /**
+     * The page took the emote words ({@code answer} "true": they're in, with or without a chat list yet), and it's still
+     * the page they were sent to: an answer from the page before a reload would make the new one look done.
+     */
+    static boolean emotesTaken(String answer, int sentTo, int now) {
+        return sentTo == now && "true".equals(answer);
     }
     private long startMs;
 
@@ -463,6 +483,17 @@ final class WebStream extends StreamView {
     private WebView ytChat;
     /** Whether YouTube's page turned out to have a chat replay (videos that were never live streams have none). */
     private boolean ytChatOk;
+    /** The address of YouTube's chat replay page for this video: null until known, "" when it has none. */
+    private String ytChatUrl;
+    /** Its page lost its renderer: the stream plays on without it (making another could go the same way). */
+    private boolean ytChatLost;
+    /** Chat stats began counting the page's lines (once for the stream, however often the page comes and goes). */
+    private boolean ytStatsBegun;
+    /** What the page was last given (null: nothing yet): its background, its style, and what its rows hide. */
+    private Boolean ytClear;
+    private String ytStyle, ytFilter;
+    /** The page's lines are being read ({@link #ytCount} is due). */
+    private boolean ytCounting;
     private LiveChat liveChat;
     private boolean webLoaded;
     /** The player was taken over from the last Twitch stream: change its channel instead of loading a page. */
@@ -766,7 +797,7 @@ final class WebStream extends StreamView {
             }, this::applyChatLayout) != null) {
                 // the service's own chat replay
             } else if (video.service == Service.YOUTUBE && !video.live) {
-                setupYtChat();
+                findYtChat();
             } else if (video.service == Service.TWITCH) {
                 feed = new ChatPanel(a, null, store);
                 feed.chatOf(video, video.channelId);
@@ -1289,14 +1320,11 @@ final class WebStream extends StreamView {
         return replayRuns() && !merging();
     }
 
-    private void setupYtChat() {
-        ytChat = WebContext.page(new WebView(new WebContext(a)));
-        ytChat.setBackgroundColor(android.graphics.Color.BLACK);
-        ytChat.setWebViewClient(new RewindWebClient(this::ytChatGone));
-        ytChat.setFocusable(false);
-        ytChat.setVisibility(View.GONE);
-        root.addView(ytChat, new FrameLayout.LayoutParams(Ui.dp(a, CHAT_W), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
-        final WebView page = ytChat;
+    /**
+     * YouTube past streams: whether the video has a chat replay, from its page as read for the seek bar's pictures and
+     * maps (so the Chat row shows without the chat's own page). That page is made only when its chat is wanted.
+     */
+    private void findYtChat() {
         final String id = video.id;
         io.execute(() -> {
             String url;
@@ -1305,21 +1333,65 @@ final class WebStream extends StreamView {
             } catch (Exception e) {
                 url = null;
             }
-            final String u = url;
-            if (u != null) main.post(() -> {
-                if (ytChat != page) return;
-                page.loadUrl(u);
-                main.postDelayed(() -> lookForYtChat(20), 1000);
+            final String u = url == null ? "" : url;
+            main.post(() -> {
+                if (isFinishing()) return;
+                ytChatUrl = u;
+                if (!u.isEmpty()) relayout(); // its Chat row, and its page if its chat is wanted
             });
         });
+    }
+
+    /**
+     * Whether YouTube's chat replay page is needed: the video has one ({@code url}, null or "" when not known or none),
+     * and its chat is wanted or Chat stats counts it. Else it isn't made, or goes (a second web page, fed every second).
+     */
+    static boolean ytChatPage(String url, boolean wanted, boolean counted) {
+        return url != null && !url.isEmpty() && (wanted || counted);
+    }
+
+    /** Makes or frees YouTube's chat replay page as its chat and Chat stats need it. */
+    private void syncYtChat() {
+        boolean need = !isFinishing() && !ytChatLost && ytChatPage(ytChatUrl, chatWanted(false), statsCount());
+        if (need && ytChat == null) setupYtChat(ytChatUrl);
+        else if (!need && ytChat != null) {
+            WebView page = ytChat;
+            forgetYtChat();
+            WebContext.destroy(page);
+        }
+    }
+
+    private void setupYtChat(String url) {
+        ytChat = WebContext.page(new WebView(new WebContext(a)));
+        ytChat.setBackgroundColor(android.graphics.Color.BLACK);
+        ytClear = false;
+        ytStyle = ytFilter = null;
+        ytChat.setWebViewClient(new RewindWebClient(this::ytChatGone));
+        ytChat.setFocusable(false);
+        ytChat.setVisibility(View.GONE);
+        // Where it would have been put as the stream opened: over the bars (ChatLayout.keepBarClear), under the rest.
+        root.addView(ytChat, root.indexOfChild(overlay) + 1, new FrameLayout.LayoutParams(Ui.dp(a, CHAT_W), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
+        if (!resumed) ytChat.onPause(); // made while the screen is away: it starts with the others in resume()
+        ytChat.loadUrl(url);
+        final WebView page = ytChat;
+        main.postDelayed(() -> {
+            if (ytChat == page) lookForYtChat(20);
+        }, 1000);
     }
 
     /** The chat replay page lost its renderer (it's freed already): the stream plays on without it. */
     private void ytChatGone(WebView dead) {
         if (dead != ytChat) return;
+        ytChatLost = true;
+        forgetYtChat();
+    }
+
+    /** The chat replay page is no more: what it fed and the room it took go too. */
+    private void forgetYtChat() {
         ytChat = null;
         ytChatOk = false;
         main.removeCallbacks(ytCount);
+        ytCounting = false;
         feedYtChat(); // its hidden feed into the merged chat goes too
         ChatLayout.noChatBeside(web); // its room beside the video goes back to the video
         barClearOfChat(false);
@@ -1333,14 +1405,14 @@ final class WebStream extends StreamView {
             if (r != null && r.contains("1")) {
                 ytChatOk = true;
                 applyChatLayout();
-                // Chat stats: the replay page's lines, read as they appear.
+                // Chat stats: the replay page's lines, read as they appear (counted from where they were, if it came again).
                 if (chatStats != null) {
-                    chatStats.reset(Service.YOUTUBE, true);
+                    if (!ytStatsBegun) chatStats.reset(Service.YOUTUBE, true);
                     chatStats.active(true);
-                    chatStats.past(video, null);
+                    if (!ytStatsBegun) chatStats.past(video, null);
+                    ytStatsBegun = true;
                 }
-                main.removeCallbacks(ytCount);
-                main.post(ytCount);
+                readYtChat();
             } else main.postDelayed(() -> lookForYtChat(tries - 1), 1000);
         });
     }
@@ -1371,9 +1443,20 @@ final class WebStream extends StreamView {
             ytFeed.setVisibility(View.GONE);
             root.addView(ytFeed, new FrameLayout.LayoutParams(Ui.dp(a, CHAT_W), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
             routeChat();
+            readYtChat(); // the merged chat starts now: its first lines at once (not on every layout after that)
         }
+    }
+
+    /** Something takes the page's lines: the merged chat, or Chat stats. */
+    private boolean ytRead() {
+        return ytFeeding() || (chatStats != null && chatStats.on());
+    }
+
+    /** Reads the page's lines from now (at once), while something takes them. */
+    private void readYtChat() {
         main.removeCallbacks(ytCount);
-        main.post(ytCount);
+        ytCounting = resumed && ytChat != null && ytChatOk;
+        if (ytCounting) main.post(ytCount);
     }
 
     /**
@@ -1389,15 +1472,14 @@ final class WebStream extends StreamView {
     private final Runnable ytCount = new Runnable() {
         @Override
         public void run() {
+            ytCounting = false;
             if (!resumed || ytChat == null || !ytChatOk || isFinishing()) return;
             final boolean feeding = ytFeeding() && ytFeed != null;
             if (feeding && !ytWasFeeding) ytJoined = false; // merging (or its chat) just turned on: join where it is
             ytWasFeeding = feeding;
             final ChatStats cs = chatStats != null && chatStats.on() ? chatStats : null;
-            if (!feeding && cs == null) {
-                main.postDelayed(this, 2000);
-                return;
-            }
+            if (!feeding && cs == null) return; // nothing takes them: applyChatLayout starts it again when something does
+            ytCounting = true;
             main.postDelayed(this, feeding ? YT_FEED_MS : 2000);
             final ChatPanel to = feeding ? ytFeed : null;
             ytChat.evaluateJavascript(LiveChat.ytRead(!ytJoined, to != null), r -> {
@@ -1433,7 +1515,11 @@ final class WebStream extends StreamView {
     private void styleYtChat() {
         if (ytChat == null) return;
         boolean clear = ChatLayout.seeThrough(store);
-        ytChat.setBackgroundColor(clear ? android.graphics.Color.TRANSPARENT : android.graphics.Color.BLACK);
+        if (ytClear == null || ytClear != clear) {
+            ytClear = clear;
+            ytChat.setBackgroundColor(clear ? android.graphics.Color.TRANSPARENT : android.graphics.Color.BLACK);
+        }
+        if (!ytChatOk) return; // nothing to style yet: once its chat is found it's laid out (and styled) again
         String css = "[data-rw-hidden]{display:none!important}" + YT_PLAIN_CSS + "html,body,yt-live-chat-app,yt-live-chat-renderer{min-width:0!important;width:100%!important}"
                 + "yt-live-chat-header-renderer,yt-live-chat-ticker-renderer,#ticker,#action-panel,#input-panel,#panel-pages,#reaction-control-panel-overlay{display:none!important}"
                 + "yt-live-chat-text-message-renderer{padding:4px 10px!important}"
@@ -1444,14 +1530,17 @@ final class WebStream extends StreamView {
                 + ",yt-live-chat-text-message-renderer{background:transparent!important;border:0!important}"
                 + "::-webkit-scrollbar{display:none!important}" // a strip down the side, and a line along the top, of a panel at the screen's edge
                 + (clear ? "yt-live-chat-text-message-renderer,[data-rw-plain]{text-shadow:0 1px 3px #000!important}#message{color:#fff!important}" : "");
-        ytChat.evaluateJavascript("(function(){var s=document.getElementById('__rw');if(!s){s=document.createElement('style');s.id='__rw';"
-                + "document.documentElement.appendChild(s);}s.textContent=" + JSONObject.quote(css) + ";})()", null);
+        if (!css.equals(ytStyle)) { // laid out again with the same look (a highlight move, a resize): the page is left alone
+            ytStyle = css;
+            ytChat.evaluateJavascript("(function(){var s=document.getElementById('__rw');if(!s){s=document.createElement('style');s.id='__rw';"
+                    + "document.documentElement.appendChild(s);}s.textContent=" + JSONObject.quote(css) + ";})()", null);
+        }
         filterYoutubeReplay();
     }
 
     /** Whether this past stream has chat to show. Twitch's player without chat can't tell, so there it's offered. */
     private boolean replayChatThere() {
-        return (chat != null && chat.available()) || (ytChat != null && ytChatOk)
+        return (chat != null && chat.available()) || (ytChatUrl != null && !ytChatUrl.isEmpty() && !ytChatLost)
                 || (video != null && video.service == Service.TWITCH && (!twitchVodPage || twitchHadChat));
     }
 
@@ -1472,7 +1561,9 @@ final class WebStream extends StreamView {
             barClearOfChat(chatOn());
             return;
         }
+        if (ytChatUrl != null) syncYtChat();
         if (ytChat != null) feedYtChat();
+        if (ytChat != null && ytChatOk && ytRead() && !ytCounting) readYtChat(); // Chat stats switched on
         View cv = chat != null ? chat : ytChat;
         if (cv == null) return;
         boolean on = chatOn();
@@ -1710,7 +1801,7 @@ final class WebStream extends StreamView {
             }
             if (positionTrusted && SystemClock.uptimeMillis() - lastSave > SAVE_EVERY_MS) save();
             if (chat != null && positionTrusted && (replayRuns() || statsCount())) chat.update(video.startedAt + posMs);
-            if (ytChat != null && positionTrusted) ytChat.evaluateJavascript("window.postMessage({'yt-player-video-progress':" + (posMs / 1000.0)
+            if (ytChat != null && positionTrusted && (replayRuns() || statsCount() || ytRead())) ytChat.evaluateJavascript("window.postMessage({'yt-player-video-progress':" + (posMs / 1000.0)
                     + ",'yt-player-video-id':" + org.json.JSONObject.quote(video.id) + "},'*')", null);
             if (catchUp && video.live) checkCatchUp();
         }
@@ -1742,7 +1833,7 @@ final class WebStream extends StreamView {
         // At the end of that, load a newer copy and carry on, until caught up with live.
         if (video.live && found && startApplied && !reloading && !userPaused && pendingSeekMs < 0
                 && posMs >= durMs - 3000 && (ended || paused || readyState < 3)) {
-            if (liveEdgeMs() - posMs > CAUGHT_UP_MS) reloadAt(posMs);
+            if (!copyEndGoesLive(liveEdgeMs() - posMs, durMs, reloadedFromMs)) reloadAt(posMs);
             else if (!switchingToLive) {
                 // Caught up: carry on with the live stream itself.
                 switchingToLive = true;
@@ -1753,7 +1844,7 @@ final class WebStream extends StreamView {
                     if (request != switchRequest) return;
                     switchingToLive = false;
                     if (resumed && !userPaused && pendingSeekMs < 0 && video != null && video.live
-                            && posMs >= durMs - 3000 && liveEdgeMs() - posMs <= CAUGHT_UP_MS) jumpToLive();
+                            && posMs >= durMs - 3000 && copyEndGoesLive(liveEdgeMs() - posMs, durMs, reloadedFromMs)) jumpToLive();
                 }, 2500);
             }
         }
@@ -1943,8 +2034,23 @@ final class WebStream extends StreamView {
     }
 
     /** Reopens the player at a position, which also fetches the latest recording of a live stream. */
+    /**
+     * At the end of the loaded copy of a stream still going ({@code behindMs} from live, the copy {@code durMs} long):
+     * whether to carry on with the live stream rather than load a newer copy. Within a minute of live, as ever; also when
+     * the last newer copy (loaded when the one before was {@code reloadedFromMs} long; -1: none loaded yet) came hardly
+     * any longer: the recording keeps that far behind live, so loading it again would only play its last seconds over
+     * and over.
+     */
+    static boolean copyEndGoesLive(long behindMs, long durMs, long reloadedFromMs) {
+        return behindMs <= CAUGHT_UP_MS || (reloadedFromMs >= 0 && durMs <= reloadedFromMs + RELOAD_MIN_GAIN_MS);
+    }
+
+    /** How long the copy was when a newer one was last loaded (-1: none yet). */
+    private long reloadedFromMs = -1;
+
     private void reloadAt(long ms) {
         if (web == null) return;
+        reloadedFromMs = durMs;
         ms = Math.max(0, Math.min(ms, video.live ? liveEdgeMs() - 30_000 : durMs - 1000));
         if (positionTrusted) store.save(video, ms, Math.max(durMs, ms));
         if (chatStats != null) chatStats.jumped();
@@ -2366,6 +2472,7 @@ final class WebStream extends StreamView {
         main.removeCallbacks(poll);
         main.removeCallbacks(switchDeadline);
         main.removeCallbacks(ytCount);
+        ytCounting = false;
         dropReady();
         web.onPause();
         if (ytChat != null) ytChat.onPause();
@@ -2384,8 +2491,7 @@ final class WebStream extends StreamView {
         if (waitingForSwitch) main.postDelayed(switchDeadline, 10_000);
         if (ytChat != null) {
             ytChat.onResume();
-            main.removeCallbacks(ytCount);
-            if (ytChatOk) main.post(ytCount);
+            readYtChat();
         }
         if (liveChat != null) liveChat.pause(false);
         main.removeCallbacks(poll);

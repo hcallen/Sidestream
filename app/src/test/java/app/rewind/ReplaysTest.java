@@ -404,7 +404,7 @@ public class ReplaysTest {
         assertTrue(Sources.method(ui, "    static LinearLayout channelCard(").contains("inProgress(card, liveStarted(store, ch))"));
         assertTrue("the plain one isn't for others", ui.contains("private static LinearLayout channelCard(Context c, ImageLoader images, String name"));
         String home = Sources.main("MainActivity");
-        assertTrue(Sources.method(home, "    private void drawnFrom(List<Object> to, Channel c, String status)").contains("Ui.liveStarted(store, c)"));
+        assertTrue(Sources.method(home, "    private Tile channelTileOf(Channel c, String status, Runnable hold)").contains("Ui.liveStarted(store, c)"));
         String search = Sources.main("SearchActivity");
         assertTrue(Sources.method(search, "    private void showChannels(").contains("asLive(res, LiveState.liveNow())"));
         assertTrue(Sources.method(search, "    private void addTile(").contains("tiles.put(card, c)"));

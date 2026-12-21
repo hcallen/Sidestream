@@ -1,7 +1,6 @@
 package app.rewind;
 
 import android.content.Context;
-import android.os.Handler;
 import android.view.Gravity;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -16,7 +15,6 @@ import java.util.concurrent.TimeUnit;
 
 /** While Sidestream is on screen: a short pop-up when a channel you follow (and haven't hidden) goes live. */
 final class Alerts {
-    private static final Handler main = App.MAIN;
     private static ScheduledExecutorService timer;
     /** null until the first check, so channels already live don't pop up when Sidestream opens. */
     private static volatile Seen seen;
@@ -87,7 +85,7 @@ final class Alerts {
     static synchronized void start() {
         if (timer != null) return;
         timer = Executors.newSingleThreadScheduledExecutor();
-        timer.scheduleWithFixedDelay(Alerts::check, 20, Store.liveCheckSec(), TimeUnit.SECONDS);
+        timer.scheduleWithFixedDelay(Alerts::checkKeepingOn, 20, Store.liveCheckSec(), TimeUnit.SECONDS);
     }
 
     /** After the check interval changes. */
@@ -106,6 +104,18 @@ final class Alerts {
     static synchronized void stop() {
         if (timer != null) timer.shutdownNow();
         timer = null;
+    }
+
+    /**
+     * One check, on the timer: a check that breaks is noted and the next one still comes. (A timer task that throws
+     * is never run again, which would end the pop-ups for the rest of the session without a word.)
+     */
+    static void checkKeepingOn() {
+        try {
+            check();
+        } catch (RuntimeException e) {
+            Crashes.note("Live pop-ups: a check failed (" + e.getClass().getSimpleName() + ")");
+        }
     }
 
     private static void check() {
@@ -128,7 +138,7 @@ final class Alerts {
         long up = android.os.SystemClock.elapsedRealtime(), every = Store.liveCheckSec() * 1000L;
         seen = Seen.after(before, asked, r, up);
         if (before == null) return;
-        for (Channel c : before.news(fresh, up, System.currentTimeMillis(), every, alertedAt)) main.post(() -> show(c));
+        for (Channel c : before.news(fresh, up, System.currentTimeMillis(), every, alertedAt)) App.MAIN.post(() -> show(c));
     }
 
     private static void show(Channel c) {

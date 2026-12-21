@@ -273,16 +273,25 @@ final class Links {
         });
     }
 
-    /** Opens a past stream: at the moment the link names ("t=…"), or else as Home would (asking to resume). */
+    /**
+     * Opens a past stream: at the moment the link names ("t=…"), or else as Home would (asking to resume). With no
+     * Sidestream screen in front (it's in the background, or another app is), its channel's page opens first, as for
+     * a live stream, and the stream on it.
+     */
     private static void openVideo(Video v, String link) {
         long at = v.live ? 0 : SiteLinks.startMs(link);
         App.MAIN.post(() -> {
             Activity a = activity();
-            if (a == null) return;
-            Sheet.close(a);
-            if (at > 0) Ui.startVideo(a, v, at);
-            else Ui.openVideo(a, v, new Store(a));
+            if (a != null) play(a, v, at);
+            else ChannelActivity.openPlaying(Provider.app, v, at);
         });
+    }
+
+    /** Plays a past stream on this screen: from {@code at} when over 0, else as Home would (asking to resume). */
+    static void play(Activity a, Video v, long at) {
+        Sheet.close(a); // a question still up about another stream
+        if (at > 0) Ui.startVideo(a, v, at);
+        else Ui.openVideo(a, v, new Store(a));
     }
 
     static Intent newTask(Intent i) {

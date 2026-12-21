@@ -329,12 +329,15 @@ final class OdyseeProvider extends Provider {
         List<String> ids = new ArrayList<>();
         for (Store.Followed f : list) ids.add(f.id);
         Map<String, JSONObject> byId = claims(ids);
-        List<Channel> out = new ArrayList<>();
+        List<Channel> out = new ArrayList<>(), gone = new ArrayList<>();
         for (Store.Followed f : list) {
             JSONObject ch = byId.get(f.id);
+            // Odysee answered and left the channel out: it has no such channel (any more), so it's offline.
             if (ch != null) out.add(channelOf(ch));
+            else gone.add(gone(f));
         }
         markLive(out);
+        out.addAll(gone);
         return out;
     }
 

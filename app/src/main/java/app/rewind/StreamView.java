@@ -181,14 +181,7 @@ abstract class StreamView {
         }
         int ticket = checks.ticket();
         io.execute(() -> {
-            boolean live;
-            try {
-                Channel now = Provider.of(c.service).channel(c.id);
-                live = now == null || now.live;
-            } catch (Exception e) {
-                live = true; // couldn't tell: ask again later
-            }
-            final boolean stillLive = live;
+            final boolean stillLive = stillLive(c);
             main.post(() -> {
                 if (!checks.accepts(ticket)) return;
                 if (released || endSeen || channel() != c) {
@@ -200,6 +193,16 @@ abstract class StreamView {
                 else main.postDelayed(endCheck, notLive > 0 ? RECHECK_MS : checkEvery(c));
             });
         });
+    }
+
+    /** Asks the service whether {@code c} is still live; true too when it couldn't tell (asked again later). On a worker thread. */
+    static boolean stillLive(Channel c) {
+        try {
+            Channel now = Provider.of(c.service).channel(c.id);
+            return now == null || now.live;
+        } catch (Exception e) {
+            return true;
+        }
     }
 
     /** YouTube's check reads the channel's page, so it's done less often. */

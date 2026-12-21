@@ -29,13 +29,19 @@ final class YouTubeProvider extends Provider {
     private final java.util.Set<String> seenLive = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     /** Whether the channels live at the last saved check have been added to {@link #seenLive} (once a launch). */
     private volatile boolean seeded;
-    private final Map<String, YouTubeWeb.Page> pageCache = new HashMap<>();
-    private final Map<String, Long> pageCachedAt = new HashMap<>();
 
     /** Where a channel's pages come from: YouTube, unless a test stands in for it. */
     interface Web {
+        /** What {@link #streamVideo} says when there is a stream but it doesn't say which video. */
+        String UNNAMED = "?";
+
         /** Whether the channel has a stream on now, or one waiting to begin. */
         boolean hasStream(String channelId) throws IOException;
+
+        /** The video of that stream (on now, or waiting to begin); "" when there's none. */
+        default String streamVideo(String channelId) throws IOException {
+            return hasStream(channelId) ? UNNAMED : "";
+        }
 
         /** The channel's "streams" or "videos" page. */
         YouTubeWeb.Page channel(String channelId, String tab) throws IOException;
@@ -48,6 +54,11 @@ final class YouTubeProvider extends Provider {
         }
 
         @Override
+        public String streamVideo(String channelId) throws IOException {
+            return YouTubeWeb.streamVideo(channelId);
+        }
+
+        @Override
         public YouTubeWeb.Page channel(String channelId, String tab) throws IOException {
             return YouTubeWeb.channel(channelId, tab);
         }
@@ -56,11 +67,18 @@ final class YouTubeProvider extends Provider {
     /** The time for page reads and checks: the clock, unless a test moves it on. */
     java.util.function.LongSupplier clock = System::currentTimeMillis;
 
+    /**
+     * Each channel's page read in the last minute, the least recently used going first. One read of a page at a time:
+     * a check asking while another reads it waits and takes that read.
+     */
+    private final Recent<YouTubeWeb.Page> pages = new Recent<>(80, 60_000);
+
     private YouTubeWeb.Page page(String id) throws IOException {
-        synchronized (pageCache) {
-            Long at = pageCachedAt.get(id);
-            if (at != null && clock.getAsLong() - at < 60_000) return pageCache.get(id);
-        }
+        return pages.fetch(id, clock, () -> readPage(id));
+    }
+
+    /** Reads the channel's page (over 1 MB), to be kept a minute ({@link #pages}). */
+    private YouTubeWeb.Page readPage(String id) throws IOException {
         YouTubeWeb.Page p = web.channel(id, "streams");
         if (p.videos.isEmpty() && !p.channel.live) {
             // A channel that hasn't streamed: its uploads instead.
@@ -72,15 +90,6 @@ final class YouTubeProvider extends Provider {
         }
         if (p.channel.live) seenLive.add(id);
         else seenLive.remove(id);
-        long now = clock.getAsLong();
-        synchronized (pageCache) {
-            if (pageCache.size() > 80) {
-                pageCache.clear();
-                pageCachedAt.clear();
-            }
-            pageCache.put(id, p);
-            pageCachedAt.put(id, now);
-        }
         return p;
     }
 
@@ -144,6 +153,32 @@ final class YouTubeProvider extends Provider {
     /** Where the last check's turn stopped, among the channels live last time and the others with a stream. */
     private final Turn liveTurn = new Turn(), restTurn = new Turn();
 
+    /** A channel's stream that is still to begin, as its page said: its video, the streams planned, and the first's start. */
+    private static final class Waiting {
+        final String video;
+        final List<Planned.Stream> planned;
+        final long startsAt;
+
+        Waiting(String video, List<Planned.Stream> planned) {
+            this.video = video;
+            this.planned = new ArrayList<>(planned);
+            long first = Long.MAX_VALUE;
+            for (Planned.Stream s : planned) first = Math.min(first, s.at);
+            startsAt = first;
+        }
+    }
+
+    /** How close to a waiting stream's start its page is read again every check, in case it begins. */
+    static final long NEAR_MS = 15 * 60_000L;
+    /**
+     * Channels whose stream waits to begin, by id, kept {@link #WAITING_MS}: while their stream is the same and not near
+     * its start, their page isn't read every check (a channel with a stream planned for next week, or a waiting room
+     * kept up for months, would otherwise cost a page of over 1 MB each time). Read again after that in any case, in
+     * case it began early.
+     */
+    private final Recent<Waiting> waiting = new Recent<>(200, WAITING_MS);
+    static final long WAITING_MS = 30 * 60_000L;
+
     /** The YouTube channels live at the last saved check, so a check after a restart reads their pages too. */
     java.util.function.Supplier<java.util.Collection<String>> savedLive = () -> {
         List<String> out = new ArrayList<>();
@@ -190,19 +225,31 @@ final class YouTubeProvider extends Provider {
             wasLive = new java.util.HashSet<>(seenLive);
         }
         List<Store.Followed> others = new ArrayList<>();
-        List<Callable<Boolean>> asks = new ArrayList<>();
+        List<Callable<String>> asks = new ArrayList<>();
         for (Store.Followed f : list) {
             if (wasLive.contains(f.id)) continue;
             others.add(f);
-            asks.add(() -> web.hasStream(f.id));
+            asks.add(() -> web.streamVideo(f.id));
         }
-        List<Boolean> streams = Workers.atOnce(YouTubeWeb.LOOKS_AT_ONCE, asks);
+        List<String> streams = Workers.atOnce(YouTubeWeb.LOOKS_AT_ONCE, asks);
         java.util.Set<String> unknown = new java.util.HashSet<>();
         List<String> live = new ArrayList<>(), rest = new ArrayList<>();
+        Map<String, String> videoOf = new HashMap<>();
+        Map<String, List<Planned.Stream>> stillWaiting = new HashMap<>();
+        long now = clock.getAsLong();
         for (Store.Followed f : list) if (wasLive.contains(f.id)) live.add(f.id);
         for (int i = 0; i < others.size(); i++) {
-            if (streams.get(i) == null) unknown.add(others.get(i).id);
-            else if (streams.get(i)) rest.add(others.get(i).id);
+            String id = others.get(i).id, video = streams.get(i);
+            if (video == null) unknown.add(id);
+            else if (!video.isEmpty()) {
+                Waiting w = waiting.get(id, now);
+                // The same stream its page said is still to begin, and not about to: as the page said then.
+                if (w != null && w.video.equals(video) && w.startsAt - now > NEAR_MS) stillWaiting.put(id, w.planned);
+                else {
+                    rest.add(id);
+                    videoOf.put(id, video);
+                }
+            }
         }
         List<String> check = pick(live, rest);
         unknown.addAll(live);
@@ -213,8 +260,16 @@ final class YouTubeProvider extends Provider {
         List<YouTubeWeb.Page> got = Workers.atOnce(AT_ONCE, pageAsks);
         Map<String, YouTubeWeb.Page> read = new HashMap<>();
         for (int i = 0; i < check.size(); i++) {
-            if (got.get(i) == null) unknown.add(check.get(i));
-            else read.put(check.get(i), got.get(i));
+            String id = check.get(i);
+            YouTubeWeb.Page p = got.get(i);
+            if (p == null) {
+                unknown.add(id);
+                continue;
+            }
+            read.put(id, p);
+            String video = videoOf.get(id);
+            if (video != null && !video.equals(Web.UNNAMED) && !p.channel.live && !p.channel.planned.isEmpty())
+                waiting.put(id, new Waiting(video, p.channel.planned), now);
         }
         List<Channel> out = new ArrayList<>();
         for (Store.Followed f : list) {
@@ -226,7 +281,9 @@ final class YouTubeProvider extends Provider {
                 c.service = Service.YOUTUBE;
                 c.id = f.id;
                 c.login = f.id;
-                c.planned = p == null ? new ArrayList<>() : p.channel.planned; // a planned stream's page is read too
+                List<Planned.Stream> still = stillWaiting.get(f.id);
+                // A planned stream's page is read too (or was, and it hasn't changed since).
+                c.planned = p != null ? p.channel.planned : still != null ? new ArrayList<>(still) : new ArrayList<>();
             }
             String resolvedName = c.name;
             String resolvedAvatar = c.avatar;

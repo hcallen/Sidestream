@@ -7,15 +7,12 @@ import android.os.Looper;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -77,7 +74,7 @@ final class TvSync {
                 .put("lineups", s.lineups().size());
     }
 
-    /** Scans the TV's local /24 subnet for other TVs running Sidestream on port 13390 (~1.5 s). */
+    /** Scans the TV's local /24 subnet for other TVs running Sidestream on ports 13390 to 13399 (~1.5 s). */
     private static List<Peer> lastScan;
     private static long lastScanAt;
     private static String lastScanSelf = "";
@@ -115,7 +112,7 @@ final class TvSync {
         }
         ExecutorService pool = Executors.newFixedThreadPool(64);
         List<Future<Peer>> tasks = new ArrayList<>(order.size());
-        for (String ip : order) tasks.add(pool.submit(() -> probe(ip, DEFAULT_PORT)));
+        for (String ip : order) tasks.add(pool.submit(() -> find(ip, NETWORK)));
         pool.shutdown();
         try {
             pool.awaitTermination(5000, TimeUnit.MILLISECONDS);
@@ -140,6 +137,60 @@ final class TvSync {
         return out;
     }
 
+    /** What knocking on one port of an address found. */
+    enum Knock {
+        /** Nothing answered in time: no device at this address (or it ignores callers). */
+        NOBODY,
+        /** The device is there and said no at once: nothing listens on this port. */
+        CLOSED,
+        /** Something listens on this port. */
+        OPEN
+    }
+
+    /** How the scan reaches an address: the network for real, something else in tests. */
+    interface Prober {
+        Knock knock(String ip, int port);
+
+        /** The Sidestream answering on that port, or null when it's something else. */
+        Peer hello(String ip, int port);
+    }
+
+    /**
+     * Sidestream on one address, or null. It takes the first free port of ten, so it's usually on the first; the next
+     * ones are only tried on a device that's there (it said no at once, or something else holds the port), never on an
+     * address where nobody answered, so the scan costs about what it did with one port.
+     */
+    static Peer find(String ip, Prober net) {
+        for (int port = PhoneLink.FIRST_PORT; port <= PhoneLink.LAST_PORT; port++) {
+            Knock k = net.knock(ip, port);
+            if (k == Knock.NOBODY) return null;
+            if (k == Knock.OPEN) {
+                Peer p = net.hello(ip, port);
+                if (p != null) return p;
+            }
+        }
+        return null;
+    }
+
+    private static final Prober NETWORK = new Prober() {
+        @Override
+        public Knock knock(String ip, int port) {
+            try (Socket s = new Socket()) {
+                s.connect(new InetSocketAddress(ip, port), 400);
+                return Knock.OPEN;
+            } catch (java.net.ConnectException refused) {
+                return Knock.CLOSED;
+            } catch (Exception e) {
+                return Knock.NOBODY;
+            }
+        }
+
+        @Override
+        public Peer hello(String ip, int port) {
+            return TvSync.hello(ip, port);
+        }
+    };
+
     static JSONArray discoverJson() throws Exception {
         return discoverJson(false);
     }
@@ -150,12 +201,7 @@ final class TvSync {
         return a;
     }
 
-    private static Peer probe(String ip, int port) {
-        try (Socket s = new Socket()) {
-            s.connect(new InetSocketAddress(ip, port), 400);
-        } catch (Exception e) {
-            return null;
-        }
+    private static Peer hello(String ip, int port) {
         HttpURLConnection c = null;
         try {
             c = (HttpURLConnection) new URL("http://" + ip + ":" + port + "/" + PhoneLink.FIRST_KEY + "/hello").openConnection();
@@ -164,7 +210,7 @@ final class TvSync {
             c.setConnectTimeout(700);
             c.setReadTimeout(1000);
             if (c.getResponseCode() != 200) return null;
-            JSONObject o = new JSONObject(readUtf8(c.getInputStream(), 64 * 1024));
+            JSONObject o = new JSONObject(readUtf8(c, 64 * 1024));
             if (!Backup.APP.equals(o.optString("app"))) return null;
             Peer p = new Peer();
             p.device = J.first(o.optString("device"), ip);
@@ -198,7 +244,7 @@ final class TvSync {
             c.setConnectTimeout(4000);
             c.setReadTimeout(10000);
             if (c.getResponseCode() != 200) return Outcome.failed(I18n.f("Couldn't reach the other TV (HTTP %d).", c.getResponseCode()));
-            JSONObject data = PhoneGuard.json(readUtf8(c.getInputStream(), PhoneLink.MAX_BODY_BYTES));
+            JSONObject data = PhoneGuard.json(readUtf8(c, PhoneLink.MAX_BODY_BYTES));
             int n = Backup.restore(data);
             return Outcome.done(I18n.f(withKeys ? "Copied %d items from %s (including API keys). Sidestream will reload." : "Copied %d items from %s. Sidestream will reload.", n, ip));
         } catch (Exception e) {
@@ -216,16 +262,9 @@ final class TvSync {
         if (!isLocalLanIp(ip) || port < 1024 || port > 65535) return I18n.t("Invalid local TV address.");
         HttpURLConnection c = null;
         try {
-            Store s = new Store(Provider.app);
-            JSONObject offer = new JSONObject()
-                    .put("from", PhoneLink.deviceName())
-                    .put("ip", J.first(PhoneLink.localIp(), ""))
-                    .put("follows", s.followed().size())
-                    .put("groups", s.groups().size())
-                    .put("withKeys", withKeys)
-                    .put("data", Backup.export(withKeys));
-            byte[] payload = offer.toString().getBytes(StandardCharsets.UTF_8);
-            if (payload.length > PhoneLink.MAX_BODY_BYTES) throw new java.io.IOException("Backup exceeds 8 MiB");
+            String payload = offer(withKeys); // sent as it's encoded: never a second copy as bytes
+            long size = PhoneGuard.utf8Length(payload);
+            if (size > PhoneLink.MAX_BODY_BYTES) throw new java.io.IOException("Backup exceeds 8 MiB");
             c = (HttpURLConnection) new URL("http://" + ip + ":" + port + "/" + PhoneLink.FIRST_KEY + "/sync-offer").openConnection();
             c.setUseCaches(false);
             c.setInstanceFollowRedirects(false);
@@ -234,17 +273,30 @@ final class TvSync {
             c.setRequestMethod("POST");
             c.setDoOutput(true);
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            c.setFixedLengthStreamingMode(payload.length);
+            c.setFixedLengthStreamingMode(size);
             try (OutputStream out = c.getOutputStream()) {
-                out.write(payload);
+                PhoneGuard.writeUtf8(payload, out);
             }
             if (c.getResponseCode() != 200) return I18n.f("The other TV couldn't accept the transfer (HTTP %d).", c.getResponseCode());
-            return readUtf8(c.getInputStream(), 64 * 1024);
+            return readUtf8(c, 64 * 1024);
         } catch (Exception e) {
             return I18n.f("Couldn't send to %s: %s", ip, e.getMessage());
         } finally {
             if (c != null) c.disconnect();
         }
+    }
+
+    /** What's sent to another TV, as text: the setup itself (a backup) and what the question there says about it. */
+    private static String offer(boolean withKeys) throws Exception {
+        Store s = new Store(Provider.app);
+        return new JSONObject()
+                .put("from", PhoneLink.deviceName())
+                .put("ip", J.first(PhoneLink.localIp(), ""))
+                .put("follows", s.followed().size())
+                .put("groups", s.groups().size())
+                .put("withKeys", withKeys)
+                .put("data", Backup.export(withKeys))
+                .toString();
     }
 
     /**
@@ -358,22 +410,17 @@ final class TvSync {
         return result.get();
     }
 
-    private static String readUtf8(InputStream in, int maxBytes) throws Exception {
-        try (InputStream src = in) {
-            ByteArrayOutputStream b = new ByteArrayOutputStream();
-            byte[] buf = new byte[4096];
-            int n, total = 0;
-            while ((n = src.read(buf)) >= 0) {
-                total += n;
-                if (total > maxBytes) throw new java.io.IOException("Response too large");
-                b.write(buf, 0, n);
-            }
-            return b.toString("UTF-8");
-        }
+    /** An answer from another TV as text, at most {@code maxBytes}, read into a buffer as long as it says it is. */
+    private static String readUtf8(HttpURLConnection c, int maxBytes) throws Exception {
+        return PhoneGuard.readAll(c.getInputStream(), c.getContentLengthLong(), maxBytes);
     }
 
-    /** TV UI sheet: scans the home network for other Sidestream TVs and lets you copy in either direction. */
-    static void openSheet(Activity a, ExecutorService io, Handler main) {
+    /**
+     * TV UI sheet: scans the home network for other Sidestream TVs and lets you copy in either direction. The scan and
+     * the transfers run on the shared threads, never on a screen's own: a transfer can wait over a minute for an
+     * answer, and Settings' sections would show "Loading…" all that time.
+     */
+    static void openSheet(Activity a, Handler main) {
         final boolean[] scanning = {true};
         final List<Peer>[] found = new List[]{new ArrayList<>()};
         final Sheet[] ref = {null};
@@ -384,7 +431,7 @@ final class TvSync {
             String wait = "tvsync#" + (++scans[0]); // this scan's own: a rescan's wait isn't ended by the one before
             ProgressPill.of(a).begin(wait, I18n.t("Looking for other TVs running Sidestream…"));
             if (ref[0] != null) ref[0].refresh();
-            io.execute(() -> {
+            Workers.run(() -> {
                 List<Peer> peers = discover(force);
                 main.post(() -> {
                     ProgressPill.of(a).end(wait);
@@ -406,7 +453,7 @@ final class TvSync {
                 for (Peer p : found[0]) {
                     String sub = Ui.join(p.model, p.ip, I18n.channels(p.follows),
                             p.groups > 0 ? I18n.groups(p.groups) : null);
-                    rows.add(new Sheet.Row("📺  " + p.device, sub, () -> peerActions(a, p, io, main), false));
+                    rows.add(new Sheet.Row("📺  " + p.device, sub, () -> peerActions(a, p, main), false));
                 }
             }
             rows.add(new Sheet.Row("🔄  Scan again", null, () -> scan.accept(true), true));
@@ -414,41 +461,53 @@ final class TvSync {
         scan.accept(false);
     }
 
-    private static void peerActions(Activity a, Peer p, ExecutorService io, Handler main) {
+    private static void peerActions(Activity a, Peer p, Handler main) {
         Sheet.show(a, p.device + " (" + p.ip + ")", rows -> {
             rows.add(new Sheet.Row(I18n.f("📥  Copy from %s", p.device), "Replaces this TV's follows, groups, settings, line-ups and stats",
-                    () -> confirmTransfer(a, io, main, false, p, false), false));
+                    () -> confirmTransfer(a, main, false, p, false), false));
             rows.add(new Sheet.Row(I18n.f("📥  Copy from %s (with API keys)", p.device), "Also copies your Twitch client ID from that TV",
-                    () -> confirmTransfer(a, io, main, false, p, true), false));
+                    () -> confirmTransfer(a, main, false, p, true), false));
             rows.add(new Sheet.Row(I18n.f("📤  Send to %s", p.device), I18n.f("Asks %s to confirm before replacing its setup", p.device),
-                    () -> confirmTransfer(a, io, main, true, p, false), false));
+                    () -> confirmTransfer(a, main, true, p, false), false));
             rows.add(new Sheet.Row(I18n.f("📤  Send to %s (with API keys)", p.device), I18n.f("Asks %s to confirm (includes API keys)", p.device),
-                    () -> confirmTransfer(a, io, main, true, p, true), false));
+                    () -> confirmTransfer(a, main, true, p, true), false));
         });
     }
 
-    private static void confirmTransfer(Activity a, ExecutorService io, Handler main, boolean push, Peer p, boolean withKeys) {
+    private static void confirmTransfer(Activity a, Handler main, boolean push, Peer p, boolean withKeys) {
         String title = push ? I18n.f("Send setup to %s?", p.device) : "Replace this TV's setup?";
         String detail = push
                 ? I18n.f(withKeys ? "%s will ask to confirm on screen (includes API keys)" : "%s will ask to confirm on screen", p.device) + " · " + I18n.t("sign-ins like Twitch must be done separately on each TV")
                 : I18n.f(withKeys ? "Copies %d channels, groups, settings & stats from %s (includes API keys)" : "Copies %d channels, groups, settings & stats from %s", p.follows, p.device) + " · " + I18n.t("sign-ins like Twitch must be done separately on each TV");
         Sheet.show(a, title, rows -> {
             rows.add(new Sheet.Row(push ? I18n.f("✓  Yes, send to %s", p.device) : "✓  Yes, copy to this TV", detail,
-                    () -> runTransfer(a, io, main, push, p, withKeys), false));
+                    () -> runTransfer(a, main, push, p, withKeys), false));
             rows.add(new Sheet.Row("✕  Cancel", null, () -> {}, false));
         });
     }
 
-    private static void runTransfer(Activity a, ExecutorService io, Handler main, boolean push, Peer p, boolean withKeys) {
+    private static void runTransfer(Activity a, Handler main, boolean push, Peer p, boolean withKeys) {
         ProgressPill pill = ProgressPill.of(a);
         pill.begin("transfer", I18n.f(push ? "Waiting for confirmation on %s…" : "Copying from %s…", p.device));
-        io.execute(() -> {
+        oneAtATime(() -> {
             Outcome done = push ? Outcome.failed(pushTo(p.ip, p.port, withKeys)) : pullFrom(p.ip, p.port, withKeys);
             main.post(() -> {
                 pill.end("transfer");
                 Ui.notice(Provider.app, J.brief(done.text));
                 if (done.ok && !a.isFinishing()) a.recreate();
             });
+        });
+    }
+
+    /** Transfers go one after another, as they did when they waited in line on Settings' own thread. */
+    private static final Object TRANSFER = new Object();
+
+    /** Runs a transfer on a shared thread, after any transfer already running there has finished. */
+    static void oneAtATime(Runnable transfer) {
+        Workers.run(() -> {
+            synchronized (TRANSFER) {
+                transfer.run();
+            }
         });
     }
 }

@@ -346,15 +346,23 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         });
 
         if (loading[0]) {
-            pickerPool.execute(() -> {
-                List<Channel> fresh = loadFollowedLive(store);
+            Runnable[] load = new Runnable[1];
+            load[0] = () -> {
+                LiveState.Result r = checkFollowedLive(store);
+                List<Channel> fresh = followedOrder(r.live());
                 main.post(() -> {
-                    loading[0] = false;
+                    // Out of time while another screen's check is on its way: what the last check said (if anything)
+                    // stays shown, still "checking", and that check's answer is taken when it ends (not a second check).
+                    loading[0] = r.pending != null;
                     if (a.isFinishing() || sheetRef[0] == null || sheetRef[0].getParent() == null) return;
-                    followedRef[0] = fresh;
+                    if (r.pending == null || r.answered) followedRef[0] = fresh;
                     sheetRef[0].refresh();
+                    if (r.pending != null) r.pending.thenRun(() -> main.post(() -> {
+                        if (!a.isFinishing() && sheetRef[0] != null && sheetRef[0].getParent() != null) pickerPool.execute(load[0]);
+                    }));
                 });
-            });
+            };
+            pickerPool.execute(load[0]);
         }
         if (onPickVideo != null && cachedPast == null) {
             pickerPool.execute(() -> {
@@ -407,8 +415,15 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
 
     /** Followed channels that are currently live, sorted by viewers across all usable services. */
     static List<Channel> loadFollowedLive(Store store) {
-        // The check home and the pop-ups share: a recent one as it is, else every service gets 6 seconds to answer.
-        return followedOrder(LiveState.check(store.allFollowed(), null, LiveState.freshMs(), 6000, null).live());
+        return followedOrder(checkFollowedLive(store).live());
+    }
+
+    /**
+     * The check home and the pop-ups share: a recent one as it is, else every service gets 6 seconds to answer. Out of
+     * time while another screen's check is on its way: an older answer, said by {@link LiveState.Result#pending}.
+     */
+    static LiveState.Result checkFollowedLive(Store store) {
+        return LiveState.check(store.allFollowed(), null, LiveState.freshMs(), 6000, null);
     }
 
     /**
@@ -1931,7 +1946,11 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     public void toBackground() {
         if (started) return;
         inBackground = true; // streams started meanwhile (a stream's recording taking over) free theirs too
-        for (Pane p : panes) p.s.freeDecoders();
+        for (Pane p : panes) {
+            p.s.freeDecoders();
+            ChatStats stats = p.s.chatStatsView();
+            if (stats != null) stats.flush(); // what was counted since the last checkpoint, saved before Android may close the app
+        }
     }
 
     private boolean inBackground;

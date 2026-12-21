@@ -28,6 +28,9 @@ final class Cached<T> {
     private volatile Held<T> held;
     /** How many times {@link #forget} was called: a fetch it overtook isn't kept. */
     private volatile int changes;
+    /** How many fetches have ended, and how the last one failed (null: it didn't, or it was only cancelled). */
+    private volatile int ended;
+    private IOException lastFailed;
 
     Cached(long keepMs) {
         this.keepMs = keepMs;
@@ -40,10 +43,15 @@ final class Cached<T> {
         return h != null && age >= 0 && age < keepMs ? h.value : null;
     }
 
-    /** What's kept, fetched first when there's nothing or it is too old. A fetch that fails keeps nothing. */
+    /**
+     * What's kept, fetched first when there's nothing or it is too old. A fetch that fails keeps nothing: the next
+     * one asks again. But those that waited for it get its failure, rather than each fetching again in turn (three
+     * screens behind a service that times out would otherwise wait three timeouts).
+     */
     T get(Fetch<T> fetch) throws IOException {
         T v = peek();
         if (v != null) return v;
+        int seen = ended;
         try {
             fetching.lockInterruptibly();
         } catch (InterruptedException e) {
@@ -52,8 +60,17 @@ final class Cached<T> {
         try {
             v = peek(); // someone else fetched it while this waited
             if (v != null) return v;
+            if (ended != seen && lastFailed != null) throw lastFailed; // and it failed: that answer, not another wait
             int before = stamp();
-            v = fetch.get();
+            lastFailed = null;
+            try {
+                v = fetch.get();
+            } catch (IOException e) {
+                if (!Workers.wasCancelled(e)) lastFailed = e; // a cancelled one: whoever waits asks for itself
+                throw e;
+            } finally {
+                ended++;
+            }
             put(v, before); // not one that changed while it was fetched
             return v;
         } finally {

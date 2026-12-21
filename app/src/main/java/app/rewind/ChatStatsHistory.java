@@ -47,24 +47,44 @@ final class ChatStatsHistory {
         return n == 0 ? "Off" : I18n.f("Last %d streams", n);
     }
 
-    /** Newest first. */
-    static synchronized JSONArray all() {
+    /**
+     * The list as last read or saved, newest first; null until it's first needed. Only this class writes the file, so
+     * it's read once: a checkpoint every few minutes neither reads nor parses the whole list again.
+     */
+    private static JSONArray index;
+    /** The file is there but can't be read: it's left alone rather than written over. */
+    private static boolean unreadable;
+    /** What the file holds now (null: not known), so a save of the same list isn't written again. */
+    private static String written;
+    /** The detail files the list names (null: not known yet, the folder is looked through at the next save). */
+    private static java.util.Set<String> named;
+
+    private static JSONArray index() {
+        if (index != null) return index;
         File f = file();
-        if (!f.exists()) return new JSONArray();
+        unreadable = false;
+        index = new JSONArray();
+        if (!f.exists()) return index;
         try {
-            return new JSONArray(new String(CacheLimit.read(f, 8 << 20), StandardCharsets.UTF_8));
+            String text = new String(CacheLimit.read(f, 8 << 20), StandardCharsets.UTF_8);
+            index = new JSONArray(text);
+            written = text;
         } catch (Exception e) {
-            return new JSONArray();
+            unreadable = f.length() > 2;
         }
+        return index;
     }
 
-    /** How many are saved, known from the last save or clear (-1: not yet read), so counting doesn't read the whole list. */
-    private static int count = -1;
+    /** Newest first (a copy: the entries themselves are never changed once saved). */
+    static synchronized JSONArray all() {
+        JSONArray in = index(), out = new JSONArray();
+        for (int i = 0; i < in.length(); i++) out.put(in.opt(i));
+        return out;
+    }
 
-    /** How many are saved: read from the file only the first time. */
+    /** How many are saved. */
     static synchronized int count() {
-        if (count < 0) count = all().length();
-        return count;
+        return index().length();
     }
 
     private static File details() {
@@ -92,8 +112,8 @@ final class ChatStatsHistory {
         if (keep <= 0 || generation != clearGeneration) return;
         //noinspection ResultOfMethodCallIgnored
         details().mkdirs();
-        JSONArray old = all(), out = new JSONArray().put(entry);
-        if (old.length() == 0 && file().length() > 2) return; // unreadable history
+        JSONArray old = index(), out = new JSONArray().put(entry);
+        if (unreadable) return; // unreadable history
         // Write into the other slot. The old index must still point at its matching counters
         // if a checkpoint is interrupted before the index rename.
         for (int i = 0; i < old.length(); i++) {
@@ -121,7 +141,7 @@ final class ChatStatsHistory {
      */
     static synchronized JSONObject[] earlier(Service service, Channel c, Video v, long currentId) {
         if (service == null || (c == null && v == null)) return null;
-        JSONArray a = all();
+        JSONArray a = index();
         for (int i = 0; i < a.length(); i++) {
             JSONObject e = a.optJSONObject(i);
             if (e == null || e.optLong("id") == currentId || !service.label.equals(J.str(e, "service"))) continue;
@@ -144,7 +164,7 @@ final class ChatStatsHistory {
 
     /** Keeps only the newest {@code keep} (the setting was lowered). */
     static synchronized void trim(int keep) {
-        JSONArray old = all();
+        JSONArray old = index();
         if (old.length() <= keep) return;
         JSONArray out = new JSONArray();
         for (int i = 0; i < keep; i++) out.put(old.opt(i));
@@ -153,7 +173,9 @@ final class ChatStatsHistory {
 
     static synchronized void clear() {
         clearGeneration++;
-        count = -1; // read again (quickly: no file) in case it couldn't be deleted
+        index = null; // read again (quickly: no file) in case it couldn't be deleted
+        written = null;
+        named = null;
         //noinspection ResultOfMethodCallIgnored
         file().delete();
         File[] fs = details().listFiles();
@@ -168,18 +190,34 @@ final class ChatStatsHistory {
         return n;
     }
 
-    /** The list, and only the detail files it still names. */
+    /**
+     * The list, and only the detail files it still names. A list the file already holds isn't written again, and the
+     * folder is looked through only the first time: after that, only the files the list stopped naming are deleted.
+     */
     private static void save(JSONArray a) {
-        if (!write(file(), a.toString())) return;
-        count = a.length();
+        String text = a.toString();
+        if (!text.equals(written)) {
+            if (!write(file(), text)) return;
+            written = text;
+        }
+        index = a;
+        unreadable = false;
         java.util.Set<String> keep = new java.util.HashSet<>();
         for (int i = 0; i < a.length(); i++) {
             JSONObject o = a.optJSONObject(i);
             if (o != null) keep.add(detail(o).getName());
         }
-        File[] fs = details().listFiles();
+        if (keep.equals(named)) return;
+        File[] fs;
+        if (named == null) fs = details().listFiles();
+        else {
+            List<File> gone = new ArrayList<>();
+            for (String n : named) gone.add(new File(details(), n));
+            fs = gone.toArray(new File[0]);
+        }
         //noinspection ResultOfMethodCallIgnored
         if (fs != null) for (File f : fs) if (!keep.contains(f.getName())) f.delete();
+        named = keep;
     }
 
     private static boolean write(File f, String text) {

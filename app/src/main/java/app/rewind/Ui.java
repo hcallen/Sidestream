@@ -588,8 +588,32 @@ final class Ui {
 
     /** A date or time written the way the menu language does, with the parts in {@code skeleton}. */
     private static String date(long epochMs, String skeleton) {
-        java.util.Locale loc = I18n.locale();
-        return new java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(loc, skeleton), loc).format(new java.util.Date(epochMs));
+        return DATES.format(I18n.locale(), skeleton, epochMs);
+    }
+
+    private static final DateFormats DATES = new DateFormats((loc, skeleton) ->
+            new java.text.SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(loc, skeleton), loc));
+
+    /**
+     * The formats {@link #date} writes with, each made once for its language and skeleton (a Guide row or a tile's line
+     * no longer looks the pattern up and makes a new one each time); the 24-hour clock is in the skeleton ("Hm" or
+     * "hm"). One at a time, as a format can't be shared by two threads at once.
+     */
+    static final class DateFormats {
+        /** More than the skeletons {@link #date} is ever asked for in one language: the least used go first. */
+        static final int MOST = 16;
+        private final java.util.function.BiFunction<Locale, String, java.text.DateFormat> make;
+        private final Recent<java.text.DateFormat> made = new Recent<>(MOST);
+
+        DateFormats(java.util.function.BiFunction<Locale, String, java.text.DateFormat> make) {
+            this.make = make;
+        }
+
+        synchronized String format(Locale loc, String skeleton, long epochMs) {
+            java.text.DateFormat f = made.keep(loc + " " + skeleton, () -> make.apply(loc, skeleton));
+            f.setTimeZone(java.util.TimeZone.getDefault()); // where the TV is now, as a format made now would be
+            return f.format(new java.util.Date(epochMs));
+        }
     }
 
     /** The size at which a text {@code width} wide at {@code size} fits in {@code room}: never larger, nor too small to read. */
@@ -765,10 +789,11 @@ final class Ui {
 
     /**
      * The answer {@code who} waited for came: true when it still opens something. Not when another stream was picked (or
-     * opened) meanwhile, nor when the screen that asked was closed or left for another one, which it would open over.
+     * opened) meanwhile, nor when the screen that asked was closed or left for another one, which it would open over,
+     * nor while a menu is open there (a stream's own check is kept by its threads, which a menu doesn't forget).
      */
     static boolean stillOpens(Object who, Object ticket, Activity a) {
-        return CHECKING.answered(who, ticket) && !a.isFinishing() && !a.isDestroyed() && a.hasWindowFocus();
+        return CHECKING.answered(who, ticket) && !a.isFinishing() && !a.isDestroyed() && a.hasWindowFocus() && !Sheet.isOpen(a);
     }
 
     /** Opens a video; if there is a saved position, asks whether to resume. */
@@ -780,7 +805,7 @@ final class Ui {
             Object mine = CHECKING.ask(a, v.key());
             if (mine == null) return;
             ProgressPill pill = ProgressPill.of(a);
-            String key = ProgressPill.key("open", v); // this video's own check
+            String key = ProgressPill.key("open", mine); // this check's own: one asked again after a menu forgot it has its own
             pill.begin(key, I18n.t("Checking the stream…"));
             if (!Workers.asked(() -> {
                 boolean live = true;

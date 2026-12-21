@@ -128,18 +128,53 @@ final class InfoPanel {
                 d.setBounds(0, 0, round ? picPx : Math.max(1, Math.round(picPx * (pic.w / (float) pic.h))), picPx);
                 b.append("\uFFFC");
                 b.setSpan(new ImageSpan(d, PIC_ALIGN), from, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            } else if (p[1].indexOf(':') < 0) { // an emoji (a picture still loading shows nothing)
+            } else if (p[1].indexOf(':') < 0) { // an emoji
                 b.append(p[1]);
                 b.setSpan(new RelativeSizeSpan(PIC_LINES), from, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
+            } else loading = true; // a picture still loading shows nothing yet
         }
         return b;
     }
 
+    /** A picture a value shows was still loading when it was styled: its row is filled again next time, to show it. */
+    private boolean loading;
+
+    /** Every picture an item shows in its text (a profile picture's without its {@link #ROUND} mark). */
+    static java.util.Set<String> pictures(String[] it) {
+        int type = Integer.parseInt(it[0]);
+        String text = type == LINE ? it[1] : type == ROW ? it[2] : ""; // only these show pictures in their text
+        if (text.indexOf(ICON) < 0) return java.util.Collections.emptySet();
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (String[] p : pieces(text))
+            if (p[0].equals("icon")) out.add(p[1].startsWith(ROUND) ? p[1].substring(ROUND.length()) : p[1]);
+        return out;
+    }
+
+    /**
+     * The pictures each row shows, kept per row ({@code rows}): only the rows filled again ({@code refilled}, by index)
+     * are read anew, the others show what they did. What every row shows together; {@code rows} is made as long as {@code items}.
+     */
+    static java.util.Set<String> pictures(List<java.util.Set<String>> rows, List<String[]> items, java.util.BitSet refilled) {
+        while (rows.size() > items.size()) rows.remove(rows.size() - 1);
+        while (rows.size() < items.size()) rows.add(java.util.Collections.emptySet());
+        java.util.Set<String> all = new java.util.HashSet<>();
+        for (int i = 0; i < items.size(); i++) {
+            if (refilled.get(i)) rows.set(i, pictures(items.get(i)));
+            all.addAll(rows.get(i));
+        }
+        return all;
+    }
+
+    /**
+     * Whether a row is filled again: every one is after new rows, another text size or width ({@code all}); otherwise
+     * only one that isn't what it showed ({@code was}), or one whose picture was still loading.
+     */
+    static boolean refill(boolean all, String[] was, String[] now, boolean loading) {
+        return all || loading || was == null || !Arrays.equals(was, now);
+    }
+
     /** This panel's own copies of moving pictures (chat's are shared at emote size), kept so each keeps playing between refreshes. */
     private final Map<String, Drawable> moving = new HashMap<>();
-    /** The moving pictures the rows shown now use: the rest are let go when the rows are next filled. */
-    private final java.util.Set<String> movingShown = new java.util.HashSet<>();
 
     /** Drops what's kept under keys no longer in use, and gives back what was dropped (to stop it). */
     static <V> List<V> dropUnused(Map<String, V> kept, java.util.Set<String> used) {
@@ -154,7 +189,6 @@ final class InfoPanel {
     }
 
     private Drawable moving(String url, Emotes.Pic pic) {
-        movingShown.add(url);
         Drawable d = moving.get(url);
         // Played by the screen's own thread. Wrapped: drawn bare, an animated picture skips the span's centring and
         // sits low (seen on the Fire TV); in a plain wrapper it's placed like a still one.
@@ -174,6 +208,11 @@ final class InfoPanel {
     /** {type, text, value, picture url, note colour} */
     private List<String[]> items = new ArrayList<>(), shownItems = new ArrayList<>();
     private float builtSp;
+    /** The width the rows were last filled for (px); and the rows with a picture that was still loading then. */
+    private int filledWidth = -1;
+    private final java.util.Set<Integer> loadingRows = new java.util.HashSet<>();
+    /** The pictures each row showed when last filled ({@link #pictures(List, List, java.util.BitSet)}). */
+    private final List<java.util.Set<String>> rowPictures = new ArrayList<>();
 
     InfoPanel(LinearLayout box, Pictures pictures, java.util.function.IntSupplier room) {
         this.box = box;
@@ -244,13 +283,28 @@ final class InfoPanel {
             String[] a = items.get(i), b = shownItems.get(i);
             layoutSame = a[0].equals(b[0]) && a[1].equals(b[1]) && a[3].isEmpty() == b[3].isEmpty();
         }
+        List<String[]> was = shownItems;
         shownItems = items;
-        if (!layoutSame || sp != builtSp) build(sp, compact); // new rows, or the pane changed size
+        boolean all = !layoutSame || sp != builtSp;
+        if (all) build(sp, compact); // new rows, or the pane changed size
         builtSp = sp;
-        movingShown.clear();
-        for (int i = 0; i < items.size(); i++) fill(box.getChildAt(i), items.get(i));
+        int width = widest();
+        all |= width != filledWidth; // a multi-view pane can change size without new rows
+        filledWidth = width;
+        if (all) loadingRows.clear();
+        // Only the rows that changed are filled again (each is measured and styled anew): most refreshes change one or two.
+        java.util.BitSet refilled = new java.util.BitSet(items.size());
+        for (int i = 0; i < items.size(); i++) {
+            if (!refill(all, i < was.size() ? was.get(i) : null, items.get(i), loadingRows.contains(i))) continue;
+            loading = false;
+            fill(box.getChildAt(i), items.get(i), width);
+            refilled.set(i);
+            if (loading) loadingRows.add(i);
+            else loadingRows.remove(i);
+        }
+        if (refilled.isEmpty()) return; // every row shows what it did: the same pictures
         // A picture no row shows any more (the top emotes change as chat goes) stops playing and is freed.
-        for (Drawable d : dropUnused(moving, movingShown)) {
+        for (Drawable d : dropUnused(moving, pictures(rowPictures, items, refilled))) {
             Drawable in = d instanceof android.graphics.drawable.InsetDrawable ? ((android.graphics.drawable.InsetDrawable) d).getDrawable() : d;
             if (in instanceof android.graphics.drawable.Animatable) ((android.graphics.drawable.Animatable) in).stop();
         }
@@ -310,9 +364,8 @@ final class InfoPanel {
         }
     }
 
-    private void fill(View v, String[] it) {
+    private void fill(View v, String[] it, int width) {
         int type = Integer.parseInt(it[0]);
-        int width = widest(); // read each time: a multi-view pane can change size without new rows
         if (type != ROW) {
             ((TextView) v).setMaxWidth(width);
             // a line may hold a picture (the streamer's, under a panel's title)

@@ -278,21 +278,56 @@ final class Stats {
         if (pendingSessions > 0) e.putInt("sessions", p.getInt("sessions", 0) + pendingSessions);
         if (!p.contains("since")) e.putLong("since", System.currentTimeMillis());
         if (netLast >= 0) e.putLong("net:last", netLast).putLong("net:boot", System.currentTimeMillis() - SystemClock.elapsedRealtime());
-        String oldestDay = day(System.currentTimeMillis() - 15 * 86_400_000L);
-        for (String k : p.getAll().keySet()) {
-            if (retired(k)) e.remove(k);
-            // Days split by service only colour the two-week charts.
-            if (k.startsWith("dsvc:") || k.startsWith("net:dsvc:")) {
-                int a = k.indexOf(':', 4) + 1, b = k.indexOf('|');
-                if (b > a && k.substring(a, b).compareTo(oldestDay) < 0) e.remove(k);
-            }
-        }
         e.apply();
         pending.clear();
         names.clear();
         pendingSessions = 0;
         pendingSince = 0;
         remindIfDue(p);
+        // Looking through the whole file for what no screen shows any more: once a day, not at every save, and not on
+        // the main thread (saves come from the players there every minute).
+        String today = day(System.currentTimeMillis());
+        if (!today.equals(tidiedOn)) {
+            tidiedOn = today;
+            Workers.run(() -> tidy(p, System.currentTimeMillis()));
+        }
+    }
+
+    /** The day the stats were last looked through for what no screen shows any more ("": not yet this run, or since a restore). */
+    private static String tidiedOn = "";
+
+    /** The best streak looks back this many days at most: the oldest day totals any screen reads. */
+    static final int STREAK_DAYS = 800;
+    /** "Last 30 days", the furthest back the data used is shown by day. */
+    static final int MONTH = 30;
+    /** Days split by service only colour the two-week charts. */
+    private static final int CHART_DAYS = 15;
+
+    /**
+     * Drops what no screen can show any more: the old recap's totals, days split by service before the two-week charts,
+     * data used by day before the last 30 days, and watch time by day before the best streak's reach. Totals per
+     * channel, category and service, and the all-time ones, are all shown (top lists of all time), so they stay. Runs
+     * without the stats' lock: it only removes keys that nothing adds to any more, so a save meanwhile loses nothing.
+     */
+    static void tidy(SharedPreferences p, long now) {
+        String charts = day(now - CHART_DAYS * 86_400_000L), data = day(now - (MONTH + 1) * 86_400_000L),
+                streaks = day(now - (STREAK_DAYS + 1) * 86_400_000L);
+        SharedPreferences.Editor e = null;
+        for (String k : p.getAll().keySet()) {
+            if (retired(k) || before(k, "dsvc:", charts) || before(k, "net:dsvc:", charts)
+                    || before(k, "net:day:", data) || before(k, "day:", streaks)) {
+                if (e == null) e = p.edit();
+                e.remove(k);
+            }
+        }
+        if (e != null) e.apply(); // saved only when something went
+    }
+
+    /** A key made of {@code prefix} and a day (then maybe "|" and a service) whose day comes before {@code oldest}. */
+    private static boolean before(String key, String prefix, String oldest) {
+        if (!key.startsWith(prefix)) return false;
+        int bar = key.indexOf('|', prefix.length());
+        return key.substring(prefix.length(), bar < 0 ? key.length() : bar).compareTo(oldest) < 0;
     }
 
     // ---------------- reading ----------------
@@ -329,7 +364,7 @@ final class Stats {
     static int[] streaks() {
         SharedPreferences p = prefs();
         long since = p.getLong("since", System.currentTimeMillis());
-        int days = (int) Math.min(800, (System.currentTimeMillis() - since) / 86_400_000L + 2);
+        int days = (int) Math.min(STREAK_DAYS, (System.currentTimeMillis() - since) / 86_400_000L + 2);
         int current = 0, longest = 0, run = 0;
         boolean counting = true;
         long[] back = Days.last(days);
@@ -476,6 +511,7 @@ final class Stats {
     /** Discards unflushed in-memory counters (called when restoring a backup). */
     static synchronized void clearPending() {
         OldCategories.reset(); // the backup may hold old-style category totals
+        tidiedOn = ""; // and totals no screen shows any more: looked through at the next save
         pending.clear();
         names.clear();
         pendingSessions = 0;
@@ -816,7 +852,7 @@ final class Stats {
         List<Block> out = new ArrayList<>();
         long total = get("total");
         Block watch = new Block(Block.TILES, "").tile("Today", time(today()), null).tile("Last 7 days", time(lastDays(7)), null)
-                .tile("Last 30 days", time(lastDays(30)), null).tile("All time", time(total), null);
+                .tile("Last 30 days", time(lastDays(MONTH)), null).tile("All time", time(total), null);
         int sessions = prefs().getInt("sessions", 0);
         if (sessions > 0) watch.tile("Sessions", String.valueOf(sessions), time(total / sessions) + " " + I18n.t("on average"));
         out.add(watch);
@@ -830,7 +866,7 @@ final class Stats {
         long netTotal = get("net:total");
         out.add(new Block(Block.HEADING, "Data used"));
         out.add(new Block(Block.TILES, "").tile("Today", bytes(dataToday()), null).tile("Last 7 days", bytes(dataLastDays(7)), null)
-                .tile("Last 30 days", bytes(dataLastDays(30)), null).tile("All time", bytes(netTotal), null));
+                .tile("Last 30 days", bytes(dataLastDays(MONTH)), null).tile("All time", bytes(netTotal), null));
         out.add(Block.columns(stacks("net:day:", "net:dsvc:", days[0]), days[1], true, false));
         List<Map.Entry<String, Long>> net = top("net:svc:", 8);
         long browse = get("net:browse"), chatNet = get("net:chat");

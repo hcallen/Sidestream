@@ -238,5 +238,41 @@ public class WorkersTest {
         assertTrue(done.await(2, TimeUnit.SECONDS));
         assertEquals("the closed menu started work", 1, closed.getCount());
     }
-}
 
+    /** One waiting for another's turn on the same key stops when it's cancelled (its screen closed), not when the turn ends. */
+    @Test(timeout = 15_000)
+    public void aWaitForATurnCanBeCancelled() throws Exception {
+        Workers.PerKey k = new Workers.PerKey();
+        CountDownLatch holding = new CountDownLatch(1), release = new CountDownLatch(1);
+        Thread holder = new Thread(() -> {
+            try {
+                k.run("a", () -> {
+                    holding.countDown();
+                    return release.await(10, TimeUnit.SECONDS);
+                });
+            } catch (Exception ignored) {
+            }
+        });
+        holder.start();
+        assertTrue(holding.await(5, TimeUnit.SECONDS));
+        Object[] got = new Object[1];
+        boolean[] ran = new boolean[1];
+        Thread waiter = new Thread(() -> {
+            try {
+                got[0] = k.run("a", () -> ran[0] = true);
+            } catch (Exception e) {
+                got[0] = e;
+            }
+        });
+        waiter.start();
+        Thread.sleep(100); // waiting for the holder's turn now
+        waiter.interrupt();
+        waiter.join(2_000);
+        assertFalse("stopped waiting", waiter.isAlive());
+        assertTrue(String.valueOf(got[0]), got[0] instanceof java.io.InterruptedIOException);
+        assertFalse(ran[0]);
+        release.countDown();
+        holder.join(5_000);
+        assertEquals("the key is free again", "b", k.run("a", () -> "b"));
+    }
+}

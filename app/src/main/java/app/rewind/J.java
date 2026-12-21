@@ -4,12 +4,9 @@ import android.graphics.Color;
 
 import org.json.JSONObject;
 
-import java.text.SimpleDateFormat;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 import java.util.Locale;
-import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -67,27 +64,51 @@ final class J {
         return ms * 1000;
     }
 
-    /** ISO-8601 or "yyyy-MM-dd HH:mm:ss" (UTC unless an offset is given) → epoch ms; 0 if unknown. */
+    /**
+     * ISO-8601 or "yyyy-MM-dd HH:mm:ss" (UTC unless an offset is given) → epoch ms; 0 if unknown. Fractions of a second
+     * are left out. Read by hand: Kick dates every chat message, and a date parser made for each one cost more than
+     * the rest of the line. Parts past their range roll over as a calendar does (31 February is 3 March).
+     */
     static long utc(String s) {
         if (s == null || s.length() < 19) return 0;
-        try {
-            String base = s.substring(0, 19).replace('T', ' ');
-            SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
-            f.setTimeZone(TimeZone.getTimeZone("UTC"));
-            Date d = f.parse(base);
-            if (d == null) return 0;
-            long ms = d.getTime();
-            String rest = s.substring(19).replaceAll("^\\.\\d+", "");
-            if (rest.matches("[+-]\\d\\d:?\\d\\d")) {
-                int sign = rest.charAt(0) == '-' ? -1 : 1;
-                String hm = rest.substring(1).replace(":", "");
-                int off = Integer.parseInt(hm.substring(0, 2)) * 60 + Integer.parseInt(hm.substring(2, 4));
-                ms -= sign * off * 60_000L;
-            }
-            return ms;
-        } catch (Exception e) {
-            return 0;
+        char t = s.charAt(10);
+        if (s.charAt(4) != '-' || s.charAt(7) != '-' || (t != 'T' && t != ' ') || s.charAt(13) != ':' || s.charAt(16) != ':') return 0;
+        int y = digits(s, 0, 4), mo = digits(s, 5, 2), d = digits(s, 8, 2), h = digits(s, 11, 2), mi = digits(s, 14, 2), sec = digits(s, 17, 2);
+        if ((y | mo | d | h | mi | sec) < 0) return 0;
+        long months = y * 12L + mo - 1;
+        long days = epochDay(Math.floorDiv(months, 12), (int) Math.floorMod(months, 12) + 1) + d - 1;
+        long ms = ((days * 24 + h) * 60 + mi) * 60_000L + sec * 1000L;
+        int i = 19, n = s.length();
+        if (i < n && s.charAt(i) == '.') { // a fraction of a second
+            int j = i + 1;
+            while (j < n && digits(s, j, 1) >= 0) j++;
+            if (j > i + 1) i = j;
         }
+        int left = n - i; // "+05:30", "-0800"; anything else ("Z", nothing) is UTC
+        if ((left == 5 || left == 6 && s.charAt(i + 3) == ':') && (s.charAt(i) == '+' || s.charAt(i) == '-')) {
+            int oh = digits(s, i + 1, 2), om = digits(s, i + left - 2, 2);
+            if (oh >= 0 && om >= 0) ms -= (s.charAt(i) == '-' ? -1 : 1) * (oh * 60 + om) * 60_000L;
+        }
+        return ms;
+    }
+
+    /** The number written in {@code n} digits from {@code at}; -1 when one of them isn't a digit. */
+    private static int digits(String s, int at, int n) {
+        int v = 0;
+        for (int i = at; i < at + n; i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') return -1;
+            v = v * 10 + (c - '0');
+        }
+        return v;
+    }
+
+    /** Days from 1 January 1970 to the first of that month (proleptic Gregorian calendar). */
+    private static long epochDay(long y, int m) {
+        if (m <= 2) y--;
+        long era = Math.floorDiv(y, 400), yoe = y - era * 400;
+        long doy = (153L * (m + (m > 2 ? -3 : 9)) + 2) / 5;
+        return era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
     }
 
     /** "PT1H2M3S" (YouTube) or "1h2m3s" (Twitch) → ms. */

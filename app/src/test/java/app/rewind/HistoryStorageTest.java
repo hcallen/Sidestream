@@ -65,10 +65,10 @@ public class HistoryStorageTest {
         Files.write(history().toPath(), entries(5).getBytes(StandardCharsets.UTF_8));
         assertEquals("counted again only after a save or a clear", 3, ChatStatsHistory.count());
 
-        // A save knows how many it wrote.
+        // A save knows how many it wrote: the list it kept (it isn't read again either) and the new one.
         ChatStatsHistory.add(new JSONObject().put("id", 1).put("streamer", "new"), null, 10, 0, ChatStatsHistory.clearGeneration);
-        assertEquals(6, ChatStatsHistory.all().length());
-        assertEquals("a save updates the count", 6, ChatStatsHistory.count());
+        assertEquals(4, ChatStatsHistory.all().length());
+        assertEquals("a save updates the count", 4, ChatStatsHistory.count());
         ChatStatsHistory.trim(2); // the setting lowered
         assertEquals(2, ChatStatsHistory.all().length());
         assertEquals(2, ChatStatsHistory.count());

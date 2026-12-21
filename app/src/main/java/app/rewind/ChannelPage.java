@@ -284,18 +284,38 @@ final class ChannelPage {
             color(meta, color);
             if (sameFace(bound, c) && boundLive == live) return;
             if (bound == null || bound.service != c.service) logo(logo, c.service, 18);
-            if (bound != null) removeViewAt(1);
-            addView(Ui.avatarView(a, images, c.name, c.avatar, 48, live), 1);
+            if (bound == null || boundLive != live) { // its ring and the dot beside the line: built for that
+                if (bound != null) removeViewAt(1);
+                addView(Ui.avatarView(a, images, c.name, c.avatar, AVATAR_DP, live), 1);
+                dot.removeAllViews();
+                if (live) {
+                    ImageView liveDot = Ui.liveIcon(a);
+                    LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(a, 14), Ui.dp(a, 14));
+                    dlp.rightMargin = Ui.dp(a, 8);
+                    dot.addView(liveDot, dlp);
+                }
+            } else face((ViewGroup) getChildAt(1), c.name, c.avatar); // another channel scrolled in: the same view shows it
             bound = c;
             boundLive = live;
-            dot.removeAllViews();
-            if (live) {
-                ImageView liveDot = Ui.liveIcon(a);
-                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(Ui.dp(a, 14), Ui.dp(a, 14));
-                dlp.rightMargin = Ui.dp(a, 8);
-                dot.addView(liveDot, dlp);
-            }
         }
+
+        /**
+         * Shows another channel in an avatar Ui.avatarView made (its initial under its picture): the picture is asked
+         * for only when it's another one, so scrolling back and forth doesn't load or redraw it again.
+         */
+        private void face(ViewGroup avatar, String name, String picture) {
+            Ui.setText((TextView) avatar.getChildAt(0), Ui.initialOf(name));
+            ImageView iv = (ImageView) avatar.getChildAt(1);
+            if (avatarChanged(iv.getTag(), picture)) images.load(picture, iv, Ui.dp(a, AVATAR_DP)); // the old one goes meanwhile
+        }
+    }
+
+    private static final int AVATAR_DP = 48;
+
+    /** Whether an avatar showing the picture loaded as {@code tag} (ImageLoader's) must load {@code picture} instead. */
+    static boolean avatarChanged(Object tag, String picture) {
+        if (picture == null || picture.isEmpty()) return tag instanceof String && !((String) tag).startsWith("@"); // a picture to take away
+        return !ImageLoader.belongs(tag, picture);
     }
 
     /** Whether two channels' pictures and icons are the same, so a row keeps the ones it has. */

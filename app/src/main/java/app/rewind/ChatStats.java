@@ -51,9 +51,15 @@ final class ChatStats implements Support.Counter {
     private static final int MAX_EMOTES = 20_000;
     /**
      * Every chatter, emote and minute (the history entry's detail file) is written with a session's first checkpoint,
-     * then this often, and when the session ends; the checkpoints in between, every minute, save only the counts shown.
+     * then this often, when the app goes to the background and when the session ends; the checkpoints in between save
+     * only the counts shown.
      */
     static final long DETAIL_EVERY_MS = 15 * 60_000L;
+    /**
+     * A checkpoint comes this long after something new is counted (none while nothing is): each one writes the whole
+     * history list. Nothing waits on them to be kept: the session's end and the app going to the background save at once.
+     */
+    static final long CHECKPOINT_MS = 5 * 60_000L;
 
     /** Whether a save writes the detail too ({@code lastDetailAt}: when it last did, 0 for never). */
     static boolean detailDue(boolean ending, long lastDetailAt, long now) {
@@ -68,7 +74,7 @@ final class ChatStats implements Support.Counter {
     private static final long BACKLOG_MS = 5000;
     private static final long TICK_MS = 2000, VIEWERS_MS = 120_000;
 
-    private static final class Who {
+    static final class Who {
         final String name;
         int n, roles;
 
@@ -100,10 +106,11 @@ final class ChatStats implements Support.Counter {
     private final PaidChat paidChat = new PaidChat();
     /** Super Stickers' amounts (Super Chats' are in paidChat, which also keeps the ids seen for both). */
     private final PaidChat paidStickers = new PaidChat();
-    private final Map<String, Who> chatters = new HashMap<>();
-    private final Map<String, int[]> emotes = new HashMap<>();
+    // Not final: a session's end hands them over to be saved, and new ones take their place (see handOver).
+    private Map<String, Who> chatters = new HashMap<>();
+    private Map<String, int[]> emotes = new HashMap<>();
     /** Each emote's picture. */
-    private final Map<String, String> emoteUrl = new HashMap<>();
+    private Map<String, String> emoteUrl = new HashMap<>();
     /** How many chatters have each role (kept as they come, so showing them never walks every chatter). */
     private final int[] roleCount = new int[ROLE_NAMES.length];
     /** Messages per second over the last minute (live: uptime; replay: the stream's own time). */
@@ -126,7 +133,7 @@ final class ChatStats implements Support.Counter {
         synchronized (this) {
             checkpointPending = false;
             retryLive();
-            save(false);
+            save(false, false);
         }
     };
     private Whole whole;
@@ -151,6 +158,19 @@ final class ChatStats implements Support.Counter {
         };
         // Switched on or off elsewhere (Settings, the phone & computer page): the panel follows at once.
         a.getSharedPreferences("settings", Activity.MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefs);
+    }
+
+    /**
+     * The app went to the background (where Android may close it; its screen tells, see {@link App.Background}): a
+     * checkpoint that's waiting is made now, with everything (the detail too); with none waiting, nothing new was counted.
+     */
+    void flush() {
+        main.removeCallbacks(checkpoint);
+        synchronized (this) {
+            if (!checkpointPending) return;
+            checkpointPending = false;
+            save(false, true);
+        }
     }
 
     private final java.util.EnumSet<ChatMetric> visible = java.util.EnumSet.noneOf(ChatMetric.class);
@@ -274,7 +294,7 @@ final class ChatStats implements Support.Counter {
     private void endSession() {
         main.removeCallbacks(checkpoint);
         checkpointPending = false;
-        save(true);
+        save(true, false);
         sessionStart = 0;
     }
 
@@ -433,7 +453,7 @@ final class ChatStats implements Support.Counter {
 
     private void scheduleCheckpoint() {
         if (!checkpointPending && sessionStart != 0 && store.chatStatsKeep() > 0)
-            checkpointPending = main.postDelayed(checkpoint, 60_000);
+            checkpointPending = main.postDelayed(checkpoint, CHECKPOINT_MS);
     }
 
     @Override
@@ -484,7 +504,7 @@ final class ChatStats implements Support.Counter {
      *  such a repeat (its emotes, counted next, are skipped too). */
     private Watched watched = new Watched();
     private boolean repeat;
-    private final Map<Long, int[]> minutes = new HashMap<>();
+    private Map<Long, int[]> minutes = new HashMap<>();
     private static final int MAX_MINUTES = 10_000;
 
     /** Whether what was said at {@code at} in the stream counts: not when that part of a replay was counted before (0: not known, it counts). */
@@ -1183,9 +1203,31 @@ final class ChatStats implements Support.Counter {
         return Math.round((support.optDouble("rant_dollars", 0) + support.optDouble("tip_dollars", 0)) * 100);
     }
 
+    /**
+     * The counts as they are, ready to be made into the detail on the history's thread (caller holds the lock).
+     * {@code handOver}: the session ends and its counts start over, so instead of copying every chatter here (the main
+     * thread, as the next stream starts) its maps are given away as they are and new, empty ones take their place.
+     */
+    private java.util.function.Supplier<Snapshot> snapshot(boolean handOver) {
+        int mask = roleMask();
+        JSONArray ids = paidChat.ids();
+        if (!handOver) return () -> new Snapshot(mask, chatters, emotes, minutes, emoteUrl, ids); // made under the lock
+        Map<String, Who> who = chatters;
+        Map<String, int[]> used = emotes;
+        Map<Long, int[]> mins = minutes;
+        Map<String, String> pics = emoteUrl;
+        chatters = new HashMap<>();
+        emotes = new HashMap<>();
+        minutes = new HashMap<>();
+        emoteUrl = new HashMap<>();
+        leader = null; // it was one of them
+        leadEmote = null;
+        return () -> new Snapshot(mask, who, used, mins, pics, ids); // nothing else holds them now: no lock needed
+    }
+
     /** Everything needed to add sessions of one stream together: each chatter (messages, roles), each emote's uses, and messages per minute. */
     // Copy mutable counters under the lock. Build the much larger JSON tree on the history worker.
-    private static final class Snapshot {
+    static final class Snapshot {
         final String[] names;
         final int[] counts, roles;
         final Map<String, Integer> uses = new HashMap<>();
@@ -1193,20 +1235,20 @@ final class ChatStats implements Support.Counter {
         final Map<String, String> pictures;
         final JSONArray supportIds;
 
-        Snapshot(ChatStats stats) {
-            int mask = stats.roleMask(), i = 0;
-            names = new String[stats.chatters.size()];
+        Snapshot(int mask, Map<String, Who> chatters, Map<String, int[]> emotes, Map<Long, int[]> minutes, Map<String, String> pictures, JSONArray supportIds) {
+            int i = 0;
+            names = new String[chatters.size()];
             counts = new int[names.length];
             roles = new int[names.length];
-            for (Who w : stats.chatters.values()) {
+            for (Who w : chatters.values()) {
                 names[i] = w.name;
                 counts[i] = w.n;
                 roles[i++] = mask & w.roles;
             }
-            for (Map.Entry<String, int[]> x : stats.emotes.entrySet()) uses.put(x.getKey(), x.getValue()[0]);
-            for (Map.Entry<Long, int[]> x : stats.minutes.entrySet()) minutes.put(x.getKey(), x.getValue()[0]);
-            pictures = new HashMap<>(stats.emoteUrl);
-            supportIds = stats.paidChat.ids();
+            for (Map.Entry<String, int[]> x : emotes.entrySet()) uses.put(x.getKey(), x.getValue()[0]);
+            for (Map.Entry<Long, int[]> x : minutes.entrySet()) this.minutes.put(x.getKey(), x.getValue()[0]);
+            this.pictures = new HashMap<>(pictures);
+            this.supportIds = supportIds;
         }
 
         JSONObject detail() throws org.json.JSONException {
@@ -1263,8 +1305,11 @@ final class ChatStats implements Support.Counter {
         return !kinds.isEmpty() || subs > 0 || gifts > 0 || bits > 0 || kicks > 0 || raids > 0;
     }
 
-    /** Keeps what was counted in the history (Settings → History & storage), with what stream it was. */
-    private void save(boolean ending) {
+    /**
+     * Keeps what was counted in the history (Settings → History & storage), with what stream it was. {@code withDetail}:
+     * every chatter, emote and minute too, whenever it was last written (see {@link #DETAIL_EVERY_MS}).
+     */
+    private void save(boolean ending, boolean withDetail) {
         int keep = store.chatStatsKeep();
         boolean supported = supported(support, subs, gifts, bits, kicks, raids);
         if (keep <= 0 || service == null || sessionStart == 0 || (messages == 0 && !supported)) return;
@@ -1320,18 +1365,19 @@ final class ChatStats implements Support.Counter {
             } else return;
             long generation = ChatStatsHistory.clearGeneration;
             long up = SystemClock.uptimeMillis();
-            final boolean detail = detailDue(ending, detailAt, up);
+            final boolean detail = withDetail || detailDue(ending, detailAt, up);
             if (detail) detailAt = up;
-            // Ending: copied now, the counts are about to start over. A checkpoint's copy is made on the history's own
-            // thread instead (under the same lock), so the main thread never walks every chatter while chat runs.
-            final Snapshot atEnd = ending ? new Snapshot(this) : null;
+            // Ending: the counts are handed over now (they're about to start over) and made into the detail on the
+            // history's own thread. A checkpoint's copy is made there too, under the same lock, so the main thread never
+            // walks every chatter.
+            final java.util.function.Supplier<Snapshot> atEnd = ending ? snapshot(true) : null;
             final long session = sessionStart;
             long replaces = stitchedId;
             ChatStatsHistory.worker.execute(() -> {
                 try {
-                    Snapshot snapshot = atEnd;
+                    Snapshot snapshot = atEnd == null ? null : atEnd.get();
                     if (snapshot == null && detail) synchronized (ChatStats.this) {
-                        if (sessionStart == session) snapshot = new Snapshot(ChatStats.this); // else its last save follows
+                        if (sessionStart == session) snapshot = snapshot(false).get(); // else its last save follows
                     }
                     ChatStatsHistory.add(e, snapshot == null ? null : snapshot.detail(), keep, replaces, generation);
                 } catch (org.json.JSONException ex) {

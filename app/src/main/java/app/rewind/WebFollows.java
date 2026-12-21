@@ -10,6 +10,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /** The Following section of the phone & computer page: every followed channel, to edit in place. */
 final class WebFollows {
@@ -80,7 +81,7 @@ final class WebFollows {
                 break;
             case "follow": {
                 JSONArray items = o.optJSONArray("items");
-                int n = 0;
+                Map<Channel, JSONArray> back = new java.util.LinkedHashMap<>();
                 if (items != null) for (int i = 0; i < items.length(); i++) {
                     JSONObject it = items.optJSONObject(i);
                     if (it == null) continue;
@@ -91,17 +92,20 @@ final class WebFollows {
                     c.name = it.optString("name");
                     c.avatar = it.optString("avatar");
                     if (c.id.isEmpty()) continue;
-                    s.follow(c);
-                    JSONArray gs = it.optJSONArray("groups");
+                    back.put(c, it.optJSONArray("groups"));
+                }
+                s.followAll(back.keySet()); // the follow list saved once, not once per channel
+                for (Map.Entry<Channel, JSONArray> e : back.entrySet()) {
+                    JSONArray gs = e.getValue();
                     if (gs != null) for (int j = 0; j < gs.length(); j++) {
                         String g = gs.optString(j, "").trim();
                         if (!g.isEmpty()) {
                             s.addGroup(g);
-                            s.setInGroup(g, c, true);
+                            s.setInGroup(g, e.getKey(), true);
                         }
                     }
-                    n++;
                 }
+                int n = back.size();
                 reply = n == 1 ? "Following again" : "Following " + n + " channels again";
                 break;
             }
