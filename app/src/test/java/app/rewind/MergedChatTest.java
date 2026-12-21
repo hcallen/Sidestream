@@ -133,10 +133,12 @@ public class MergedChatTest {
         assertTrue(menu.contains("if (several || live || v.ownReplayPanel()) lookRows(rows, all, again);"));
         assertTrue(menu.contains("badges |= s.hasBadges();"));
         assertTrue(menu.contains("for (StreamView s : all) s.refreshChatFilters();"));
+        // Its description names what it holds besides place and size: the background and badges (owner, 2026-12-20)
+        assertTrue(menu.contains("new Sheet.Row(\"⚙  Chat options\", \"Position, size, background, badges and filters\", () -> options(live), false)"));
         String mv = DriftTest.src("MultiView.java");
         assertTrue(mv.contains("if (chatSizeChanged) for (StreamView s : on) s.chatTextSizeChanged();")); // the player follows the saved size
         int all = mv.indexOf("rows.add(Sheet.Row.heading(I18n.t(\"All streams\")));");
-        int row = mv.indexOf("rows.add(new Sheet.Row(\"⚙  Merged chat options\", \"Position, size and filters for every stream\",");
+        int row = mv.indexOf("rows.add(new Sheet.Row(\"⚙  Merged chat options\", \"Position, size, background, badges and filters for every stream\",");
         assertTrue(all > 0 && row > all);
         assertTrue(mv.lastIndexOf("if (mergingChats()) {", row) > all); // only while merging
         assertTrue(mv.contains("() -> ChatMenu.merged(all, () -> s.reopenMenu(\"⚙\")), false));"));

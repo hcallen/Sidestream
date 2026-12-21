@@ -117,7 +117,7 @@ final class ChatMenu {
     }
 
     private Sheet.Row optionsRow(boolean live) {
-        return new Sheet.Row("⚙  Chat options", "Position, size and filters", () -> options(live), false);
+        return new Sheet.Row("⚙  Chat options", "Position, size, background, badges and filters", () -> options(live), false);
     }
 
     /**

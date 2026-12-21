@@ -79,13 +79,14 @@ public class TranslationsTest {
     @Test
     public void newTextIsTranslated() throws Exception {
         Set<String> keys = keys();
-        for (String key : new String[]{"Chat options", "Position, size and filters", "Manage chat settings", "Prime", "Tier %s",
+        for (String key : new String[]{"Chat options", "Position, size, background, badges and filters", "Manage chat settings", "Prime", "Tier %s",
                 "Upgraded from Prime", "Continued a gifted sub", "1 Bit", "1 Kick", "Raided with 1 viewer", "Hosted with 1 viewer", "Support earnings", "Total",
                 "Portions are muted due to copyright", "Resume at %s", "Remove from recent searches", "Channels you follow",
                 "No past streams yet.", "Open line-up", "Signed in as %s", "Transfer from %s?",
                 "No live streams on %s right now.", "1 group", "%d groups"})
             assertTrue(key, keys.contains(key));
         assertFalse("no longer used", keys.contains("Play from the beginning"));
+        assertFalse("no longer used", keys.contains("Position, size and filters"));
         assertFalse("no longer used", keys.contains("Paid chat total"));
         assertFalse("no longer used", keys.contains("Your week on Sidestream"));
     }

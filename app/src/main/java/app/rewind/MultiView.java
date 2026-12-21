@@ -1211,7 +1211,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             if (mergingChats()) { // the merged chat's own options, for every stream in it
                 List<StreamView> all = new ArrayList<>();
                 for (Pane p : panes) if (!p.s.released) all.add(p.s);
-                rows.add(new Sheet.Row("⚙  Merged chat options", "Position, size and filters for every stream",
+                rows.add(new Sheet.Row("⚙  Merged chat options", "Position, size, background, badges and filters for every stream",
                         () -> ChatMenu.merged(all, () -> s.reopenMenu("⚙")), false));
             }
             int chosen = store.multiQuality();
