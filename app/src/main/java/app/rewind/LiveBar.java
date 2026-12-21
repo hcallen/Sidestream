@@ -100,10 +100,13 @@ final class LiveBar extends LinearLayout {
             t.setEllipsize(TextUtils.TruncateAt.END);
             info.addView(t);
         }
-        info.addView(Ui.text(a, Ui.join(c.live ? "LIVE" : Ui.offline(c), c.liveCategory,
-                c.live && c.viewers > 0 ? I18n.f("%s watching", Ui.count(c.viewers)) : null), 13, c.live ? Ui.LIVE : Ui.MUTED, false));
+        shown = c;
+        status = Ui.rawText(a, status(c), 13, c.live ? Ui.LIVE : Ui.MUTED, false);
+        info.addView(status);
         top.addView(info, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         addView(top);
+        removeCallbacks(tick); // filled in again while it's up (the start may be known only now): it ticks on
+        if (getVisibility() == VISIBLE) tick.run();
         first = null;
         // While a stream plays, hold OK / Menu has all of these (and more), so the bar only says what's on.
         if (c.live) {
@@ -131,6 +134,40 @@ final class LiveBar extends LinearLayout {
         buttons.addView(Ui.followButton(a, store, c, touched), Ui.gap(a));
         addView(buttons);
     }
+
+    /** "LIVE · Just Chatting · 1.2K watching · Live for 2:13:05", or when it's offline. */
+    static String status(Channel c) {
+        return c.live ? Ui.liveLine(c, true) : Ui.join(Ui.offline(c), c.liveCategory);
+    }
+
+    /** The bar is built once: "Live for" is brought up to date when it comes up, then ticks while it's on screen. */
+    @Override
+    public void setVisibility(int visibility) {
+        super.setVisibility(visibility);
+        removeCallbacks(tick);
+        if (visibility == VISIBLE) tick.run();
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        removeCallbacks(tick);
+        super.onDetachedFromWindow();
+    }
+
+    /** Sets the line (only when it changed) and comes back as the next second starts; nothing while the bar is hidden. */
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            if (status == null || shown == null) return;
+            String now = status(shown);
+            if (!now.contentEquals(status.getText())) status.setText(now);
+            long ms = Ui.liveMs(shown, System.currentTimeMillis());
+            if (ms >= 0 && getVisibility() == VISIBLE) postDelayed(this, 1000 - ms % 1000);
+        }
+    };
+
+    private Channel shown;
+    private TextView status;
 
     /** False while live: the bar is just information then. */
     boolean hasButtons() {

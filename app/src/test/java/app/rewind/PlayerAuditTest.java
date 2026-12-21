@@ -116,8 +116,8 @@ public class PlayerAuditTest {
         assertEquals("a second of a long stream is no new width", 250, SeekBar.fillWidth(1000, 901_000, 3_600_000));
         assertEquals(1000, SeekBar.fillWidth(1000, 4_000_000, 3_600_000));
         String bar = Sources.main("SeekBar"), update = Sources.method(bar, "    void update(long pos, long pending");
-        assertFalse("texts only through Ui.setText, which leaves the same words alone", update.matches("(?s).*\\b(left|right|state)\\.setText\\(.*"));
-        assertEquals(3, Sources.count(update, "Ui.setText("));
+        assertFalse("texts only through Ui.setText, which leaves the same words alone", update.matches("(?s).*\\b(left|right|state|countdown)\\.setText\\(.*"));
+        assertEquals("the times, the state and the countdown", 4, Sources.count(update, "Ui.setText("));
         assertTrue(update.contains("if (lp.width != filled) {"));
         assertTrue("whatever changed, not only the length", update.contains("\n        drawMarks(total);"));
         assertTrue(Sources.method(bar, "    private void drawMarks(").contains("if (lp.leftMargin == at[i]) continue;"));

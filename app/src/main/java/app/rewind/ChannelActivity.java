@@ -146,8 +146,7 @@ public class ChannelActivity extends Activity implements Screens.Told {
                 err = e;
             }
             Video recording = liveVideo(v);
-            Boolean saved = recording == null ? null : recording.service == Service.KICK
-                    ? c.hasPastStreams : Replays.saved(recording);
+            Boolean saved = recordingSaved(c, recording);
             final Channel ch = c;
             final List<Video> vs = v;
             final Exception error = err;
@@ -174,6 +173,15 @@ public class ChannelActivity extends Activity implements Screens.Told {
                 fillGrid();
             });
         });
+    }
+
+    /**
+     * Whether the site keeps this live stream to watch back; null when there's none or it can't tell (Twitch). Not
+     * a yes/no: an unknown answer unboxed to one stopped the page loading (a live Twitch channel stayed "Loading…").
+     */
+    static Boolean recordingSaved(Channel c, Video recording) {
+        if (recording == null) return null;
+        return recording.service == Service.KICK ? Boolean.valueOf(c.hasPastStreams) : Replays.saved(recording);
     }
 
     private void say(String text) {
@@ -223,7 +231,7 @@ public class ChannelActivity extends Activity implements Screens.Told {
             TextView watch = Ui.button(this, "Watch live");
             watch.setTag("primary");
             primarySet = true;
-            watch.setOnClickListener(v -> Ui.openLive(this, c, store));
+            watch.setOnClickListener(v -> Ui.openLive(this, c)); // the start and your place have buttons of their own here
             actions.addView(watch);
             Video rec = liveVideo(videos);
             if (rec != null) {

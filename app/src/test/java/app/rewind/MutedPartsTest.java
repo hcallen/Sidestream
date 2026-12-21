@@ -2,6 +2,7 @@ package app.rewind;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import org.json.JSONObject;
@@ -51,5 +52,90 @@ public class MutedPartsTest {
         assertTrue(maps.contains("I18n.t(\"Portions are muted due to copyright\")"));
         assertTrue(DriftTest.src("TwitchProvider.java").contains("v.muted = muted(o);")); // lists bring them along
         assertTrue(DriftTest.src("Video.java").contains("v.muted = muted;")); // and copies keep them
+    }
+
+    // ---------------- Skip muted portions ----------------
+
+    private static final long MIN = 60_000, HOUR = 3_600_000;
+    /** Like Twitch's: 3-minute parts, two of them back to back, in an hour-long stream. */
+    private static final long[] PARTS = {0, 3 * MIN, 10 * MIN, 3 * MIN, 13 * MIN, 3 * MIN, 40 * MIN, MIN};
+    /** The same joined: 0:00-3:00, 10:00-16:00, 40:00-41:00. */
+    private static final long[] R = SeekMaps.runs(PARTS);
+
+    /** Playing into a muted portion goes on from where the sound is back, past parts that follow straight on. */
+    @Test
+    public void playingIntoAMutedPortionSkipsIt() {
+        assertEquals(3 * MIN, SeekMaps.pastMuted(R, -1, 1000, HOUR)); // the very start, before the first reading
+        assertEquals(16 * MIN, SeekMaps.pastMuted(R, 10 * MIN - 1000, 10 * MIN + 500, HOUR)); // 10:00 to 16:00 as one
+        assertEquals(41 * MIN, SeekMaps.pastMuted(R, 40 * MIN - 1000, 40 * MIN + 1000, HOUR)); // at 2× speed
+        assertEquals(-1, SeekMaps.pastMuted(R, 10 * MIN - 2000, 10 * MIN - 1000, HOUR)); // not there yet
+        assertEquals(-1, SeekMaps.pastMuted(R, 20 * MIN, 21 * MIN, HOUR)); // nothing muted there
+        assertEquals(-1, SeekMaps.pastMuted(SeekMaps.runs(null), -1, 1000, HOUR));
+    }
+
+    /** Getting there by a jump (or resuming there) plays it: the viewer chose that spot. */
+    @Test
+    public void aJumpIntoAMutedPortionPlaysIt() {
+        assertEquals(-1, SeekMaps.pastMuted(R, 5 * MIN, 11 * MIN, HOUR)); // a jump
+        assertEquals(-1, SeekMaps.pastMuted(R, 40 * MIN - 5000, 40 * MIN + 5000, HOUR)); // one 10-second step
+        assertEquals(-1, SeekMaps.pastMuted(R, 45 * MIN, 40 * MIN + 1000, HOUR)); // back into it
+        assertEquals(-1, SeekMaps.pastMuted(R, -1, 11 * MIN, HOUR)); // resumed inside it
+        assertEquals(-1, SeekMaps.pastMuted(R, 11 * MIN, 11 * MIN + 1000, HOUR)); // playing on inside it
+        assertEquals(-1, SeekMaps.pastMuted(R, 13 * MIN - 1000, 13 * MIN + 500, HOUR)); // and on where Twitch's next part starts
+        // Twitch's own list is unordered here and there, and parts can overlap: joined all the same
+        assertArrayEquals(new long[]{0, 3 * MIN, 10 * MIN, 16 * MIN},
+                SeekMaps.runs(new long[]{13 * MIN, 3 * MIN, 0, 3 * MIN, 10 * MIN, 4 * MIN}));
+    }
+
+    /** Where the sound is back: parts a moment apart count as one; never past the last second of the video. */
+    @Test
+    public void whereTheSoundIsBack() {
+        assertEquals(16 * MIN, SeekMaps.mutedEnd(R, 11 * MIN, HOUR));
+        assertEquals(-1, SeekMaps.mutedEnd(R, 16 * MIN, HOUR)); // sound again there
+        assertEquals(4 * MIN + 1500, SeekMaps.mutedEnd(SeekMaps.runs(new long[]{0, 3 * MIN, 3 * MIN + 1500, MIN}), 1000, 0)); // 1.5 s apart
+        assertEquals(3 * MIN, SeekMaps.mutedEnd(SeekMaps.runs(new long[]{0, 3 * MIN, 3 * MIN + 5000, MIN}), 1000, 0)); // 5 s of sound between
+        assertEquals(HOUR - 1000, SeekMaps.mutedEnd(SeekMaps.runs(new long[]{HOUR - MIN, MIN}), HOUR - 30_000, HOUR)); // muted to the end
+    }
+
+    /** Seeking counts muted portions as no time: a step lands as far past (or before) them as it would have gone. */
+    @Test
+    public void seekingGoesOverMutedPortions() {
+        long s = 1000;
+        assertEquals(16 * MIN + 5 * s, SeekMaps.seekOver(R, 10 * MIN - 5 * s, 10 * MIN + 5 * s)); // 5 s before 10:00, 10 s on: 5 s past 16:00
+        assertEquals(10 * MIN - 5 * s, SeekMaps.seekOver(R, 16 * MIN + 5 * s, 16 * MIN - 5 * s)); // and back again
+        assertEquals(20 * MIN, SeekMaps.seekOver(R, 19 * MIN, 20 * MIN)); // nothing muted on the way
+        assertEquals(17 * MIN, SeekMaps.seekOver(R, 8 * MIN, 11 * MIN)); // 2 min to 10:00, then 1 min after 16:00
+        assertEquals(16 * MIN + 10 * s, SeekMaps.seekOver(R, 11 * MIN, 11 * MIN + 10 * s)); // from inside one: out first
+        assertEquals(10 * MIN - 10 * s, SeekMaps.seekOver(R, 11 * MIN, 11 * MIN - 10 * s));
+        assertEquals(3 * MIN, SeekMaps.seekOver(R, 3 * MIN + 5 * s, 3 * MIN - 5 * s)); // muted from the start: the sound
+        assertEquals(16 * MIN, SeekMaps.seekOver(R, 16 * MIN + 5 * s, 16 * MIN)); // back to just where the sound is back
+        assertEquals(10 * MIN, SeekMaps.seekOver(R, 10 * MIN, 10 * MIN)); // no step: as it was
+        assertEquals(42 * MIN, SeekMaps.seekOver(R, 39 * MIN, 41 * MIN)); // a one-minute part
+        assertEquals(11 * MIN, SeekMaps.seekOver(SeekMaps.runs(null), 5 * MIN, 11 * MIN));
+        // Twitch's real list for a 6-hour stream: 33:05 for 3 min, then 39:05 to 51:05 as four parts back to back
+        long[] real = {1985_000, 180_000, 2345_000, 180_000, 2525_000, 180_000, 2705_000, 180_000, 2885_000, 180_000};
+        assertArrayEquals(new long[]{1985_000, 2165_000, 2345_000, 3065_000}, SeekMaps.runs(real));
+        assertEquals(3065_000 + 10_000, SeekMaps.seekOver(SeekMaps.runs(real), 2335_000, 2355_000)); // 39:05 to 51:05 in one step
+    }
+
+    /** Off unless switched on; a switch in the options (under Quality) only where portions are muted; readings only while playing. */
+    @Test
+    public void offByDefaultAndUnderQuality() throws Exception {
+        Store store = FakePrefs.store(new FakePrefs.App());
+        assertFalse(store.skipMuted());
+        store.setSkipMuted(true);
+        assertTrue(store.skipMuted());
+        assertEquals(StreamView.menuRank("🎚  Quality") + 1, StreamView.menuRank("🔇  Skip muted portions"));
+        String maps = DriftTest.src("SeekMaps.java");
+        assertTrue(maps.contains("if (video.muted != null && video.muted.length > 0)\n            rows.add(new Sheet.Row(\"🔇  Skip muted portions\", store.skipMuted() ? \"On\" : \"Off\", this::toggleSkipMuted, true));"));
+        assertTrue(maps.contains("if (!store.skipMuted()) return;"));
+        String web = DriftTest.src("WebStream.java");
+        assertTrue(web.contains("if (pageTimeCounts(pendingSeekMs, jumpTo)) {\n                posMs = now;\n                if (maps != null && positionTrusted && !paused && !ended && readyState >= 2) maps.playedTo(now);"));
+        assertTrue(web.contains("pendingSeekMs = Math.max(0, Math.min(max, base + deltaMs));\n        if (maps != null) pendingSeekMs = Math.min(max, maps.seekOver(base, pendingSeekMs));"));
+        assertTrue(maps.contains("return store.skipMuted() ? seekOver(mutedRuns(), from, to) : to;"));
+        // every seek counts as a jump, not as playing into a part; switched on in the menu, it waits for playback
+        assertTrue(web.contains("private void seekTo(long ms) {\n        if (maps != null) maps.jumped();"));
+        assertTrue(maps.contains("store.setSkipMuted(on);\n        skipWhereItIs = on;\n    }"));
+        assertTrue(Backup.valid("settings", "skipMuted", "b", true));
     }
 }

@@ -92,7 +92,7 @@ public class ReplaysTest {
         boolean[] watched = {false};
         Runnable live = () -> watched[0] = true;
         // DVR off even when the channel listing omitted the start time: popup stays with unavailable options greyed out.
-        Ui.replayRows(rows, null, v, p, false, NOW, live);
+        Ui.replayRows(rows, null, v, p, false, NOW, live, false);
         assertEquals(3, rows.size());
         assertNull(rows.get(0).off);
         rows.get(0).action.run();
@@ -104,7 +104,7 @@ public class ReplaysTest {
         rows.clear();
         // 14 h YouTube live stream with DVR on: Resume (3 h in) enabled, Start (0) greyed out.
         v.startedAt = NOW - 14 * H;
-        Ui.replayRows(rows, null, v, p, true, NOW, live);
+        Ui.replayRows(rows, null, v, p, true, NOW, live, false);
         assertEquals(3, rows.size());
         assertNull(rows.get(0).off);
         assertEquals("▶  Resume", rows.get(1).title);
@@ -114,15 +114,22 @@ public class ReplaysTest {
         rows.clear();
         // Kick VOD off: Watch live enabled, Resume and Watch from the start greyed out.
         v.service = Service.KICK;
-        Ui.replayRows(rows, null, v, p, false, NOW, live);
+        Ui.replayRows(rows, null, v, p, false, NOW, live, false);
         assertEquals(3, rows.size());
         assertNull(rows.get(0).off);
         assertEquals(Replays.NOT_AVAILABLE, rows.get(1).off);
         assertEquals(Replays.NOT_AVAILABLE, rows.get(2).off);
         rows.clear();
+        // Still asking Kick whether it keeps the stream: Watch live works at once, the other two wait for the answer.
+        Ui.replayRows(rows, null, v, p, null, NOW, live, true);
+        assertEquals(3, rows.size());
+        assertNull(rows.get(0).off);
+        assertEquals("Checking the stream…", rows.get(1).off);
+        assertEquals("Checking the stream…", rows.get(2).off);
+        rows.clear();
         // Past recording: both enabled regardless of live replay flag.
         v.live = false;
-        Ui.replayRows(rows, null, v, p, false, NOW, live);
+        Ui.replayRows(rows, null, v, p, false, NOW, live, false);
         assertEquals(2, rows.size());
         assertEquals("▶  Resume", rows.get(0).title);
         assertNull(rows.get(0).off);
@@ -206,12 +213,21 @@ public class ReplaysTest {
     @Test
     public void bothMenusCheckBeforeOfferingActions() throws Exception {
         String ui = DriftTest.src("Ui.java");
-        String code = Sources.method(ui, "    private static void liveChoices(");
-        assertTrue(code.contains("withReplay("));
-        assertTrue(code.indexOf("withReplay(") < code.indexOf("replayRows("));
+        String code = Sources.method(ui, "    private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p, Boolean saved,");
+        // Watch live is offered at once (owner, 2026-12-21: on Live now, during a check of who's live, it didn't come);
+        // what's looked up comes meanwhile, on threads a refresh doesn't fill, and the menu is then drawn again.
+        ScreensTest.inOrder(code, "Sheet s = Sheet.show(", "replayRows(rows, a, now[0].v, p, now[0].saved", "if (ask == null) return;",
+                "s.onClose(() -> {", "closed.set(true);", "pill.end(key);", "Workers.asked(() -> {", "if (closed.get()) return;",
+                "got = ask.get();", "} catch (RuntimeException e) {", "got = new Found(v, Boolean.FALSE);",
+                "pill.end(key);", "checking[0] = false;", "if (Sheet.current(a) == s) s.refresh();");
+        // Review, 2026-12-21: the pill went with the menu only when the answer came; a look-up that threw left it up for good.
+        assertFalse(code.contains("Workers.run("));
+        // A stream you've started asks whether the site keeps it, through the same menu.
+        assertTrue(Sources.method(ui, "    private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p) {")
+                .contains("liveChoices(a, title, live, v, p, known, ask ? () -> new Found(v, Replays.saved(v)) : null);"));
         // Holding OK on a video doesn't offer what OK itself does (watch live, resume, start over), so it checks nothing first (owner, 2026-12-20).
         String hold = Sources.method(ui, "    static void videoOptions(");
-        for (String no : new String[]{"replayRows(", "withReplay(", "resumeRow(", "startOverRow(", "Watch live"}) assertFalse(no, hold.contains(no));
+        for (String no : new String[]{"replayRows(", "liveChoices(", "resumeRow(", "startOverRow(", "Watch live"}) assertFalse(no, hold.contains(no));
         assertTrue(hold.contains("Watch later"));
         assertTrue(ui.contains("final Video v = Replays.recording(c, 0);"));
         assertTrue(DriftTest.src("LiveScrub.java").contains("final Video v = Replays.recording(ch, at);"));
@@ -268,7 +284,7 @@ public class ReplaysTest {
         assertEquals(0f, Ui.tileProgress(v, gone, null, NOW), 0f);
         assertTrue(Ui.tileProgress(v, kept, null, NOW) > 0f);
         java.util.List<Sheet.Row> rows = new java.util.ArrayList<>();
-        Ui.replayRows(rows, null, v, gone, null, NOW, () -> { });
+        Ui.replayRows(rows, null, v, gone, null, NOW, () -> { }, false);
         assertEquals("▶  Resume", rows.get(1).title);
         assertEquals(Replays.NOT_AVAILABLE, rows.get(1).off);
         assertNull("from the start opens at the earliest point", rows.get(2).off);
@@ -334,5 +350,23 @@ public class ReplaysTest {
         assertTrue("not known to be live", shown.get(0) == quiet);
         assertTrue("as the check found it", shown.get(1) == checked);
         assertTrue("the search's own answer is newer", shown.get(2) == already);
+    }
+
+    /** A live Twitch channel's page: whether its recording is kept isn't known, and that mustn't stop the page loading. */
+    @Test
+    public void aLiveTwitchChannelPageLoads() {
+        Channel c = new Channel();
+        c.service = Service.TWITCH;
+        c.live = true;
+        Video rec = new Video();
+        rec.service = Service.TWITCH;
+        rec.live = true;
+        assertNull(ChannelActivity.recordingSaved(c, rec)); // was a NullPointerException
+        assertNull(ChannelActivity.recordingSaved(c, null));
+        c.service = rec.service = Service.KICK;
+        c.hasPastStreams = false;
+        assertEquals(Boolean.FALSE, ChannelActivity.recordingSaved(c, rec));
+        c.hasPastStreams = true;
+        assertEquals(Boolean.TRUE, ChannelActivity.recordingSaved(c, rec));
     }
 }

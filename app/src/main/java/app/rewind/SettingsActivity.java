@@ -421,6 +421,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 {"chatReplay", "Chat replay on past streams", "Show synchronized chat replay on past streams (Kick, Twitch and YouTube); with chats merged in multi-view, each stream has its own choice"},
                 {"hypeMap", "Hype map", "Past streams on Kick and YouTube: how busy chat was, drawn above the seek bar; its busiest moments are in the options (Hold OK)"},
                 {"clipsShown", "Clips", "Past streams on Kick and Twitch: where people made clips, drawn under the seek bar; the clips are listed in the options (Hold OK)"},
+                {"skipMuted", "Skip muted portions", "Twitch past streams: playing and seeking go past the portions muted for copyright; also in the options (Hold OK)"},
                 {"replaysShown", "Most replayed", "YouTube: the parts people watch again most, drawn under the seek bar; also listed in the options (Hold OK)"},
                 {"evenVolume", "Even volume", "Loud and quiet streams play at about the same volume; Stream health shows how much it turns them up or down"},
                 {"chatPosition", "Chat position", "At a side, beside or over the video; or floating in a corner (half height). With several streams, always beside them"},
@@ -686,6 +687,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         if (SettingGates.offered("hypeMap")) toggle(label("hypeMap"), note("hypeMap"), store.hypeMap(), store::setHypeMap);
         if (SettingGates.offered("clipsShown")) toggle(label("clipsShown"), note("clipsShown"), store.clipsShown(), store::setClipsShown);
         if (SettingGates.offered("replaysShown")) toggle(label("replaysShown"), note("replaysShown"), store.replaysShown(), store::setReplaysShown);
+        if (SettingGates.offered("skipMuted")) toggle(label("skipMuted"), note("skipMuted"), store.skipMuted(), store::setSkipMuted);
         group("Stream health");
         toggle(label("healthShown"), note("healthShown"), store.healthShown(), store::setHealthShown);
         if (store.healthShown()) cornerRow("healthPosition", store.healthPosition(), store::setHealthPosition);

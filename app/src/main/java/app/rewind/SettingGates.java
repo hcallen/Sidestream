@@ -35,6 +35,7 @@ final class SettingGates {
                 return shown.test(Service.KICK) || shown.test(Service.YOUTUBE);
             case "clipsShown":
                 return shown.test(Service.KICK) || shown.test(Service.TWITCH);
+            case "skipMuted": // only Twitch mutes parts of past streams, and says where
             case "showRemoved": // only Twitch says when a moderator removes a message
                 return shown.test(Service.TWITCH);
             default:

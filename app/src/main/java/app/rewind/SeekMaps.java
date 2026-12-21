@@ -190,6 +190,141 @@ final class SeekMaps {
         if (Hype.replaysPossible(video) && (replays != null ? !replays.moments(video.durationMs).isEmpty() : !replaysNone)) {
             rows.add(new Sheet.Row("🔁  Most replayed", I18n.t("Jump to the parts people watch again most"), this::replayMoments, false));
         }
+        if (video.muted != null && video.muted.length > 0)
+            rows.add(new Sheet.Row("🔇  Skip muted portions", store.skipMuted() ? "On" : "Off", this::toggleSkipMuted, true));
+    }
+
+    // ---------------- Skip muted portions (Twitch) ----------------
+
+    /**
+     * How soon a reading must follow the last one to count as playing on rather than a jump: readings are a second
+     * apart, so this leaves room for 2× speed and a late one, while a 10-second step (or more) still counts as a jump.
+     */
+    static final long PLAYED_ON_MS = 5000;
+    /** Muted parts this close together count as one, so a skip doesn't stop for a moment of sound between them. */
+    static final long MUTED_GAP_MS = 2000;
+
+    /** Where the last reading of playback was, for {@link #playedTo}: -1 before the first; after a jump, past any. */
+    private long playedAt = -1;
+    /** Switched on in the menu: the next reading while playing skips the part it's in. */
+    private boolean skipWhereItIs;
+    /** {@link #runs} of the muted parts, worked out once for the array they came in. */
+    private long[] mutedRuns, runsOf;
+
+    private long[] mutedRuns() {
+        if (runsOf != video.muted) {
+            runsOf = video.muted;
+            mutedRuns = runs(video.muted);
+        }
+        return mutedRuns;
+    }
+
+    /**
+     * Each reading of a past stream that's playing at a known spot: with Skip muted portions on, playback that has just
+     * run into a part muted for copyright goes on from where the sound is back. Seeking goes over them
+     * ({@link #seekOver}); a jump from a list (a clip, a bookmark) that lands inside one plays it.
+     */
+    void playedTo(long now) {
+        long before = playedAt;
+        playedAt = now;
+        boolean here = skipWhereItIs;
+        skipWhereItIs = false;
+        if (!store.skipMuted()) return;
+        long to = here ? mutedEnd(mutedRuns(), now, video.durationMs) : pastMuted(mutedRuns(), before, now, video.durationMs);
+        if (to >= 0) skipMuted(now, to);
+    }
+
+    /** The player jumped (a seek, a list, the start): where it lands isn't reached by playing. */
+    void jumped() {
+        playedAt = Long.MAX_VALUE;
+    }
+
+    /** The menu's switch; turned on inside a muted part, it skips that part once it's playing (a pause stays paused). */
+    private void toggleSkipMuted() {
+        boolean on = !store.skipMuted();
+        store.setSkipMuted(on);
+        skipWhereItIs = on;
+    }
+
+    private void skipMuted(long from, long to) {
+        p.jump(to);
+        Ui.notice(a, I18n.f("Skipped a muted portion (%s)", Ui.clock(to - from)));
+    }
+
+    /**
+     * Where to go on from when playback went from {@code before} to {@code now} by playing, and so ran into a muted part
+     * ({@code r}: {@link #runs}); -1 when it didn't, or got there by a jump.
+     */
+    static long pastMuted(long[] r, long before, long now, long durMs) {
+        if (now < before || now - before > PLAYED_ON_MS) return -1;
+        for (int i = 0; i < r.length; i += 2) {
+            if (before < r[i] && now >= r[i] && now < r[i + 1]) return mutedEnd(r, now, durMs);
+        }
+        return -1;
+    }
+
+    /**
+     * Where the sound is back after the muted run ({@code r}: {@link #runs}) {@code at} is in; no later than a second
+     * before the end of the video ({@code durMs}, 0: not known). -1 when {@code at} isn't muted.
+     */
+    static long mutedEnd(long[] r, long at, long durMs) {
+        for (int i = 0; i < r.length; i += 2) {
+            if (r[i] <= at && at < r[i + 1]) {
+                long end = durMs > 0 ? Math.min(r[i + 1], durMs - 1000) : r[i + 1];
+                return end > at ? end : -1;
+            }
+        }
+        return -1;
+    }
+
+    /** With Skip muted portions on, where a seek from {@code from} towards {@code to} lands: see {@link #seekOver(long[], long, long)}. */
+    long seekOver(long from, long to) {
+        return store.skipMuted() ? seekOver(mutedRuns(), from, to) : to;
+    }
+
+    /**
+     * Where a seek from {@code from} to {@code to} lands when muted runs ({@code r}: {@link #runs}) count as no time
+     * at all: it goes as far, in sound, past each one on its way (forward, after it; back, before it), so it never
+     * lands in one. Back at the very start, when that is muted, it goes on to where the sound is.
+     */
+    static long seekOver(long[] r, long from, long to) {
+        if (r.length == 0 || to == from) return to;
+        long pos = from, left = Math.abs(to - from);
+        if (to > from) {
+            for (int i = 0; i < r.length; i += 2) {
+                if (r[i + 1] <= pos) continue; // behind
+                if (r[i] > pos && pos + left < r[i]) break; // lands before this one
+                if (r[i] > pos) left -= r[i] - pos;
+                pos = r[i + 1];
+            }
+            return pos + left;
+        }
+        for (int i = r.length - 2; i >= 0; i -= 2) {
+            if (r[i] >= pos) continue; // ahead
+            if (r[i + 1] < pos && pos - left >= r[i + 1]) break; // lands after this one (its end has sound)
+            if (r[i + 1] < pos) left -= pos - r[i + 1];
+            pos = r[i];
+        }
+        long at = Math.max(0, pos - left);
+        return r[0] <= at && at < r[1] ? r[1] : at; // muted from the start: on to the sound
+    }
+
+    /** The muted parts ({@code muted}: start and length pairs) in order as start and end pairs, those (nearly) meeting joined. */
+    static long[] runs(long[] muted) {
+        if (muted == null || muted.length < 2) return new long[0];
+        long[][] p = new long[muted.length / 2][];
+        for (int i = 0; i < p.length; i++) p[i] = new long[]{muted[2 * i], muted[2 * i] + muted[2 * i + 1]};
+        java.util.Arrays.sort(p, (x, y) -> Long.compare(x[0], y[0]));
+        long[] out = new long[p.length * 2];
+        int k = 0;
+        for (long[] q : p) {
+            if (k > 0 && q[0] <= out[k - 1] + MUTED_GAP_MS) out[k - 1] = Math.max(out[k - 1], q[1]);
+            else {
+                out[k++] = q[0];
+                out[k++] = q[1];
+            }
+        }
+        return java.util.Arrays.copyOf(out, k);
     }
 
     /** Waits for lists on the screen's pill (each list its own): cleared when it comes, or when this player goes first. */

@@ -195,6 +195,7 @@ final class WebSettings {
         if (SettingGates.offered("hypeMap")) watching.bool("hypeMap", SettingsActivity.label("hypeMap"), SettingsActivity.note("hypeMap"), s::hypeMap, s::setHypeMap);
         if (SettingGates.offered("clipsShown")) watching.bool("clipsShown", SettingsActivity.label("clipsShown"), SettingsActivity.note("clipsShown"), s::clipsShown, s::setClipsShown);
         if (SettingGates.offered("replaysShown")) watching.bool("replaysShown", SettingsActivity.label("replaysShown"), SettingsActivity.note("replaysShown"), s::replaysShown, s::setReplaysShown);
+        if (SettingGates.offered("skipMuted")) watching.bool("skipMuted", SettingsActivity.label("skipMuted"), SettingsActivity.note("skipMuted"), s::skipMuted, s::setSkipMuted);
         watching.heading("Stream health")
                 .bool("healthShown", SettingsActivity.label("healthShown"), SettingsActivity.note("healthShown"), s::healthShown, s::setHealthShown);
         // Like the TV: where it sits only while it's shown.

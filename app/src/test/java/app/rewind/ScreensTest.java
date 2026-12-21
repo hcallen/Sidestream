@@ -76,7 +76,7 @@ public class ScreensTest {
     }
 
     /** Each piece is there, in this order. */
-    private static void inOrder(String code, String... pieces) {
+    static void inOrder(String code, String... pieces) {
         int at = -1;
         for (String p : pieces) {
             int i = code.indexOf(p, at + 1);
@@ -98,7 +98,7 @@ public class ScreensTest {
         String start = ui.substring(from);
         inOrder(start, "Object mine = CHECKING.ask(io, c.key());", "if (mine == null) return;", "pill.begin(");
         assertTrue(start.contains("if (!stillOpens(io, mine, a)) return;"));
-        assertTrue("so do a stream's choices", Sources.method(ui, "private static void withReplay(").contains("if (stillOpens(a, ticket, a)) show.accept(saved);"));
+        assertTrue("a stream's choices change only their own menu", ui.contains("if (Sheet.current(a) == s) s.refresh(); // only the rows that changed are drawn again"));
         assertTrue(Sources.method(ui, "private static void play(Activity a, Channel c, Video v, long startMs, boolean atLive) {").contains("CHECKING.forget(a);"));
     }
 

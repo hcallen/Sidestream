@@ -1180,6 +1180,7 @@ abstract class StreamView {
             "🔴", // Jump to live
             "💬", // Chat
             "🎚", // Quality
+            "🔇", // Skip muted portions (Twitch past streams)
             "⏩", // Speed
             "🏃", // Catch up to live
             "⏮", // Watch from the start / Start from the beginning

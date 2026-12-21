@@ -84,6 +84,12 @@ public class SettingsScreensTest {
         assertFalse(offered("chatReplay", Service.RUMBLE, Service.ODYSEE, Service.BITCHUTE, Service.VAUGHN));
     }
 
+    /** Only Twitch mutes portions of past streams for copyright and says where. */
+    @Test public void skipMutedOnlyWithTwitch() {
+        assertTrue(offered("skipMuted", Service.TWITCH));
+        assertFalse(offered("skipMuted", Service.KICK, Service.YOUTUBE, Service.RUMBLE, Service.ODYSEE, Service.BITCHUTE, Service.VAUGHN));
+    }
+
     @Test public void addChannelsBoxOnlyForShownServices() {
         assertTrue(offered("add:RUMBLE", Service.RUMBLE));
         assertFalse(offered("add:RUMBLE", Service.KICK, Service.TWITCH));
@@ -98,7 +104,7 @@ public class SettingsScreensTest {
     /** The TV's Settings and the page's ask the same question, so neither lists a row the other leaves out. */
     @Test public void tvAndPageGateTheSameSettings() throws Exception {
         String tv = Sources.main("SettingsActivity"), page = Sources.main("WebSettings");
-        for (String id : new String[]{"streamLang", "captions", "chatReplay", "hypeMap", "clipsShown", "replaysShown", "showRemoved", "seekBar"}) {
+        for (String id : new String[]{"streamLang", "captions", "chatReplay", "hypeMap", "clipsShown", "replaysShown", "skipMuted", "showRemoved", "seekBar"}) {
             assertTrue("TV " + id, tv.contains("SettingGates.offered(\"" + id + "\")"));
             assertTrue("page " + id, page.contains("SettingGates.offered(\"" + id + "\")"));
         }

@@ -167,4 +167,44 @@ public class WorkersTest {
         assertEquals(Arrays.asList("0=null", "1=b", "2=null"), seen);
         assertTrue("waited " + ms, ms >= 350 && ms < 750); // one limit for all three, not one each
     }
+
+    /** A look-up someone waits on isn't queued behind a refresh's fetches (owner, 2026-12-21: Live now's Watch live). */
+    @Test
+    public void whatYouAskForRunsWhileARefreshFillsTheFetchThreads() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            // More fetches than there are threads for them, all still waiting on the network.
+            for (int i = 0; i < 12; i++) Workers.run(() -> {
+                try {
+                    release.await();
+                } catch (InterruptedException ignored) {
+                }
+            });
+            CountDownLatch asked = new CountDownLatch(1);
+            Workers.asked(asked::countDown);
+            assertTrue("the look-up waited for the refresh", asked.await(2, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+        }
+    }
+
+    /** Nor behind earlier look-ups still waiting on the network (menus opened and closed one after another). */
+    @Test
+    public void aLookUpDoesntWaitForEarlierOnes() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        try {
+            for (int i = 0; i < 4; i++) Workers.asked(() -> {
+                try {
+                    release.await();
+                } catch (InterruptedException ignored) {
+                }
+            });
+            CountDownLatch asked = new CountDownLatch(1);
+            Workers.asked(asked::countDown);
+            assertTrue("the look-up waited for older ones", asked.await(2, TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+        }
+    }
 }
+

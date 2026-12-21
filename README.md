@@ -25,6 +25,8 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 
 ### Live streams
 - **Rewind:** go back or start from the beginning on Kick, Rumble, Twitch and YouTube, then catch up at up to 2×.
+- **Watch live or from the start:** choose when you pick a live stream.
+- **How long they've been live:** shown on the bar over the stream.
 - **Channel surfing:** CH+ / CH− moves between live channels you follow.
 - **Live alerts:** a pop-up when a channel you follow goes live.
 - **Next live time:** shown on offline channels with a planned stream.
@@ -35,10 +37,12 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 
 ### Past streams
 - **Continue watching:** pick up where you left off.
+- **Time left:** counts down on the bar as you watch.
 - **Watch later:** queue streams from the TV or your phone.
 - **Seek previews and bookmarks:** see where you're jumping to and save moments.
 - **Chat replay:** in sync with the video on Kick, Twitch and YouTube.
 - **Highlights on the seek bar:** busy chat moments, clips, most-replayed and muted parts.
+- **Skip muted portions:** Twitch past streams play and seek straight past what was muted for copyright.
 - **Playback speed and sleep timer:** 1× to 2×, and stop when you choose.
 
 ### Multi-view

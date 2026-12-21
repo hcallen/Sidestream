@@ -72,7 +72,11 @@ public class DriftTest {
         assertFalse(sheet.contains("Watch live"));
         assertFalse(sheet.contains("Multi-view"));
         assertTrue(sheet.contains("Open channel"));
-        assertTrue(src("ChannelActivity.java").contains("Ui.openLive(this, c, store)"));
+        // Picked from a list, a live stream asks Watch live or Watch from the start (owner, 2026-12-21); the channel page
+        // has a button for each, so its Watch live plays straight away.
+        assertTrue(src("ChannelActivity.java").contains("watch.setOnClickListener(v -> Ui.openLive(this, c));"));
+        for (String list : new String[]{"MainActivity.java", "SearchActivity.java", "GuideActivity.java", "GroupsActivity.java"})
+            assertTrue(list, src(list).matches("(?s).*Ui\\.openLive\\(this, [a-z.]+, store\\).*"));
     }
 
     // ---- Players: the same behaviour in both

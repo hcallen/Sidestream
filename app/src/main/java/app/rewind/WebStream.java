@@ -1688,7 +1688,10 @@ final class WebStream extends StreamView {
                     if (video.live) Ui.notice(a, I18n.t("This stream can't be rewound that far, so it plays from where it can."));
                 }
             }
-            if (pageTimeCounts(pendingSeekMs, jumpTo)) posMs = now;
+            if (pageTimeCounts(pendingSeekMs, jumpTo)) {
+                posMs = now;
+                if (maps != null && positionTrusted && !paused && !ended && readyState >= 2) maps.playedTo(now); // Skip muted portions
+            }
             if (jumpTo >= 0) {
                 long waited = SystemClock.uptimeMillis() - jumpAt;
                 if ((Math.abs(now - jumpTo) < 5000 && (paused || !o.optBoolean("p", true)) && readyState >= 3) || waited > 20_000) jumpLanded();
@@ -1835,6 +1838,7 @@ final class WebStream extends StreamView {
     }
 
     private void seekTo(long ms) {
+        if (maps != null) maps.jumped(); // Skip muted portions: where it lands wasn't reached by playing
         if (positionTrusted) { // a jump (not the start)
             jumpTo = ms;
             jumpAt = SystemClock.uptimeMillis();
@@ -2146,6 +2150,7 @@ final class WebStream extends StreamView {
         long base = stepFrom(pendingSeekMs, jumpTo, posMs);
         long max = video.live ? Math.max(durMs - 1000, liveEdgeMs() - 30_000) : durMs - 1000;
         pendingSeekMs = Math.max(0, Math.min(max, base + deltaMs));
+        if (maps != null) pendingSeekMs = Math.min(max, maps.seekOver(base, pendingSeekMs)); // Skip muted portions: over them
         overlay.setVisibility(View.VISIBLE);
         main.removeCallbacks(hideOverlay);
         updateOverlay();

@@ -543,9 +543,14 @@ final class Ui {
     // ---------------- formatting ----------------
 
     static String clock(long ms) {
+        return clock(ms, false);
+    }
+
+    /** {@code hours}: always h:mm:ss ("0:43:05"), for how long it's been live and the time left (owner, 2026-12-21). */
+    static String clock(long ms, boolean hours) {
         long s = Math.max(0, ms / 1000);
         long h = s / 3600, m = (s / 60) % 60, sec = s % 60;
-        return h > 0 ? String.format(Locale.US, "%d:%02d:%02d", h, m, sec) : String.format(Locale.US, "%d:%02d", m, sec);
+        return h > 0 || hours ? String.format(Locale.US, "%d:%02d:%02d", h, m, sec) : String.format(Locale.US, "%d:%02d", m, sec);
     }
 
     static String count(long n) {
@@ -777,7 +782,7 @@ final class Ui {
             ProgressPill pill = ProgressPill.of(a);
             String key = ProgressPill.key("open", v); // this video's own check
             pill.begin(key, I18n.t("Checking the stream…"));
-            new Thread(() -> {
+            Workers.asked(() -> {
                 boolean live = true;
                 long dur = v.durationMs;
                 try {
@@ -809,7 +814,7 @@ final class Ui {
                     v.liveChecked = true;
                     openVideo(a, v, store);
                 });
-            }, "live-check").start();
+            });
             return;
         }
         if (v.live) {
@@ -872,15 +877,31 @@ final class Ui {
 
     /** "LIVE · Just Chatting · 1.2K watching · Live for 2 h": a live channel's line. */
     static String liveLine(Channel c) {
-        return join("LIVE", c.liveCategory, c.viewers > 0 ? I18n.f("%s watching", count(c.viewers)) : null, liveFor(c));
+        return liveLine(c, false);
+    }
+
+    /** {@code clock}: "Live for 2:13:05", for the bar over the stream, where it ticks. */
+    static String liveLine(Channel c, boolean clock) {
+        return join("LIVE", c.liveCategory, c.viewers > 0 ? I18n.f("%s watching", count(c.viewers)) : null, liveFor(c, clock));
     }
 
     /** "Live for 2 h 13 min", or null when the start isn't known. */
     static String liveFor(Channel c) {
-        if (c == null || !c.live || c.liveStartedAt <= 0) return null;
-        long min = Math.max(1, (System.currentTimeMillis() - c.liveStartedAt) / 60_000);
-        if (min > 7 * 24 * 60) return null; // a 24/7 channel's old start time says nothing
-        return I18n.f("Live for %s", I18n.span(min));
+        return liveFor(c, false);
+    }
+
+    /** {@code clock}: "Live for 2:13:05" rather than "Live for 2 h 13 min". */
+    static String liveFor(Channel c, boolean clock) {
+        long ms = liveMs(c, System.currentTimeMillis());
+        if (ms < 0) return null;
+        return I18n.f("Live for %s", clock ? clock(ms, true) : I18n.span(Math.max(1, ms / 60_000)));
+    }
+
+    /** How long it's been live; -1 when the start isn't known, or so long ago that it says nothing (a 24/7 channel). */
+    static long liveMs(Channel c, long now) {
+        if (c == null || !c.live || c.liveStartedAt <= 0) return -1;
+        long ms = Math.max(0, now - c.liveStartedAt);
+        return ms > 7 * 24 * 3_600_000L ? -1 : ms;
     }
 
     /** A live stream. */
@@ -888,18 +909,31 @@ final class Ui {
         play(a, c, null, 0, false);
     }
 
-    /** A live channel picked from a list: when you've started its stream, asks live, your place, or the start. */
+    /**
+     * A live channel picked from a list: Watch live, or Watch from the start (greyed out when the stream can't be
+     * rewound); once you've started it, Resume too.
+     */
     static void openLive(Activity a, Channel c, Store store) {
         Store.Progress p = store.liveProgressFor(c);
+        Runnable live = () -> openLive(a, c);
         if (p == null) {
-            openLive(a, c);
+            // Its recording is looked up meanwhile; the start is offered once it's found.
+            Video v = new Video().by(c);
+            v.service = c.service;
+            v.live = true;
+            v.startedAt = c.liveStartedAt;
+            boolean rewinds = Replays.canRewind(c);
+            liveChoices(a, J.first(c.liveTitle, c.name), live, v, null, rewinds ? null : Boolean.FALSE, !rewinds ? null : () -> {
+                Video rec = Replays.recording(c, 0);
+                return rec == null ? new Found(v, Boolean.FALSE) : new Found(rec, null);
+            });
             return;
         }
         if (c.service == Service.KICK) Replays.rememberKick(J.first(c.login, c.id), c.hasPastStreams);
         Video v = p.video;
         v.live = true;
         if (v.startedAt <= 0 && c.liveStartedAt > 0) v.startedAt = c.liveStartedAt;
-        liveChoices(a, J.first(c.liveTitle, v.title, c.name), () -> openLive(a, c), v, p);
+        liveChoices(a, J.first(c.liveTitle, v.title, c.name), live, v, p);
     }
 
     /** Where you left off ({@code atClock}); in a round-the-clock stream, where 892:34:55 means nothing, when that was. */
@@ -917,53 +951,73 @@ final class Ui {
         return new Sheet.Row(v.live ? "⏮  Watch from the start" : "⏮  Start from the beginning", null, () -> startVideo(a, v, 0, start), false);
     }
 
-    private static Sheet.Row replayRow(Sheet.Row r, boolean off) {
-        return off ? r.off(Replays.NOT_AVAILABLE) : r;
+    private static Sheet.Row replayRow(Sheet.Row r, String off) {
+        return off == null ? r : r.off(off);
     }
 
-    /** Watch live, Resume where you left off, or Watch from the start, for a live stream you've started. */
+    /** A stream you've started: whether the site keeps it (Kick, YouTube) is asked while the choices are up. */
     private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p) {
-        withReplay(a, v, saved -> {
-            long now = System.currentTimeMillis();
-            Sheet.show(a, title.isEmpty() ? "Live stream" : title, rows -> replayRows(rows, a, v, p, saved, now, live));
+        Boolean known = Replays.knownSaved(v);
+        boolean ask = known == null && (v.service == Service.KICK || v.service == Service.YOUTUBE);
+        if (!ask) Replays.fillStartedAt(v);
+        liveChoices(a, title, live, v, p, known, ask ? () -> new Found(v, Replays.saved(v)) : null); // saved() also fills in when it started
+    }
+
+    /** What a look-up found: the stream to start, and whether the site keeps it (null: not known). */
+    private static final class Found {
+        final Video v;
+        final Boolean saved;
+
+        Found(Video v, Boolean saved) {
+            this.v = v;
+            this.saved = saved;
+        }
+    }
+
+    /**
+     * Watch live, Resume where you left off, Watch from the start. Watch live is there at once; what {@code ask} looks
+     * up (null: nothing) comes meanwhile, on threads a check of who's live doesn't fill, and until then the other rows
+     * say so (owner, 2026-12-21: on Live now during a refresh, Watch live didn't come).
+     */
+    private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p, Boolean saved,
+                                    java.util.function.Supplier<Found> ask) {
+        Found[] now = {new Found(v, saved)};
+        boolean[] checking = {ask != null};
+        Sheet s = Sheet.show(a, title.isEmpty() ? "Live stream" : title,
+                rows -> replayRows(rows, a, now[0].v, p, now[0].saved, System.currentTimeMillis(), live, checking[0]));
+        if (ask == null) return;
+        ProgressPill pill = ProgressPill.of(a);
+        String key = ProgressPill.key("replay", s);
+        pill.begin(key, I18n.t("Checking the stream…"));
+        java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
+        s.onClose(() -> { // a choice made or the menu closed: nothing is checked for it any more
+            closed.set(true);
+            pill.end(key);
+        });
+        Workers.asked(() -> {
+            if (closed.get()) return;
+            Found got;
+            try {
+                got = ask.get();
+            } catch (RuntimeException e) { // the menu still settles, with nothing offered that may not play
+                got = new Found(v, Boolean.FALSE);
+            }
+            Found answer = got;
+            App.MAIN.post(() -> {
+                pill.end(key);
+                now[0] = answer;
+                checking[0] = false;
+                if (Sheet.current(a) == s) s.refresh(); // only the rows that changed are drawn again
+            });
         });
     }
 
     /** The same choices for a live tile and a video's long-press menu: unavailable live options stay shown greyed out. */
-    static void replayRows(java.util.List<Sheet.Row> rows, Activity a, Video v, Store.Progress p, Boolean saved, long now, Runnable live) {
+    static void replayRows(java.util.List<Sheet.Row> rows, Activity a, Video v, Store.Progress p, Boolean saved, long now, Runnable live, boolean checking) {
         if (v.live) rows.add(new Sheet.Row("🔴  Watch live", "Where the stream is now", live, false));
-        if (p != null && p.resumable()) rows.add(replayRow(resumeRow(a, v, p, null), !Replays.canContinue(v, p, saved, now)));
-        rows.add(replayRow(startOverRow(a, v, null), !Replays.canPlay(v, saved, 0, now)));
-    }
-
-    /** Decide before showing any replay actions, including for a live video without a start time. */
-    private static void withReplay(Activity a, Video v, java.util.function.Consumer<Boolean> show) {
-        if (!v.live) {
-            show.accept(null);
-            return;
-        }
-        Boolean cached = Replays.knownSaved(v);
-        if (cached != null) {
-            Replays.fillStartedAt(v);
-            show.accept(cached);
-            return;
-        }
-        if (v.service != Service.KICK && v.service != Service.YOUTUBE) {
-            show.accept(null);
-            return;
-        }
-        Object ticket = CHECKING.ask(a, v.key());
-        if (ticket == null) return;
-        ProgressPill pill = ProgressPill.of(a);
-        String key = ProgressPill.key("replay", ticket);
-        pill.begin(key, I18n.t("Checking the stream…"));
-        Workers.run(() -> {
-            Boolean saved = Replays.saved(v);
-            App.MAIN.post(() -> {
-                pill.end(key);
-                if (stillOpens(a, ticket, a)) show.accept(saved);
-            });
-        });
+        String wait = checking ? "Checking the stream…" : null;
+        if (p != null && p.resumable()) rows.add(replayRow(resumeRow(a, v, p, null), wait != null ? wait : Replays.canContinue(v, p, saved, now) ? null : Replays.NOT_AVAILABLE));
+        rows.add(replayRow(startOverRow(a, v, null), wait != null ? wait : Replays.canPlay(v, saved, 0, now) ? null : Replays.NOT_AVAILABLE));
     }
 
     /** Menu on a card does what holding OK does (its options). True when handled. */

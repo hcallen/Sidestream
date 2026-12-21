@@ -437,6 +437,15 @@ final class Store {
         settings.edit().putBoolean("hypeMap", on).apply();
     }
 
+    /** Twitch past streams: playing on past the parts muted for copyright (off unless switched on). */
+    boolean skipMuted() {
+        return settings.getBoolean("skipMuted", false);
+    }
+
+    void setSkipMuted(boolean on) {
+        settings.edit().putBoolean("skipMuted", on).apply();
+    }
+
     private String commonNames, scopedNames;
     private java.util.Set<String> chatters = Collections.emptySet();
 

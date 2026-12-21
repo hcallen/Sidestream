@@ -15,23 +15,39 @@ final class Workers {
     private static final ExecutorService NET = make(6, "fetch");
     /** Pictures for cards and logos. */
     static final ExecutorService IMAGES = make(4, "images");
+    /**
+     * Look-ups someone is waiting on (a menu, a stream about to open): a thread each, never queued behind a refresh's
+     * fetches or an earlier look-up still waiting on the network; idle threads go after 30 s.
+     */
+    private static final ExecutorService ASKED = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 30, TimeUnit.SECONDS,
+            new java.util.concurrent.SynchronousQueue<>(), named("asked"));
 
     private Workers() {
     }
 
     private static ExecutorService make(int n, String name) {
-        ThreadPoolExecutor p = new ThreadPoolExecutor(n, n, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
+        ThreadPoolExecutor p = new ThreadPoolExecutor(n, n, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), named(name));
+        p.allowCoreThreadTimeOut(true);
+        return p;
+    }
+
+    /** Background threads called {@code name}: they don't keep the app from closing. */
+    private static java.util.concurrent.ThreadFactory named(String name) {
+        return r -> {
             Thread t = new Thread(r, name);
             t.setDaemon(true);
             return t;
-        });
-        p.allowCoreThreadTimeOut(true);
-        return p;
+        };
     }
 
     /** One fetch on the shared threads. */
     static void run(Runnable r) {
         NET.execute(r);
+    }
+
+    /** A look-up someone is waiting on, on threads of its own: a check of who's live running meanwhile doesn't hold it up. */
+    static void asked(Runnable r) {
+        ASKED.execute(r);
     }
 
     /** One refresh's fetches on the shared threads; shutdownNow() cancels only these. */

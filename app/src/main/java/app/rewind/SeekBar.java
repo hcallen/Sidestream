@@ -16,7 +16,8 @@ import java.util.List;
 final class SeekBar extends LinearLayout {
     private static final int PREVIEW_W = 178, PREVIEW_H = 100, PREVIEW_MIN_W = 96;
     private final LinearLayout who;
-    private final TextView state, title, left, right;
+    private final TextView state, title, left, right, countdown;
+    private final Video video;
     private final HypeGraph graph, below;
     private final FrameLayout bar;
     private final View fill, seek;
@@ -71,6 +72,10 @@ final class SeekBar extends LinearLayout {
         TextView sub = Ui.text(c, Ui.join(v.channelName, Ui.when(c, v.startedAt), v.category), 15, Ui.MUTED, false);
         sub.setPadding(Ui.dp(c, 8), 0, 0, 0);
         who.addView(sub);
+        video = v;
+        countdown = Ui.rawText(c, "", 15, Ui.MUTED, false);
+        countdown.setVisibility(GONE);
+        who.addView(countdown);
         addView(who);
 
         graph = new HypeGraph(c, false);
@@ -310,6 +315,11 @@ final class SeekBar extends LinearLayout {
         }
     }
 
+    /** " · 5:12:03 left", after who and when: counts down as a past stream plays (none while it's still live and growing). */
+    static String countdown(long pos, long total, boolean live) {
+        return live || total <= 0 ? "" : " · " + I18n.f("%s left", Ui.clock(Math.max(0, total - pos), true));
+    }
+
     /** "LIVE · 0:30 behind". */
     static String behind(long ms) {
         return I18n.f("LIVE · %s behind", Ui.clock(Math.max(0, ms)));
@@ -326,6 +336,9 @@ final class SeekBar extends LinearLayout {
         Ui.setText(left, Ui.clock(pending >= 0 ? pending : pos));
         Ui.setText(right, rightText);
         Ui.setText(state, stateText);
+        String togo = countdown(pending >= 0 ? pending : pos, total, video.live);
+        Ui.setText(countdown, togo);
+        if (togo.isEmpty() != (countdown.getVisibility() == GONE)) countdown.setVisibility(togo.isEmpty() ? GONE : VISIBLE);
         int w = bar.getWidth();
         if (w <= 0 || total <= 0) return;
         lastTotal = total;
