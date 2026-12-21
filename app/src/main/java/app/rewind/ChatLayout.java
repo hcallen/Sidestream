@@ -98,6 +98,25 @@ final class ChatLayout {
         return out;
     }
 
+    /** {@link #menuLabels}' pictures, in the same order. */
+    static String[] menuIcons() {
+        return icons(menuPlaces());
+    }
+
+    /** Each place's picture ({@link Icons#chatPlace}). */
+    static String[] icons(String[] places) {
+        String[] out = new String[places.length];
+        for (int i = 0; i < places.length; i++) out[i] = Icons.chatPlace(places[i]);
+        return out;
+    }
+
+    /** {@link #sizeLabels}' pictures: chat as wide as each size makes it. */
+    static String[] sizeIcons() {
+        String[] out = new String[WIDTH.length];
+        for (int i = 0; i < out.length; i++) out[i] = Icons.chatWidth(WIDTH[i]);
+        return out;
+    }
+
     static int menuIndex(Store store) {
         return Math.max(0, java.util.Arrays.asList(menuPlaces()).indexOf(menuPlace(store)));
     }

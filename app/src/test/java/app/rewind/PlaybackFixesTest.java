@@ -42,12 +42,14 @@ public class PlaybackFixesTest {
         assertEquals(Service.YOUTUBE, badged.service);
         assertTrue(badged.live);
         assertTrue("its icon stays before its name", StreamView.whileOpen(new Sheet.Row("X", null, () -> {}, false).iconFirst(Service.KICK), () -> false).iconFirst);
+        assertEquals("a choice's picture is copied too", Icons.chatWidth(0.25f),
+                StreamView.whileOpen(new Sheet.Row("X", null, () -> {}, false).iconFirst(Icons.chatWidth(0.25f)), () -> false).icon);
         Sheet.Row h = Sheet.Row.heading("Streams");
         assertSame(h, StreamView.whileOpen(h, () -> true));
         // whileOpen copies a row field by field: a field added to Row must be copied there too
         int fields = 0;
         for (java.lang.reflect.Field f : Sheet.Row.class.getDeclaredFields()) if (!f.isSynthetic() && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) fields++;
-        assertEquals("Sheet.Row has a new field: copy it in StreamView.whileOpen", 10, fields);
+        assertEquals("Sheet.Row has a new field: copy it in StreamView.whileOpen", 11, fields);
     }
 
     /** Every way a stream leaves its pane first closes the menu and ends Rewind & fast-forward through it. */

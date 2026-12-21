@@ -363,8 +363,10 @@ public class GuideTest {
     @Test
     public void liveStreamersCanBeLeftOut() throws Exception {
         Channel ann = channel("ann", true, NOW, NOW + 5 * H), bob = channel("bob", false, NOW, NOW + 2 * H);
-        GuideActivity.dropOn(planned.get(ann), NOW);
-        GuideActivity.dropOn(planned.get(bob), 0);
+        GuideActivity.Schedule schedule = new GuideActivity.Schedule();
+        schedule.add(ann, planned.get(ann), NOW);
+        schedule.add(bob, planned.get(bob), 0);
+        assertEquals(planned, schedule.listed);
         assertEquals("[0] bob+0 bob+2 ann+5", read(items(ann, bob)));
         FakePrefs.App app = new FakePrefs.App();
         Store store = FakePrefs.store(app);
@@ -372,10 +374,21 @@ public class GuideTest {
         store.setGuideHideLive(false);
         assertFalse(FakePrefs.store(app).guideHideLive());
         String guide = Sources.main("GuideActivity");
-        assertTrue(Sources.method(guide, "planned(List<Store.Followed> follows").contains("if (hideLive) dropOn(streams, Planned.on(c));"));
-        assertTrue("nothing left to list isn't nothing planned", Sources.method(guide, "private void reload()")
-                .contains("hideLive && !planned(follows, last, false, now).isEmpty() ? \"Every stream planned is on now\""));
+        assertTrue(Sources.method(guide, "planned(List<Store.Followed> follows").contains("hideLive ? Planned.on(c) : 0"));
         assertTrue("changed on the phone page while the Guide shows", Sources.method(guide, "private String readFrom()").contains("store.guideHideLive()"));
+    }
+
+    @Test
+    public void anEmptyGuideReadsTheSchedulesOnlyOnce() throws Exception {
+        String reload = Sources.method(Sources.main("GuideActivity"), "private void reload()");
+        assertEquals("the empty message must reuse the first pass", 1, Sources.count(reload, "planned(follows,"));
+        assertTrue(reload.contains("schedule.hidLive ? \"Every stream planned is on now\""));
+        GuideActivity.Schedule schedule = new GuideActivity.Schedule();
+        assertFalse("nothing planned", schedule.hidLive);
+        Channel only = channel("only", true, NOW);
+        schedule.add(only, planned.get(only), NOW);
+        assertTrue("the only stream was filtered out", schedule.listed.isEmpty());
+        assertTrue("nothing left to list isn't nothing planned", schedule.hidLive);
     }
 
     /** Late only when the channel was looked at five minutes or more after the time it gave, and wasn't live. */

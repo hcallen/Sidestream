@@ -289,7 +289,7 @@ aside{position:sticky;top:0;align-self:start;height:100vh;overflow:hidden auto;s
 .dot{width:8px;height:8px;border-radius:50%;background:var(--acc);display:inline-block}
 nav{display:flex;flex-direction:column;gap:4px}
 nav a{display:flex;align-items:center;gap:12px;padding:9px 14px;border-radius:12px;border:2px solid transparent;color:var(--text);text-decoration:none;font-weight:700;font-size:17px}
-.ic{display:inline-block;width:1.2em;height:1.2em;vertical-align:-.25em}.ic svg{width:100%;height:100%;display:block}
+.ic{display:inline-block;width:1.2em;height:1.2em;vertical-align:-.25em}.pick{display:flex;align-items:center;gap:.6em}.pick select{flex:1}.pick .ic{width:1.8em;height:1.8em;flex:none}.ic svg{width:100%;height:100%;display:block}
 nav a i{font-style:normal;width:24px;height:24px;flex:none}nav a i svg{width:100%;height:100%;display:block}
 nav a:hover{background:var(--card2)}
 nav a.on{background:var(--card);color:var(--acc)}
@@ -487,7 +487,7 @@ function itemS(it){var id=esc(it.id),note=it.note?"<small class=snote>"+esc(it.n
  if(it.type=='heading')return "<div class=shead>"+esc(it.label)+"</div>";
  if(it.type=='hidden'){var l=JSON.parse(it.value||'[]');return "<div class=sitem><label class=lbl>"+esc(it.label)+" ("+l.length+")</label>"+note+l.map(function(c){return "<div class=hrow><div><b>"+svIcon(c.service)+esc(c.name)+"</b><p class=sub>"+esc(c.service)+"</p></div><button class=ghost data-k='"+esc(c.key)+"' onclick='unhideS(this)'>Show again</button></div>"}).join('')+"</div>"}
  if(it.type=='bool'){var ic=it.id.indexOf('svc_')==0?svIcon(it.id.slice(4)):'';return "<label class='check sitem'><input type=checkbox data-id='"+id+"'"+(it.value=='true'?' checked':'')+" onchange='setB(this)'><span><div>"+ic+esc(it.label)+"</div>"+note+"</span></label>"}
- if(it.type=='choice')return "<div class=sitem><label class=lbl>"+esc(it.label)+"</label>"+note+"<select data-id='"+id+"' onchange='setC(this)'>"+it.options.map(function(o){return "<option value='"+esc(o[0])+"'"+(o[0]==it.value?' selected':'')+">"+esc(o[1])+"</option>"}).join('')+"</select></div>";
+ if(it.type=='choice')return "<div class=sitem><label class=lbl>"+esc(it.label)+"</label>"+note+(it.options.some(function(o){return o[2]})?"<div class=pick><i class=ic id='pi_"+id+"'>"+((it.options.filter(function(o){return o[0]==it.value})[0]||it.options[0])[2]||'')+"</i>":"<div>")+"<select data-id='"+id+"' onchange='setC(this)'>"+it.options.map(function(o){return "<option value='"+esc(o[0])+"'"+(o[2]?" data-ic='"+esc(o[2])+"'":'')+(o[0]==it.value?' selected':'')+">"+esc(o[1])+"</option>"}).join('')+"</select></div></div>";
  return "<div class=sitem><label class=lbl>"+esc(it.label)+"</label>"+note+"<textarea id='si_"+id+"' rows=3 autocomplete=off autocapitalize=none spellcheck=false placeholder='username, username'>"+esc(it.value)+"</textarea><div class=btns><button class=go data-id='"+id+"' onclick='setT(this)'>Save</button></div></div>"}
 /* A section's settings in boxes: each sub-heading (like the TV's) starts a new box under it. */
 function cardsS(items,desc){var h='',cur=desc?"<p class=sub>"+esc(desc)+"</p>":'';
@@ -503,7 +503,7 @@ function renderS(o){var h='',n='';o.groups.forEach(function(g){
 function unhideS(el){saveS({unhide:el.getAttribute('data-k')})}
 function goS(el){var g=$('sg_'+el.getAttribute('data-g'));if(g)g.scrollIntoView({behavior:'smooth'})}
 function setB(el){var o={};o[el.getAttribute('data-id')]=el.checked;saveS(o)}
-function setC(el){var o={};o[el.getAttribute('data-id')]=el.value;saveS(o)}
+function setC(el){var o={};o[el.getAttribute('data-id')]=el.value;var p=document.getElementById('pi_'+el.getAttribute('data-id')),op=el.options[el.selectedIndex];if(p&&op)p.innerHTML=op.getAttribute('data-ic')||'';saveS(o)}
 function setT(el){var id=el.getAttribute('data-id'),o={};o[id]=$('si_'+id).value;el.focus();saveS(o)}
 function saveS(b){return fetch(K+'/settings',{method:'POST',body:JSON.stringify(b)}).then(function(r){return r.text().then(function(t){
  if(!r.ok){say(t||'Not saved');loadS();return}renderS(JSON.parse(t));say('Saved on the TV')})}).catch(lost)}

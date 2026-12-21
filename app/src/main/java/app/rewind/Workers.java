@@ -15,18 +15,18 @@ final class Workers {
     private static final ExecutorService NET = make(6, "fetch");
     /** Pictures for cards and logos. */
     static final ExecutorService IMAGES = make(4, "images");
-    /**
-     * Look-ups someone is waiting on (a menu, a stream about to open): a thread each, never queued behind a refresh's
-     * fetches or an earlier look-up still waiting on the network; idle threads go after 30 s.
-     */
-    private static final ExecutorService ASKED = new ThreadPoolExecutor(0, Integer.MAX_VALUE, 30, TimeUnit.SECONDS,
-            new java.util.concurrent.SynchronousQueue<>(), named("asked"));
+    /** Look-ups someone is waiting on. Keep one batch in reserve when the network is slow. */
+    private static final ThreadPoolExecutor ASKED = make(6, "asked", 6);
 
     private Workers() {
     }
 
     private static ExecutorService make(int n, String name) {
-        ThreadPoolExecutor p = new ThreadPoolExecutor(n, n, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), named(name));
+        return make(n, name, Integer.MAX_VALUE);
+    }
+
+    private static ThreadPoolExecutor make(int n, String name, int waiting) {
+        ThreadPoolExecutor p = new ThreadPoolExecutor(n, n, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(waiting), named(name));
         p.allowCoreThreadTimeOut(true);
         return p;
     }
@@ -45,9 +45,24 @@ final class Workers {
         NET.execute(r);
     }
 
-    /** A look-up someone is waiting on, on threads of its own: a check of who's live running meanwhile doesn't hold it up. */
-    static void asked(Runnable r) {
-        ASKED.execute(r);
+    /** Independent of refreshes. If full, tell the caller immediately so it can end its wait. */
+    static boolean asked(Runnable r) {
+        try {
+            ASKED.execute(r);
+            return true;
+        } catch (java.util.concurrent.RejectedExecutionException full) {
+            return false;
+        }
+    }
+
+    /** Every look-up thread busy and the queue full: a new one would be turned away. */
+    static boolean askedFull() {
+        return ASKED.getActiveCount() >= ASKED.getMaximumPoolSize() && ASKED.getQueue().remainingCapacity() == 0;
+    }
+
+    /** A closed menu drops its queued work. A fetch already in progress can still serve the player. */
+    static void withdraw(Runnable r) {
+        ASKED.remove(r);
     }
 
     /** One refresh's fetches on the shared threads; shutdownNow() cancels only these. */

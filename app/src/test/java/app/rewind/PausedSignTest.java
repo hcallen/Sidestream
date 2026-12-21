@@ -134,13 +134,14 @@ public class PausedSignTest {
         assertFalse(loadingPart.contains("pauseVideo();"));
         assertTrue(body(web, "    private void pauseLive() {").contains("if (loading()) holdFirstFrame(true);"));
         String hold = body(web, "    private void holdFirstFrame(boolean on) {");
-        assertTrue(hold.contains("r.mute&&r.mute(true);") && hold.contains("setMuted(muted);"));
+        assertTrue(hold.contains("applyMute(true);") && hold.contains("setMuted(muted);"));
         assertTrue("a sound change meanwhile (another pane highlighted) waits for the first picture",
-                body(web, "    void setMuted(boolean m) {").contains("boolean q = m || holdingFirst;"));
+                body(web, "    void setMuted(boolean m) {").contains("applyMute(m || holdingFirst);"));
+        assertTrue(body(web, "    private void applyMute(boolean silent)").contains("r.mute&&r.mute("));
         assertTrue(web.contains("if (firstFrameIn(found, readyState, o.optBoolean(\"played\", true), ad)) {"));
         // the Twitch past-stream page plays (silent) to its first picture too, and the gate is helped while it loads to it
-        assertTrue(web.contains("m.muted=\" + (muted || holdingFirst) + \""));
-        assertTrue(web.contains("TWITCH_PLAY_JS + \"(m,\" + (!userPaused || holdingFirst) + \");}})()\""));
+        assertTrue(body(web, "    private String twitchVodArgs(boolean pictureOnly)").contains("String.valueOf(muted || holdingFirst)"));
+        assertTrue(web.contains("TWITCH_PLAY_JS + \"(m,\" + (!userPaused || holdingFirst) + \");\""));
         assertTrue(web.contains("gateDue(waitingForSwitch, playing, loading(), userPaused && !holdingFirst)"));
         // playing again, or loading again, ends it
         assertTrue(body(web, "    private void endPause() {").contains("holdFirstFrame(false);"));

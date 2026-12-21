@@ -54,7 +54,7 @@ public class ScreensToldTest {
     }
 
     /** A screen that counts how often it's told. */
-    private static final class Screen extends Activity implements Screens.Told {
+    private static class Screen extends Activity implements Screens.Told {
         int told;
         boolean finishing, destroyed, focused = true;
 
@@ -238,6 +238,21 @@ public class ScreensToldTest {
     }
 
     // ---- "Checking the stream…"
+
+    @Test public void pickingALiveTileSupersedesAnOlderContinueCheckBeforeShowingTheChoices() {
+        // Stop at the Android view boundary. Both choices use the very same focused window.
+        class OpeningMenu extends RuntimeException {}
+        Screen home = new Screen() {
+            @Override public <T extends android.view.View> T findViewById(int id) {
+                assertEquals(android.R.id.content, id);
+                throw new OpeningMenu();
+            }
+        };
+        Object old = Ui.CHECKING.ask(home, "saved");
+        chess.live = true;
+        assertThrows(OpeningMenu.class, () -> Ui.openLive(home, chess, store));
+        assertFalse("the saved stream would replace the new choices", Ui.stillOpens(home, old, home));
+    }
 
     @Test public void anAnswerOpensNothingOverAnotherScreen() {
         Screen s = new Screen();

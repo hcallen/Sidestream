@@ -31,20 +31,57 @@ public class LiveBarTest {
         assertEquals("Offline · Chess", LiveBar.status(off));
     }
 
+    private static final class Bar extends android.view.View {
+        Runnable next;
+        int posts;
+
+        Bar() {
+            super(null);
+        }
+
+        @Override public boolean postDelayed(Runnable task, long delay) {
+            assertNull("only one clock callback", next);
+            assertTrue(delay > 0 && delay <= 1000);
+            next = task;
+            posts++;
+            return true;
+        }
+
+        @Override public boolean removeCallbacks(Runnable task) {
+            if (next != task) return false;
+            next = null;
+            return true;
+        }
+    }
+
     @Test
     public void ticksOnlyWhileItsOnScreen() throws Exception {
-        String bar = Sources.main("LiveBar");
-        assertTrue(bar.contains("status = Ui.rawText(a, status(c)"));
-        // Built once when the stream opens: shown again later, it says the time then and ticks; hidden, it stops.
-        String set = Sources.method(bar, "    public void setVisibility(int visibility) {");
-        ScreensTest.inOrder(set, "removeCallbacks(tick);", "if (visibility == VISIBLE) tick.run();");
-        assertTrue(Sources.method(bar, "    protected void onDetachedFromWindow() {").contains("removeCallbacks(tick);"));
-        // Filled in again while it's up (the start may be known only then): it ticks on (review, 2026-12-21).
-        String show = Sources.method(bar, "    void show(Channel c) {");
-        ScreensTest.inOrder(show, "addView(top);", "removeCallbacks(tick);", "if (getVisibility() == VISIBLE) tick.run();");
-        String tick = bar.substring(bar.indexOf("private final Runnable tick"));
-        assertTrue(tick.contains("if (!now.contentEquals(status.getText())) status.setText(now);")); // redrawn only when it changed
-        assertTrue(tick.contains("if (ms >= 0 && getVisibility() == VISIBLE) postDelayed(this, 1000 - ms % 1000);"));
+        Bar bar = new Bar();
+        LiveBar.Clock clock = new LiveBar.Clock(bar);
+        java.util.List<String> updates = new java.util.ArrayList<>();
+        clock.bind(live(60_000), updates::add);
+        assertNull("created off screen", bar.next);
+        clock.visible(true);
+        clock.visible(true);
+        assertEquals(1, bar.posts);
+        assertEquals(1, updates.size());
+        Runnable queued = bar.next;
+        clock.visible(false); // Home or another activity covers the window while the bar itself stays visible
+        assertNull(bar.next);
+        queued.run();
+        assertEquals("no hidden text updates", 1, updates.size());
+        assertNull("a late callback must not restart it", bar.next);
+        clock.visible(true);
+        assertEquals(2, bar.posts);
+        clock.bind(live(0), updates::add);
+        assertNull("unknown start", bar.next);
+        clock.bind(live(5_000), updates::add);
+        assertEquals("start learned while shown", 3, bar.posts);
+        clock.visible(false);
+        assertNull(bar.next);
+        String source = Sources.main("LiveBar");
+        assertTrue(Sources.method(source, "public void onVisibilityAggregated(").contains("clock.visible(isVisible)"));
+        assertTrue(Sources.method(source, "protected void onDetachedFromWindow(").contains("clock.visible(false)"));
     }
 
     @Test

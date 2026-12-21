@@ -131,17 +131,25 @@ public class MergedChatTest {
         assertTrue(menu.contains("if (!v.merging()) rows.add(optionsRow(false));"));
         assertTrue(menu.contains("Sheet.show(v.a, several ? \"Merged chat options\" : \"Chat options\", rows -> {"));
         assertTrue(menu.contains("if (several || live || v.ownReplayPanel()) lookRows(rows, all, again);"));
-        assertTrue(menu.contains("badges |= s.hasBadges();"));
+        assertTrue(menu.contains("if (hasBadges(all)) rows.add(badgesRow(all));"));
         assertTrue(menu.contains("for (StreamView s : all) s.refreshChatFilters();"));
-        // Its description names what it holds besides place and size: the background and badges (owner, 2026-12-20)
-        assertTrue(menu.contains("new Sheet.Row(\"⚙  Chat options\", \"Position, size, background, badges and filters\", () -> options(live), false)"));
+        assertTrue(menu.contains("description(ChatLayout.overVideo(v.store),"));
         String mv = DriftTest.src("MultiView.java");
         assertTrue(mv.contains("if (chatSizeChanged) for (StreamView s : on) s.chatTextSizeChanged();")); // the player follows the saved size
         int all = mv.indexOf("rows.add(Sheet.Row.heading(I18n.t(\"All streams\")));");
-        int row = mv.indexOf("rows.add(new Sheet.Row(\"⚙  Merged chat options\", \"Position, size, background, badges and filters for every stream\",");
+        int row = mv.indexOf("rows.add(new Sheet.Row(\"⚙  Merged chat options\", ChatMenu.mergedDescription(all),");
         assertTrue(all > 0 && row > all);
         assertTrue(mv.lastIndexOf("if (mergingChats()) {", row) > all); // only while merging
         assertTrue(mv.contains("() -> ChatMenu.merged(all, () -> s.reopenMenu(\"⚙\")), false));"));
+    }
+
+    @Test
+    public void descriptionNamesOnlyAvailableChatOptions() {
+        assertEquals("Position & size · Background · Badges · Filters", ChatMenu.description(true, true, true));
+        assertEquals("Position & size · Background · Filters", ChatMenu.description(true, false, true));
+        assertEquals("Position & size · Badges", ChatMenu.description(false, true, false));
+        assertEquals("Position & size · Filters", ChatMenu.mergedDescription(java.util.Collections.emptyList()));
+        assertEquals("Position & size · Badges · Filters", ChatMenu.description(false, true, true));
     }
 
     /** From the review of the merged chat: what broke it, kept fixed. */

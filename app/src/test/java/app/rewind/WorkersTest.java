@@ -206,5 +206,37 @@ public class WorkersTest {
             release.countDown();
         }
     }
+
+    @Test(timeout = 10_000)
+    public void rapidLookUpsHaveABoundedNumberOfWorkers() throws Exception {
+        CountDownLatch release = new CountDownLatch(1), first = new CountDownLatch(6), tooMany = new CountDownLatch(7);
+        CountDownLatch closed = new CountDownLatch(1), done = new CountDownLatch(6);
+        try {
+            for (int i = 0; i < 6; i++) assertTrue(Workers.asked(() -> {
+                first.countDown();
+                tooMany.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException ignored) {
+                }
+            }));
+            assertTrue(first.await(2, TimeUnit.SECONDS));
+            assertFalse(Workers.askedFull());
+            Runnable oldMenu = closed::countDown;
+            assertTrue(Workers.asked(oldMenu));
+            Workers.withdraw(oldMenu);
+            for (int i = 0; i < 6; i++) assertTrue(Workers.asked(() -> {
+                tooMany.countDown();
+                done.countDown();
+            }));
+            assertTrue("a menu can tell before it opens", Workers.askedFull());
+            assertFalse("bounded backlog", Workers.asked(closed::countDown));
+            assertFalse("opened seven simultaneous requests", tooMany.await(300, TimeUnit.MILLISECONDS));
+        } finally {
+            release.countDown();
+        }
+        assertTrue(done.await(2, TimeUnit.SECONDS));
+        assertEquals("the closed menu started work", 1, closed.getCount());
+    }
 }
 

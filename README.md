@@ -62,7 +62,7 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 - **Hide channels:** hold OK on a tile.
 
 ### Chat
-- **Beside or over the video:** at a side or corner, on black or transparent.
+- **Beside or over the video:** at a side or corner, on black or transparent. Each choice shows a small picture of where chat goes.
 - **Badges and emotes:** including 7TV, BetterTTV and FrankerFaceZ.
 - **Replies and mentions:** replies show the whole message they answer (Kick, Twitch and YouTube), and mentions of the streamer stand out.
 - **Support:** subs, gifts, raids, Bits, Kicks, Super Chats, rants and tips.
@@ -79,7 +79,7 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 - **Key hints:** what each button does, on screen.
 - **Hold OK** for options, on a tile or while you watch.
 - **Pause live streams:** carry on from where you paused.
-- **Quick and steady:** live channels are preloaded, and frozen streams are retried.
+- **Quick and steady:** who's live is checked only while you look, and frozen streams are retried.
 - **Low memory mode:** lighter on older TVs and sticks.
 - **Stream health and Device status:** quality, buffer, dropped frames, memory, CPU and network in a corner.
 

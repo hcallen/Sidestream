@@ -100,13 +100,11 @@ final class LiveBar extends LinearLayout {
             t.setEllipsize(TextUtils.TruncateAt.END);
             info.addView(t);
         }
-        shown = c;
-        status = Ui.rawText(a, status(c), 13, c.live ? Ui.LIVE : Ui.MUTED, false);
+        TextView status = Ui.rawText(a, status(c), 13, c.live ? Ui.LIVE : Ui.MUTED, false);
         info.addView(status);
         top.addView(info, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         addView(top);
-        removeCallbacks(tick); // filled in again while it's up (the start may be known only now): it ticks on
-        if (getVisibility() == VISIBLE) tick.run();
+        clock.bind(c, text -> Ui.setText(status, text));
         first = null;
         // While a stream plays, hold OK / Menu has all of these (and more), so the bar only says what's on.
         if (c.live) {
@@ -140,34 +138,59 @@ final class LiveBar extends LinearLayout {
         return c.live ? Ui.liveLine(c, true) : Ui.join(Ui.offline(c), c.liveCategory);
     }
 
-    /** The bar is built once: "Live for" is brought up to date when it comes up, then ticks while it's on screen. */
+    private final Clock clock = new Clock(this);
+
+    /** Includes the window and parents, even when the paused bar itself stays visible. */
     @Override
-    public void setVisibility(int visibility) {
-        super.setVisibility(visibility);
-        removeCallbacks(tick);
-        if (visibility == VISIBLE) tick.run();
+    public void onVisibilityAggregated(boolean isVisible) {
+        super.onVisibilityAggregated(isVisible);
+        clock.visible(isVisible);
     }
 
     @Override
     protected void onDetachedFromWindow() {
-        removeCallbacks(tick);
+        clock.visible(false);
         super.onDetachedFromWindow();
     }
 
-    /** Sets the line (only when it changed) and comes back as the next second starts; nothing while the bar is hidden. */
-    private final Runnable tick = new Runnable() {
+    static final class Clock implements Runnable {
+        private final android.view.View bar;
+        private Channel channel;
+        private java.util.function.Consumer<String> line;
+        private boolean visible;
+
+        Clock(android.view.View bar) {
+            this.bar = bar;
+        }
+
+        void bind(Channel c, java.util.function.Consumer<String> status) {
+            channel = c;
+            line = status;
+            if (visible) {
+                bar.removeCallbacks(this);
+                schedule();
+            }
+        }
+
+        void visible(boolean on) {
+            if (visible == on) return;
+            visible = on;
+            if (on) run();
+            else bar.removeCallbacks(this);
+        }
+
+        private void schedule() {
+            long ms = Ui.liveMs(channel, System.currentTimeMillis());
+            if (ms >= 0) bar.postDelayed(this, 1000 - ms % 1000);
+        }
+
         @Override
         public void run() {
-            if (status == null || shown == null) return;
-            String now = status(shown);
-            if (!now.contentEquals(status.getText())) status.setText(now);
-            long ms = Ui.liveMs(shown, System.currentTimeMillis());
-            if (ms >= 0 && getVisibility() == VISIBLE) postDelayed(this, 1000 - ms % 1000);
+            if (!visible || line == null) return;
+            line.accept(status(channel));
+            schedule();
         }
-    };
-
-    private Channel shown;
-    private TextView status;
+    }
 
     /** False while live: the bar is just information then. */
     boolean hasButtons() {

@@ -26,7 +26,7 @@ final class WebSettings {
         final String id, label, note, type;
         final Supplier<String> get;
         final Consumer<String> set;
-        final String[][] options; // {value, label}
+        final String[][] options; // {value, label} or {value, label, icon path}
 
         Item(String id, String label, String note, String type, Supplier<String> get, Consumer<String> set, String[][] options) {
             this.id = id;
@@ -177,7 +177,6 @@ final class WebSettings {
 
         out.add(new Group("watching", "Watching", "Playing past streams and how video looks.")
                 .bool("lowMemory", SettingsActivity.label("lowMemory"), SettingsActivity.note("lowMemory"), s::lowMemory, s::setLowMemory)
-                .bool("preload", SettingsActivity.label("preload"), SettingsActivity.note("preload"), s::preload, s::setPreload)
                 .bool("autoRecover", SettingsActivity.label("autoRecover"), SettingsActivity.note("autoRecover"), s::autoRecover, s::setAutoRecover)
                 .bool("autoNext", SettingsActivity.label("autoNext"), SettingsActivity.note("autoNext"), s::autoNext, s::setAutoNext)
                 .bool("captions", SettingsActivity.label("captions"), SettingsActivity.note("captions"), s::captions, s::setCaptions)
@@ -222,10 +221,12 @@ final class WebSettings {
 
         String[] posLabels = ChatLayout.labels();
         String[][] posOpts = new String[ChatLayout.PLACES.length][];
-        for (int i = 0; i < posOpts.length; i++) posOpts[i] = new String[]{ChatLayout.PLACES[i], posLabels[i]};
+        String[] posIcons = ChatLayout.icons(ChatLayout.PLACES);
+        for (int i = 0; i < posOpts.length; i++) posOpts[i] = new String[]{ChatLayout.PLACES[i], posLabels[i], posIcons[i]};
         String[] sizeLabels = ChatLayout.sizeLabels();
         String[][] sizeOpts = new String[sizeLabels.length][];
-        for (int i = 0; i < sizeOpts.length; i++) sizeOpts[i] = new String[]{String.valueOf(i), sizeLabels[i]};
+        String[] sizeIcons = ChatLayout.sizeIcons();
+        for (int i = 0; i < sizeOpts.length; i++) sizeOpts[i] = new String[]{String.valueOf(i), sizeLabels[i], sizeIcons[i]};
         Group chat = new Group("chat", "Chat", "Configure live chat and past-stream chat replay. Hold OK while watching to change these for the stream you're on.")
                 .heading("When to show")
                 .bool("liveChat", SettingsActivity.label("liveChat"), SettingsActivity.note("liveChat"), s::liveChat, s::setLiveChat)
@@ -288,7 +289,11 @@ final class WebSettings {
                 if (it.note != null) o.put("note", I18n.t(it.note));
                 if (it.options != null) {
                     JSONArray opts = new JSONArray();
-                    for (String[] op : it.options) opts.put(new JSONArray().put(op[0]).put(I18n.t(op[1])));
+                    for (String[] op : it.options) { // a third part: the choice's picture, as on the TV
+                        JSONArray one = new JSONArray().put(op[0]).put(I18n.t(op[1]));
+                        if (op.length > 2) one.put(Icons.svg(op[2]));
+                        opts.put(one);
+                    }
                     o.put("options", opts);
                 }
                 items.put(o);

@@ -65,7 +65,8 @@ final class YouTubeWeb {
 
     private static final Pattern STORYBOARD = Pattern.compile("\"playerStoryboardSpecRenderer\":\\{\"spec\":\"([^\"]+)\"");
     /** The page is 1.5 MB: read once for the chat replay, the seek previews and the seek bar's maps (the last few videos). */
-    private static final Map<String, Object[]> PAGES = pageCache(6);
+    private static final long PAGE_KEPT_MS = 10 * 60_000L;
+    private static final Recent<Replay> PAGES = new Recent<>(6, PAGE_KEPT_MS);
     private static final Map<String, Object[]> LIVE_INFO = pageCache(128);
 
     private static Map<String, Object[]> pageCache(int limit) {
@@ -77,17 +78,15 @@ final class YouTubeWeb {
         });
     }
 
-    private static final long PAGE_KEPT_MS = 10 * 60_000L;
-
     private static final Pattern CLIENT_VERSION = Pattern.compile("\"INNERTUBE_CLIENT_VERSION\":\"([0-9.]{6,40})\"");
     private static final Pattern HEAT = Pattern.compile("\"intensityScoreNormalized\":([0-9.eE+-]{1,30})");
 
     /** One read at a time: the chat replay, seek previews and seek bar maps all ask as a video opens. */
     static synchronized Replay replay(String videoId) throws IOException {
-        Object[] kept = PAGES.get(videoId);
-        if (kept != null && System.currentTimeMillis() - (Long) kept[0] < PAGE_KEPT_MS) return (Replay) kept[1];
+        Replay kept = PAGES.get(videoId, System.currentTimeMillis());
+        if (kept != null) return kept;
         Replay r = readReplay(watchPage(videoId));
-        PAGES.put(videoId, new Object[]{System.currentTimeMillis(), r});
+        PAGES.put(videoId, r, System.currentTimeMillis());
         return r;
     }
 
@@ -476,7 +475,7 @@ final class YouTubeWeb {
         Video v = videoOn(h, id, System.currentTimeMillis());
         if (v == null) return videoOembed(id);
         // A past one is usually opened next: what the seek bar and chat need is on the same page.
-        if (!v.live) PAGES.put(id, new Object[]{System.currentTimeMillis(), readReplay(h)});
+        if (!v.live) PAGES.put(id, readReplay(h), System.currentTimeMillis());
         return v;
     }
 

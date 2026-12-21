@@ -105,9 +105,14 @@ public class EmbedTest {
     /** Sound on Twitch's past-stream page stays as Sidestream wants it: the page muting itself later is undone (owner's report, 2026-12-20). */
     @Test
     public void twitchPastStreamKeepsItsSound() throws Exception {
-        runScript("/twitch-vod-sound.js", WebStream.TWITCH_VOD_POLL_JS);
+        Video longStream = new Video(), shortStream = new Video();
+        longStream.durationMs = 3_600_000;
+        shortStream.durationMs = 30_000;
+        runScript("/twitch-vod-sound.js", WebStream.TWITCH_VOD_POLL_JS,
+                String.valueOf(WebStream.twitchVodMinSeconds(longStream)), String.valueOf(WebStream.twitchVodMinSeconds(shortStream)));
         String args = Sources.method(DriftTest.src("WebStream.java"), "private String twitchVodArgs(boolean pictureOnly)");
         assertTrue("the poll is told the sound wanted", args.contains("(pictureOnly ? \"null\" : String.valueOf(muted || holdingFirst))"));
+        assertTrue("also when to leave a pre-roll alone", args.contains("twitchVodMinSeconds(video)"));
     }
 
     @Test

@@ -380,4 +380,123 @@ public class LiveCheckTest {
             LiveState.reload();
         }
     }
+
+    /**
+     * One check of who's live at a time (owner, 2026-12-21): asked again while the same one is on its way (Add stream
+     * while home or alerts check), it waits for that answer instead of asking every service again; if that one
+     * fails, it asks itself.
+     */
+    @Test(timeout = 15_000)
+    public void aCheckAskedWhileTheSameOneRunsSharesItsAnswer() throws Exception {
+        android.content.Context before = Provider.app;
+        Provider.app = new FakePrefs.App();
+        LiveState.reload();
+        try {
+            List<Store.Followed> follows = Arrays.asList(follow(Service.KICK, "talk"), follow(Service.TWITCH, "radio"));
+            java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+            CountDownLatch started = new CountDownLatch(2), answer = new CountDownLatch(1);
+            LiveState.Source slow = (svc, l) -> {
+                asked.incrementAndGet();
+                started.countDown();
+                answer.await();
+                return Collections.singletonList(channel(svc, l.get(0).id, true));
+            };
+            LiveState.Result[] first = new LiveState.Result[1];
+            Thread home = new Thread(() -> first[0] = LiveState.check(follows, null, 0, 0, null, slow, s -> true));
+            home.start();
+            assertTrue(started.await(5, TimeUnit.SECONDS)); // both services asked once
+            LiveState.Result[] second = new LiveState.Result[1];
+            Thread picker = new Thread(() -> second[0] = LiveState.check(follows, null, 60_000, 6000, null, slow, s -> true));
+            picker.start();
+            Thread.sleep(300);
+            answer.countDown();
+            home.join();
+            picker.join();
+            assertEquals("every service asked once in all", 2, asked.get());
+            assertTrue(second[0].answered);
+            assertEquals(set("kick:talk", "twitch:radio"), second[0].channels.keySet());
+            assertTrue(second[0].channels.get("kick:talk").live);
+
+            // The first one fails: the one waiting asks itself rather than going without.
+            CountDownLatch failing = new CountDownLatch(1), go = new CountDownLatch(1);
+            asked.set(0);
+            Thread broken = new Thread(() -> LiveState.check(follows, null, 0, 0, null, (svc, l) -> {
+                failing.countDown();
+                go.await();
+                throw new IOException("down");
+            }, s -> true));
+            broken.start();
+            assertTrue(failing.await(5, TimeUnit.SECONDS));
+            LiveState.Result[] after = new LiveState.Result[1];
+            Thread waits = new Thread(() -> after[0] = LiveState.check(follows, null, 0, 6000, null, (svc, l) -> {
+                asked.incrementAndGet();
+                return Collections.singletonList(channel(svc, l.get(0).id, false));
+            }, s -> true));
+            waits.start();
+            Thread.sleep(300);
+            assertEquals("still waiting for the one on its way", 0, asked.get());
+            go.countDown();
+            broken.join();
+            waits.join();
+            assertEquals(2, asked.get());
+            assertFalse(after[0].channels.get("twitch:radio").live);
+        } finally {
+            Provider.app = before;
+            LiveState.reload();
+        }
+    }
+
+    /**
+     * Review, 2026-12-21: one asking about some of the channels a running check asks about (home also checks recently
+     * watched channels) shares it; a single service's check never waits; a wait that runs out uses the saved answer
+     * instead of asking all over again; one showing each service as it answers (home) asks for itself.
+     */
+    @Test(timeout = 15_000)
+    public void sharingCoversFewerChannelsAndNeverDoublesTheWait() throws Exception {
+        android.content.Context before = Provider.app;
+        Provider.app = new FakePrefs.App();
+        LiveState.reload();
+        try {
+            List<Store.Followed> home = Arrays.asList(follow(Service.KICK, "talk"), follow(Service.TWITCH, "radio"), follow(Service.KICK, "recent"));
+            List<Store.Followed> followed = Arrays.asList(follow(Service.KICK, "talk"), follow(Service.TWITCH, "radio"));
+            LiveState.Source quick = (svc, l) -> {
+                List<Channel> out = new ArrayList<>();
+                for (Store.Followed f : l) out.add(channel(svc, f.id, true));
+                return out;
+            };
+            LiveState.check(home, null, 0, 0, null, quick, s -> true); // an earlier answer, saved
+            java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+            CountDownLatch started = new CountDownLatch(2), answer = new CountDownLatch(1);
+            Thread running = new Thread(() -> LiveState.check(home, null, 0, 0, null, (svc, l) -> {
+                started.countDown();
+                answer.await();
+                return quick.refresh(svc, l);
+            }, s -> true));
+            running.start();
+            assertTrue(started.await(5, TimeUnit.SECONDS));
+            LiveState.Source counted = (svc, l) -> {
+                asked.incrementAndGet();
+                return quick.refresh(svc, l);
+            };
+            // A single service: asks at once, no waiting for the running one.
+            LiveState.check(followed, Service.KICK, 0, 0, null, counted, s -> true);
+            assertEquals(1, asked.get());
+            // Fewer channels, with a time limit that runs out: the saved answer, no second asking of every service.
+            long t0 = System.nanoTime();
+            LiveState.Result r = LiveState.check(followed, null, 0, 300, null, counted, s -> true);
+            assertTrue("waited no longer than its limit", (System.nanoTime() - t0) / 1_000_000 < 2_000);
+            assertEquals(1, asked.get());
+            assertTrue(r.answered);
+            assertTrue("says when that answer was saved", r.at > 0);
+            assertEquals(2, r.channels.size());
+            // Showing each service as it answers: asks itself.
+            LiveState.check(followed, null, 0, 0, (svc, got, ms) -> { }, counted, s -> true);
+            assertEquals(3, asked.get());
+            answer.countDown();
+            running.join();
+        } finally {
+            Provider.app = before;
+            LiveState.reload();
+        }
+    }
 }

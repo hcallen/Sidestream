@@ -5,6 +5,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
 
 /**
@@ -15,15 +20,84 @@ public class ReplaysTest {
     private static final long H = 3_600_000L;
     private static final long NOW = 1_800_000_000_000L;
 
-    @Test public void kickRecordingUsesSingleMetadataLookupAndCacheWriter() throws Exception {
+    @Test public void kickRecordingUsesSingleCacheWriter() throws Exception {
         String replay = Sources.main("Replays");
-        String recording = Sources.method(replay, "    static Video recording(");
-        assertTrue("Provider resolves the recording and channel together when the numeric id is missing",
-                recording.contains("c.numericId != 0"));
         String check = Sources.method(replay, "    static Boolean saved(Service");
         assertFalse("Channel lookup already records the policy", check.contains("rememberKick("));
         String channel = Sources.method(Sources.main("KickProvider"), "    Channel channel(");
         assertTrue("Only cache a second alias when it differs", channel.contains("!c.login.equalsIgnoreCase(slug)"));
+    }
+
+    @Test(timeout = 15_000)
+    public void menuAndPlayerShareChannelAndRecordingUntilTheBroadcastChanges() throws Exception {
+        checkSharedLookups(Service.KICK);
+        checkSharedLookups(Service.TWITCH); // search listing without a live video ID
+        for (String player : new String[]{"NativeStream", "WebStream"}) {
+            String source = Sources.main(player);
+            assertTrue(player, source.contains("Replays.channelForStart("));
+            assertTrue(player, source.contains("Replays.liveRecording("));
+        }
+    }
+
+    private static void checkSharedLookups(Service service) throws Exception {
+        Channel c = new Channel();
+        c.service = service;
+        c.id = "opening-test-" + System.nanoTime();
+        c.live = true;
+        c.liveStartedAt = NOW;
+        AtomicInteger channels = new AtomicInteger(), recordings = new AtomicInteger();
+        CountDownLatch recordingStarted = new CountDownLatch(1), release = new CountDownLatch(1);
+        Provider old = Provider.all.put(c.service, new Provider() {
+            @Override Service service() { return service; }
+            @Override List<Channel> liveNow() { throw new AssertionError(); }
+            @Override List<Channel> search(String q) { throw new AssertionError(); }
+            @Override List<Video> videos(Channel channel) { throw new AssertionError(); }
+            @Override Channel channel(String id) {
+                channels.incrementAndGet();
+                Channel fresh = c.copy();
+                if (service == Service.KICK) fresh.numericId = 79;
+                else fresh.liveVideoId = "broadcast-" + fresh.liveStartedAt;
+                return fresh;
+            }
+            @Override Video liveRecording(Channel channel) throws java.io.IOException {
+                if (service == Service.KICK) assertEquals("channel already resolved", 79, channel.numericId);
+                else assertFalse("stream ID resolved", channel.liveVideoId.isEmpty());
+                recordings.incrementAndGet();
+                recordingStarted.countDown();
+                try {
+                    if (!release.await(4, TimeUnit.SECONDS)) throw new AssertionError("player waited for replay to load");
+                } catch (InterruptedException e) {
+                    throw new java.io.IOException(e);
+                }
+                Video v = new Video().by(channel);
+                v.service = service;
+                v.live = true;
+                v.startedAt = channel.liveStartedAt;
+                return v;
+            }
+        });
+        FutureTask<Video> menu = new FutureTask<>(() -> Replays.recording(c, 0));
+        Thread thread = new Thread(menu);
+        try {
+            thread.start();
+            assertTrue(recordingStarted.await(2, TimeUnit.SECONDS));
+            Channel playing = Replays.channelForStart(c.copy());
+            assertEquals(1, channels.get());
+            release.countDown();
+            Video chosen = menu.get(2, TimeUnit.SECONDS);
+            chosen.live = false;
+            assertTrue("player has its own copy", Replays.liveRecording(playing).live);
+            assertEquals(1, recordings.get());
+            c.liveStartedAt += H;
+            assertEquals(NOW + H, Replays.recording(c, 0).startedAt);
+            assertEquals(2, channels.get());
+            assertEquals(2, recordings.get());
+        } finally {
+            release.countDown();
+            thread.join(2000);
+            if (old == null) Provider.all.remove(c.service);
+            else Provider.all.put(c.service, old);
+        }
     }
 
     @Test
@@ -217,9 +291,17 @@ public class ReplaysTest {
         // Watch live is offered at once (owner, 2026-12-21: on Live now, during a check of who's live, it didn't come);
         // what's looked up comes meanwhile, on threads a refresh doesn't fill, and the menu is then drawn again.
         ScreensTest.inOrder(code, "Sheet s = Sheet.show(", "replayRows(rows, a, now[0].v, p, now[0].saved", "if (ask == null) return;",
-                "s.onClose(() -> {", "closed.set(true);", "pill.end(key);", "Workers.asked(() -> {", "if (closed.get()) return;",
-                "got = ask.get();", "} catch (RuntimeException e) {", "got = new Found(v, Boolean.FALSE);",
-                "pill.end(key);", "checking[0] = false;", "if (Sheet.current(a) == s) s.refresh();");
+                "pill.end(key);", "checking[0] = false;", "if (Sheet.current(a) == s) s.refresh();",
+                "Runnable task = () -> {", "if (waiting.get() == null) return;", "got = ask.get();", "} catch (RuntimeException e) {",
+                "got = new Found(v, Boolean.FALSE);", "waiting.getAndSet(null)", "if (accept != null) accept.accept(answer);",
+                "s.onClose(() -> {", "waiting.set(null);",
+                "Workers.withdraw(task);", "pill.end(key);", "if (!Workers.asked(task)) {", "s.dismiss();", "tryAgain(a);");
+        // Review, 2026-12-21: with every look-up thread busy the menu said "Replay not available" for good, while a saved
+        // live video's check said to press OK again: both now close what's waiting and say the same thing.
+        assertFalse(code.contains("finish.accept(new Found(v, Boolean.FALSE))"));
+        String open = Sources.method(ui, "    static void openVideo(Activity a, Video v, Store store) {");
+        assertTrue(open.contains("if (stillOpens(a, mine, a)) tryAgain(a);"));
+        assertTrue(Sources.method(ui, "    private static void tryAgain(Activity a) {").contains("notice(a, I18n.t(\"Press OK to try again.\"));"));
         // Review, 2026-12-21: the pill went with the menu only when the answer came; a look-up that threw left it up for good.
         assertFalse(code.contains("Workers.run("));
         // A stream you've started asks whether the site keeps it, through the same menu.

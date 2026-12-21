@@ -2,6 +2,9 @@ package app.rewind;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
@@ -42,5 +45,31 @@ public class RecentTest {
         assertTrue(s.contains("new Recent<>(6, 5 * 60_000)")); // five minutes: the list Clear goes back to was usually loaded a few minutes before
         assertTrue(s.contains("liveSeen.clear();\n            refreshAll();"));
         assertTrue(s.contains("if (whole) liveSeen.put(seenKey"));
+    }
+
+    /** keep: what's there is handed back without making another; a new one once it's too old. */
+    @Test
+    public void keepMakesOneUntilItsTooOld() {
+        Recent<Object> r = new Recent<>(4, 10_000);
+        int[] made = {0};
+        java.util.function.Supplier<Object> make = () -> { made[0]++; return new Object(); };
+        Object first = r.keep("kick:stream", 0, make);
+        assertSame(first, r.keep("kick:stream", 9_999, make));
+        assertEquals(1, made[0]);
+        Object later = r.keep("kick:stream", 20_000, make);
+        assertNotSame(first, later);
+        assertEquals(2, made[0]);
+    }
+
+    /** Review, 2026-12-21: hand-written size-limited caches with times were copies of this; these use it now. */
+    @Test
+    public void timedCachesUseRecent() throws Exception {
+        for (String f : new String[]{"Replays.java", "Clips.java", "YouTubeWeb.java"}) {
+            String s = DriftTest.src(f);
+            assertTrue(f, s.contains("new Recent<>("));
+        }
+        assertFalse(DriftTest.src("Replays.java").contains("removeEldestEntry"));
+        assertFalse(DriftTest.src("Clips.java").contains("removeEldestEntry"));
+        assertFalse(DriftTest.src("YouTubeWeb.java").contains("PAGES = pageCache("));
     }
 }

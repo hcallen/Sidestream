@@ -79,7 +79,7 @@ public class TranslationsTest {
     @Test
     public void newTextIsTranslated() throws Exception {
         Set<String> keys = keys();
-        for (String key : new String[]{"Chat options", "Position, size, background, badges and filters", "Manage chat settings", "Prime", "Tier %s",
+        for (String key : new String[]{"Chat options", "Position & size", "Background", "Badges", "Filters", "Manage chat settings", "Prime", "Tier %s",
                 "Upgraded from Prime", "Continued a gifted sub", "1 Bit", "1 Kick", "Raided with 1 viewer", "Hosted with 1 viewer", "Support earnings", "Total",
                 "Portions are muted due to copyright", "Resume at %s", "Remove from recent searches", "Channels you follow",
                 "No past streams yet.", "Open line-up", "Signed in as %s", "Transfer from %s?",

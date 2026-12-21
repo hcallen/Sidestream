@@ -61,10 +61,6 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     private DevicePanel device;
     private TextView hint;
 
-    /** Followed live streams for multi-view add/change and channel switcher. */
-    private static List<Channel> followedLiveCache;
-    private static long followedLiveCachedAt;
-    private static String followedLiveKey = "";
     /** Recent past streams from followed channels for add/change and channel switcher. */
     private static List<Video> followedPastCache;
     private static long followedPastCachedAt;
@@ -76,9 +72,6 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             new Handler(Looper.getMainLooper()).post(MultiView::clearCache);
             return;
         }
-        followedLiveCache = null;
-        followedLiveCachedAt = 0;
-        followedLiveKey = "";
         followedPastCache = null;
         followedPastCachedAt = 0;
         followedPastKey = "";
@@ -92,34 +85,6 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         followedPastKey = followedCacheKey(store);
     }
 
-    static void seedLiveCache(Store store, List<Channel> live) {
-        Collections.sort(live, (a, b) -> Long.compare(b.viewers, a.viewers));
-        followedLiveCache = live;
-        followedLiveCachedAt = System.currentTimeMillis();
-        followedLiveKey = followedCacheKey(store);
-    }
-
-    // While playing, refresh only channel metadata. No second player, playlist or video download.
-    private Future<?> preloadTask;
-    private final Runnable preload = new Runnable() {
-        @Override public void run() {
-            if (!started) return;
-            long interval = Math.min(150_000, Store.liveCheckSec() * 1000L);
-            main.postDelayed(this, interval);
-            if (!store.preload() || (preloadTask != null && !preloadTask.isDone())) return;
-            String key = followedCacheKey(store);
-            long stamp = followedLiveCachedAt;
-            if (key.equals(followedLiveKey) && System.currentTimeMillis() - stamp < interval - 5000) return;
-            preloadTask = pickerPool.submit(() -> {
-                List<Channel> channels = loadFollowedLive(store);
-                if (Thread.currentThread().isInterrupted()) return;
-                main.post(() -> {
-                    if (started && store.preload() && stamp == followedLiveCachedAt && key.equals(followedCacheKey(store)))
-                        seedLiveCache(store, channels);
-                });
-            });
-        }
-    };
 
     private static String followedCacheKey(Store store) {
         StringBuilder b = new StringBuilder();
@@ -245,15 +210,14 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                                           java.util.function.Consumer<Channel> onPickLive,
                                           java.util.function.Consumer<Video> onPickVideo) {
         final String cacheKey = followedCacheKey(store);
-        List<Channel> cached = followedLiveCache != null
-                && cacheKey.equals(followedLiveKey)
-                && System.currentTimeMillis() - followedLiveCachedAt < 60_000
-                ? new ArrayList<>(followedLiveCache) : null;
+        List<Channel> cached = savedFollowedLive(store);
         List<Video> cachedPast = followedPastCache != null
                 && cacheKey.equals(followedPastKey)
                 && System.currentTimeMillis() - followedPastCachedAt < 5 * 60_000
                 ? new ArrayList<>(followedPastCache) : null;
-        final boolean[] loading = {cached == null};
+        // Shown at once, then checked again when who's live is due (owner, 2026-12-21: adding a stream while watching
+        // one showed the list kept from the last check, with nothing saying it was out of date or checking).
+        final boolean[] loading = {cached == null || LiveState.due()};
         // Past streams load only when the picker offers them: otherwise there's nothing to wait for (or "nothing found" never shows)
         final boolean[] loadingPast = {cachedPast == null && onPickVideo != null};
         final List<Channel>[] followedRef = new List[]{cached != null ? cached : new ArrayList<>()};
@@ -320,7 +284,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             Store.Group g = groupRef[0];
             // What's still on its way: the screen's pill says so, while the rows already here stay put.
             pickerWait(a, searching[0] ? (f == null ? I18n.t("Searching channels…") : I18n.f("Searching %s…", f.label))
-                    : q.isEmpty() && loading[0] ? I18n.t("Checking who you follow is live…")
+                    : q.isEmpty() && loading[0] ? I18n.t("Checking who's live…")
                     : q.isEmpty() && loadingPast[0] && onPickVideo != null ? I18n.t("Loading followed past streams…") : null);
             Set<String> added = new HashSet<>(excludeKeys);
             int shown = followedRows(a, rows, store, q, f, g, added, excludeKeys, followedRef[0], onPickVideo == null ? null : pastRef[0], onPickLive, onPickVideo);
@@ -381,13 +345,10 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             pickerWait(a, null);
         });
 
-        if (cached == null) {
+        if (loading[0]) {
             pickerPool.execute(() -> {
                 List<Channel> fresh = loadFollowedLive(store);
                 main.post(() -> {
-                    followedLiveCache = fresh;
-                    followedLiveCachedAt = System.currentTimeMillis();
-                    followedLiveKey = cacheKey;
                     loading[0] = false;
                     if (a.isFinishing() || sheetRef[0] == null || sheetRef[0].getParent() == null) return;
                     followedRef[0] = fresh;
@@ -447,7 +408,29 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     /** Followed channels that are currently live, sorted by viewers across all usable services. */
     static List<Channel> loadFollowedLive(Store store) {
         // The check home and the pop-ups share: a recent one as it is, else every service gets 6 seconds to answer.
-        List<Channel> fl = LiveState.check(store.allFollowed(), null, LiveState.freshMs(), 6000, null).live();
+        return followedOrder(LiveState.check(store.allFollowed(), null, LiveState.freshMs(), 6000, null).live());
+    }
+
+    /**
+     * What the last check of who's live (whoever made it) says about followed channels, listed as {@link #loadFollowedLive}
+     * lists them; null when there's none, or it didn't answer for every followed channel. One list for every screen.
+     */
+    static List<Channel> savedFollowedLive(Store store) {
+        LiveState.Snapshot s = LiveState.read();
+        if (s == null) return null;
+        List<String> keys = new ArrayList<>();
+        List<Channel> live = new ArrayList<>();
+        for (Store.Followed f : store.allFollowed()) {
+            if (!Provider.usable(f.service)) continue;
+            keys.add(LiveState.key(f));
+            Channel c = s.live.get(LiveState.key(f));
+            if (c != null) live.add(c);
+        }
+        return s.covers(keys) ? followedOrder(live) : null;
+    }
+
+    /** Most watched first, hidden channels left out, each once. */
+    private static List<Channel> followedOrder(List<Channel> fl) {
         Collections.sort(fl, (a, b) -> Long.compare(b.viewers, a.viewers));
         fl = Store.dropHidden(fl);
         List<Channel> out = new ArrayList<>();
@@ -489,14 +472,35 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
 
     /** Zaps the highlighted stream to the next (+1) or previous (-1) followed live channel (or opens the picker). */
     static void zap(Activity a, Channel current, int dir, Store store) {
-        if (current == null) return;
+        if (current == null || zapChecking) return;
+        List<Channel> saved = LiveState.due() ? null : savedFollowedLive(store);
+        if (saved != null) {
+            zapTo(a, current, dir, store, saved);
+            return;
+        }
+        // Who's live is due: this press is a reason to check (said as Home says it), then it zaps.
+        zapChecking = true;
+        ProgressPill pill = ProgressPill.of(a);
+        String key = ProgressPill.key("zap", a);
+        pill.begin(key, I18n.t("Checking who's live…"));
+        pickerPool.execute(() -> {
+            List<Channel> fresh = loadFollowedLive(store);
+            App.MAIN.post(() -> {
+                zapChecking = false;
+                pill.end(key);
+                if (!a.isFinishing() && !a.isDestroyed()) zapTo(a, current, dir, store, fresh);
+            });
+        });
+    }
+
+    /** A check for a zap is on its way: more presses meanwhile don't start more, or zap again when it answers. */
+    private static boolean zapChecking;
+
+    private static void zapTo(Activity a, Channel current, int dir, Store store, List<Channel> followedLive) {
         Set<String> showing = a instanceof MultiView ? ((MultiView) a).showing() : Collections.emptySet();
         List<Channel> live = new ArrayList<>();
-        if (followedLiveCache != null && followedCacheKey(store).equals(followedLiveKey)
-                && System.currentTimeMillis() - followedLiveCachedAt < 180_000) {
-            for (Channel c : followedLiveCache) {
-                if (c.live && Provider.shown(c.service) && !store.isHidden(c)) live.add(c);
-            }
+        for (Channel c : followedLive) {
+            if (c.live && Provider.shown(c.service) && !store.isHidden(c)) live.add(c);
         }
         Channel target = zapTarget(live, current, showing, dir);
         if (target == null) {
@@ -1211,7 +1215,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             if (mergingChats()) { // the merged chat's own options, for every stream in it
                 List<StreamView> all = new ArrayList<>();
                 for (Pane p : panes) if (!p.s.released) all.add(p.s);
-                rows.add(new Sheet.Row("⚙  Merged chat options", "Position, size, background, badges and filters for every stream",
+                rows.add(new Sheet.Row("⚙  Merged chat options", ChatMenu.mergedDescription(all),
                         () -> ChatMenu.merged(all, () -> s.reopenMenu("⚙")), false));
             }
             int chosen = store.multiQuality();
@@ -1904,8 +1908,6 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 p.s.resetProgress();
             }
         });
-        main.removeCallbacks(preload);
-        main.postDelayed(preload, 8000);
         main.removeCallbacks(watchdog);
         main.postDelayed(watchdog, WATCH_EVERY_MS);
     }
@@ -1915,8 +1917,6 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         super.onStop();
         started = false;
         device.started(false);
-        main.removeCallbacks(preload);
-        if (preloadTask != null) preloadTask.cancel(true);
         ChatLayout.clearColumn(chatColumn); // other screens place their chat as usual
         main.removeCallbacks(watchdog);
         NowOnTv.clearNow(this);

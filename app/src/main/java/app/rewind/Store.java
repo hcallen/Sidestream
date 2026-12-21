@@ -383,14 +383,6 @@ final class Store {
         ImageLoader.configure(on);
     }
 
-    boolean preload() {
-        return settings.getBoolean("preload", true);
-    }
-
-    void setPreload(boolean on) {
-        settings.edit().putBoolean("preload", on).apply();
-    }
-
     boolean autoRecover() {
         return settings.getBoolean("autoRecover", true);
     }

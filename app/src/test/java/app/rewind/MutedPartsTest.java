@@ -3,6 +3,7 @@ package app.rewind;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import org.json.JSONObject;
@@ -48,7 +49,7 @@ public class MutedPartsTest {
         String maps = DriftTest.src("SeekMaps.java");
         assertTrue(maps.contains("withMuted();\n        apply();"));
         assertTrue(maps.contains("b.setMuted(video.muted);"));
-        assertTrue(maps.contains("if (!mutedTold && video.muted != null && video.muted.length > 0) {\n            mutedTold = true;"));
+        assertTrue(maps.contains("if (!mutedTold && hasMuted()) {\n            mutedTold = true;"));
         assertTrue(maps.contains("I18n.t(\"Portions are muted due to copyright\")"));
         assertTrue(DriftTest.src("TwitchProvider.java").contains("v.muted = muted(o);")); // lists bring them along
         assertTrue(DriftTest.src("Video.java").contains("v.muted = muted;")); // and copies keep them
@@ -61,6 +62,67 @@ public class MutedPartsTest {
     private static final long[] PARTS = {0, 3 * MIN, 10 * MIN, 3 * MIN, 13 * MIN, 3 * MIN, 40 * MIN, MIN};
     /** The same joined: 0:00-3:00, 10:00-16:00, 40:00-41:00. */
     private static final long[] R = SeekMaps.runs(PARTS);
+
+    /** Stop at the player's jump, before the Android notice is shown. */
+    private static final class Jump extends RuntimeException {
+        final long to;
+
+        Jump(long to) {
+            this.to = to;
+        }
+    }
+
+    private static final SeekMaps.Player PLAYER = new SeekMaps.Player() {
+        public long pos() { throw new AssertionError(); }
+        public void jump(long ms) { throw new Jump(ms); }
+        public SeekBar bar() { throw new AssertionError(); }
+        public Runnable back(String rowStart) { throw new AssertionError(); }
+    };
+
+    private static SeekMaps skipping(Video video) {
+        Store store = FakePrefs.store(new FakePrefs.App());
+        store.setSkipMuted(true);
+        return new SeekMaps(null, store, video, null, PLAYER);
+    }
+
+    private static Video mutedTwitchVideo() {
+        Video video = new Video();
+        video.service = Service.TWITCH;
+        video.muted = PARTS;
+        return video;
+    }
+
+    @Test
+    public void skipSettingLeavesVideosWithoutMutedDataAlone() {
+        Video video = new Video();
+        video.service = Service.YOUTUBE;
+        SeekMaps maps = skipping(video);
+        maps.playedTo(1000);
+        assertEquals(11_000, maps.seekOver(1000, 11_000));
+    }
+
+    @Test
+    public void seekUsesTwitchDataWhenItArrivesLater() {
+        Video video = new Video();
+        video.service = Service.TWITCH;
+        SeekMaps maps = skipping(video);
+        assertEquals(605_000, maps.seekOver(595_000, 605_000));
+        video.muted = PARTS;
+        assertEquals(965_000, maps.seekOver(595_000, 605_000));
+    }
+
+    @Test
+    public void firstSecondAfterASeekCanCrossIntoAMutedPortion() {
+        SeekMaps maps = skipping(mutedTwitchVideo());
+        // A step from 9:49 to 9:59, then the next playback reading at 10:00.1.
+        long target = maps.seekOver(589_000, 599_000);
+        assertEquals(599_000, target);
+        maps.jumped(target);
+        assertEquals(960_000, assertThrows(Jump.class, () -> maps.playedTo(600_100)).to);
+        // A bookmark explicitly chosen inside the same portion still plays.
+        maps.jumped(660_000);
+        maps.playedTo(661_000);
+    }
 
     /** Playing into a muted portion goes on from where the sound is back, past parts that follow straight on. */
     @Test
@@ -123,18 +185,19 @@ public class MutedPartsTest {
     public void offByDefaultAndUnderQuality() throws Exception {
         Store store = FakePrefs.store(new FakePrefs.App());
         assertFalse(store.skipMuted());
+        SeekMaps disabled = new SeekMaps(null, store, mutedTwitchVideo(), null, PLAYER);
+        disabled.playedTo(1000); // muted from the start, no jump
+        assertEquals(605_000, disabled.seekOver(595_000, 605_000));
         store.setSkipMuted(true);
         assertTrue(store.skipMuted());
         assertEquals(StreamView.menuRank("🎚  Quality") + 1, StreamView.menuRank("🔇  Skip muted portions"));
         String maps = DriftTest.src("SeekMaps.java");
-        assertTrue(maps.contains("if (video.muted != null && video.muted.length > 0)\n            rows.add(new Sheet.Row(\"🔇  Skip muted portions\", store.skipMuted() ? \"On\" : \"Off\", this::toggleSkipMuted, true));"));
-        assertTrue(maps.contains("if (!store.skipMuted()) return;"));
+        assertTrue(maps.contains("if (hasMuted())\n            rows.add(new Sheet.Row(\"🔇  Skip muted portions\", store.skipMuted() ? \"On\" : \"Off\", this::toggleSkipMuted, true));"));
         String web = DriftTest.src("WebStream.java");
         assertTrue(web.contains("if (pageTimeCounts(pendingSeekMs, jumpTo)) {\n                posMs = now;\n                if (maps != null && positionTrusted && !paused && !ended && readyState >= 2) maps.playedTo(now);"));
         assertTrue(web.contains("pendingSeekMs = Math.max(0, Math.min(max, base + deltaMs));\n        if (maps != null) pendingSeekMs = Math.min(max, maps.seekOver(base, pendingSeekMs));"));
-        assertTrue(maps.contains("return store.skipMuted() ? seekOver(mutedRuns(), from, to) : to;"));
         // every seek counts as a jump, not as playing into a part; switched on in the menu, it waits for playback
-        assertTrue(web.contains("private void seekTo(long ms) {\n        if (maps != null) maps.jumped();"));
+        assertTrue(web.contains("private void seekTo(long ms) {\n        if (maps != null) maps.jumped(ms);"));
         assertTrue(maps.contains("store.setSkipMuted(on);\n        skipWhereItIs = on;\n    }"));
         assertTrue(Backup.valid("settings", "skipMuted", "b", true));
     }

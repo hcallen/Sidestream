@@ -32,12 +32,7 @@ final class Clips {
     }
     /** Recently read streams' clips: opening a stream again within this long doesn't ask again. */
     private static final long KEPT_MS = 10 * 60_000L;
-    private static final Map<String, Object[]> recent = Collections.synchronizedMap(new java.util.LinkedHashMap<String, Object[]>(16, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Object[]> e) {
-            return size() > 20;
-        }
-    });
+    private static final Recent<List<Clip>> recent = new Recent<>(20, KEPT_MS);
     /** Pages read at most: Kick lists a channel's clips newest first, 20 a page; Twitch 100 a page. */
     private static final int KICK_PAGES = 40, TWITCH_PAGES = 10;
 
@@ -55,10 +50,9 @@ final class Clips {
     static void load(Video v, Consumer<List<Clip>> done) {
         if (!possible(v)) return;
         String key = v.service.name() + ":" + v.id;
-        Object[] kept = recent.get(key);
-        if (kept != null && System.currentTimeMillis() - (Long) kept[0] < KEPT_MS) {
-            @SuppressWarnings("unchecked") List<Clip> list = (List<Clip>) kept[1];
-            done.accept(list);
+        List<Clip> kept = recent.get(key, System.currentTimeMillis());
+        if (kept != null) {
+            done.accept(kept);
             return;
         }
         Video copy = v;
@@ -67,7 +61,7 @@ final class Clips {
             try {
                 out = copy.service == Service.KICK ? kick(copy) : twitch(copy);
                 Collections.sort(out, (x, y) -> Long.compare(x.atMs, y.atMs));
-                recent.put(key, new Object[]{System.currentTimeMillis(), out});
+                recent.put(key, out, System.currentTimeMillis());
             } catch (Exception e) {
                 out = new ArrayList<>();
             }

@@ -38,6 +38,15 @@ final class Recent<V> {
         }
     }
 
+    /** What's kept for this key, or a new one made and kept now (made while holding the lock: keep it cheap). */
+    synchronized V keep(String key, long now, java.util.function.Supplier<V> make) {
+        V had = get(key, now);
+        if (had != null) return had;
+        V made = make.get();
+        put(key, made, now);
+        return made;
+    }
+
     synchronized void clear() {
         map.clear();
     }

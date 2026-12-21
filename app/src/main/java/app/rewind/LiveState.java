@@ -63,6 +63,17 @@ final class LiveState {
         }
     }
 
+    /** Whether who's live should be checked again, as Home decides: the last check is older than {@link #freshMs}, or there's none. */
+    static synchronized boolean due() {
+        load();
+        return due(at, System.currentTimeMillis(), freshMs());
+    }
+
+    /** {@link #due()} for a check that finished at {@code at} (0: none; after {@code now}: the clock went back). */
+    static boolean due(long at, long now, long freshMs) {
+        return at <= 0 || at > now || now - at >= freshMs;
+    }
+
     /** A copy of the last check, or null when there hasn't been one. */
     static synchronized Snapshot read() {
         return newerThan(0);
@@ -227,20 +238,84 @@ final class LiveState {
         Map<Service, List<Store.Followed>> by = byService(channels, only, usable);
         Set<String> wanted = new HashSet<>();
         for (List<Store.Followed> l : by.values()) for (Store.Followed f : l) wanted.add(key(f));
-        Snapshot snap = maxAgeMs > 0 ? read() : null;
-        if (snap != null && snap.age() >= 0 && snap.age() < maxAgeMs && snap.covers(wanted)) {
-            Result r = new Result();
-            r.answered = true;
-            for (Map.Entry<String, Channel> e : snap.live.entrySet()) if (wanted.contains(e.getKey())) r.channels.put(e.getKey(), e.getValue());
-            return r;
+        Result kept = maxAgeMs > 0 ? saved(wanted, System.currentTimeMillis() - maxAgeMs + 1) : null;
+        if (kept != null) return kept;
+        // A single service's check isn't saved as the last check (see save): nothing to share.
+        if (only != null) return askAndSave(by, wanted, null, only, source, withinMs, each);
+        // A check of these channels (or more) already on its way: its answer, rather than asking every service again.
+        // One that shows each service as it answers (home) always asks for itself.
+        Running other = null, mine = null;
+        synchronized (RUNNING) {
+            if (each == null) for (Running r : RUNNING) if (r.wanted.containsAll(wanted)) other = r;
+            if (other == null) RUNNING.add(mine = new Running(wanted));
         }
-        Result r = ask(by, source, withinMs, each);
-        if (!r.interrupted && r.answered) {
-            Set<String> failed = new HashSet<>();
-            for (Service s : r.failed) for (Store.Followed f : by.get(s)) failed.add(key(f));
-            r.at = save(r.channels, wanted, r.unknown, failed, only);
+        if (other != null) {
+            boolean inTime = true;
+            try {
+                if (withinMs > 0) other.done.get(withinMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+                else other.done.get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                Result r = new Result();
+                r.interrupted = true;
+                return r;
+            } catch (java.util.concurrent.ExecutionException e) {
+                // asked below
+            } catch (java.util.concurrent.TimeoutException e) {
+                inTime = false;
+            }
+            // In time: what it found. Not: the last saved answer, rather than waiting all over again.
+            kept = saved(wanted, inTime ? other.startedAt : 0);
+            if (kept != null) return kept;
+            return askAndSave(by, wanted, null, null, source, withinMs, each); // it didn't answer for all of these
         }
+        return askAndSave(by, wanted, mine, null, source, withinMs, each);
+    }
+
+    /** A check on its way: what it asks about, when it began, and done when it's over. */
+    private static final class Running {
+        final Set<String> wanted;
+        final long startedAt = System.currentTimeMillis();
+        final java.util.concurrent.CompletableFuture<Void> done = new java.util.concurrent.CompletableFuture<>();
+
+        Running(Set<String> wanted) {
+            this.wanted = wanted;
+        }
+    }
+
+    /** Checks of every service running now. */
+    private static final List<Running> RUNNING = new ArrayList<>();
+
+    /** The saved check's answer for these channels when it finished at {@code since} or later and covers them all; else null. */
+    private static Result saved(Set<String> wanted, long since) {
+        Snapshot snap = read();
+        if (snap == null || snap.at < since || snap.age() < 0 || !snap.covers(wanted)) return null;
+        Result r = new Result();
+        r.answered = true;
+        r.at = snap.at;
+        for (Map.Entry<String, Channel> e : snap.live.entrySet()) if (wanted.contains(e.getKey())) r.channels.put(e.getKey(), e.getValue());
         return r;
+    }
+
+    /** Asks and saves; {@code mine}: this check's place among the running ones, given up (and its waiters told) at the end. */
+    private static Result askAndSave(Map<Service, List<Store.Followed>> by, Set<String> wanted, Running mine, Service only,
+                                     Source source, long withinMs, Each each) {
+        try {
+            Result r = ask(by, source, withinMs, each);
+            if (!r.interrupted && r.answered) {
+                Set<String> failed = new HashSet<>();
+                for (Service s : r.failed) for (Store.Followed f : by.get(s)) failed.add(key(f));
+                r.at = save(r.channels, wanted, r.unknown, failed, only);
+            }
+            return r;
+        } finally {
+            if (mine != null) {
+                synchronized (RUNNING) {
+                    RUNNING.remove(mine);
+                }
+                mine.done.complete(null);
+            }
+        }
     }
 
     /**

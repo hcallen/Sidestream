@@ -661,7 +661,7 @@ final class NativeStream extends StreamView {
             Channel c = null;
             Exception err = null;
             try {
-                c = Provider.of(c0.service).channel(c0.id);
+                c = load == 1 && attempt == 0 ? Replays.channelForStart(c0) : Provider.of(c0.service).channel(c0.id);
             } catch (Exception e) {
                 err = e;
                 Crashes.warn("live stream: " + c0.service.label + " didn't answer", e);
@@ -775,7 +775,7 @@ final class NativeStream extends StreamView {
         if (ch == null) return;
         io.execute(() -> {
             try {
-                Video rec = Provider.of(ch.service).liveRecording(ch);
+                Video rec = Replays.liveRecording(ch);
                 if (rec != null) main.post(() -> {
                     if (!isFinishing()) liveRec = rec;
                 });

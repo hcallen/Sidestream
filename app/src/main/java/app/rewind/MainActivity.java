@@ -1748,14 +1748,6 @@ public class MainActivity extends Activity implements Screens.Told {
                 // on opening (nothing shown yet), what the saved check said.
                 Map<String, Channel> out = r.over(shownBefore ? fresh : null);
                 fresh = out;
-                if (store.preload() && lastFollowKeys.equals(followKeys())) {
-                    List<Channel> preload = new ArrayList<>();
-                    for (Store.Followed f : list) {
-                        Channel c = out.get(f.key().toLowerCase(java.util.Locale.ROOT));
-                        if (c != null && c.live && !Store.hidden(c)) preload.add(c);
-                    }
-                    MultiView.seedLiveCache(store, preload);
-                }
                 steadyOrTop(() -> {
                     fillFollowing();
                     loadPast(false);

@@ -49,9 +49,9 @@ final class ChatMenu {
         // Place, width, background and text size are only saved here: the player follows them (MultiView.placeChat), whoever changed them.
         Sheet.show(v.a, several ? "Merged chat options" : "Chat options", rows -> {
             rows.add(new Sheet.Row("📍  Chat position", ChatLayout.label(ChatLayout.menuPlace(v.store)), () -> Ui.choiceSheet(v.a, "Chat position",
-                    ChatLayout.menuLabels(), ChatLayout.menuIndex(v.store), i -> ChatLayout.menuSet(v.store, i), back(again, "📍")), false));
+                    ChatLayout.menuLabels(), ChatLayout.menuIcons(), ChatLayout.menuIndex(v.store), i -> ChatLayout.menuSet(v.store, i), back(again, "📍")), false));
             rows.add(new Sheet.Row("↔  Chat width", ChatLayout.sizeLabel(v.store.chatArea()), () -> Ui.choiceSheet(v.a, "Chat width",
-                    ChatLayout.sizeLabels(), v.store.chatArea(), v.store::setChatArea, back(again, "↔")), false));
+                    ChatLayout.sizeLabels(), ChatLayout.sizeIcons(), v.store.chatArea(), v.store::setChatArea, back(again, "↔")), false));
             if (ChatLayout.overVideo(v.store)) rows.add(choiceRow("🎨", "Chat background", Options.CHAT_BACKGROUNDS, Options::chatBackgroundName,
                     v.store.chatBackground(), v.store::setChatBackground, again));
             if (several || live || v.ownReplayPanel()) lookRows(rows, all, again);
@@ -117,7 +117,23 @@ final class ChatMenu {
     }
 
     private Sheet.Row optionsRow(boolean live) {
-        return new Sheet.Row("⚙  Chat options", "Position, size, background, badges and filters", () -> options(live), false);
+        boolean filters = live || v.ownReplayPanel();
+        return new Sheet.Row("⚙  Chat options", description(ChatLayout.overVideo(v.store),
+                !filters || v.hasBadges(), filters), () -> options(live), false);
+    }
+
+    /** Merged chats always sit beside the video, with one set of filters for all streams. */
+    static String mergedDescription(List<StreamView> all) {
+        return description(false, hasBadges(all), true);
+    }
+
+    static String description(boolean background, boolean badges, boolean filters) {
+        return Ui.join("Position & size", background ? "Background" : null, badges ? "Badges" : null, filters ? "Filters" : null);
+    }
+
+    private static boolean hasBadges(List<StreamView> all) {
+        for (StreamView s : all) if (s.hasBadges()) return true;
+        return false;
     }
 
     /**
@@ -135,11 +151,10 @@ final class ChatMenu {
             refresh(all);
         }, true));
         supportRow(rows, all);
-        boolean removals = false, badges = false, avatars = false;
+        boolean removals = false, avatars = false;
         for (StreamView s : all) {
             Channel c = s.channel();
             removals |= s.video() == null && s.liveChatView() != null && c != null && c.service == Service.TWITCH;
-            badges |= s.hasBadges();
             avatars |= s.hasAvatars();
         }
         if (removals)
@@ -147,7 +162,7 @@ final class ChatMenu {
                 v.store.setShowRemoved(!v.store.showRemoved());
                 refresh(all);
             }, true));
-        if (badges) rows.add(badgesRow(all));
+        if (hasBadges(all)) rows.add(badgesRow(all));
         if (avatars) rows.add(avatarsRow(all));
         rows.add(new Sheet.Row("📣  Highlight streamer mentions", v.store.streamerMentions() ? "On" : "Off", () -> {
             v.store.setStreamerMentions(!v.store.streamerMentions());

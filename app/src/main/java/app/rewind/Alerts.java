@@ -110,6 +110,12 @@ final class Alerts {
 
     private static void check() {
         if (!enabled()) return;
+        // Off screen nobody sees a pop-up, so nobody needs who's live: no check. Back on screen, channels live by then
+        // aren't announced (as when alerts are turned on).
+        if (!App.visible()) {
+            seen = null;
+            return;
+        }
         Seen before = seen;
         List<Store.Followed> followed = new Store(Provider.app).allFollowed();
         // The home screen (or this) checked a moment ago: that is used rather than asking every service again.

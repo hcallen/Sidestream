@@ -114,20 +114,24 @@ public final class GuideActivity extends Activity implements Screens.Told {
 
     // ---------------- what's listed ----------------
 
-    /** The channels with a stream planned, and what's planned ({@code hideLive}: without the streams that are on). */
-    private static Map<Channel, List<Planned.Stream>> planned(List<Store.Followed> follows, LiveState.Snapshot last, boolean hideLive, long now) {
-        Map<Channel, List<Planned.Stream>> out = new java.util.LinkedHashMap<>();
-        for (Channel c : Store.dropHidden(Ui.followedAlphabetical(follows, last == null ? new java.util.HashMap<>() : last.live))) {
-            List<Planned.Stream> streams = Planned.streams(c, now);
-            if (hideLive) dropOn(streams, Planned.on(c));
-            if (!streams.isEmpty()) out.put(c, streams);
+    /** Remember what the filter removed so an empty Guide can explain why without reading all the schedules again. */
+    static final class Schedule {
+        final Map<Channel, List<Planned.Stream>> listed = new java.util.LinkedHashMap<>();
+        boolean hidLive;
+
+        void add(Channel c, List<Planned.Stream> streams, long hideAt) {
+            if (hideAt > 0 && streams.removeIf(s -> s.at == hideAt)) hidLive = true;
+            if (!streams.isEmpty()) listed.put(c, streams);
         }
-        return out;
     }
 
-    /** Without the stream that's on, by when it was planned for (0: none is). */
-    static void dropOn(List<Planned.Stream> streams, long on) {
-        streams.removeIf(s -> s.at == on);
+    private static Schedule planned(List<Store.Followed> follows, LiveState.Snapshot last, boolean hideLive, long now) {
+        Schedule out = new Schedule();
+        for (Channel c : Store.dropHidden(Ui.followedAlphabetical(follows, last == null ? new java.util.HashMap<>() : last.live))) {
+            List<Planned.Stream> streams = Planned.streams(c, now);
+            if (!streams.isEmpty()) out.add(c, streams, hideLive ? Planned.on(c) : 0);
+        }
+        return out;
     }
 
     private static List<Item> items(List<Channel> channels, Map<Channel, List<Planned.Stream>> planned, LiveState.Snapshot last, long now) {
@@ -137,7 +141,7 @@ public final class GuideActivity extends Activity implements Screens.Told {
     /** Home's row: what the Guide lists, in its order: what's on, then what's still to begin. */
     static List<Item> forHome(List<Store.Followed> follows, boolean hideLive, long now) {
         LiveState.Snapshot last = LiveState.read();
-        Map<Channel, List<Planned.Stream>> planned = planned(follows, last, hideLive, now);
+        Map<Channel, List<Planned.Stream>> planned = planned(follows, last, hideLive, now).listed;
         return withoutDays(items(new ArrayList<>(planned.keySet()), planned, last, now));
     }
 
@@ -205,7 +209,8 @@ public final class GuideActivity extends Activity implements Screens.Told {
         List<Store.Followed> follows = Ui.shownFollowed(store);
         boolean followsAny = !follows.isEmpty();
         LiveState.Snapshot last = LiveState.read();
-        Map<Channel, List<Planned.Stream>> planned = planned(follows, last, hideLive, now);
+        Schedule schedule = planned(follows, last, hideLive, now);
+        Map<Channel, List<Planned.Stream>> planned = schedule.listed;
         List<Service> services = new ArrayList<>();
         for (Channel c : planned.keySet()) if (!services.contains(c.service)) services.add(c.service);
         java.util.Collections.sort(services);
@@ -214,7 +219,7 @@ public final class GuideActivity extends Activity implements Screens.Told {
         List<Item> next = items(shown, planned, last, now);
         String none = !next.isEmpty() ? null : I18n.t(!followsAny ? "Follow channels to see them here"
                 : checking ? "Loading the guide…"
-                : hideLive && !planned(follows, last, false, now).isEmpty() ? "Every stream planned is on now" : "None of the channels you follow has a stream planned");
+                : schedule.hidLive ? "Every stream planned is on now" : "None of the channels you follow has a stream planned");
         if (none != null && followsAny && !checking && !reached) none = Ui.couldntReach(null);
         if (none != null) page.empty(none); // the highlight moves to the message before the list lets go of it
         show(next);

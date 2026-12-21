@@ -90,7 +90,7 @@ final class SeekMaps {
         b.setHype(store.hypeMap() ? hype : null);
         b.setBelow(Clips.possible(video) ? (store.clipsShown() ? clipGraph : null) : store.replaysShown() ? replays : null);
         b.setMuted(video.muted);
-        if (!mutedTold && video.muted != null && video.muted.length > 0) {
+        if (!mutedTold && hasMuted()) {
             mutedTold = true;
             Ui.notice(a, I18n.t("Portions are muted due to copyright"));
         }
@@ -190,7 +190,7 @@ final class SeekMaps {
         if (Hype.replaysPossible(video) && (replays != null ? !replays.moments(video.durationMs).isEmpty() : !replaysNone)) {
             rows.add(new Sheet.Row("🔁  Most replayed", I18n.t("Jump to the parts people watch again most"), this::replayMoments, false));
         }
-        if (video.muted != null && video.muted.length > 0)
+        if (hasMuted())
             rows.add(new Sheet.Row("🔇  Skip muted portions", store.skipMuted() ? "On" : "Off", this::toggleSkipMuted, true));
     }
 
@@ -204,14 +204,20 @@ final class SeekMaps {
     /** Muted parts this close together count as one, so a skip doesn't stop for a moment of sound between them. */
     static final long MUTED_GAP_MS = 2000;
 
-    /** Where the last reading of playback was, for {@link #playedTo}: -1 before the first; after a jump, past any. */
+    /** Last playback reading or chosen seek target, -1 before the first. */
     private long playedAt = -1;
     /** Switched on in the menu: the next reading while playing skips the part it's in. */
     private boolean skipWhereItIs;
     /** {@link #runs} of the muted parts, worked out once for the array they came in. */
     private long[] mutedRuns, runsOf;
 
-    private long[] mutedRuns() {
+    private boolean hasMuted() {
+        return video.muted != null && video.muted.length > 0;
+    }
+
+    /** No work on other services or while Twitch's muted portions are still loading. */
+    private long[] runsToSkip() {
+        if (!hasMuted() || !store.skipMuted()) return null;
         if (runsOf != video.muted) {
             runsOf = video.muted;
             mutedRuns = runs(video.muted);
@@ -229,14 +235,16 @@ final class SeekMaps {
         playedAt = now;
         boolean here = skipWhereItIs;
         skipWhereItIs = false;
-        if (!store.skipMuted()) return;
-        long to = here ? mutedEnd(mutedRuns(), now, video.durationMs) : pastMuted(mutedRuns(), before, now, video.durationMs);
+        long[] runs = runsToSkip();
+        if (runs == null) return;
+        long to = here ? mutedEnd(runs, now, video.durationMs) : pastMuted(runs, before, now, video.durationMs);
         if (to >= 0) skipMuted(now, to);
     }
 
-    /** The player jumped (a seek, a list, the start): where it lands isn't reached by playing. */
-    void jumped() {
-        playedAt = Long.MAX_VALUE;
+    /** Count playback from the chosen spot, including the time before the first reading after the jump. */
+    void jumped(long target) {
+        playedAt = target;
+        skipWhereItIs = false;
     }
 
     /** The menu's switch; turned on inside a muted part, it skips that part once it's playing (a pause stays paused). */
@@ -279,7 +287,8 @@ final class SeekMaps {
 
     /** With Skip muted portions on, where a seek from {@code from} towards {@code to} lands: see {@link #seekOver(long[], long, long)}. */
     long seekOver(long from, long to) {
-        return store.skipMuted() ? seekOver(mutedRuns(), from, to) : to;
+        long[] runs = runsToSkip();
+        return runs == null ? to : seekOver(runs, from, to);
     }
 
     /**

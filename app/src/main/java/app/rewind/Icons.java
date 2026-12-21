@@ -109,6 +109,43 @@ final class Icons {
     static final String MENU = "M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z";
 
     /**
+     * Where chat goes, as a small picture of the screen: the video an outline, chat a solid block beside it, over it or in
+     * a corner (owner, 2026-12-21: see each Chat position and width at a glance). One per {@link ChatLayout#PLACES} place
+     * and the multi-view column ("column-right", "column-left"): two streams stacked beside chat.
+     */
+    static String chatPlace(String place) {
+        switch (place) {
+            case "left": return box(1, 4, 7.5f, 20) + frame(9, 4, 23, 20);
+            case "right-over": return frame(1, 4, 23, 20) + box(15.5f, 7, 20, 17);
+            case "left-over": return frame(1, 4, 23, 20) + box(4, 7, 8.5f, 17);
+            case "top-right": return frame(1, 4, 23, 20) + box(14, 7, 20, 11.5f);
+            case "bottom-right": return frame(1, 4, 23, 20) + box(14, 12.5f, 20, 17);
+            case "top-left": return frame(1, 4, 23, 20) + box(4, 7, 10, 11.5f);
+            case "bottom-left": return frame(1, 4, 23, 20) + box(4, 12.5f, 10, 17);
+            case "column-right": return frame(1, 4, 15, 11.5f) + frame(1, 12.5f, 15, 20) + box(16.5f, 4, 23, 20);
+            case "column-left": return box(1, 4, 7.5f, 20) + frame(9, 4, 23, 11.5f) + frame(9, 12.5f, 23, 20);
+            default: return frame(1, 4, 15, 20) + box(16.5f, 4, 23, 20); // right, beside the video
+        }
+    }
+
+    /** Chat beside the video taking this share of the screen's width: the steps drawn wider apart than they are, to tell them apart at 20 dp. */
+    static String chatWidth(float share) {
+        float chat = Math.max(2.5f, 3.5f + (share - 0.20f) * 37.5f);
+        return frame(1, 4, 23 - chat - 1.5f, 20) + box(23 - chat, 4, 23, 20);
+    }
+
+    /** A solid rectangle, drawn clockwise. */
+    private static String box(float l, float t, float r, float b) {
+        return String.format(java.util.Locale.ROOT, "M%.1f,%.1fH%.1fV%.1fH%.1fz", l, t, r, b, l);
+    }
+
+    /** A rectangle's outline: the inside goes the other way round, so it's left empty. */
+    private static String frame(float l, float t, float r, float b) {
+        float w = 1.6f;
+        return box(l, t, r, b) + String.format(java.util.Locale.ROOT, "M%.1f,%.1fV%.1fH%.1fV%.1fz", l + w, t + w, b - w, r - w, t + w);
+    }
+
+    /**
      * The app's own symbols, as menus and labels are written with them, and the icon each is drawn as: one colour, like
      * the left menu's. Chat and Chat stats keep their colour emoji (owner, 2026-12-20), so nothing there is looked up here.
      */

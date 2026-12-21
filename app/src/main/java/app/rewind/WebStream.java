@@ -133,8 +133,10 @@ final class WebStream extends StreamView {
                     + "html.__tw_on.__tw_showchat .__tw_chat button[data-a-target='chat-badge']{display:inline!important}"
                     + "html.__rw_nobadges .__tw_chat [data-a-target='chat-badge'],html.__rw_nobadges .__tw_chat .chat-badge{display:none!important}";
 
+    /** The page can restore mute or zero volume separately. Use the same correction on a sound change and on a poll. */
+    private static final String TWITCH_SOUND_JS = "if(m.muted!==mu)m.muted=mu;if(!mu&&m.volume<0.05)m.volume=1;";
     static final String TWITCH_VOD_POLL_JS =
-            "(function(on,showChat,vl,vw,cl,cr,ct,cb,cw,ch,co,cbg,cfs,csh,badges,scrape,health,count,mu){var w=window,d=document,K=w.__ktv;if(!K){K=w.__ktv={mod:[]};}"
+            "(function(on,showChat,vl,vw,cl,cr,ct,cb,cw,ch,co,cbg,cfs,csh,badges,scrape,health,count,mu,minSeconds){var w=window,d=document,K=w.__ktv;if(!K){K=w.__ktv={mod:[]};}"
                     + "var R=d.documentElement;R.classList.add('tw-root--theme-dark');R.classList.remove('tw-root--theme-light');"
                     + "if(!d.getElementById('__tw_css')){var st=d.createElement('style');st.id='__tw_css';st.textContent=" + JSONObject.quote(TWITCH_VOD_CSS) + ";(d.head||R).appendChild(st);}"
                     + "var P=['transform','filter','perspective','contain','clip-path','backdrop-filter','will-change'];"
@@ -193,10 +195,10 @@ final class WebStream extends StreamView {
                     + "var pe=nd.nodeType===3?nd.parentElement:nd;if(pe&&pe.closest&&pe.closest('.__tw_ts,button,[class*=\"timestamp\"]'))continue;"
                     + "if(nd.nodeType===3){if(nd.nodeValue)ps.push(['t',nd.nodeValue]);}else if(nd.tagName==='IMG')ps.push(['e',nd.alt||'',nd.currentSrc||nd.src||'']);}"
                     + "ms.push({u:(au.textContent||'').trim(),c:getComputedStyle(au).color,b:bd,p:ps});}if(ms.length>60)ms=ms.slice(-60);}"
-                    // Sound as Sidestream wants it ({@code mu}; null: left alone), put back each time: the page can mute itself
-                    // later (its own saved state), as the embeds' adapter does too. Not during an ad: that's Twitch's to play.
-                    + "if(m&&mu!==null&&!(a&&a!==m)&&m.muted!==mu){m.muted=mu;if(!mu&&m.volume<0.05)m.volume=1;}"
-                    + "return JSON.stringify({health:health?health(m):null,ms:ms,f:!!m,t:m?m.currentTime:0,d:m&&isFinite(m.duration)?m.duration:0,p:m?m.paused:true,"
+                    // Sound is only turned on for the recording itself (a lone pre-roll is left alone); muting always holds.
+                    + "var duration=m&&isFinite(m.duration)?m.duration:0;"
+                    + "if(mu!==null&&a===m&&(mu||duration>0&&duration>=minSeconds)){" + TWITCH_SOUND_JS + "}"
+                    + "return JSON.stringify({health:health?health(m):null,ms:ms,f:!!m,t:m?m.currentTime:0,d:duration,p:m?m.paused:true,"
                     + "e:m?m.ended:false,ad:!!(a&&a!==m),r:m?m.readyState:0,ch:!!c,cm:!!(c&&c.querySelector('li .chat-author__display-name,li .video-chat__message'))});})";
 
     private ImageLoader images;
@@ -652,6 +654,11 @@ final class WebStream extends StreamView {
         return "linear-gradient(to top,#000 0,rgba(0,0,0,.95) " + vh / 2f + "vh,transparent " + vh + "vh)";
     }
 
+    /** Short videos before a long recording are pre-rolls. Use the same cutoff for sound and playback state. */
+    static int twitchVodMinSeconds(Video v) {
+        return v != null && v.durationMs > 180_000 ? 65 : 0;
+    }
+
     /** What {@link #TWITCH_VOD_POLL_JS} is called with. {@code pictureOnly}: the page trimmed to its video, without reading or showing its chat. */
     private String twitchVodArgs(boolean pictureOnly) {
         boolean on = true;
@@ -680,7 +687,7 @@ final class WebStream extends StreamView {
         String args = on + "," + show + ",'" + vl + "','" + vw + "','" + cl + "','" + cr + "','" + ct + "','" + cb
                 + "','" + cw + "','" + ch + "','" + co + "','" + cbg + "','" + cfs + "','" + csh + "'," + store.chatBadges() + "," + scrape + "," + (health.shown() ? Embed.VIDEO_HEALTH : "null")
                 + "," + (!pictureOnly && !scrape && chatStats != null && chatStats.on() && (show || (store.chatStatsPanel() && chatHere()))) // single view: the page's own chat, read only to count it
-                + "," + (pictureOnly ? "null" : String.valueOf(muted || holdingFirst)); // a page held behind a paused picture keeps the sound it was given
+                + "," + (pictureOnly ? "null" : String.valueOf(muted || holdingFirst)) + "," + twitchVodMinSeconds(video);
         return args;
     }
     @Override
@@ -1017,8 +1024,11 @@ final class WebStream extends StreamView {
     void setMuted(boolean m) {
         stats.changed();
         muted = m;
-        boolean q = m || holdingFirst; // silent while it loads to its first picture (holdFirstFrame)
-        js("m.muted=" + q + ";if(!" + q + "&&m.volume<0.05)m.volume=1;", "r.mute&&r.mute(" + q + ");");
+        applyMute(m || holdingFirst); // silent while it loads to its first picture (holdFirstFrame)
+    }
+
+    private void applyMute(boolean silent) {
+        js("var mu=" + silent + ";" + TWITCH_SOUND_JS, "r.mute&&r.mute(" + silent + ");");
     }
 
     /**
@@ -1233,15 +1243,13 @@ final class WebStream extends StreamView {
         final Channel c = channel;
         io.execute(() -> {
             try {
-                Provider provider = Provider.of(c.service);
-                Channel fresh = provider instanceof TwitchProvider
-                        ? ((TwitchProvider) provider).playbackChannel(c) : provider.channel(c.id);
+                Channel fresh = Replays.channelForStart(c);
                 if (fresh.liveVideoId.isEmpty()) fresh.liveVideoId = c.liveVideoId;
                 if (c.live && !fresh.live && !fresh.liveVideoId.isEmpty()) fresh.live = true;
                 if (fresh.login.isEmpty()) fresh.login = c.login;
                 Video rec = null;
                 try {
-                    rec = Provider.of(fresh.service).liveRecording(fresh);
+                    rec = Replays.liveRecording(fresh);
                 } catch (Exception ignored) {
                 }
                 final Video r = rec;
@@ -1542,7 +1550,7 @@ final class WebStream extends StreamView {
         boolean isStream;
         if (video == null) isStream = o.optBoolean("f");
         // Twitch's full VOD page can play short pre-roll ads before the stream; only the stream itself counts.
-        else if (twitchVodPage) isStream = o.optBoolean("f") && d > 0 && (video.durationMs <= 180_000 || d * 1000 >= 65_000);
+        else if (twitchVodPage) isStream = o.optBoolean("f") && d > 0 && d >= twitchVodMinSeconds(video);
         else isStream = o.optBoolean("f") && d > 0;
         if (twitchVodPage) {
             boolean chFound = o.optBoolean("ch", false);
@@ -1604,7 +1612,7 @@ final class WebStream extends StreamView {
         boolean wasPaused = paused;
         if (isStream) paused = o.optBoolean("p", true);
         if (holdingFirst) {
-            js("m.muted=true;", "r.mute&&r.mute(true);"); // silent until it stops (a page made since starts with its sound)
+            if (!twitchVodPage || !found || ad) applyMute(true); // on the recording itself the poll already did this
             if (firstFrameIn(found, readyState, o.optBoolean("played", true), ad)) { // paused while it loaded: its first picture is in
                 holdFirstFrame(false);
                 pausePage();
@@ -1667,7 +1675,7 @@ final class WebStream extends StreamView {
                 // short, the stream is over and this is now an ordinary past stream (except 24/7 YouTube DVR).
                 boolean yt247 = video.service == Service.YOUTUBE && durMs > 11 * 3600_000L;
                 if (video.live && !yt247 && video.startedAt > 0 && liveEdgeMs() - durMs > 5 * 60_000) video.live = false;
-                if (twitchVodPage) web.evaluateJavascript("(function(){var m=window.__ktv&&window.__ktv.main;if(m){m.muted=" + (muted || holdingFirst) + ";if(m.volume<0.05)m.volume=1;" + TWITCH_PLAY_JS + "(m," + (!userPaused || holdingFirst) + ");}})()", null);
+                if (twitchVodPage) js(TWITCH_PLAY_JS + "(m," + (!userPaused || holdingFirst) + ");", ""); // the poll already set the sound
                 if (speed != 1f) setSpeed(speed);
                 if (twitchVodPage || quality() > 0) applyQuality();
                 if (video.live && durMs > 0 && startMs > durMs - 10_000) {
@@ -1838,7 +1846,7 @@ final class WebStream extends StreamView {
     }
 
     private void seekTo(long ms) {
-        if (maps != null) maps.jumped(); // Skip muted portions: where it lands wasn't reached by playing
+        if (maps != null) maps.jumped(ms);
         if (positionTrusted) { // a jump (not the start)
             jumpTo = ms;
             jumpAt = SystemClock.uptimeMillis();
@@ -2079,7 +2087,7 @@ final class WebStream extends StreamView {
     private void holdFirstFrame(boolean on) {
         if (holdingFirst == on) return;
         holdingFirst = on;
-        if (on) js("m.muted=true;", "r.mute&&r.mute(true);");
+        if (on) applyMute(true);
         else setMuted(muted);
     }
 

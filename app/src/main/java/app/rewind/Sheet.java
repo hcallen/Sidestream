@@ -34,6 +34,8 @@ final class Sheet extends FrameLayout {
         boolean live;
         /** A choice of service: its tick, its icon, its name. No service: the TV icon, for all of them. */
         boolean iconFirst;
+        /** The icon before the words of an {@link #iconFirst} row instead of a service's ({@link Icons} path). */
+        String icon;
 
         Row(String title, String value, Runnable action, boolean keepOpen) {
             this.title = title;
@@ -47,7 +49,7 @@ final class Sheet extends FrameLayout {
             return heading == other.heading && (off == null) == (other.off == null)
                     && (hold == null) == (other.hold == null)
                     && service == other.service && live == other.live && iconFirst == other.iconFirst
-                    && java.util.Objects.equals(title, other.title)
+                    && java.util.Objects.equals(icon, other.icon) && java.util.Objects.equals(title, other.title)
                     && java.util.Objects.equals(value, other.value);
         }
 
@@ -59,6 +61,13 @@ final class Sheet extends FrameLayout {
 
         Row iconFirst(Service service) {
             this.service = service;
+            iconFirst = true;
+            return this;
+        }
+
+        /** A choice shown by a picture: its tick, this icon, its words. */
+        Row iconFirst(String icon) {
+            this.icon = icon;
             iconFirst = true;
             return this;
         }
@@ -784,7 +793,7 @@ final class Sheet extends FrameLayout {
             LinearLayout top = new LinearLayout(a);
             top.setGravity(Gravity.CENTER_VERTICAL);
             top.addView(ticked(title) ? Ui.icon(a, Icons.DONE, 18, Ui.TEXT) : new View(a), new LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 18)));
-            top.addView(r.service != null ? Ui.serviceIcon(a, r.service) : Ui.icon(a, Icons.TV, 20, Ui.TEXT),
+            top.addView(r.service != null ? Ui.serviceIcon(a, r.service) : Ui.icon(a, r.icon != null ? r.icon : Icons.TV, 20, Ui.TEXT),
                     new LinearLayout.LayoutParams(Ui.dp(a, 20), Ui.dp(a, 20)));
             LinearLayout.LayoutParams name = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
             name.setMarginStart(Ui.dp(a, 10));

@@ -782,7 +782,7 @@ final class Ui {
             ProgressPill pill = ProgressPill.of(a);
             String key = ProgressPill.key("open", v); // this video's own check
             pill.begin(key, I18n.t("Checking the stream…"));
-            Workers.asked(() -> {
+            if (!Workers.asked(() -> {
                 boolean live = true;
                 long dur = v.durationMs;
                 try {
@@ -814,7 +814,10 @@ final class Ui {
                     v.liveChecked = true;
                     openVideo(a, v, store);
                 });
-            });
+            })) {
+                pill.end(key);
+                if (stillOpens(a, mine, a)) tryAgain(a);
+            }
             return;
         }
         if (v.live) {
@@ -981,6 +984,11 @@ final class Ui {
      */
     private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p, Boolean saved,
                                     java.util.function.Supplier<Found> ask) {
+        CHECKING.forget(a); // this menu takes over from a saved live video still being checked on the same screen
+        if (ask != null && Workers.askedFull()) { // no menu that would close again at once
+            tryAgain(a);
+            return;
+        }
         Found[] now = {new Found(v, saved)};
         boolean[] checking = {ask != null};
         Sheet s = Sheet.show(a, title.isEmpty() ? "Live stream" : title,
@@ -989,13 +997,17 @@ final class Ui {
         ProgressPill pill = ProgressPill.of(a);
         String key = ProgressPill.key("replay", s);
         pill.begin(key, I18n.t("Checking the stream…"));
-        java.util.concurrent.atomic.AtomicBoolean closed = new java.util.concurrent.atomic.AtomicBoolean();
-        s.onClose(() -> { // a choice made or the menu closed: nothing is checked for it any more
-            closed.set(true);
+        java.util.function.Consumer<Found> finish = answer -> {
             pill.end(key);
-        });
-        Workers.asked(() -> {
-            if (closed.get()) return;
+            now[0] = answer;
+            checking[0] = false;
+            if (Sheet.current(a) == s) s.refresh(); // only the rows that changed are drawn again
+        };
+        // A slow request can still supply the player. Release the sheet and its activity as soon as it closes.
+        java.util.concurrent.atomic.AtomicReference<java.util.function.Consumer<Found>> waiting =
+                new java.util.concurrent.atomic.AtomicReference<>(finish);
+        Runnable task = () -> {
+            if (waiting.get() == null) return;
             Found got;
             try {
                 got = ask.get();
@@ -1003,13 +1015,25 @@ final class Ui {
                 got = new Found(v, Boolean.FALSE);
             }
             Found answer = got;
-            App.MAIN.post(() -> {
-                pill.end(key);
-                now[0] = answer;
-                checking[0] = false;
-                if (Sheet.current(a) == s) s.refresh(); // only the rows that changed are drawn again
+            if (waiting.get() != null) App.MAIN.post(() -> {
+                java.util.function.Consumer<Found> accept = waiting.getAndSet(null);
+                if (accept != null) accept.accept(answer);
             });
+        };
+        s.onClose(() -> {
+            waiting.set(null);
+            Workers.withdraw(task);
+            pill.end(key);
         });
+        if (!Workers.asked(task)) { // too many look-ups waiting: the same answer as a saved live video's check
+            s.dismiss();
+            tryAgain(a);
+        }
+    }
+
+    /** Every look-up still waiting on a slow network: nothing is started, and pressing OK again asks once more. */
+    private static void tryAgain(Activity a) {
+        notice(a, I18n.t("Press OK to try again."));
     }
 
     /** The same choices for a live tile and a video's long-press menu: unavailable live options stay shown greyed out. */
@@ -1257,18 +1281,24 @@ final class Ui {
      * applies it and goes {@code back} (to the options menu), as Back does.
      */
     static void choiceSheet(Activity a, String title, String[] labels, int current, java.util.function.IntConsumer pick, Runnable back) {
-        choiceSheet(a, null, title, labels, current, pick, back);
+        choiceSheet(a, null, title, labels, null, current, pick, back);
     }
 
-    private static void choiceSheet(Activity a, View anchor, String title, String[] labels, int current,
+    /** With a picture before each choice ({@link Icons} paths, in the labels' order). */
+    static void choiceSheet(Activity a, String title, String[] labels, String[] icons, int current, java.util.function.IntConsumer pick, Runnable back) {
+        choiceSheet(a, null, title, labels, icons, current, pick, back);
+    }
+
+    private static void choiceSheet(Activity a, View anchor, String title, String[] labels, String[] icons, int current,
                                     java.util.function.IntConsumer pick, Runnable back) {
         Sheet.Rows options = rows -> {
             for (int i = 0; i < labels.length; i++) {
                 final int k = i;
-                rows.add(new Sheet.Row((i == current ? "✓  " : "     ") + I18n.t(labels[i]), null, () -> {
+                Sheet.Row r = new Sheet.Row((i == current ? "✓  " : "     ") + I18n.t(labels[i]), null, () -> {
                     pick.accept(k);
                     if (back != null) back.run();
-                }, false));
+                }, false);
+                rows.add(icons == null ? r : r.iconFirst(icons[i]));
             }
         };
         if (anchor == null) Sheet.show(a, title, options).onBack(back).focusRow("✓");
@@ -1417,7 +1447,7 @@ final class Ui {
         String allLabel = I18n.t("All services") + (allTotal >= 0 ? " (" + allTotal + ")" : "");
         rows.add(new Sheet.Row((current == null ? "✓  " : "     ") + allLabel, null, () -> {
             if (current != null) onPick.accept(null);
-        }, false).iconFirst(null));
+        }, false).iconFirst((Service) null));
         for (Service s : services) {
             Integer n = counts == null ? null : counts.get(s);
             String label = s.label + (counts != null ? " (" + (n == null ? 0 : n) + ")" : "");
@@ -1450,7 +1480,7 @@ final class Ui {
     static void sortGroup(Activity a, View anchor, Store store, Store.Group g, Runnable onChange) {
         String[] labels = new String[GroupSort.ALL.size()];
         for (int i = 0; i < labels.length; i++) labels[i] = GroupSort.label(GroupSort.ALL.get(i));
-        choiceSheet(a, anchor, g.name, labels, GroupSort.ALL.indexOf(g.sort), i -> {
+        choiceSheet(a, anchor, g.name, labels, null, GroupSort.ALL.indexOf(g.sort), i -> {
             String sort = GroupSort.ALL.get(i);
             if (store.setGroupSort(g.name, sort) && onChange != null) onChange.run();
         }, null);

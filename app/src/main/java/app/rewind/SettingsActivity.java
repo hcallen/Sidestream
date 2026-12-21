@@ -404,7 +404,6 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 {"watchTogether", "Watch together in Live now and groups", "Show a one-click multi-view card when 2+ followed channels are live"},
                 {"guideHideLive", "Hide live streamers from the guide", "The Guide and its row on the home screen list only streams that haven't started"},
                 {"lowMemory", "Low memory mode", "Use smaller thumbnails, a smaller picture cache and shorter video buffers"},
-                {"preload", "Preload channels", "Keep live channel details ready for quick switching"},
                 {"autoRecover", "Recover frozen streams", "Retry a stalled player up to three times"},
                 {"autoNext", "Play the next past stream", "When one ends"},
                 {"captions", "Closed captions", "Subtitles on YouTube videos and streams, in your TV's language when there are some"},
@@ -490,9 +489,14 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     /** A setting with more than two choices: a sub-menu lists them all (current one ticked). */
     private void choose(String label, String note, String value, String[] names, int current, java.util.function.IntConsumer pick) {
+        choose(label, note, value, names, null, current, pick);
+    }
+
+    /** With a picture before each choice ({@link Icons} paths, in the names' order). */
+    private void choose(String label, String note, String value, String[] names, String[] icons, int current, java.util.function.IntConsumer pick) {
         final int my = idx;
         Choice choice = new Choice(current, pick, () -> rebuild(my));
-        row(label, note, value + " ›", () -> Ui.choiceSheet(this, label.replaceAll("^[^\\p{L}]+", ""), names, current, choice::select, choice::close));
+        row(label, note, value + " ›", () -> Ui.choiceSheet(this, label.replaceAll("^[^\\p{L}]+", ""), names, icons, current, choice::select, choice::close));
     }
 
     static final class Choice {
@@ -655,7 +659,6 @@ public class SettingsActivity extends Activity implements Screens.Told {
     private void watching() {
         title("Watching", "Playing past streams and how video looks.");
         toggle(label("lowMemory"), note("lowMemory"), store.lowMemory(), store::setLowMemory);
-        toggle(label("preload"), note("preload"), store.preload(), store::setPreload);
         toggle(label("autoRecover"), note("autoRecover"), store.autoRecover(), store::setAutoRecover);
         toggle(label("autoNext"), note("autoNext"), store.autoNext(), store::setAutoNext);
         if (SettingGates.offered("captions")) toggle(label("captions"), note("captions"), store.captions(), store::setCaptions);
@@ -786,9 +789,9 @@ public class SettingsActivity extends Activity implements Screens.Told {
         if (SettingGates.offered("chatReplay")) toggle(label("chatReplay"), note("chatReplay"), store.chatVisible(), store::setChatVisible);
         group("Position & size");
         choose(label("chatPosition"), note("chatPosition"), ChatLayout.label(ChatLayout.place(store)),
-                ChatLayout.labels(), ChatLayout.indexOf(ChatLayout.place(store)), i -> ChatLayout.setPlace(store, ChatLayout.PLACES[i]));
+                ChatLayout.labels(), ChatLayout.icons(ChatLayout.PLACES), ChatLayout.indexOf(ChatLayout.place(store)), i -> ChatLayout.setPlace(store, ChatLayout.PLACES[i]));
         choose(label("chatWidth"), note("chatWidth"), ChatLayout.sizeLabel(store.chatArea()),
-                ChatLayout.sizeLabels(), store.chatArea(), store::setChatArea);
+                ChatLayout.sizeLabels(), ChatLayout.sizeIcons(), store.chatArea(), store::setChatArea);
         int[] textSteps = Options.CHAT_SIZES;
         choose(label("chatSize"), note("chatSize"), Options.chatSizeName(store.chatSize()),
                 names(textSteps, Options::chatSizeName), at(textSteps, store.chatSize()), i -> store.setChatSize(textSteps[i]));

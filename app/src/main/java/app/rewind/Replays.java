@@ -1,9 +1,8 @@
 package app.rewind;
 
-import java.util.Collections;
-import java.util.LinkedHashMap;
+import java.io.IOException;
 import java.util.Locale;
-import java.util.Map;
+import java.util.Optional;
 
 /**
  * Whether the part of a live stream already gone by can still be watched: your place in it, or its start. Some
@@ -23,19 +22,14 @@ final class Replays {
     /** What a choice that can't work says. */
     static final String NOT_AVAILABLE = "Replay not available";
     private static final long SAVED_TTL_MS = 10 * 60_000L;
-    private static final Map<String, Object[]> KICK_SAVED = Collections.synchronizedMap(
-            new LinkedHashMap<String, Object[]>(8, 0.75f, true) {
-                @Override protected boolean removeEldestEntry(Map.Entry<String, Object[]> e) {
-                    return size() > 64;
-                }
-            });
+    private static final Recent<Boolean> KICK_SAVED = new Recent<>(64, SAVED_TTL_MS);
 
     private Replays() {
     }
 
     static void rememberKick(String channel, boolean hasPastStreams) {
         if (channel == null || channel.isEmpty()) return;
-        KICK_SAVED.put(channel.toLowerCase(Locale.ROOT), new Object[]{System.currentTimeMillis(), hasPastStreams});
+        KICK_SAVED.put(channel.toLowerCase(Locale.ROOT), hasPastStreams, System.currentTimeMillis());
     }
 
     static Boolean knownSaved(Video v) {
@@ -45,8 +39,7 @@ final class Replays {
         if (v.service == Service.KICK) {
             String key = J.first(v.channelLogin, v.channelId);
             if (key.isEmpty()) return null;
-            Object[] kept = KICK_SAVED.get(key.toLowerCase(Locale.ROOT));
-            return kept != null && System.currentTimeMillis() - (Long) kept[0] < SAVED_TTL_MS ? (Boolean) kept[1] : null;
+            return KICK_SAVED.get(key.toLowerCase(Locale.ROOT), System.currentTimeMillis());
         }
         return null;
     }
@@ -137,13 +130,53 @@ final class Replays {
         }
     }
 
+    /** The choices and the player can ask together. Never make playback wait for the recording to get the channel. */
+    private static final class Opening {
+        private static final long KEEP_MS = 10_000;
+        final Cached<Channel> channel = new Cached<>(KEEP_MS);
+        final Cached<Optional<Video>> recording = new Cached<>(KEEP_MS);
+    }
+
+    private static final Recent<Opening> openings = new Recent<>(12, Opening.KEEP_MS);
+
+    private static Opening opening(Channel c) {
+        String stream = c.liveVideoId.isEmpty() ? "at:" + c.liveStartedAt : "id:" + c.liveVideoId;
+        return openings.keep(c.key() + ":" + stream, System.currentTimeMillis(), Opening::new);
+    }
+
+    /** Kick needs its replay policy and numeric ID. A short listing elsewhere may lack the broadcast ID or URL. */
+    private static boolean needsChannel(Channel c) {
+        return c.service == Service.KICK || (c.service == Service.TWITCH || c.service == Service.YOUTUBE) && c.liveVideoId.isEmpty()
+                || c.service == Service.RUMBLE && c.playUrl.isEmpty();
+    }
+
+    /** Resolve short listings before looking up the recording so both consumers have the same broadcast ID. */
+    static Channel channelForStart(Channel c) throws IOException {
+        Provider p = Provider.of(c.service);
+        if (needsChannel(c)) return opening(c).channel.get(() -> p.channel(c.id)).copy();
+        return p instanceof TwitchProvider ? ((TwitchProvider) p).playbackChannel(c) : p.channel(c.id);
+    }
+
+    /** Share a recording lookup by broadcast, including an answer that there is no recording. Each consumer may
+     * annotate its own copy. A failed fetch is retried and the seek window is checked separately for each request. */
+    static Video liveRecording(Channel c) throws IOException {
+        if (!canRewind(c)) return null;
+        Optional<Video> found = opening(c).recording.get(() -> Optional.ofNullable(Provider.of(c.service).liveRecording(c)));
+        return found.isPresent() ? found.get().copy() : null;
+    }
+
     /** This live stream's recording to watch from {@code fromMs}, or null when there's none to watch there (network). */
     static Video recording(Channel c, long fromMs) {
-        // Without a numeric ID, KickProvider.liveRecording already resolves and checks the channel.
-        if (c.service == Service.KICK && c.numericId != 0 && Boolean.FALSE.equals(saved(c.service, J.first(c.login, c.id), null))) return null;
         Video v;
         try {
-            v = Provider.of(c.service).liveRecording(c);
+            if (needsChannel(c)) {
+                try {
+                    c = channelForStart(c);
+                } catch (IOException e) {
+                    if (c.service != Service.KICK || c.numericId == 0) return null; // a known Kick channel can still be tried
+                }
+            }
+            v = liveRecording(c);
         } catch (Exception e) {
             return null;
         }
