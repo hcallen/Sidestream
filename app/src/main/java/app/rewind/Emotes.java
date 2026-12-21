@@ -1680,14 +1680,14 @@ final class Emotes {
     static final class StreamerMark {
     }
 
-    /** The message this line answers, small and muted above it. */
+    /** The message this line answers, small and a little dimmer above it ({@link ChatReply#COLOR}). */
     private static void quote(Context c, SpannableStringBuilder b, Rendered m, float textPx, Store store) {
         b.append("↩ @").append(m.reply.to);
         b.setSpan(new StyleSpan(Typeface.BOLD), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         b.append("  ");
         for (Part p : m.reply.said) piece(c, b, p, m, textPx, Pending.QUOTE, store);
         b.append("\n");
-        b.setSpan(new ForegroundColorSpan(Ui.MUTED), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new ForegroundColorSpan(ChatReply.COLOR), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         b.setSpan(new android.text.style.RelativeSizeSpan(ChatReply.SIZE), 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         b.setSpan(m.reply, 0, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }

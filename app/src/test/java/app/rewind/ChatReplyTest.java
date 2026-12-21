@@ -151,6 +151,38 @@ public class ChatReplyTest {
         assertFalse("no name known", ChatReply.isStreamer("@_", ChatReply.names("", null, "__")));
     }
 
+    /** WCAG relative luminance of an opaque colour. */
+    private static double luminance(int rgb) {
+        double l = 0;
+        double[] w = {0.2126, 0.7152, 0.0722};
+        for (int i = 0; i < 3; i++) {
+            double c = ((rgb >> (16 - 8 * i)) & 0xFF) / 255.0;
+            l += w[i] * (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+        }
+        return l;
+    }
+
+    private static double contrast(int a, int b) {
+        double x = luminance(a), y = luminance(b);
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+    }
+
+    /**
+     * The message a reply answers is nearly as bright as the line's own text, so it reads over the video and on black
+     * (it was a dim grey), with no background behind it (owner, 2026-12-20); it stays a little dimmer, as the quote.
+     */
+    @Test
+    public void theQuoteIsBrightWithoutABackground() throws Exception {
+        double quote = luminance(ChatReply.COLOR & 0xFFFFFF), text = luminance(Ui.TEXT & 0xFFFFFF);
+        assertTrue("nearly as bright as the line: " + quote / text, quote >= 0.85 * text);
+        assertTrue("a little dimmer than the line", quote < text);
+        assertTrue("reads against its shadow and on black", contrast(ChatReply.COLOR & 0xFFFFFF, 0) >= 15);
+        String q = Sources.method(Sources.main("Emotes"), "private static void quote(");
+        assertTrue(q.contains("new ForegroundColorSpan(ChatReply.COLOR), 0, b.length()"));
+        assertFalse("no background", q.contains("BackgroundColorSpan") || q.contains("LineBackgroundSpan"));
+        assertTrue("the same shadow as every line over the video", Sources.method(Sources.main("ChatLines"), "static void shadow(").contains("if (seeThrough) t.setShadowLayer("));
+    }
+
     /** Only an @mention of the streamer is marked: the name in a reply's quote, and the reply itself, look like any other's (owner, 2026-12-20). */
     @Test
     public void repliesToTheStreamerArentHighlighted() throws Exception {

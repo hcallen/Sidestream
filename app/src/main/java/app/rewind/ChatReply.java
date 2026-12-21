@@ -20,6 +20,11 @@ import java.util.regex.Pattern;
 final class ChatReply {
     /** How big it is, beside the line's own text. */
     static final float SIZE = 0.8f;
+    /**
+     * Its words: nearly as bright as the line's own, so they read over the video (with the shadow every line has there)
+     * and on black alike, with no background (owner, 2026-12-20); smaller and a little dimmer, so it's still the quote.
+     */
+    static final int COLOR = 0xFFE1E6E9;
 
     /** Without its @. */
     final String to;
