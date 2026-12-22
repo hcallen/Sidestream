@@ -195,6 +195,15 @@ Sidestream stores follows, history, stats, settings and keys on your TV. The com
 
 Sidestream connects directly to streaming services, emote providers (7TV, BetterTTV and FrankerFaceZ) and GitHub for updates. Streaming services see your IP address and viewing activity. They may also show ads.
 
+## Credits
+
+- Streams, chat and channel pictures: [BitChute](https://www.bitchute.com), [Kick](https://kick.com), [Odysee](https://odysee.com), [Rumble](https://rumble.com), [Twitch](https://www.twitch.tv), [Vaughn Live](https://vaughn.live) and [YouTube](https://www.youtube.com)
+- Extra chat emotes: [7TV](https://7tv.app), [BetterTTV](https://betterttv.com) and [FrankerFaceZ](https://www.frankerfacez.com)
+- Icons: Google's [Material icons](https://github.com/google/material-design-icons) (Apache 2.0)
+- Playback: [AndroidX Media3 / ExoPlayer](https://developer.android.com/media/media3) (Apache 2.0)
+- QR codes: Project Nayuki's [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library) (MIT)
+- Also inside the app, most of it brought along by Media3: other [AndroidX](https://developer.android.com/jetpack/androidx) libraries, [Guava](https://github.com/google/guava), the [Kotlin standard library](https://kotlinlang.org) and coroutines, and [JSpecify](https://jspecify.dev) (all Apache 2.0)
+
 ## License
 
-[PolyForm Noncommercial License 1.0.0](LICENSE.md). Streams, channel names and images belong to their respective owners.
+[PolyForm Noncommercial License 1.0.0](LICENSE.md). Streams, channel names and images belong to their respective owners (see **Credits**).
