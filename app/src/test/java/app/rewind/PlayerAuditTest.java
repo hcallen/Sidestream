@@ -14,8 +14,21 @@ import static org.junit.Assert.*;
 public class PlayerAuditTest {
     private static final boolean DOWN = true, UP = false, OK = false, BACK = true, CARD = true, NO_CARD = false, ROOM = true;
 
+    /** A repeat here is one of a press held well past a hold's length (700 ms). */
     private static int press(MultiView.CardKeys k, boolean card, boolean back, boolean canAdd, boolean down, int repeat) {
-        return k.key(card, back, canAdd, down, repeat, false);
+        return k.key(card, back, canAdd, down, repeat, repeat > 0 ? 700 : 0, false);
+    }
+
+    /** OK let go at 450 ms, past Android's own long press but short of a hold: it watches, it doesn't add. */
+    @Test public void aSlowPressOnTheCardIsStillAPress() {
+        MultiView.CardKeys k = new MultiView.CardKeys();
+        long t = 3_600_000;
+        assertEquals(MultiView.CardKeys.EAT, k.key(CARD, OK, ROOM, DOWN, 0, t, false));
+        assertEquals(MultiView.CardKeys.EAT, k.key(CARD, OK, ROOM, DOWN, 1, t + 400, false));
+        assertEquals(MultiView.CardKeys.WATCH, k.key(CARD, OK, ROOM, UP, 0, t + 450, false));
+        assertEquals(MultiView.CardKeys.EAT, k.key(CARD, OK, ROOM, DOWN, 0, t + 5000, false));
+        assertEquals(MultiView.CardKeys.EAT, k.key(CARD, OK, ROOM, DOWN, 4, t + 5550, false));
+        assertEquals("held 600 ms: added beside", MultiView.CardKeys.ADD, k.key(CARD, OK, ROOM, DOWN, 5, t + 5600, false));
     }
 
     // ---------------- the go-live card ----------------

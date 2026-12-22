@@ -1833,15 +1833,15 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             ok.reset();
         }
 
-        /** An OK or BACK key ({@code back}); {@code card}: it shows; {@code canAdd}: there's room beside for another stream. */
-        int key(boolean card, boolean back, boolean canAdd, boolean down, int repeat, boolean canceled) {
+        /** An OK or BACK key ({@code back}) at time {@code at}; {@code card}: it shows; {@code canAdd}: there's room beside for another stream. */
+        int key(boolean card, boolean back, boolean canAdd, boolean down, int repeat, long at, boolean canceled) {
             if (down && repeat == 0) mine = card;
             if (!mine) return PASS;
             if (!down) mine = false;
             if (!card) return EAT;
             if (back) return down && repeat == 0 ? DISMISS : EAT;
-            if (canAdd && ok.held(down, repeat)) return ADD;
-            return ok.released(down, repeat, canceled) ? WATCH : EAT;
+            if (canAdd && ok.held(down, repeat, at)) return ADD;
+            return ok.released(down, repeat, canceled, at) ? WATCH : EAT;
         }
     }
 
@@ -1850,7 +1850,8 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         int k = e.getKeyCode();
         boolean back = k == KeyEvent.KEYCODE_BACK;
         if (!back && k != KeyEvent.KEYCODE_DPAD_CENTER && k != KeyEvent.KEYCODE_ENTER) return false;
-        int does = cardKeys.key(alertCard != null && Sheet.current(this) == null, back, panes.size() < MAX, e.getAction() == KeyEvent.ACTION_DOWN, e.getRepeatCount(), e.isCanceled());
+        int does = cardKeys.key(alertCard != null && Sheet.current(this) == null, back, panes.size() < MAX, e.getAction() == KeyEvent.ACTION_DOWN, e.getRepeatCount(),
+                e.getEventTime(), e.isCanceled());
         if (does == CardKeys.PASS) return false;
         if (does == CardKeys.EAT) return true;
         Channel c = alertChannel;

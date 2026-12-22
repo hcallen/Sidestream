@@ -1069,15 +1069,6 @@ final class Ui {
         rows.add(replayRow(startOverRow(a, v, null), wait != null ? wait : Replays.canPlay(v, saved, 0, now) ? null : Replays.NOT_AVAILABLE));
     }
 
-    /** Menu on a card does what holding OK does (its options). True when handled. */
-    static boolean menuKey(Activity a, android.view.KeyEvent e) {
-        if (e.getKeyCode() != android.view.KeyEvent.KEYCODE_MENU) return false;
-        View f = a.getCurrentFocus();
-        if (f == null || !f.isLongClickable()) return false;
-        if (e.getAction() == android.view.KeyEvent.ACTION_UP) f.performLongClick();
-        return true;
-    }
-
     /** Puts an "In progress" badge in the top-right corner of a card's picture, or on top of a round one (a stream you've started), or takes it away. */
     static <T extends View> T inProgress(T card, boolean on) {
         if (!(card instanceof ViewGroup) || ((ViewGroup) card).getChildCount() == 0) return card;

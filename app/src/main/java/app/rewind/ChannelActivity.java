@@ -307,10 +307,12 @@ public class ChannelActivity extends Activity implements Screens.Told {
         } else Sheet.returnTo(this, header, header.findViewWithTag("primary")); // its Groups menu is open over it
     }
 
+    private final Press.OnTile tileKeys = new Press.OnTile();
+
     @Override
     public boolean dispatchKeyEvent(android.view.KeyEvent e) {
         if (Sheet.key(this, e)) return true;
-        if (Ui.menuKey(this, e)) return true;
+        if (tileKeys.key(this, e)) return true;
         // Down from the buttons at the top always goes to the first past stream.
         if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getKeyCode() == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
             View f = getCurrentFocus();

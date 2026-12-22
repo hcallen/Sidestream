@@ -12,7 +12,7 @@ public class GroupCardsTest {
         int target = keys.indexOf("list.requestFocus(View.FOCUS_DOWN)", route);
         assertTrue(target > route);
         int consumed = keys.indexOf("return true;", target);
-        assertTrue(consumed > target && consumed < keys.indexOf("KeyEvent.KEYCODE_MENU"));
+        assertTrue(consumed > target && consumed < keys.indexOf("rowKeys.key(this, event)"));
     }
 
     @Test public void asyncRefreshRetainsFocusedFilterWithoutStealingGridFocus() {

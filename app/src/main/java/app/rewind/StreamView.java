@@ -386,6 +386,15 @@ abstract class StreamView {
 
     /** Hold OK is down and has opened the options: its release does nothing more. */
     boolean centerLongPressed;
+    private long okDownAt;
+
+    /** OK is down ({@code e}): true once, when it has been down long enough to be a hold (the options). */
+    final boolean okHeld(KeyEvent e) {
+        if (e.getRepeatCount() == 0) okDownAt = e.getEventTime();
+        if (centerLongPressed || !Press.longEnough(true, e.getRepeatCount(), e.getEventTime() - okDownAt)) return false;
+        centerLongPressed = true;
+        return true;
+    }
 
     /** A live stream's options (Menu or hold OK), the same in every player. */
     final void liveOptions() {
@@ -567,12 +576,12 @@ abstract class StreamView {
         Channel channel = channel();
         if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) {
             if (down) {
-                if (e.getRepeatCount() > 0 && !centerLongPressed) {
-                    centerLongPressed = true;
+                if (okHeld(e)) {
                     liveOptions();
                     return true;
                 }
-                if (!visible || !liveBar.hasButtons()) return true;
+                // Still down, not yet a hold: nothing more to do (the first down showed the bar and pressed its button).
+                if (e.getRepeatCount() > 0 || !visible || !liveBar.hasButtons()) return true;
             } else {
                 if (centerLongPressed) {
                     centerLongPressed = false;

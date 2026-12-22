@@ -2037,6 +2037,8 @@ public class MainActivity extends Activity implements Screens.Told {
         return out;
     }
 
+    private final Press.OnTile tileKeys = new Press.OnTile();
+
     @Override
     public boolean dispatchKeyEvent(android.view.KeyEvent e) {
         ImageLoader.navigation(e);
@@ -2049,7 +2051,7 @@ public class MainActivity extends Activity implements Screens.Told {
                     || k == android.view.KeyEvent.KEYCODE_MENU) return true; // wait for who's live (a moment)
         }
         if (Sheet.key(this, e)) return true;
-        if (Ui.menuKey(this, e)) return true;
+        if (tileKeys.key(this, e)) return true;
         if (side != null && sideKey(e)) return true;
         return super.dispatchKeyEvent(e);
     }

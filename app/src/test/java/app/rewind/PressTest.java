@@ -6,7 +6,9 @@ import static org.junit.Assert.*;
 
 /** OK / BACK acted on when let go, only for a press that began on this screen or menu. */
 public class PressTest {
-    private static final boolean DOWN = true, UP = false;
+    private static final boolean DOWN = true, UP = false, OK = false, MENU = true;
+    /** When a press begins, on the TV's clock (ms since it started). */
+    private static final long T = 86_400_000L;
 
     @Test public void releaseOfThePressThatOpenedTheMenuDoesNothing() {
         Press p = new Press();
@@ -35,12 +37,111 @@ public class PressTest {
 
     @Test public void holdingActsOnceAndThenTheReleaseDoesNothing() {
         Press p = new Press();
-        assertFalse(p.held(DOWN, 1));
+        assertFalse(p.held(DOWN, 5, 700));
         p.released(DOWN, 0, false);
-        assertFalse("not on the first down", p.held(DOWN, 0));
-        assertTrue(p.held(DOWN, 1));
-        assertFalse(p.held(DOWN, 2));
+        assertFalse("not on the first down", p.held(DOWN, 0, 0));
+        assertTrue(p.held(DOWN, 5, 600));
+        assertFalse(p.held(DOWN, 6, 650));
         assertFalse(p.released(UP, 0, false));
+    }
+
+    /**
+     * A hold is OK kept down for 600 ms. Android's long press and the first repeat of a held key come at about 400 ms,
+     * which an ordinary press reaches now and then: that is still a press.
+     */
+    @Test public void anOrdinaryPressIsNotAHold() {
+        assertEquals(600, Press.HOLD_MS);
+        assertFalse("the first repeat, where Android's own long press is", Press.longEnough(DOWN, 1, 400));
+        assertFalse(Press.longEnough(DOWN, 4, 599));
+        assertTrue(Press.longEnough(DOWN, 5, 600));
+        assertTrue(Press.longEnough(DOWN, 12, 950));
+        assertFalse("a first down, however late it's read", Press.longEnough(DOWN, 0, 900));
+        assertFalse("a release", Press.longEnough(UP, 0, 900));
+    }
+
+    /** The hold is measured from the first down as it came here (T), whatever start time the events themselves carry. */
+    @Test public void aHoldIsTimedFromThePressesFirstDown() throws Exception {
+        Press p = new Press();
+        p.released(DOWN, 0, false, T);
+        assertFalse(p.held(DOWN, 1, T + 400));
+        assertFalse(p.held(DOWN, 2, T + 450));
+        assertTrue("let go at 480 ms: a press", p.released(UP, 0, false, T + 480));
+        p.released(DOWN, 0, false, T + 2000);
+        assertFalse("400 ms into the second press, not 2.4 s after the first", p.held(DOWN, 1, T + 2400));
+        assertTrue(p.held(DOWN, 5, T + 2600));
+        for (String src : new String[]{"Press", "StreamView", "MultiView", "Sheet"})
+            assertEquals(src + ": a TV's own remote stamps each repeat as its own start", 0, Sources.count(Sources.main(src), "getDownTime"));
+    }
+
+    /** OK on a tile with a hold menu: let go before 600 ms it opens the tile, held it opens the menu, once each. */
+    @Test public void aTilesPressAndHold() {
+        Press.OnTile t = new Press.OnTile();
+        assertEquals(Press.OnTile.NONE, t.act(OK, DOWN, 0, T, false, true));
+        assertEquals(Press.OnTile.NONE, t.act(OK, DOWN, 1, T + 400, false, true));
+        assertEquals(Press.OnTile.NONE, t.act(OK, DOWN, 2, T + 450, false, true));
+        assertEquals("a slow press still opens the stream", Press.OnTile.CLICK, t.act(OK, UP, 0, T + 470, false, true));
+        assertEquals(Press.OnTile.NONE, t.act(OK, DOWN, 0, T + 3000, false, true));
+        assertEquals(Press.OnTile.NONE, t.act(OK, DOWN, 4, T + 3550, false, true));
+        assertEquals("held: its options", Press.OnTile.HOLD, t.act(OK, DOWN, 5, T + 3600, false, true));
+        assertEquals("only once", Press.OnTile.NONE, t.act(OK, DOWN, 6, T + 3650, false, true));
+        assertEquals("and letting go opens nothing", Press.OnTile.NONE, t.act(OK, UP, 0, T + 3900, false, true));
+    }
+
+    /** A press belongs to the tile it began on, and to this screen: other releases and holds do nothing. */
+    @Test public void aTilesPressIsItsOwn() {
+        Press.OnTile t = new Press.OnTile();
+        assertEquals("the release of the press that opened this screen", Press.OnTile.NONE, t.act(OK, UP, 0, T, false, true));
+        assertEquals("still held from before", Press.OnTile.NONE, t.act(OK, DOWN, 7, T + 700, false, true));
+        t.act(OK, DOWN, 0, T, false, true);
+        assertEquals("the row was drawn again: let go on another tile", Press.OnTile.NONE, t.act(OK, UP, 0, T + 150, false, false));
+        t.act(OK, DOWN, 0, T, false, true);
+        assertEquals("held on another tile", Press.OnTile.NONE, t.act(OK, DOWN, 5, T + 600, false, false));
+        t.act(OK, DOWN, 0, T, false, true);
+        assertEquals("cancelled", Press.OnTile.NONE, t.act(OK, UP, 0, T + 150, true, true));
+    }
+
+    /** Menu on a tile is its hold menu, when the key is let go; and the keys that press a tile are Android's own. */
+    @Test public void menuOpensTheTilesOptions() {
+        Press.OnTile t = new Press.OnTile();
+        assertEquals(Press.OnTile.NONE, t.act(MENU, DOWN, 0, T, false, true));
+        assertEquals(Press.OnTile.HOLD, t.act(MENU, UP, 0, T + 90, false, true));
+        t.act(OK, DOWN, 0, T + 1000, false, true);
+        t.act(MENU, UP, 0, T + 1100, false, true);
+        assertEquals("Menu leaves an OK press as it was", Press.OnTile.CLICK, t.act(OK, UP, 0, T + 1200, false, true));
+        for (int k : new int[]{23 /* DPAD_CENTER */, 66 /* ENTER */, 160 /* NUMPAD_ENTER */, 62 /* SPACE */}) assertTrue("key " + k, Press.OnTile.isOk(k));
+        for (int k : new int[]{82 /* MENU */, 4 /* BACK */, 19, 20, 21, 22 /* arrows */, 85 /* PLAY_PAUSE */}) assertFalse("key " + k, Press.OnTile.isOk(k));
+    }
+
+    /** Every hold in the app goes by the one rule: tiles, list rows, menu rows, the go-live card and the players' options. */
+    @Test public void oneHoldEverywhere() throws Exception {
+        String[][] screens = {{"MainActivity", "tileKeys"}, {"SearchActivity", "tileKeys"}, {"ChannelActivity", "tileKeys"}, {"GroupsActivity", "rowKeys"}, {"GuideActivity", "rowKeys"}};
+        for (String[] screen : screens) {
+            String src = Sources.main(screen[0]), keys = Sources.method(src, "public boolean dispatchKeyEvent(");
+            ScreensTest.inOrder(keys, "if (Sheet.key(this, e", "if (" + screen[1] + ".key(this, e", "super.dispatchKeyEvent(e");
+            assertEquals(screen[0], 1, Sources.count(src, "private final Press.OnTile " + screen[1] + " = new Press.OnTile();"));
+        }
+        // Whatever holds a hold menu is on one of those screens: nothing is left to Android's own long click.
+        for (java.io.File f : Sources.mainFiles()) {
+            String name = f.getName().replace(".java", ""), src = Sources.main(name);
+            boolean listed = name.equals("Sheet"); // its rows: by its own keys, below
+            for (String[] screen : screens) listed |= screen[0].equals(name);
+            if (!listed) assertEquals(name, 0, Sources.count(src, "setOnLongClickListener(") + Sources.count(src, "setOnItemLongClickListener("));
+        }
+        String view = Sources.main("StreamView");
+        ScreensTest.inOrder(Sources.method(view, "    final boolean okHeld(KeyEvent e) {"), "if (e.getRepeatCount() == 0) okDownAt = e.getEventTime();",
+                "if (centerLongPressed || !Press.longEnough(true, e.getRepeatCount(), e.getEventTime() - okDownAt)) return false;", "centerLongPressed = true;");
+        assertEquals("live streams", 1, Sources.count(view, "if (okHeld(e)) {"));
+        for (String player : new String[]{"NativeStream", "WebStream"}) assertEquals(player, 1, Sources.count(Sources.main(player), "if (okHeld(e)) showOptions();"));
+        for (String player : new String[]{"StreamView", "NativeStream", "WebStream"}) assertEquals(player, 0, Sources.count(Sources.main(player), "getRepeatCount() > 0 && !centerLongPressed"));
+        assertTrue("OK still down neither shows the bar again nor reaches its button", view.contains("if (e.getRepeatCount() > 0 || !visible || !liveBar.hasButtons()) return true;"));
+        assertTrue("menu rows", Sources.main("Sheet").contains("s.rows.get(s.focus).hold != null && s.ok.held(e)"));
+        assertTrue("the go-live card", Sources.main("MultiView").contains("if (canAdd && ok.held(down, repeat, at)) return ADD;"));
+        String tile = Sources.main("Press");
+        assertTrue("a box you type in keeps OK", tile.contains("|| f.onCheckIsTextEditor()"));
+        ScreensTest.inOrder(tile, "int act = act(menu, down, e.getRepeatCount(), e.getEventTime(), e.isCanceled(), began != null && began.get() == f && beganRow == row);",
+                "if (act == HOLD) f.performLongClick();", "else f.performClick();",
+                "list.getOnItemLongClickListener().onItemLongClick(list, list.getSelectedView(), row, list.getItemIdAtPosition(row));",
+                "list.performItemClick(list.getSelectedView(), row, list.getItemIdAtPosition(row));");
     }
 
     @Test public void resetForgetsAPressInProgress() {

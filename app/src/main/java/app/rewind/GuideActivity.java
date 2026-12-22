@@ -549,6 +549,8 @@ public final class GuideActivity extends Activity implements Screens.Told {
         list.setSelectionFromTop(row, above(row));
     }
 
+    private final Press.OnTile rowKeys = new Press.OnTile();
+
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (Sheet.key(this, e)) return true;
         if (side.secondaryKey(e)) return true;
@@ -568,12 +570,10 @@ public final class GuideActivity extends Activity implements Screens.Told {
                     int next = down ? nextDay(items, list.getSelectedItemPosition()) : -1;
                     if (next > 0) toDay(next);
                     return true;
-                case KeyEvent.KEYCODE_MENU:
-                    if (!down) channelMenu(list.getSelectedItemPosition());
-                    return true;
                 default:
             }
         }
+        if (rowKeys.key(this, e)) return true; // OK, hold OK and Menu on a row
         return super.dispatchKeyEvent(e);
     }
 

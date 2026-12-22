@@ -1360,10 +1360,7 @@ final class NativeStream extends StreamView {
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
                 if (down) {
-                    if (e.getRepeatCount() > 0 && !centerLongPressed) {
-                        centerLongPressed = true;
-                        showOptions();
-                    }
+                    if (okHeld(e)) showOptions();
                 } else {
                     if (!centerLongPressed) {
                         if (message.getVisibility() == View.VISIBLE) {

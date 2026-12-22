@@ -7,16 +7,38 @@ import android.view.KeyEvent;
  * menu, whose release arrives after it opened.
  */
 final class Press {
+    /**
+     * How long OK is kept down before it's a hold. Android's own long press (and the first repeat of a held key) comes
+     * at about 400 ms, which an ordinary press on a TV remote reaches now and then: a tile then opened its hold menu
+     * instead of its stream (owner, 2026-12-21). One length for every hold: tiles, list rows, menu rows and the player.
+     */
+    static final int HOLD_MS = 600;
+
     private boolean armed;
+    /** When the press began: the time of its first down as it came here. A TV's own remote (over HDMI) stamps every repeat as its own start, so the event's down time can't be used. */
+    private long downAt;
+
+    /** Whether OK, down for {@code heldMs} and repeating, is a hold. */
+    static boolean longEnough(boolean down, int repeat, long heldMs) {
+        return down && repeat > 0 && heldMs >= HOLD_MS;
+    }
 
     /** True on the release of a press whose first down came here; a cancelled press doesn't count. */
     boolean released(KeyEvent e) {
-        return released(e.getAction() == KeyEvent.ACTION_DOWN, e.getRepeatCount(), e.isCanceled());
+        return released(e.getAction() == KeyEvent.ACTION_DOWN, e.getRepeatCount(), e.isCanceled(), e.getEventTime());
     }
 
     boolean released(boolean down, int repeat, boolean canceled) {
+        return released(down, repeat, canceled, 0);
+    }
+
+    /** {@code at}: the event's time, which a later {@link #held} measures from. */
+    boolean released(boolean down, int repeat, boolean canceled, long at) {
         if (down) {
-            if (repeat == 0) armed = true;
+            if (repeat == 0) {
+                armed = true;
+                downAt = at;
+            }
             return false;
         }
         boolean fire = armed && !canceled;
@@ -24,15 +46,72 @@ final class Press {
         return fire;
     }
 
-    /** True once while a press that began here is held down (repeating); its release then does nothing. */
+    /** True once while a press that began here has been held down long enough ({@link #HOLD_MS}); its release then does nothing. */
     boolean held(KeyEvent e) {
-        return held(e.getAction() == KeyEvent.ACTION_DOWN, e.getRepeatCount());
+        return held(e.getAction() == KeyEvent.ACTION_DOWN, e.getRepeatCount(), e.getEventTime());
     }
 
-    boolean held(boolean down, int repeat) {
-        if (!down || repeat == 0 || !armed) return false;
+    /** {@code at}: the event's time. */
+    boolean held(boolean down, int repeat, long at) {
+        if (!armed || !longEnough(down, repeat, at - downAt)) return false;
         armed = false;
         return true;
+    }
+
+    /**
+     * The keys of a tile or list row that has a hold menu: an OK press opens it (on release), holding OK opens its
+     * options, and so does Menu. Decided here rather than by Android's long click, which comes at about 400 ms. A
+     * press belongs to the tile it began on: let go on another (the row was drawn again meanwhile), it does nothing.
+     */
+    static final class OnTile {
+        private final Press ok = new Press();
+        private java.lang.ref.WeakReference<android.view.View> began;
+        private int beganRow;
+
+        static final int NONE = 0, CLICK = 1, HOLD = 2;
+
+        /** The keys Android presses a view with. */
+        static boolean isOk(int k) {
+            return k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER || k == KeyEvent.KEYCODE_SPACE;
+        }
+
+        /** What this OK (or {@code menu}) event at {@code at} does on the tile in front: {@code same}, the tile the press began on. */
+        int act(boolean menu, boolean down, int repeat, long at, boolean canceled, boolean same) {
+            if (menu) return down ? NONE : HOLD;
+            if (!same) ok.reset();
+            if (ok.held(down, repeat, at)) return HOLD;
+            return ok.released(down, repeat, canceled, at) ? CLICK : NONE;
+        }
+
+        /** True when the key was OK or Menu on such a tile or row (handled here). */
+        boolean key(android.app.Activity a, KeyEvent e) {
+            int k = e.getKeyCode();
+            boolean menu = k == KeyEvent.KEYCODE_MENU;
+            if (!menu && !isOk(k)) return false;
+            android.view.View f = a.getCurrentFocus();
+            // A list's rows are pressed through the list: its highlighted row is the tile.
+            android.widget.AdapterView<?> list = f instanceof android.widget.AdapterView ? (android.widget.AdapterView<?>) f : null;
+            int row = list == null ? -1 : list.getSelectedItemPosition();
+            // A box you type in is long-clickable by itself (to select its text): OK there stays the keyboard's.
+            if (f == null || !f.isLongClickable() || !f.isEnabled() || f.onCheckIsTextEditor()
+                    || (list != null && (row < 0 || list.getOnItemLongClickListener() == null))) {
+                ok.reset();
+                return false;
+            }
+            boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+            if (!menu && down && e.getRepeatCount() == 0) {
+                began = new java.lang.ref.WeakReference<>(f);
+                beganRow = row;
+            }
+            int act = act(menu, down, e.getRepeatCount(), e.getEventTime(), e.isCanceled(), began != null && began.get() == f && beganRow == row);
+            if (act == NONE) return true;
+            if (list == null) {
+                if (act == HOLD) f.performLongClick();
+                else f.performClick();
+            } else if (act == HOLD) list.getOnItemLongClickListener().onItemLongClick(list, list.getSelectedView(), row, list.getItemIdAtPosition(row));
+            else list.performItemClick(list.getSelectedView(), row, list.getItemIdAtPosition(row));
+            return true;
+        }
     }
 
     void reset() {

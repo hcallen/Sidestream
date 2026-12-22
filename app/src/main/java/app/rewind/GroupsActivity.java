@@ -497,6 +497,8 @@ public final class GroupsActivity extends Activity implements Screens.Told {
         super.onPause();
     }
 
+    private final Press.OnTile rowKeys = new Press.OnTile();
+
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         if (Sheet.key(this, event)) return true;
         if (moving != null && moveKey(event)) return true;
@@ -506,13 +508,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
             if (event.getAction() == KeyEvent.ACTION_DOWN && !channels.isEmpty()) list.requestFocus(View.FOCUS_DOWN);
             return true;
         }
-        if (event.getKeyCode() == KeyEvent.KEYCODE_MENU && list.hasFocus() && !channels.isEmpty()) {
-            if (event.getAction() == KeyEvent.ACTION_UP) {
-                int pos = list.getSelectedItemPosition();
-                channelMenu(pos);
-            }
-            return true;
-        }
+        if (rowKeys.key(this, event)) return true; // OK, hold OK and Menu on a row
         return super.dispatchKeyEvent(event);
     }
 

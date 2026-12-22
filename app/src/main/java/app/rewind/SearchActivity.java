@@ -964,12 +964,14 @@ public class SearchActivity extends Activity {
         return out;
     }
 
+    private final Press.OnTile tileKeys = new Press.OnTile();
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         ImageLoader.navigation(e);
         if (Sheet.key(this, e)) return true;
         if (side.secondaryKey(e)) return true;
-        if (Ui.menuKey(this, e)) return true;
+        if (tileKeys.key(this, e)) return true;
         int k = e.getKeyCode();
         // Back closes the keyboard first; only the next Back leaves Search.
         if (k == KeyEvent.KEYCODE_BACK) {
