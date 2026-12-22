@@ -29,6 +29,14 @@ final class LiveState {
     private static long at;
     /** The channels the last check got an answer about (live or not): it says nothing about any other. */
     private static Set<String> answered = new HashSet<>();
+    /**
+     * The day (in days since 1970) each channel was last found live by a check, by key: so the clean-up of inactive
+     * channels ({@link Inactive}) never lists a streamer whose service keeps none of their past streams.
+     */
+    private static Map<String, Integer> seen = new HashMap<>();
+    /** A day that long ago is past every "Inactive after" choice: forgotten. */
+    static final int SEEN_DAYS = 400;
+    static final long DAY_MS = 86_400_000L;
 
     private LiveState() {
     }
@@ -85,6 +93,37 @@ final class LiveState {
         return last == null ? new HashMap<>() : last.live;
     }
 
+    /**
+     * The followed channels the last check that asked about them was told don't exist (their service answered "not
+     * found": banned, deleted or renamed), by key. One is taken out again as soon as a check finds it.
+     */
+    static synchronized Set<String> gone() {
+        load();
+        return new HashSet<>(gone);
+    }
+
+    private static final Set<String> gone = new HashSet<>();
+
+    /**
+     * Notes in {@code gone} what a check was told: a channel answered as not found goes in, one answered as there
+     * comes out, one not answered stays as it was. A check of everything ({@code wanted} non-null: the keys asked
+     * about) also drops the ones not followed any more. True only when that changed something, so it's saved only then.
+     */
+    static boolean goneAfter(Set<String> gone, Map<String, Channel> checked, Set<String> wanted) {
+        boolean changed = wanted != null && gone.retainAll(wanted);
+        for (Map.Entry<String, Channel> e : checked.entrySet()) {
+            if (e.getValue() == null) continue;
+            changed |= e.getValue().gone ? gone.add(e.getKey()) : gone.remove(e.getKey());
+        }
+        return changed;
+    }
+
+    /** When the last check of everything finished (0: none to go by): for asking "is there a newer one?" without a copy of who's live. */
+    static synchronized long checkedAt() {
+        load();
+        return at > System.currentTimeMillis() ? 0 : at;
+    }
+
     /** Skip copying every live channel when the caller already has this snapshot. */
     static synchronized Snapshot newerThan(long seen) {
         load();
@@ -103,6 +142,11 @@ final class LiveState {
 
     static String key(Channel c) {
         return c.key().toLowerCase(Locale.ROOT);
+    }
+
+    /** The same key for a service's channel id. */
+    static String key(Service s, String id) {
+        return Channel.key(s, id).toLowerCase(Locale.ROOT);
     }
 
     /** How old the last check may be for a screen to use it instead of asking again: a little under the time between checks. */
@@ -193,10 +237,16 @@ final class LiveState {
      * longer than that for all of them. A service that fails doesn't hide the others.
      */
     static Result ask(Map<Service, List<Store.Followed>> by, Source source, long withinMs, Each each) {
+        return ask(by, source, withinMs, each, null);
+    }
+
+    /** The same, with {@code progress} told how many of the channels are done with, as it goes, and 0 of 0 at the end. */
+    static Result ask(Map<Service, List<Store.Followed>> by, Source source, long withinMs, Each each, Inactive.Progress progress) {
         Result r = new Result();
         r.answered = by.isEmpty();
         List<Service> services = new ArrayList<>(by.keySet());
         Workers.Batch batch = Workers.checks(); // not behind other fetches: each service gets all of its time
+        Count count = progress == null ? null : new Count(by, progress, System::currentTimeMillis);
         try {
             List<Future<List<Channel>>> asks = new ArrayList<>();
             for (Service s : services) {
@@ -204,8 +254,10 @@ final class LiveState {
                     long t0 = System.nanoTime();
                     List<Channel> got = null;
                     try {
-                        return got = source.refresh(s, by.get(s));
+                        if (count == null) return got = source.refresh(s, by.get(s));
+                        return got = Workers.counting(() -> count.looked(s), () -> source.refresh(s, by.get(s)));
                     } finally {
+                        if (count != null) count.answered(s);
                         if (each != null) each.answered(s, got, got == null ? -1 : (System.nanoTime() - t0) / 1_000_000);
                     }
                 }));
@@ -220,6 +272,7 @@ final class LiveState {
             });
         } finally {
             batch.shutdownNow();
+            if (count != null) count.over(); // also when given up on: a service answering after this says nothing more
         }
         for (List<Store.Followed> l : by.values()) for (Store.Followed f : l) if (!r.channels.containsKey(key(f))) r.unknown.add(key(f));
         if (r.channels.isEmpty() && !r.unknown.isEmpty()) r.answered = false;
@@ -232,7 +285,7 @@ final class LiveState {
      * otherwise every usable service is asked, and the answer saved for the others. {@code only}: just that service.
      */
     static Result check(List<Store.Followed> channels, Service only, long maxAgeMs, long withinMs, Each each) {
-        Result r = check(channels, only, maxAgeMs, withinMs, each, (s, l) -> Provider.of(s).refresh(l), Provider::usable);
+        Result r = check(channels, only, maxAgeMs, withinMs, each, (s, l) -> Provider.of(s).refresh(l), Provider::usable, only == null ? LiveState::onPills : null);
         if (!r.interrupted && r.answered) Planned.checked(r.channels, byService(channels, only, Provider::usable), only);
         return r;
     }
@@ -240,13 +293,19 @@ final class LiveState {
     /** The same, asking {@code source} about the services {@code usable} allows. */
     static Result check(List<Store.Followed> channels, Service only, long maxAgeMs, long withinMs, Each each,
                         Source source, java.util.function.Predicate<Service> usable) {
+        return check(channels, only, maxAgeMs, withinMs, each, source, usable, null);
+    }
+
+    /** {@code progress}: makes who is told how far the asking is, only when this call is the one that asks (see {@link #ask}). */
+    static Result check(List<Store.Followed> channels, Service only, long maxAgeMs, long withinMs, Each each,
+                        Source source, java.util.function.Predicate<Service> usable, java.util.function.Supplier<Inactive.Progress> progress) {
         Map<Service, List<Store.Followed>> by = byService(channels, only, usable);
         Set<String> wanted = new HashSet<>();
         for (List<Store.Followed> l : by.values()) for (Store.Followed f : l) wanted.add(key(f));
         Result kept = maxAgeMs > 0 ? saved(wanted, System.currentTimeMillis() - maxAgeMs + 1) : null;
         if (kept != null) return kept;
         // A single service's check isn't saved as the last check (see save): nothing to share.
-        if (only != null) return askAndSave(by, wanted, null, only, source, withinMs, each);
+        if (only != null) return askAndSave(by, wanted, null, only, source, withinMs, each, progress);
         // A check of these channels (or more) already on its way: its answer, rather than asking every service again.
         // One that shows each service as it answers (home) always asks for itself. A time limit covers the wait and
         // the asking together.
@@ -263,7 +322,7 @@ final class LiveState {
                     done(mine);
                     return timedOut(wanted, maxAgeMs, null);
                 }
-                return askAndSave(by, wanted, mine, null, source, left, each);
+                return askAndSave(by, wanted, mine, null, source, left, each, progress);
             }
             try {
                 if (withinMs > 0) other.done.get(Math.max(1, leftMs(until)), java.util.concurrent.TimeUnit.MILLISECONDS);
@@ -317,6 +376,107 @@ final class LiveState {
         }
     }
 
+    /**
+     * How far a check is: the channels done with so far, of those asked about. A service that asks about its channels
+     * one by one counts each as it's looked at; one that asks about them together counts them all when it answers.
+     */
+    static final class Count {
+        private final Map<Service, Integer> size = new java.util.EnumMap<>(Service.class);
+        private final Map<Service, java.util.concurrent.atomic.AtomicInteger> done = new java.util.EnumMap<>(Service.class);
+        private final Inactive.Tally tally;
+        private final Inactive.Progress to;
+        private volatile boolean over;
+
+        Count(Map<Service, List<Store.Followed>> by, Inactive.Progress to, java.util.function.LongSupplier clock) {
+            int total = 0;
+            for (Map.Entry<Service, List<Store.Followed>> e : by.entrySet()) {
+                size.put(e.getKey(), e.getValue().size());
+                done.put(e.getKey(), new java.util.concurrent.atomic.AtomicInteger());
+                total += e.getValue().size();
+            }
+            this.to = to;
+            tally = new Inactive.Tally(to, clock);
+            tally.begin(total);
+        }
+
+        /**
+         * One more of a service's channels looked at. Some are looked at twice (YouTube: the channel, then its stream's
+         * page), so a service's last channel counts only with its answer.
+         */
+        void looked(Service s) {
+            int most = Math.max(0, size.get(s) - 1);
+            done.get(s).updateAndGet(n -> Math.min(n + 1, most));
+            said();
+        }
+
+        /** The service answered, or failed: its channels are done with. */
+        void answered(Service s) {
+            done.get(s).set(size.get(s));
+            said();
+        }
+
+        private void said() {
+            if (over) return;
+            int sum = 0;
+            for (java.util.concurrent.atomic.AtomicInteger n : done.values()) sum += n.get();
+            tally.reached(sum);
+        }
+
+        /** The check is over, finished or given up on: nothing is counted any more (0 of 0). */
+        void over() {
+            over = true;
+            to.at(0, 0);
+        }
+    }
+
+    /** "38 of 207 channels": the line under a message saying how far a check is, on the TV and the page alike. */
+    static String count(int done, int total) {
+        return I18n.f("%d of %d channels", done, total);
+    }
+
+    /**
+     * Which of the checks running at once says how far it is: the newest. When it ends while an older one is still
+     * running, that one carries on saying (the count mustn't stop, or end, in the middle of a check).
+     */
+    static final class Voices {
+        private final List<Object> open = new ArrayList<>();
+
+        synchronized Object begin() {
+            Object mine = new Object();
+            open.add(mine);
+            return mine;
+        }
+
+        synchronized boolean speaks(Object mine) {
+            return !open.isEmpty() && open.get(open.size() - 1) == mine;
+        }
+
+        /** {@code mine} is over; true when no other check is still running (what they counted is over too). */
+        synchronized boolean end(Object mine) {
+            open.remove(mine);
+            return open.isEmpty();
+        }
+    }
+
+    private static final Voices VOICES = new Voices();
+
+    /**
+     * Under "Checking who's live…", on every pill showing it: how far the check is. Once every channel is looked at the
+     * line stays ("207 of 207 channels") for as long as a pill still says the message (owner, 2026-12-22: the pill
+     * mustn't end without its count), and goes with it.
+     */
+    private static Inactive.Progress onPills() {
+        Object mine = VOICES.begin();
+        return (done, total) -> {
+            if (total <= 0 ? !VOICES.end(mine) : !VOICES.speaks(mine)) return;
+            String line = total <= 0 ? null : count(Math.min(done, total), total);
+            App.MAIN.post(() -> {
+                if (line == null) ProgressPill.detailOver(I18n.t("Checking who's live…"));
+                else ProgressPill.detail(I18n.t("Checking who's live…"), line);
+            });
+        };
+    }
+
     /** Checks of every service running now. */
     private static final List<Running> RUNNING = new ArrayList<>();
 
@@ -333,9 +493,9 @@ final class LiveState {
 
     /** Asks and saves; {@code mine}: this check's place among the running ones, given up (and its waiters told) at the end. */
     private static Result askAndSave(Map<Service, List<Store.Followed>> by, Set<String> wanted, Running mine, Service only,
-                                     Source source, long withinMs, Each each) {
+                                     Source source, long withinMs, Each each, java.util.function.Supplier<Inactive.Progress> progress) {
         try {
-            Result r = ask(by, source, withinMs, each);
+            Result r = ask(by, source, withinMs, each, progress == null ? null : progress.get());
             if (!r.interrupted && r.answered) {
                 Set<String> failed = new HashSet<>();
                 for (Service s : r.failed) for (Store.Followed f : by.get(s)) failed.add(key(f));
@@ -388,13 +548,44 @@ final class LiveState {
     private static synchronized long save(Map<String, Channel> checked, Set<String> wanted, Set<String> unknown, Set<String> failed, Service only) {
         load();
         merge(live, checked, wanted, only);
-        if (only != null) return 0; // one service's check: the others weren't asked, so this isn't a new check of everything
-        at = System.currentTimeMillis();
-        answered = answeredAfter(wanted, unknown, failed, answered);
-        JSONArray a = new JSONArray();
-        for (Channel c : live.values()) a.put(toJson(c));
-        prefs().edit().putString("live", a.toString()).putLong("at", at).putString("answered", new JSONArray(answered).toString()).apply();
-        return at;
+        long now = System.currentTimeMillis();
+        SharedPreferences.Editor e = prefs().edit();
+        // Written only when somebody is live for the first time that day, not at every check.
+        boolean newlySeen = seenAfter(seen, checked, (int) (now / DAY_MS));
+        if (newlySeen) e.putString("seen", new JSONObject(seen).toString());
+        boolean goneChanged = goneAfter(gone, checked, only == null ? wanted : null);
+        if (goneChanged) e.putString("gone", new JSONArray(gone).toString());
+        if (only == null) { // one service's check isn't a new check of everything: the others weren't asked
+            at = now;
+            answered = answeredAfter(wanted, unknown, failed, answered);
+            JSONArray a = new JSONArray();
+            for (Channel c : live.values()) a.put(toJson(c));
+            e.putString("live", a.toString()).putLong("at", at).putString("answered", new JSONArray(answered).toString());
+        }
+        if (newlySeen || goneChanged || only == null) e.apply(); // one service's check with nobody new: nothing to write
+        return only == null ? at : 0;
+    }
+
+    /**
+     * Notes in {@code seen} the channels a check found live on {@code day}, and forgets days over {@link #SEEN_DAYS}
+     * old. True only when that changed something (the first time that day for a channel), so it's saved only then.
+     */
+    static boolean seenAfter(Map<String, Integer> seen, Map<String, Channel> checked, int day) {
+        boolean changed = seen.values().removeIf(d -> day - d > SEEN_DAYS);
+        for (Map.Entry<String, Channel> e : checked.entrySet()) {
+            if (e.getValue() == null || !e.getValue().live) continue;
+            Integer was = seen.put(e.getKey(), day);
+            changed |= was == null || was != day;
+        }
+        return changed;
+    }
+
+    /** When each channel was last found live by a check, by key: the end of that day, so a day's doubt is in its favour. */
+    static synchronized Map<String, Long> seenLive() {
+        load();
+        Map<String, Long> out = new HashMap<>();
+        for (Map.Entry<String, Integer> e : seen.entrySet()) out.put(e.getKey(), (e.getValue() + 1) * DAY_MS);
+        return out;
     }
 
     /**
@@ -413,6 +604,7 @@ final class LiveState {
     static synchronized void reload() {
         live = null;
         answered = new HashSet<>();
+        seen = new HashMap<>();
     }
 
     private static void load() {
@@ -424,10 +616,17 @@ final class LiveState {
         try {
             JSONArray k = new JSONArray(p.getString("answered", "[]")); // none before 1.2: such a check is asked again
             for (int i = 0; i < k.length(); i++) answered.add(k.optString(i));
+            JSONArray g = new JSONArray(p.getString("gone", "[]"));
+            for (int i = 0; i < g.length(); i++) gone.add(g.optString(i));
             JSONArray a = new JSONArray(p.getString("live", "[]"));
             for (int i = 0; i < a.length(); i++) {
                 Channel c = fromJson(a.optJSONObject(i));
                 if (c != null) live.put(key(c), c);
+            }
+            JSONObject days = new JSONObject(p.getString("seen", "{}"));
+            for (java.util.Iterator<String> it = days.keys(); it.hasNext(); ) {
+                String key = it.next();
+                seen.put(key, days.optInt(key));
             }
         } catch (JSONException e) {
             at = 0;

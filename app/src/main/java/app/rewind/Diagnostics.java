@@ -56,27 +56,37 @@ final class Diagnostics {
         twitchPlayback = I18n.t(mode) + " · " + ms + " ms";
     }
 
-    static Map<String, String> startup() {
+    /**
+     * The Diagnostics box: the last start's steps, then the newest Twitch playback and live check (not only the start's).
+     * {@code about} gets, for each row's name, the line shown under it saying what it measures.
+     */
+    static Map<String, String> rows(Map<String, String> about) {
         Map<String, String> rows = new LinkedHashMap<>();
         Diagnostics d = latest;
         if (d != null) {
-            timing(rows, "App setup", d.init);
-            timing(rows, "First layout", d.layout);
-            timing(rows, "Live check", d.live);
-            timing(rows, "Remote ready", d.ready);
+            timing(rows, about, "App setup", d.init, "From opening Sidestream until its own setup was done");
+            timing(rows, about, "First layout", d.layout, "From opening Sidestream until the home screen was first drawn");
+            timing(rows, about, "Live check", d.live, "How long the first check of who's live took");
+            timing(rows, about, "Remote ready", d.ready, "From opening Sidestream until the home screen answered the remote");
         }
         String playback = twitchPlayback;
-        if (playback != null) rows.put(I18n.t("Twitch playback"), playback);
+        if (playback != null) {
+            rows.put(I18n.t("Twitch playback"), playback);
+            about.put(I18n.t("Twitch playback"), I18n.t("How long the latest Twitch stream took to start playing"));
+        }
         // Each service in the latest check of who's live (they run side by side).
         synchronized (SERVICE_MS) {
             for (Map.Entry<Service, Long> e : SERVICE_MS.entrySet()) {
-                rows.put(I18n.f("%s check", e.getKey().label), e.getValue() < 0 ? I18n.t("No answer") : e.getValue() + " ms");
+                String name = I18n.f("%s check", e.getKey().label);
+                rows.put(name, e.getValue() < 0 ? I18n.t("No answer") : e.getValue() + " ms");
+                about.put(name, I18n.f("How long %s took in the latest check of who's live", e.getKey().label));
             }
         }
         return rows;
     }
 
-    private static void timing(Map<String, String> rows, String label, long ms) {
+    private static void timing(Map<String, String> rows, Map<String, String> about, String label, long ms, String what) {
+        about.put(label, what);
         rows.put(label, ms < 0 ? "…" : ms + " ms");
     }
 

@@ -82,7 +82,7 @@ final class WebHistory {
         savedChatStats(b);
         Diagnostics.Storage storage = new Diagnostics.Storage();
         long size = storage.cache;
-        b.append(WebPage.diagnostics("Storage dashboard", storage.rows));
+        b.append(WebPage.diagnostics("Storage dashboard", storage.rows, java.util.Collections.emptyMap()));
         b.append("<div class=grp>").append(J.escHtml(I18n.t("Storage"))).append("</div><div class=card>")
                 .append("<div class=hrow><div><b>").append(J.escHtml(I18n.t("Clear cache"))).append(" · ").append(J.escHtml(Stats.bytes(size)))
                 .append("</b><p class=sub>").append(J.escHtml(I18n.t("Saved pictures, emotes, hype maps and web pages · they download again when needed")))

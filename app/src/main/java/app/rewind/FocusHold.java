@@ -95,9 +95,14 @@ final class FocusHold {
 
     /** Where the highlight goes among tiles tagged {@code tags}: the one tagged {@code was}, else the first; -1 with none. */
     static int target(List<Object> tags, Object was) {
+        return target(tags, was, 0);
+    }
+
+    /** The same, going to the one at {@code otherwise} (the last, when there are fewer) when none is tagged {@code was}. */
+    static int target(List<Object> tags, Object was, int otherwise) {
         if (tags.isEmpty()) return -1;
         if (was != NONE) for (int i = 0; i < tags.size(); i++) if (was != null && was.equals(tags.get(i))) return i;
-        return 0;
+        return Math.max(0, Math.min(otherwise, tags.size() - 1));
     }
 
     /**

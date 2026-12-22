@@ -108,7 +108,8 @@ final class WebSettings {
     /** The corners Stream health and Chat stats can sit in. */
     private static String[][] cornerOpts() {
         String[][] o = new String[StreamHealth.CORNERS.length][];
-        for (int i = 0; i < o.length; i++) o[i] = new String[]{StreamHealth.CORNERS[i], StreamHealth.CORNER_NAMES[i]};
+        String[] icons = StreamHealth.cornerIcons();
+        for (int i = 0; i < o.length; i++) o[i] = new String[]{StreamHealth.CORNERS[i], StreamHealth.CORNER_NAMES[i], icons[i]};
         return o;
     }
 
@@ -273,6 +274,16 @@ final class WebSettings {
         out.add(chat);
 
         // Shown in the About tab, like About & updates on the TV.
+        // On the page's Add channels tab, like Settings ▶ Add channels on the TV.
+        out.add(new Group("channels", "Add channels", null)
+                .bool("streamersOnly", SettingsActivity.label("streamersOnly"), SettingsActivity.note("streamersOnly"), s::streamersOnly, s::setStreamersOnly)
+                .only(SettingGates.offered("streamersOnly"))
+                .ints("importDays", SettingsActivity.label("importDays"), SettingsActivity.note("importDays"), Inactive.DAYS, Inactive::within, s::importDays, s::setImportDays)
+                .only(SettingGates.offered("importDays"))
+                .ints("inactiveDays", SettingsActivity.label("inactiveDays"), SettingsActivity.note("inactiveDays"), Inactive.DAYS, Inactive::label, s::inactiveDays, s::setInactiveDays)
+                .only(SettingGates.offered("inactiveDays"))
+                .bool("inactiveVideos", SettingsActivity.label("inactiveVideos"), SettingsActivity.note("inactiveVideos"), s::inactiveVideos, s::setInactiveVideos)
+                .only(Inactive.videosOffered(s.inactiveDays())));
         out.add(new Group("about", "About & updates", null)
                 .bool("autoUpdate", SettingsActivity.label("autoUpdate"), SettingsActivity.note("autoUpdate"), Updater::autoCheck, Updater::setAutoCheck));
         return out;

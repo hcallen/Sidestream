@@ -19,16 +19,16 @@ public class PlayerAuditTest {
         return k.key(card, back, canAdd, down, repeat, repeat > 0 ? 700 : 0, false);
     }
 
-    /** OK let go at 450 ms, past Android's own long press but short of a hold: it watches, it doesn't add. */
-    @Test public void aSlowPressOnTheCardIsStillAPress() {
+    /** OK let go before 400 ms (the hold time, Android's own) watches; kept down that long it adds. */
+    @Test public void aPressOnTheCardWatchesAndAHoldAdds() {
         MultiView.CardKeys k = new MultiView.CardKeys();
         long t = 3_600_000;
         assertEquals(MultiView.CardKeys.EAT, k.key(CARD, OK, ROOM, DOWN, 0, t, false));
-        assertEquals(MultiView.CardKeys.EAT, k.key(CARD, OK, ROOM, DOWN, 1, t + 400, false));
-        assertEquals(MultiView.CardKeys.WATCH, k.key(CARD, OK, ROOM, UP, 0, t + 450, false));
+        assertEquals(MultiView.CardKeys.EAT, k.key(CARD, OK, ROOM, DOWN, 1, t + 300, false));
+        assertEquals(MultiView.CardKeys.WATCH, k.key(CARD, OK, ROOM, UP, 0, t + 350, false));
         assertEquals(MultiView.CardKeys.EAT, k.key(CARD, OK, ROOM, DOWN, 0, t + 5000, false));
-        assertEquals(MultiView.CardKeys.EAT, k.key(CARD, OK, ROOM, DOWN, 4, t + 5550, false));
-        assertEquals("held 600 ms: added beside", MultiView.CardKeys.ADD, k.key(CARD, OK, ROOM, DOWN, 5, t + 5600, false));
+        assertEquals(MultiView.CardKeys.EAT, k.key(CARD, OK, ROOM, DOWN, 1, t + 5350, false));
+        assertEquals("held 400 ms: added beside", MultiView.CardKeys.ADD, k.key(CARD, OK, ROOM, DOWN, 2, t + 5400, false));
     }
 
     // ---------------- the go-live card ----------------

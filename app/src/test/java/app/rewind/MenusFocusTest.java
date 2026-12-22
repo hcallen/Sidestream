@@ -44,7 +44,8 @@ public class MenusFocusTest {
     /** Closing: the focus goes back to where the menu was opened from (or the screen) while the menu is still there. */
     @Test public void closingGivesTheFocusBackFirst() throws Exception {
         String dismiss = Sources.method(sheet(), "    void dismiss() {");
-        ScreensTest.inOrder(dismiss, "if (hasFocus()) {", "from.requestFocus()", "content.requestFocus();",
+        // To the tile it came from, or the one drawn again in its place ({@code origin()}).
+        ScreensTest.inOrder(dismiss, "if (hasFocus()) {", "View to = origin();", "to.requestFocus()", "content.requestFocus();",
                 "((ViewGroup) getParent()).removeView(this);", "if (onClose != null) onClose.run();");
         assertEquals("taken away once, after", 1, Sources.count(dismiss, "removeView(this)"));
     }

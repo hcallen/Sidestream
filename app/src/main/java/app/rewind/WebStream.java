@@ -746,6 +746,14 @@ final class WebStream extends StreamView {
 
     private final Runnable applySeek = () -> {
         if (pendingSeekMs < 0) return;
+        if (video != null && seekGoesLive(pendingSeekMs, seekMax(), video.live)) {
+            // All the way forward in a stream that is still going: the live stream itself, not a newer copy to play out first.
+            pendingSeekMs = -1;
+            switchingToLive = true; // the bar says so until the live stream takes over
+            updateOverlay();
+            jumpToLive(); // saves the place first
+            return;
+        }
         if (beyondLoaded()) {
             // Past what the player has loaded of a stream that is still going: load a newer copy.
             long target = pendingSeekMs;
@@ -1583,9 +1591,10 @@ final class WebStream extends StreamView {
 
     private void updateOverlay() {
         if (overlay == null) return;
-        String state = ad ? I18n.upper("Ad") : caughtUp() ? I18n.upper("Caught up with live")
-                : video.live && pendingSeekMs < 0 && !paused ? SeekBar.behind(liveEdgeMs() - posMs)
-                : ended ? I18n.upper("Finished")
+        // At the end of a copy of a stream still going it is carrying on (a newer copy, or the live stream): not "Finished".
+        String state = ad ? I18n.upper("Ad") : caughtUp() || (switchingToLive && video.live) ? I18n.upper("Caught up with live")
+                : video.live && pendingSeekMs < 0 && (!paused || ended) ? SeekBar.behind(liveEdgeMs() - posMs)
+                : saysFinished(ended, video.live) ? I18n.upper("Finished")
                 : pendingSeekMs >= 0 ? SeekBar.seeking(posMs, pendingSeekMs)
                 : paused && found && readyState > 0 && !userPaused && readyState < 3 ? I18n.upper("Loading…") // after a seek the page waits for the video, not you
                 : ""; // paused: the big sign says so (PausedSign)
@@ -1838,6 +1847,8 @@ final class WebStream extends StreamView {
                 // Caught up: carry on with the live stream itself.
                 switchingToLive = true;
                 int request = ++switchRequest;
+                // A copy that has ended has nothing more to play: live at once. One only paused or waiting at its end may yet carry on, so that is given a moment.
+                long wait = ended ? 0 : 2500;
                 save();
                 Ui.notice(a, I18n.t("Caught up with live. Switching to the live stream…"));
                 main.postDelayed(() -> {
@@ -1845,7 +1856,7 @@ final class WebStream extends StreamView {
                     switchingToLive = false;
                     if (resumed && !userPaused && pendingSeekMs < 0 && video != null && video.live
                             && posMs >= durMs - 3000 && copyEndGoesLive(liveEdgeMs() - posMs, durMs, reloadedFromMs)) jumpToLive();
-                }, 2500);
+                }, wait);
             }
         }
         if (ended && !wasEnded && !video.live) {
@@ -2259,10 +2270,15 @@ final class WebStream extends StreamView {
         }
     }
 
+    /** As far forward as the bar goes: half a minute short of live in a stream still going, else a little short of the end. */
+    private long seekMax() {
+        return video.live ? Math.max(durMs - 1000, liveEdgeMs() - 30_000) : durMs - 1000;
+    }
+
     private void nudge(long deltaMs) {
         if (!found || durMs <= 0) return;
         long base = stepFrom(pendingSeekMs, jumpTo, posMs);
-        long max = video.live ? Math.max(durMs - 1000, liveEdgeMs() - 30_000) : durMs - 1000;
+        long max = seekMax();
         pendingSeekMs = Math.max(0, Math.min(max, base + deltaMs));
         if (maps != null) pendingSeekMs = Math.min(max, maps.seekOver(base, pendingSeekMs)); // Skip muted portions: over them
         overlay.setVisibility(View.VISIBLE);

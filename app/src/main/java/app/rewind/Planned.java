@@ -23,6 +23,14 @@ import java.util.Set;
 final class Planned {
     /** Streams often start a little late: a planned time stays up this much longer. */
     static final long LATE_MS = 30 * 60_000L;
+
+    /**
+     * When a channel with a stream planned for {@code at} counts as having streamed: now (or the time planned, if
+     * later) while that is still ahead or no more than {@link #LATE_MS} late; 0 once it is later than that.
+     */
+    static long streamsAt(long at, long now) {
+        return at > now - LATE_MS ? Math.max(now, at) : 0;
+    }
     /** Further ahead than this isn't a plan (some streams are dated years from now). */
     private static final long AHEAD_MS = 90 * 86_400_000L;
     /** A stream that began and has no end given is taken to be on this long at most. */

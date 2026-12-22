@@ -22,6 +22,7 @@ import java.util.concurrent.Executors;
 /** One channel: watch live, follow, and its past streams with where you left off. */
 public class ChannelActivity extends Activity implements Screens.Told {
     static final String EXTRA_CHANNEL = "channel";
+    private SideBar side;
     private static final int COLUMNS = 3;
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -98,7 +99,9 @@ public class ChannelActivity extends Activity implements Screens.Told {
         grid.setClipChildren(false);
         col.addView(grid);
 
-        setContentView(scroll);
+        // The menu on the left, as on every other screen: Left from the left edge steps into it (owner, 2026-12-22).
+        side = SideBar.secondary(this, this::load);
+        setContentView(side.wrap(scroll));
         fillHeader(); // what we know already, while the rest loads
         header.findViewWithTag("primary").requestFocus();
         load();
@@ -312,6 +315,7 @@ public class ChannelActivity extends Activity implements Screens.Told {
     @Override
     public boolean dispatchKeyEvent(android.view.KeyEvent e) {
         if (Sheet.key(this, e)) return true;
+        if (side != null && side.secondaryKey(e)) return true; // none when it closed before it was built
         if (tileKeys.key(this, e)) return true;
         // Down from the buttons at the top always goes to the first past stream.
         if (e.getAction() == android.view.KeyEvent.ACTION_DOWN && e.getKeyCode() == android.view.KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -359,7 +363,7 @@ public class ChannelActivity extends Activity implements Screens.Told {
         }
         status.setVisibility(View.GONE);
         float density = getResources().getDisplayMetrics().density;
-        int availDp = Math.round(getResources().getDisplayMetrics().widthPixels / density) - 80;
+        int availDp = Math.round(getResources().getDisplayMetrics().widthPixels / density) - 80 - SideBar.RAIL_DP;
         int cardWdp = availDp / COLUMNS - 16;
         View toFocus = null;
         for (int i = 0; i < videos.size(); i++) {

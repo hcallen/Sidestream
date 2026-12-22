@@ -1213,7 +1213,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         if (n > 1) {
             rows.add(Sheet.Row.heading(I18n.t("All streams")));
             String[] layouts = layouts(n);
-            rows.add(new Sheet.Row("📐  Layout", layouts[layoutIndex()], () -> Ui.choiceSheet(this, "Layout", layouts, layoutIndex(), i -> {
+            rows.add(new Sheet.Row("📐  Layout", layouts[layoutIndex()], () -> Ui.choiceSheet(this, "Layout", layouts, layoutIcons(n), layoutIndex(), i -> {
                 boolean focus = i == layouts.length - 1;
                 if (focus != focusLayout) mainPane = active;
                 focusLayout = focus;
@@ -1448,17 +1448,32 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
 
     private int[][] rectsIn(int rw, int rh) {
         int n = panes.size();
-        int[][] r = new int[n][];
         if (focusLayout && n >= 2) return focusRects(n, Math.max(0, Math.min(mainPane, n - 1)), rw, rh);
-        int cols = columns(n, store.multiSideBySide()), rows = (n + cols - 1) / cols;
+        return gridRects(n, store.multiSideBySide(), rw, rh);
+    }
+
+    /** Grid: equal tiles in rows ({@link #columns}); a part-filled last row is centred. */
+    static int[][] gridRects(int n, boolean sideBySide, int rw, int rh) {
+        int[][] r = new int[n][];
+        int cols = columns(n, sideBySide), rows = (n + cols - 1) / cols;
         int cw = rw / cols, chh = rh / rows;
         for (int i = 0; i < n; i++) {
             int row = i / cols, col = i % cols;
             int inRow = Math.min(cols, n - row * cols);
-            int offset = (rw - inRow * cw) / 2; // a part-filled last row is centred
+            int offset = (rw - inRow * cw) / 2;
             r[i] = new int[]{offset + col * cw, row * chh, cw, chh};
         }
         return r;
+    }
+
+    /**
+     * {@link #layouts}' pictures, in their order (owner, 2026-12-22: see what each layout does at a glance): where it
+     * puts {@code n} streams, drawn from the rectangles the layout itself uses.
+     */
+    static String[] layoutIcons(int n) {
+        int rw = 2200, rh = 1600; // the picture's screen, 22 by 16
+        String grid = Icons.tiles(gridRects(n, false, rw, rh), rw, rh), focus = Icons.tiles(focusRects(n, 0, rw, rh), rw, rh);
+        return n == 2 ? new String[]{grid, Icons.tiles(gridRects(n, true, rw, rh), rw, rh), focus} : new String[]{grid, focus};
     }
 
     /** What the chat column says while the highlighted stream has no chat to show in it. */

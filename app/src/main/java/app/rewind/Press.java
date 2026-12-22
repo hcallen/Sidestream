@@ -8,11 +8,11 @@ import android.view.KeyEvent;
  */
 final class Press {
     /**
-     * How long OK is kept down before it's a hold. Android's own long press (and the first repeat of a held key) comes
-     * at about 400 ms, which an ordinary press on a TV remote reaches now and then: a tile then opened its hold menu
-     * instead of its stream (owner, 2026-12-21). One length for every hold: tiles, list rows, menu rows and the player.
+     * How long OK is kept down before it's a hold: 400 ms, the time of Android's own long press (and of a held key's
+     * first repeat). It was 600 for one release (2026.12.7); the owner had it put back (2026-12-22). One length for
+     * every hold: tiles, list rows, menu rows and the player.
      */
-    static final int HOLD_MS = 600;
+    static final int HOLD_MS = 400;
 
     private boolean armed;
     /** When the press began: the time of its first down as it came here. A TV's own remote (over HDMI) stamps every repeat as its own start, so the event's down time can't be used. */
@@ -51,9 +51,14 @@ final class Press {
         return held(e.getAction() == KeyEvent.ACTION_DOWN, e.getRepeatCount(), e.getEventTime());
     }
 
+    /** How long the press that began here has lasted at {@code at} (an event's time): from its first down, like {@link #held}. */
+    long heldFor(long at) {
+        return at - downAt;
+    }
+
     /** {@code at}: the event's time. */
     boolean held(boolean down, int repeat, long at) {
-        if (!armed || !longEnough(down, repeat, at - downAt)) return false;
+        if (!armed || !longEnough(down, repeat, heldFor(at))) return false;
         armed = false;
         return true;
     }
@@ -105,6 +110,8 @@ final class Press {
             }
             int act = act(menu, down, e.getRepeatCount(), e.getEventTime(), e.isCanceled(), began != null && began.get() == f && beganRow == row);
             if (act == NONE) return true;
+            // In the trail and Android's log: what opened a tile's Hold OK options, when they came unasked (owner, 2026-12-22).
+            if (act == HOLD) Crashes.log(menu ? "Hold OK options: Menu key" : "Hold OK options: OK held " + ok.heldFor(e.getEventTime()) + " ms, repeat " + e.getRepeatCount());
             if (list == null) {
                 if (act == HOLD) f.performLongClick();
                 else f.performClick();

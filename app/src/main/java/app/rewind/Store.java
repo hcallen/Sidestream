@@ -430,6 +430,57 @@ final class Store {
     }
 
     /** Twitch past streams: playing on past the parts muted for copyright (off unless switched on). */
+    /** Adding and importing leave out channels that have never streamed live ({@link Inactive}); on unless turned off. */
+    /** The order of the Following list: one of {@link FollowFilter#SORTS}. */
+    String followSort() {
+        return FollowFilter.sort(settings.getString("followSort", FollowFilter.BY_SERVICE));
+    }
+
+    /** False when that is the order already (nothing is written). */
+    boolean setFollowSort(String sort) {
+        if (sort.equals(followSort())) return false;
+        settings.edit().putString("followSort", sort).apply();
+        return true;
+    }
+
+    boolean streamersOnly() {
+        return settings.getBoolean("streamersOnly", true);
+    }
+
+    void setStreamersOnly(boolean on) {
+        settings.edit().putBoolean("streamersOnly", on).apply();
+    }
+
+    /**
+     * With {@link #streamersOnly}: adding and importing also skip channels whose last stream is older than this many
+     * days (the clean-up's choices, {@link Inactive#DAYS}); {@link Inactive#NEVER}, the default: no limit, only never.
+     */
+    int importDays() {
+        return Inactive.days(settings.getInt("importDays", Inactive.NEVER), Inactive.NEVER);
+    }
+
+    void setImportDays(int days) {
+        settings.edit().putInt("importDays", days).apply();
+    }
+
+    /** Find inactive channels: how many days without a stream ({@link Inactive#DAYS}). */
+    int inactiveDays() {
+        return Inactive.days(settings.getInt("inactiveDays", Inactive.DEFAULT_DAYS));
+    }
+
+    void setInactiveDays(int days) {
+        settings.edit().putInt("inactiveDays", days).apply();
+    }
+
+    /** Find inactive channels: a channel that has posted a video in those days isn't inactive (off unless chosen). */
+    boolean inactiveVideos() {
+        return settings.getBoolean("inactiveVideos", false);
+    }
+
+    void setInactiveVideos(boolean on) {
+        settings.edit().putBoolean("inactiveVideos", on).apply();
+    }
+
     boolean skipMuted() {
         return settings.getBoolean("skipMuted", false);
     }
@@ -1094,6 +1145,17 @@ final class Store {
     private static Map<String, ?> readFrom;
     private static List<Progress> readAs = Collections.emptyList();
 
+    /**
+     * Adds to {@code seen} (by channel key, as {@link LiveState#key}) when each channel was last watched live on this
+     * TV, from the positions saved while its stream was on: proof that it streamed then, whatever its service still shows.
+     */
+    Map<String, Long> watchedLive(Map<String, Long> seen) {
+        for (Progress p : allContinueWatching()) {
+            if (p.live || p.endedLive) seen.merge(LiveState.key(Ui.channelOf(p.video)), p.updatedAt, Math::max);
+        }
+        return seen;
+    }
+
     /** Every stream started and not finished, newest first: also past what the row shows, and of services turned off. */
     List<Progress> allContinueWatching() {
         return resumable(progress().getAll());
@@ -1241,10 +1303,17 @@ final class Store {
     }
 
     void unfollow(Channel c) {
+        unfollowAll(Collections.singletonList(c));
+    }
+
+    /** Unfollows many at once (a clean-up): the list is read once, and saved once if any of them was in it. */
+    void unfollowAll(java.util.Collection<Channel> channels) {
+        if (channels.isEmpty()) return;
+        java.util.Set<String> going = new java.util.HashSet<>();
+        for (Channel c : channels) going.add(c.key().toLowerCase(java.util.Locale.ROOT));
         synchronized (WRITE_LOCK) {
             List<Followed> list = followed();
-            list.removeIf(f -> f.key().equalsIgnoreCase(c.key()));
-            follows.edit().putString("local", toJson(list)).apply();
+            if (list.removeIf(f -> going.contains(f.key().toLowerCase(java.util.Locale.ROOT)))) follows.edit().putString("local", toJson(list)).apply();
         }
     }
 

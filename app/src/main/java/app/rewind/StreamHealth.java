@@ -105,6 +105,14 @@ final class StreamHealth {
         return CORNERS[0];
     }
 
+    /**
+     * A picture for each of {@link #CORNERS}, in their order: a panel in that corner of the screen, the ones chat
+     * floating in a corner has (owner, 2026-12-22: every position choice shows where it puts things).
+     */
+    static String[] cornerIcons() {
+        return ChatLayout.icons(CORNERS);
+    }
+
     static String cornerName(String place) {
         return CORNER_NAMES[java.util.Arrays.asList(CORNERS).indexOf(corner(place))];
     }
@@ -502,7 +510,7 @@ final class StreamHealth {
 
     /** A position row: four corners, so a page listing them all. */
     static Sheet.Row cornerRow(android.app.Activity a, String title, String now, java.util.function.Consumer<String> set, Runnable back) {
-        return new Sheet.Row("📍  " + title, cornerName(now), () -> Ui.choiceSheet(a, title, CORNER_NAMES,
+        return new Sheet.Row("📍  " + title, cornerName(now), () -> Ui.choiceSheet(a, title, CORNER_NAMES, cornerIcons(),
                 java.util.Arrays.asList(CORNERS).indexOf(corner(now)), i -> set.accept(CORNERS[i]), back), false);
     }
 

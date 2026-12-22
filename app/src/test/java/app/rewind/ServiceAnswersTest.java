@@ -421,13 +421,13 @@ public class ServiceAnswersTest {
     public void theNamesLeftOutAreNamed() {
         Map<Service, List<String>> missing = new EnumMap<>(Service.class);
         missing.put(Service.KICK, Collections.singletonList("typo"));
-        Outcome none = Importer.result(0, 0, missing);
+        Outcome none = Importer.result(0, 0, Collections.emptyList(), Inactive.NEVER, missing);
         assertFalse(none.ok);
         assertEquals("Couldn't find that Kick channel. Not found on Kick: typo.", none.text);
-        Outcome some = Importer.result(2, 0, missing);
+        Outcome some = Importer.result(2, 0, Collections.emptyList(), Inactive.NEVER, missing);
         assertTrue(some.ok);
         assertTrue(some.text, some.text.startsWith("Imported ") && some.text.endsWith(" Not found on Kick: typo."));
-        assertFalse(Importer.result(2, 0, new EnumMap<>(Service.class)).text.contains("Not found"));
+        assertFalse(Importer.result(2, 0, Collections.emptyList(), Inactive.NEVER, new EnumMap<>(Service.class)).text.contains("Not found"));
     }
 
     // ---------------- Rumble ----------------

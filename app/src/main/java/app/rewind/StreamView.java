@@ -695,6 +695,23 @@ abstract class StreamView {
         return c != null && c.live && behindFromPause() > 8000 ? this::playAtLive : null;
     }
 
+    /**
+     * Whether a spot chosen on the bar of a recording means the live stream itself: the recording is of a stream that
+     * is still going ({@code live}) and the spot is as far forward as the bar goes ({@code max}). The live stream then
+     * takes over at once, rather than the recording's last seconds playing out first (owner, 2026-12-22).
+     */
+    static boolean seekGoesLive(long target, long max, boolean live) {
+        return live && target >= 0 && target >= max;
+    }
+
+    /**
+     * Whether the bar says "Finished" at a recording's end: never while its stream is still going. Then it is carrying
+     * on (a newer copy, or the live stream), not over (owner, 2026-12-22: it said "finished" on a live stream).
+     */
+    static boolean saysFinished(boolean ended, boolean live) {
+        return ended && !live;
+    }
+
     /** A recording of a stream that's still live: its live stream takes over. */
     final void jumpToLive() {
         if (isFinishing()) return;
@@ -1248,6 +1265,7 @@ abstract class StreamView {
         g.live = r.live;
         g.iconFirst = r.iconFirst;
         g.icon = r.icon;
+        g.about = r.about;
         return g;
     }
 

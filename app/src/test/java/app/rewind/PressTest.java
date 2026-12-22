@@ -46,13 +46,14 @@ public class PressTest {
     }
 
     /**
-     * A hold is OK kept down for 600 ms. Android's long press and the first repeat of a held key come at about 400 ms,
-     * which an ordinary press reaches now and then: that is still a press.
+     * A hold is OK kept down for 400 ms, the time of Android's own long press and of a held key's first repeat (the
+     * owner had it put back from 600, 2026-12-22). A repeat that comes sooner isn't one yet.
      */
-    @Test public void anOrdinaryPressIsNotAHold() {
-        assertEquals(600, Press.HOLD_MS);
-        assertFalse("the first repeat, where Android's own long press is", Press.longEnough(DOWN, 1, 400));
-        assertFalse(Press.longEnough(DOWN, 4, 599));
+    @Test public void aHoldBeginsAtAndroidsOwnLongPressTime() {
+        assertEquals(400, Press.HOLD_MS);
+        assertTrue("the first repeat, where Android's own long press is", Press.longEnough(DOWN, 1, 400));
+        assertFalse("a remote that repeats sooner", Press.longEnough(DOWN, 1, 399));
+        assertFalse(Press.longEnough(DOWN, 3, 250));
         assertTrue(Press.longEnough(DOWN, 5, 600));
         assertTrue(Press.longEnough(DOWN, 12, 950));
         assertFalse("a first down, however late it's read", Press.longEnough(DOWN, 0, 900));
@@ -63,26 +64,26 @@ public class PressTest {
     @Test public void aHoldIsTimedFromThePressesFirstDown() throws Exception {
         Press p = new Press();
         p.released(DOWN, 0, false, T);
-        assertFalse(p.held(DOWN, 1, T + 400));
-        assertFalse(p.held(DOWN, 2, T + 450));
-        assertTrue("let go at 480 ms: a press", p.released(UP, 0, false, T + 480));
+        assertFalse(p.held(DOWN, 1, T + 250));
+        assertFalse(p.held(DOWN, 2, T + 300));
+        assertTrue("let go at 350 ms: a press", p.released(UP, 0, false, T + 350));
         p.released(DOWN, 0, false, T + 2000);
-        assertFalse("400 ms into the second press, not 2.4 s after the first", p.held(DOWN, 1, T + 2400));
-        assertTrue(p.held(DOWN, 5, T + 2600));
+        assertFalse("300 ms into the second press, not 2.3 s after the first", p.held(DOWN, 1, T + 2300));
+        assertTrue(p.held(DOWN, 2, T + 2400));
         for (String src : new String[]{"Press", "StreamView", "MultiView", "Sheet"})
             assertEquals(src + ": a TV's own remote stamps each repeat as its own start", 0, Sources.count(Sources.main(src), "getDownTime"));
     }
 
-    /** OK on a tile with a hold menu: let go before 600 ms it opens the tile, held it opens the menu, once each. */
+    /** OK on a tile with a hold menu: let go before 400 ms it opens the tile, held it opens the menu, once each. */
     @Test public void aTilesPressAndHold() {
         Press.OnTile t = new Press.OnTile();
         assertEquals(Press.OnTile.NONE, t.act(OK, DOWN, 0, T, false, true));
-        assertEquals(Press.OnTile.NONE, t.act(OK, DOWN, 1, T + 400, false, true));
-        assertEquals(Press.OnTile.NONE, t.act(OK, DOWN, 2, T + 450, false, true));
-        assertEquals("a slow press still opens the stream", Press.OnTile.CLICK, t.act(OK, UP, 0, T + 470, false, true));
+        assertEquals(Press.OnTile.NONE, t.act(OK, DOWN, 1, T + 250, false, true));
+        assertEquals(Press.OnTile.NONE, t.act(OK, DOWN, 2, T + 300, false, true));
+        assertEquals("a press opens the stream", Press.OnTile.CLICK, t.act(OK, UP, 0, T + 350, false, true));
         assertEquals(Press.OnTile.NONE, t.act(OK, DOWN, 0, T + 3000, false, true));
-        assertEquals(Press.OnTile.NONE, t.act(OK, DOWN, 4, T + 3550, false, true));
-        assertEquals("held: its options", Press.OnTile.HOLD, t.act(OK, DOWN, 5, T + 3600, false, true));
+        assertEquals(Press.OnTile.NONE, t.act(OK, DOWN, 1, T + 3350, false, true));
+        assertEquals("held: its options", Press.OnTile.HOLD, t.act(OK, DOWN, 2, T + 3400, false, true));
         assertEquals("only once", Press.OnTile.NONE, t.act(OK, DOWN, 6, T + 3650, false, true));
         assertEquals("and letting go opens nothing", Press.OnTile.NONE, t.act(OK, UP, 0, T + 3900, false, true));
     }
@@ -149,5 +150,17 @@ public class PressTest {
         p.released(DOWN, 0, false);
         p.reset();
         assertFalse(p.released(UP, 0, false));
+    }
+
+    /** A tile's Hold OK options that came unasked (owner, 2026-12-22): what opened them is noted, to read from the TV afterwards. */
+    @Test public void whatOpenedATilesHoldOptionsIsNoted() throws Exception {
+        String key = Sources.method(Sources.main("Press"), "boolean key(android.app.Activity a, KeyEvent e)");
+        ScreensTest.inOrder(key, "if (act == NONE) return true;",
+                "if (act == HOLD) Crashes.log(menu ? \"Hold OK options: Menu key\" : \"Hold OK options: OK held \" + ok.heldFor(e.getEventTime()) + \" ms, repeat \" + e.getRepeatCount());",
+                "f.performLongClick();");
+        assertEquals("only where a hold is acted on, not for every key", 1, Sources.count(Sources.main("Press"), "Crashes.log("));
+        Press p = new Press();
+        p.released(true, 0, false, 5_000);
+        assertEquals("measured from the press's first down as it came here", 640, p.heldFor(5_640));
     }
 }

@@ -36,6 +36,8 @@ final class Sheet extends FrameLayout {
         boolean iconFirst;
         /** The icon before the words of an {@link #iconFirst} row instead of a service's ({@link Icons} path). */
         String icon;
+        /** A small line under the row's name saying what it is (Diagnostics: what an entry measures); null: none. */
+        String about;
 
         Row(String title, String value, Runnable action, boolean keepOpen) {
             this.title = title;
@@ -49,7 +51,7 @@ final class Sheet extends FrameLayout {
             return heading == other.heading && (off == null) == (other.off == null)
                     && (hold == null) == (other.hold == null)
                     && service == other.service && live == other.live && iconFirst == other.iconFirst
-                    && java.util.Objects.equals(icon, other.icon) && java.util.Objects.equals(title, other.title)
+                    && java.util.Objects.equals(icon, other.icon) && java.util.Objects.equals(about, other.about) && java.util.Objects.equals(title, other.title)
                     && java.util.Objects.equals(value, other.value);
         }
 
@@ -228,10 +230,10 @@ final class Sheet extends FrameLayout {
     static Sheet show(Activity a, String title, Rows rows) {
         Ui.CHECKING.forget(a); // something else chosen on this screen: a stream still being checked for it opens nothing
         Sheet open = current(a);
-        View from = open != null ? open.from : a.getCurrentFocus(); // a menu opened from a menu goes back to the same place
+        View focus = a.getCurrentFocus();
         close(a);
         Sheet s = new Sheet(a, title, rows);
-        s.from = from;
+        s.comeFrom(open, focus);
         s.attach();
         s.refill(0, false, true);
         // Defer empty auto-dismiss so chained .search() / .chips() attach first.
@@ -244,11 +246,11 @@ final class Sheet extends FrameLayout {
     /** A box in the middle with a QR code to scan; OK or Back closes it and runs {@code back} (the menu it came from). */
     static void qr(Activity a, String title, String what, String url, Runnable back) {
         Sheet open = current(a);
-        View from = open != null ? open.from : a.getCurrentFocus();
+        View focus = a.getCurrentFocus();
         close(a);
         Sheet s = new Sheet(a, title, rows -> {
         });
-        s.from = from;
+        s.comeFrom(open, focus);
         s.popup = true;
         s.onBack = back;
         s.panel.removeView(s.scroll);
@@ -702,6 +704,51 @@ final class Sheet extends FrameLayout {
 
     /** What had focus when the menu opened: focus goes back there when it closes (if it's still on screen). */
     private View from;
+    /** The row, grid or bar it sat in, and its place there: a screen that draws its tiles again under the menu puts another view there. */
+    private ViewGroup fromIn;
+    private int fromAt = -1;
+
+    private void from(View v) {
+        from = v;
+        fromIn = v != null && v.getParent() instanceof ViewGroup ? (ViewGroup) v.getParent() : null;
+        fromAt = fromIn == null ? -1 : fromIn.indexOfChild(v);
+    }
+
+    /** A menu opened from the menu {@code open} goes back where that one would; with none open, to {@code focus} (what has the highlight). */
+    private void comeFrom(Sheet open, View focus) {
+        if (open == null) {
+            from(focus);
+            return;
+        }
+        from = open.from;
+        fromIn = open.fromIn;
+        fromAt = open.fromAt;
+    }
+
+    private static boolean onScreen(View v) {
+        return v != null && v.isAttachedToWindow() && v.isShown();
+    }
+
+    /**
+     * Where the highlight goes as the menu closes: what had it. When the screen drew that again under the menu (Home
+     * after a check of who's live, which comes right after a stream is left), the same tile's new view, found by its
+     * tag where it sat, else the one now in its place; with that row gone too, the same tile anywhere on the screen.
+     * Null: nothing to go back to. Without this the highlight went to the screen's first view (a filter pill), and
+     * the next OK opened that instead of the tile (owner, 2026-12-22).
+     */
+    private View origin() {
+        if (from == null || onScreen(from)) return from;
+        Object tag = from.getTag();
+        if (onScreen(fromIn)) {
+            List<Object> tags = new ArrayList<>();
+            for (int i = 0; i < fromIn.getChildCount(); i++) tags.add(fromIn.getChildAt(i).getTag());
+            int at = FocusHold.target(tags, tag, fromAt);
+            return at < 0 ? null : fromIn.getChildAt(at);
+        }
+        View content = tag == null ? null : a.findViewById(android.R.id.content);
+        View again = content == null ? null : content.findViewWithTag(tag);
+        return onScreen(again) && !Ui.isInside(again, this) ? again : null;
+    }
 
     /**
      * The screen redrew {@code in} under its menu: when what had focus there is gone, the same one drawn again (by its
@@ -709,10 +756,10 @@ final class Sheet extends FrameLayout {
      */
     static void returnTo(Activity a, View in, View otherwise) {
         Sheet s = current(a);
-        if (s == null || (s.from != null && s.from.isAttachedToWindow() && s.from.isShown())) return;
+        if (s == null || onScreen(s.from)) return;
         Object tag = s.from == null ? null : s.from.getTag();
         View again = tag == null ? null : in.findViewWithTag(tag);
-        s.from = again != null ? again : otherwise;
+        s.from(again != null ? again : otherwise);
     }
 
     void dismiss() {
@@ -720,7 +767,8 @@ final class Sheet extends FrameLayout {
         if (hasFocus()) {
             // The focus goes back before the menu goes: taken away with it, it would land on the screen's first view on
             // the way (Home scrolls to its top and the tile the menu came from ends up at the edge).
-            boolean back = from != null && from.isAttachedToWindow() && from.isShown() && from.requestFocus();
+            View to = origin();
+            boolean back = to != null && to.requestFocus();
             if (!back) {
                 View content = a.findViewById(android.R.id.content);
                 if (content != null) content.requestFocus();
@@ -832,6 +880,7 @@ final class Sheet extends FrameLayout {
         } else {
             row.addView(t);
         }
+        if (r.about != null && !r.about.isEmpty()) row.addView(Ui.text(a, r.about, 12, Ui.MUTED, false));
         if (r.value != null && !r.value.isEmpty()) {
             TextView v = Ui.text(a, r.value, 12, Ui.ACCENT, true);
             v.setMaxLines(2);

@@ -62,6 +62,7 @@ final class SideBar {
             homeRow.setSelected(true);
         }
         destination(Icons.SEARCH, "Search & browse", SearchActivity.class);
+        destination(Icons.STAR, "Following", FollowingActivity.class);
         destination(Icons.PEOPLE, "Groups", GroupsActivity.class);
         destination(Icons.GUIDE, "Guide", GuideActivity.class);
         destination(Icons.STATS, "Stats", StatsActivity.class);
@@ -71,13 +72,14 @@ final class SideBar {
     }
 
     private void destination(String icon, String label, Class<? extends Activity> screen) {
-        boolean here = screen.isInstance(a);
+        boolean here = a.getClass() == screen; // not isInstance: Following is laid out by Settings' own screen
         View row = item(icon, label, () -> {
             if (here) {
                 returnToContent();
                 return;
             }
-            a.startActivity(new Intent(a, screen));
+            // One already open underneath (Following, then a channel, then Following again) comes forward: never two of a screen.
+            a.startActivity(new Intent(a, screen).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
             if (secondary) a.finish();
             else leftFromMenu();
         });

@@ -147,9 +147,9 @@ final class Backup {
             if (key.equals("homeHidden")) expected = "set";
             else if (key.equals("catchUpSpeed")) expected = "f";
             else if (key.equals("updateCheckedAt")) expected = "l";
-            else if (key.matches("mvQuality|maxQuality|chatSize|chatBackground|liveCheckSec|chatArea|seekStep|chatStatsKeep|groupTotal|groupPerStreamer|recentLimit|continueLimit|pastCount|pastDays|pastPerService|cacheMaxMb")) expected = "i";
+            else if (key.matches("inactiveDays|importDays|mvQuality|maxQuality|chatSize|chatBackground|liveCheckSec|chatArea|seekStep|chatStatsKeep|groupTotal|groupPerStreamer|recentLimit|continueLimit|pastCount|pastDays|pastPerService|cacheMaxMb")) expected = "i";
             else if (key.startsWith("show_") || key.startsWith(ChatMetric.PREFIX)
-                    || key.matches("keptEndedLive|chat|chatClear|mvFocus|mvMergeChat|mvSideBySide|catFollowing|liveRefreshInfo|liveChat|captions|lowMemory|preload|autoRecover|autoNext|hypeMap|showRemoved|chatStats|chatAvatars|streamerMentions|chatStatsShown|evenVolume|clipsShown|replaysShown|skipMuted|healthShown|deviceShown|hideBots|chatBadges|hideEmoteOnly|showSupport|watchTogetherCard|guideHideLive|liveAlerts|updateCheck")) expected = "b";
+                    || key.matches("streamersOnly|inactiveVideos|keptEndedLive|chat|chatClear|mvFocus|mvMergeChat|mvSideBySide|catFollowing|liveRefreshInfo|liveChat|captions|lowMemory|preload|autoRecover|autoNext|hypeMap|showRemoved|chatStats|chatAvatars|streamerMentions|chatStatsShown|evenVolume|clipsShown|replaysShown|skipMuted|healthShown|deviceShown|hideBots|chatBadges|hideEmoteOnly|showSupport|watchTogetherCard|guideHideLive|liveAlerts|updateCheck")) expected = "b";
             else if (!key.startsWith("filter_") && !key.startsWith("hiddenChatters")
                     && !key.matches("mvChatSide|lastMulti|hidden|startScreen|catService|liveSort|chatPosition|language|liveEnd|chatStatsEditor|chatStatsPosition|healthPosition|devicePosition|lineups|homeRows|recentChannels|watchLater|recentSearches|bookmarks|streamLanguage"))
                 expected = type; // preserve settings from newer versions

@@ -149,6 +149,7 @@ final class KickProvider extends Provider {
     Channel channel(String slug) throws IOException {
         JSONObject o = Http.getJsonObject(SITE + "/api/v2/channels/" + Http.enc(slug));
         Channel c = basics(o);
+        c.gone = banned(o);
         if (c.numericId > 0) numbers.put(slug, c.numericId);
         c.followers = J.parseLong(o.opt("followers_count"));
         c.hasPastStreams = o.optBoolean("vod_enabled", true);
@@ -231,6 +232,31 @@ final class KickProvider extends Provider {
             out.add(x);
         }
         return out;
+    }
+
+    @Override
+    boolean tellsLastStream() {
+        return true;
+    }
+
+    /** Two requests for each channel: the one the live check makes, then its past streams unless it's live. */
+    @Override
+    Map<String, Long> lastStreamed(List<String> ids, java.util.function.IntConsumer answered) throws IOException {
+        return each(ids, slug -> lastStreamed(channel(slug), this::videos, System.currentTimeMillis()), answered);
+    }
+
+    /** A channel's past streams, as {@link #videos} reads them. */
+    interface Past {
+        List<Video> of(Channel c) throws IOException;
+    }
+
+    /**
+     * When the channel last streamed: now while it's live, else when its newest past stream ended. Null (can't be told)
+     * when it lists none, or doesn't keep them: its newest kept one may be older than its last stream.
+     */
+    static Long lastStreamed(Channel c, Past past, long now) throws IOException {
+        if (c.live) return now;
+        return c.hasPastStreams ? lastEnded(past.of(c)) : null;
     }
 
     private static void fill(Video x, Channel ch, long numeric) {
@@ -371,6 +397,11 @@ final class KickProvider extends Provider {
     }
 
     // ---------------- parsing ----------------
+
+    /** Kick still answers for some banned channels, and says so: counted with the ones it has no more ({@link Provider#gone}). */
+    static boolean banned(JSONObject channel) {
+        return channel.optBoolean("is_banned", false);
+    }
 
     private static Channel basics(JSONObject ch) {
         Channel c = new Channel();

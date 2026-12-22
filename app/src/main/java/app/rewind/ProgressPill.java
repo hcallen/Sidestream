@@ -15,7 +15,7 @@ import android.widget.TextView;
  */
 final class ProgressPill {
     private final LinearLayout view;
-    private final TextView text;
+    private final TextView text, detail;
     private final ProgressBar spin;
     private boolean shown;
 
@@ -30,8 +30,18 @@ final class ProgressPill {
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.dp(c, 16), Ui.dp(c, 16));
         slp.rightMargin = Ui.dp(c, 10);
         view.addView(spin, slp);
+        LinearLayout words = new LinearLayout(c);
+        words.setOrientation(LinearLayout.VERTICAL);
         text = Ui.rawText(c, "", 14, INK, true);
-        view.addView(text);
+        words.addView(text);
+        detail = Ui.rawText(c, "", 12, INK, false);
+        // The count sits centred under the message (owner, 2026-12-22). Each line is as wide as the wider of the two,
+        // so it is the text inside that is centred; a message alone is as wide as itself and stays where it was.
+        text.setGravity(Gravity.CENTER_HORIZONTAL);
+        detail.setGravity(Gravity.CENTER_HORIZONTAL);
+        detail.setVisibility(View.GONE);
+        words.addView(detail);
+        view.addView(words);
         view.setVisibility(View.GONE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -59,6 +69,7 @@ final class ProgressPill {
     /** Shows it with this text (already translated); just changes the text when it's already up. */
     private void display(String shownText) {
         Ui.setText(text, shownText); // the same again (a list's wait begun on each refresh) lays nothing out
+        showDetail();
         if (shown) return;
         shown = true;
         view.setTranslationY(-lift());
@@ -67,6 +78,76 @@ final class ProgressPill {
         view.setVisibility(View.VISIBLE);
         view.bringToFront();
         view.animate().alpha(1f).setDuration(150).start();
+    }
+
+    /** The lines under messages, whichever pills say them. Main thread. */
+    private static final Details DETAILS = new Details();
+
+    /**
+     * A smaller line under {@code message} (already translated) wherever a pill says it, now or later: how far what it
+     * waits for is ("38 of 207 channels"). Null or empty: none any more. Main thread.
+     */
+    static void detail(String message, String line) {
+        if (!DETAILS.set(message, line)) return; // the same line again draws nothing
+        for (ProgressPill p : all) if (p.shown && message.equals(p.waits.current())) p.showDetail();
+    }
+
+    /**
+     * What {@code message}'s line counted is over. The pills still saying the message keep the line until they stop
+     * (a check that has looked at every channel is still wrapping up: its pill doesn't lose its count first); with no
+     * pill saying it, the line goes now. Main thread.
+     */
+    static void detailOver(String message) {
+        DETAILS.over(message, said(message)); // nothing to draw either way: kept as it shows, or no pill shows it
+    }
+
+    /** Whether a pill on screen is saying this message now. */
+    private static boolean said(String message) {
+        // On a screen that is still there: a pill left up on one that was closed says nothing to anyone.
+        for (ProgressPill p : all) if (p.shown && p.view.isAttachedToWindow() && message.equals(p.waits.current())) return true;
+        return false;
+    }
+
+    private void showDetail() {
+        String line = DETAILS.of(waits.current());
+        Ui.setText(detail, line == null ? "" : line);
+        int want = line == null ? View.GONE : View.VISIBLE;
+        if (detail.getVisibility() != want) detail.setVisibility(want);
+    }
+
+    /** Which message has which line under it. */
+    static final class Details {
+        private final java.util.HashMap<String, String> lines = new java.util.HashMap<>();
+
+        /** False when that changes nothing. */
+        boolean set(String message, String line) {
+            boolean none = line == null || line.isEmpty();
+            ending.remove(message);
+            return !java.util.Objects.equals(none ? lines.remove(message) : lines.put(message, line), none ? null : line);
+        }
+
+        /** The line under a message; null when it has none (or there is no message). */
+        String of(String message) {
+            return message == null ? null : lines.get(message);
+        }
+
+        /** Messages whose line is only kept for the pills still saying them ({@link #over}). */
+        private final java.util.HashSet<String> ending = new java.util.HashSet<>();
+
+        /**
+         * What the line counted is over: kept while the message is {@code stillSaid} (true), dropped at once when it
+         * isn't. A new line for the message ({@link #set}) starts it afresh.
+         */
+        void over(String message, boolean stillSaid) {
+            if (!lines.containsKey(message)) return;
+            if (stillSaid) ending.add(message);
+            else lines.remove(message);
+        }
+
+        /** The message isn't said any more ({@code stillSaid} false) or is said anew: a line kept only for the pills that were saying it goes. */
+        void unsaid(String message, boolean stillSaid) {
+            if (message != null && !stillSaid && ending.remove(message)) lines.remove(message);
+        }
     }
 
     private void conceal() {
@@ -81,17 +162,28 @@ final class ProgressPill {
         View root = (View) view.getParent();
         if (root == null || !root.isAttachedToWindow()) return 0;
         int[] me = bounds(root);
-        view.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        measured(view);
         int gap = Ui.dp(view.getContext(), 8);
         float up = 0;
         for (ProgressPill o : all) {
             if (o == this || !o.shown) continue;
             View r = (View) o.view.getParent();
             if (r == null || !r.isAttachedToWindow() || r.getWindowToken() != root.getWindowToken()) continue;
-            if (sameSpot(me, bounds(r), gap, (view.getMeasuredWidth() + o.view.getWidth()) / 2))
-                up = Math.max(up, -o.view.getTranslationY() + o.view.getHeight() + gap);
+            // The other one may have come up this very moment (a notice carried to a screen as it opens): not laid out yet.
+            int w = size(o.view.getWidth(), () -> measured(o.view).getMeasuredWidth()), h = size(o.view.getHeight(), () -> measured(o.view).getMeasuredHeight());
+            if (sameSpot(me, bounds(r), gap, (view.getMeasuredWidth() + w) / 2)) up = Math.max(up, -o.view.getTranslationY() + h + gap);
         }
         return up;
+    }
+
+    /** A pill's width or height: as laid out, or, before its first layout (0), as it measures. */
+    static int size(int laidOut, java.util.function.IntSupplier measured) {
+        return laidOut > 0 ? laidOut : measured.getAsInt();
+    }
+
+    private static View measured(View v) {
+        v.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        return v;
     }
 
     private static int[] bounds(View v) {
@@ -125,15 +217,19 @@ final class ProgressPill {
      * the latest one's text (already translated). Again with the same key just changes its text.
      */
     void begin(String key, String shownText) {
+        // Said anew, by a pill that wasn't saying it: a count left from the check before isn't this wait's.
+        if (!(shown && shownText.equals(waits.current()))) DETAILS.unsaid(shownText, said(shownText));
         waits.begin(key, shownText);
         showCurrent();
     }
 
     /** That wait is over (done, failed or given up): the pill says the one still on, or goes. */
     void end(String key) {
+        String was = waits.current();
         if (!waits.end(key)) return;
-        if (waits.current() == null) conceal();
+        if (waits.current() == null) conceal(); // fading out with its line as it was
         else showCurrent();
+        DETAILS.unsaid(was, said(was));
     }
 
     private void showCurrent() {

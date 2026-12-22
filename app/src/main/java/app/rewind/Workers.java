@@ -134,6 +134,7 @@ final class Workers {
     static <T> List<T> atOnce(int width, List<? extends Callable<T>> tasks, long withinMs) throws java.io.InterruptedIOException {
         List<T> out = new ArrayList<>(java.util.Collections.nCopies(tasks.size(), (T) null));
         if (tasks.isEmpty()) return out;
+        Runnable step = STEP.get();
         ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(Math.max(1, Math.min(width, tasks.size())), r -> {
             Thread t = new Thread(r, "fetch-some");
             t.setDaemon(true);
@@ -141,12 +142,38 @@ final class Workers {
         });
         try {
             List<Future<T>> fs = new ArrayList<>();
-            for (Callable<T> t : tasks) fs.add(pool.submit(t));
+            for (Callable<T> t : tasks) fs.add(pool.submit(step == null ? t : counted(t, step)));
             if (!inTurn(fs, withinMs, out::set)) throw cancelled();
             return out;
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    /** Who {@link #atOnce}, called on this thread, tells as each of its tasks ends ({@link #counting}). */
+    private static final ThreadLocal<Runnable> STEP = new ThreadLocal<>();
+
+    /**
+     * Runs {@code work} here with {@code step} told as each task of the {@link #atOnce} calls it makes on this thread
+     * ends, answered or not: how a check of who's live counts the channels a service has looked at.
+     */
+    static <T> T counting(Runnable step, Callable<T> work) throws Exception {
+        STEP.set(step);
+        try {
+            return work.call();
+        } finally {
+            STEP.remove();
+        }
+    }
+
+    private static <T> Callable<T> counted(Callable<T> task, Runnable step) {
+        return () -> {
+            try {
+                return task.call();
+            } finally {
+                step.run();
+            }
+        };
     }
 
     /**

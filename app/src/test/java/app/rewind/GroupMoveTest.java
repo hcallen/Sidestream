@@ -107,7 +107,7 @@ public class GroupMoveTest {
             assertFalse(m + " keeps the row's place on screen", Sources.method(src, m).contains("list.setSelection(to)")
                     || Sources.method(src, m).contains("list.setSelection(channels.indexOf"));
         assertTrue(Sources.method(src, "private void step(").contains("selectInPlace(to, direction);"));
-        String sheet = Sources.method(Sources.main("Ui"), "static void channelSheet(Activity a, Store store, Channel c, Runnable changed, Sheet.Row first");
+        String sheet = Sources.method(Sources.main("Ui"), "static void channelSheet(Activity a, Store store, Channel c, Runnable changed, Sheet.Row first, Sheet.Row[] extra, boolean groups)");
         assertTrue("Move is the first choice", sheet.indexOf("rows.add(first)") < sheet.indexOf("Open channel"));
     }
 

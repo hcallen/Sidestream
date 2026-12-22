@@ -499,4 +499,95 @@ public class LiveCheckTest {
             LiveState.reload();
         }
     }
+
+    /** How far a check is: each channel a service looks at counts, and a service's answer counts all of its channels (owner, 2026-12-22). */
+    @Test public void theCheckCountsItsChannels() {
+        List<String> said = new ArrayList<>();
+        long[] now = {0};
+        LiveState.Count c = new LiveState.Count(twoServices(), (done, total) -> said.add(done + "/" + total), () -> now[0] += 1000);
+        assertEquals("said at once, so the line is there from the start", Arrays.asList("0/3"), said);
+        c.looked(Service.KICK);
+        assertEquals(Arrays.asList("0/3", "1/3"), said);
+        c.looked(Service.KICK);
+        c.looked(Service.KICK);
+        assertEquals("a service's last channel counts only with its answer, however often it looks", Arrays.asList("0/3", "1/3"), said);
+        c.answered(Service.KICK);
+        assertEquals(Arrays.asList("0/3", "1/3", "2/3"), said);
+        c.looked(Service.TWITCH);
+        assertEquals("one channel: only its answer counts it", 3, said.size());
+        c.answered(Service.TWITCH);
+        assertEquals(Arrays.asList("0/3", "1/3", "2/3", "3/3"), said);
+        c.over();
+        assertEquals("over: nothing is counted any more", "0/0", said.get(said.size() - 1));
+        c.answered(Service.KICK);
+        c.looked(Service.TWITCH);
+        assertEquals("a service answering after the check was given up on says nothing", 5, said.size());
+    }
+
+    /** The count isn't said more than twice a second, except its end. */
+    @Test public void theCountIsNotSaidForEveryChannel() {
+        List<String> said = new ArrayList<>();
+        List<Store.Followed> many = new ArrayList<>();
+        for (int i = 0; i < 40; i++) many.add(follow(Service.YOUTUBE, "c" + i));
+        long[] now = {10_000};
+        LiveState.Count c = new LiveState.Count(LiveState.byService(many, null, s -> true), (done, total) -> said.add(done + "/" + total), () -> now[0] += 100);
+        for (int i = 0; i < 39; i++) c.looked(Service.YOUTUBE);
+        assertTrue("40 channels in 4 seconds: some 8 lines, not 40 (" + said.size() + ")", said.size() >= 5 && said.size() <= 10);
+        c.answered(Service.YOUTUBE);
+        assertEquals("40/40", said.get(said.size() - 1));
+    }
+
+    /** A service that asks about its channels one by one (through Workers.atOnce) is counted as each is done; the asking itself is told. */
+    @Test(timeout = 15_000)
+    public void askingSaysHowFarItIs() throws Exception {
+        List<int[]> said = Collections.synchronizedList(new ArrayList<>());
+        List<Store.Followed> list = new ArrayList<>();
+        for (int i = 0; i < 6; i++) list.add(follow(Service.YOUTUBE, "y" + i));
+        list.add(follow(Service.TWITCH, "t"));
+        LiveState.Result r = LiveState.ask(LiveState.byService(list, null, s -> true), (s, l) -> {
+            List<java.util.concurrent.Callable<Channel>> each = new ArrayList<>();
+            for (Store.Followed f : l) each.add(() -> channel(s, f.id, false));
+            return s == Service.YOUTUBE ? Workers.atOnce(2, each) : Arrays.asList(channel(s, "t", true));
+        }, 0, null, (done, total) -> said.add(new int[]{done, total}));
+        assertTrue(r.answered);
+        assertEquals(7, r.channels.size());
+        assertEquals("begins at none of them", 0, said.get(0)[0]);
+        assertEquals(7, said.get(0)[1]);
+        assertEquals("and is over at the end", 0, said.get(said.size() - 1)[1]);
+        assertEquals("all of them, just before", 7, said.get(said.size() - 2)[0]);
+        for (int i = 1; i < said.size() - 1; i++) assertTrue("never back", said.get(i)[0] >= said.get(i - 1)[0]);
+        assertEquals("without anyone to tell, nothing is counted", 7, LiveState.ask(LiveState.byService(list, null, s -> true),
+                (s, l) -> { List<Channel> out = new ArrayList<>(); for (Store.Followed f : l) out.add(channel(s, f.id, false)); return out; }, 0, null).channels.size());
+        // Only a check of every service says it (a single service's is a search's own), and only when it really asks.
+        String state = Sources.main("LiveState");
+        assertTrue(state.contains("Provider::usable, only == null ? LiveState::onPills : null);"));
+        assertTrue(Sources.method(state, "private static Result askAndSave(").contains("ask(by, source, withinMs, each, progress == null ? null : progress.get());"));
+    }
+
+    /** Workers.atOnce tells its caller's counter as each task ends, failed ones too, and only while asked to. */
+    @Test(timeout = 15_000)
+    public void theRunnerCountsEachTaskForItsCaller() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger steps = new java.util.concurrent.atomic.AtomicInteger();
+        List<java.util.concurrent.Callable<String>> tasks = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            int n = i;
+            tasks.add(() -> {
+                if (n == 2) throw new IOException("no answer");
+                return "ok" + n;
+            });
+        }
+        List<String> got = Workers.counting(steps::incrementAndGet, () -> Workers.atOnce(2, tasks));
+        assertEquals(5, steps.get());
+        assertEquals("ok4", got.get(4));
+        assertNull("the one that failed", got.get(2));
+        Workers.atOnce(2, tasks);
+        assertEquals("not counted once the counting is over", 5, steps.get());
+        try {
+            Workers.counting(steps::incrementAndGet, () -> { throw new IOException("failed"); });
+        } catch (IOException expected) {
+            // its counter is put away all the same
+        }
+        Workers.atOnce(2, tasks);
+        assertEquals(5, steps.get());
+    }
 }

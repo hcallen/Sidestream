@@ -41,7 +41,7 @@ public class MenusMatchTest {
         }
         // The page's own sections (Home & remote, Following, Stats) are drawn the same way: no emoji left anywhere.
         assertTrue(nav, nav.codePoints().noneMatch(cp -> cp > 0x2000));
-        assertTrue(nav.contains(Icons.svg(Icons.REMOTE)) && nav.contains(Icons.svg(Icons.PEOPLE)) && nav.contains(Icons.svg(Icons.STATS)));
+        assertTrue(nav.contains(Icons.svg(Icons.REMOTE)) && nav.contains(Icons.svg(Icons.STAR) + "</i>Following") && nav.contains(Icons.svg(Icons.STATS)));
     }
 
     @Test public void svgDrawsThePathInTheTextColour() {
@@ -70,7 +70,7 @@ public class MenusMatchTest {
         String s = Sources.main("SettingsActivity");
         assertTrue("the same panel", s.contains("SideBar.panel(this, left, Ui.SECTION_PANEL)"));
         assertTrue("the same column", s.contains("SideBar.column(this)"));
-        assertTrue("the same heading", s.contains("SideBar.header(this, gear, \"Settings\")"));
+        assertTrue("the same heading", s.contains("SideBar.header(this, gear, heading()[1])") && s.contains("return new String[]{Icons.SETTINGS, \"Settings\", \"OK  change  ·  ◀ ▶  switch sides\"};"));
         assertTrue("the same entries", method(s, "private View navItem(").contains("SideBar.entry(this, icon, label, Ui.CARD_FOCUS)"));
         assertTrue(Sources.main("SideBar").contains("LinearLayout row = entry(a, icon, label, Ui.CARD);"));
     }
@@ -123,7 +123,7 @@ public class MenusMatchTest {
 
     @Test public void rowsChipsAndTitlesShareOneStyle() throws Exception {
         String settings = Sources.main("SettingsActivity"), sheet = Sources.main("Sheet");
-        assertTrue(method(settings, "private View row(").contains("Ui.rowBg(this)"));
+        assertTrue(method(settings, "private View row(TextView label").contains("Ui.rowBg(this)"));
         assertTrue(method(sheet, "private View rowView(").contains("option(a, r)"));
         assertTrue(method(sheet, "private static void showDropdown(").contains("option(a, r)"));
         assertTrue(method(sheet, "private static LinearLayout option(").contains("Ui.rowBg(a)"));

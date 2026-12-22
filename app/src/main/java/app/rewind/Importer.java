@@ -6,6 +6,7 @@ import org.json.JSONTokener;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -702,26 +703,59 @@ final class Importer {
                 }
                 c = full;
             }
-            if (adding.putIfAbsent(c.key().toLowerCase(Locale.ROOT), c) != null) continue; // two names for one channel
+            adding.putIfAbsent(c.key().toLowerCase(Locale.ROOT), c); // two names for one channel: once
+        }
+        List<String> skipped = new ArrayList<>();
+        // "Last streamed within" covers never having streamed too; without it the switch asks only about never.
+        int days = SettingGates.offered("importDays") ? store.importDays() : Inactive.NEVER;
+        if (days != Inactive.NEVER || store.streamersOnly() && SettingGates.offered("streamersOnly")) {
+            try {
+                for (Channel c : Inactive.among(new ArrayList<>(adding.values()), days).quiet) if (adding.remove(c.key().toLowerCase(Locale.ROOT)) != null) skipped.add(J.first(c.name, c.id));
+            } catch (java.io.InterruptedIOException e) { // the question was given up on: they're added like any that couldn't be asked about
+                Thread.currentThread().interrupt();
+            }
+        }
+        for (Channel c : adding.values()) {
             if (c.service == Service.YOUTUBE && (c.avatar.isEmpty() || c.name.isEmpty() || c.name.equals(c.id) || YT_ID.matcher(c.name).matches())) pictures.add(c);
             if (c.service == Service.KICK && c.avatar.isEmpty()) pictures.add(c);
         }
         store.refreshFollowedBatch(known);
         store.followAll(adding.values());
         enrichLater(store, pictures);
-        return result(adding.size(), existing, missing);
+        return result(adding.size(), existing, skipped, days, missing);
     }
 
-    /** What an import says: how many were added or already there, and the names their service doesn't have. */
-    static Outcome result(int added, int existing, Map<Service, List<String>> missing) {
+    /**
+     * What an import says at its end: how many were added, how many were already there, how many were skipped for
+     * never having streamed live ({@link Inactive}; {@code days}: how long without a stream they were skipped for,
+     * {@link Inactive#NEVER}: only for never having streamed), and the names their service doesn't have. Who was
+     * skipped is in {@link Outcome#parts} (the page lists them, so one that was wanted can be added by name with the
+     * switch off), not in the words the TV's toast shows.
+     */
+    static Outcome result(int added, int existing, List<String> skipped, int days, Map<Service, List<String>> missing) {
         StringBuilder notFound = new StringBuilder();
-        boolean nothing = added == 0 && existing == 0;
-        for (Map.Entry<Service, List<String>> e : missing.entrySet())
-            notFound.append(notFound.length() == 0 ? "" : " ").append(notFound(e.getKey(), e.getValue(), nothing));
+        boolean nothing = added == 0 && existing == 0 && skipped.isEmpty();
+        for (Map.Entry<Service, List<String>> e : missing.entrySet()) {
+            String said = notFound(e.getKey(), e.getValue(), nothing);
+            if (!said.isEmpty()) notFound.append(notFound.length() == 0 ? "" : " ").append(said); // a service with nothing missing adds no gap
+        }
         if (nothing && notFound.length() > 0) return Outcome.failed(notFound.toString());
-        Outcome done = added == 0 ? Outcome.done(existing == 1 ? I18n.t("That channel was already followed.") : I18n.f("All %d channels were already followed.", existing))
-                : Outcome.done(existing > 0 ? I18n.f("Imported %s (%d already followed).", I18n.channels(added), existing) : I18n.f("Imported %s.", I18n.channels(added)));
-        return done.plus(notFound.toString());
+        String who = I18n.channels(skipped.size());
+        // How many and why, without their names (owner, 2026-12-22): the page lists those under its button.
+        String left = skipped.isEmpty() ? "" : days == Inactive.NEVER ? I18n.f("Skipped %s that never streamed live.", who)
+                : I18n.f("Skipped %s that haven't streamed live in %s.", who, Inactive.label(days));
+        Outcome done = added > 0 ? Outcome.done(existing > 0 ? I18n.f("Imported %s (%d already followed).", I18n.channels(added), existing) : I18n.f("Imported %s.", I18n.channels(added)))
+                : existing == 0 ? Outcome.done(I18n.t("No channels imported."))
+                : Outcome.done(existing == 1 ? I18n.t("That channel was already followed.") : I18n.f("All %d channels were already followed.", existing));
+        // For the phone & computer page: the counts as rows with the names they stand for, and a short pop-up beside them.
+        List<Outcome.Part> parts = new ArrayList<>();
+        parts.add(new Outcome.Part(I18n.t("Imported"), null, added, Collections.emptyList()));
+        if (existing > 0) parts.add(new Outcome.Part(I18n.t("Already followed"), null, existing, Collections.emptyList()));
+        if (!skipped.isEmpty()) parts.add(new Outcome.Part(I18n.t("Skipped"),
+                days == Inactive.NEVER ? Inactive.label(days) : I18n.f("No live stream in %s", Inactive.label(days)), skipped.size(), skipped));
+        for (Map.Entry<Service, List<String>> e : missing.entrySet())
+            if (!e.getValue().isEmpty()) parts.add(new Outcome.Part(I18n.f("Not found on %s", e.getKey().label), null, e.getValue().size(), e.getValue()));
+        return done.plus(left).plus(notFound.toString()).summed(skipped.isEmpty() ? done.text : done.text + " " + I18n.f("Skipped %s.", who), parts);
     }
 
     /**

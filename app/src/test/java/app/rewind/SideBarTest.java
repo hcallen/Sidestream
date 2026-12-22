@@ -54,6 +54,23 @@ public class SideBarTest {
                 && route < dispatch.indexOf("if (inNav)"));
     }
 
+    /** A channel's own screen has the menu on the left too, and Left from its left edge steps into it (owner, 2026-12-22). */
+    @Test public void aChannelsScreenHasTheMenuToo() throws Exception {
+        String channel = Sources.main("ChannelActivity");
+        assertTrue(channel.contains("side = SideBar.secondary(this, this::load);"));
+        assertTrue("its page starts past the slim menu", channel.contains("setContentView(side.wrap(scroll));"));
+        assertEquals(0, Sources.count(channel, "setContentView(scroll);"));
+        String keys = Sources.method(channel, "public boolean dispatchKeyEvent(android.view.KeyEvent e)");
+        ScreensTest.inOrder(keys, "if (Sheet.key(this, e)) return true;", "if (side != null && side.secondaryKey(e)) return true;", "if (tileKeys.key(this, e)) return true;");
+        // From a channel's screen a destination already open underneath comes forward: never two of one screen, one behind the other.
+        assertTrue(Sources.method(Sources.main("SideBar"), "private void destination(").contains(
+                "a.startActivity(new Intent(a, screen).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));"));
+        assertTrue("three tiles still fit beside it", channel.contains("widthPixels / density) - 80 - SideBar.RAIL_DP;"));
+        // Left steps in when nothing is further left: the same rule every other screen's page goes by.
+        String entry = Sources.method(Sources.main("SideBar"), "boolean secondaryKey(KeyEvent e, boolean automaticEntry)");
+        assertTrue(entry.contains("View next = f.focusSearch(View.FOCUS_LEFT);") && entry.contains("next == null || contains(next))) {"));
+    }
+
     @Test public void allDestinationsShareTheHomeRail() throws Exception {
         String rail = Sources.main("SideBar");
         assertTrue(Sources.main("MainActivity").contains("SideBar.home("));
@@ -69,7 +86,7 @@ public class SideBarTest {
     @Test public void homeClosesItsMenuWhenAScreenOpensFromIt() throws Exception {
         String rail = Sources.main("SideBar");
         String go = Sources.method(rail, "private void destination(");
-        int start = go.indexOf("a.startActivity(new Intent(a, screen));");
+        int start = go.indexOf("a.startActivity(new Intent(a, screen).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));");
         assertTrue(start >= 0);
         assertTrue(java.util.Arrays.stream(go.substring(start).split("\n")).anyMatch(l -> l.trim().equals("else leftFromMenu();")));
         String left = Sources.method(rail, "private void leftFromMenu()");

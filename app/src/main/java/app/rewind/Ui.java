@@ -1188,10 +1188,15 @@ final class Ui {
 
     /** The same, with {@code first} (when there is one) at the top: what only this screen can do. */
     static void channelSheet(Activity a, Store store, Channel c, Runnable changed, Sheet.Row first, Sheet.Row[] extra) {
+        channelSheet(a, store, c, changed, first, extra, true);
+    }
+
+    /** {@code groups} false: without the row for its groups (the Following screen: the Groups screen is where those are kept). */
+    static void channelSheet(Activity a, Store store, Channel c, Runnable changed, Sheet.Row first, Sheet.Row[] extra, boolean groups) {
         Sheet.show(a, c.name, rows -> {
             if (first != null) rows.add(first);
             rows.add(new Sheet.Row("👤  Open channel", "Past streams and info", () -> ChannelActivity.open(a, c), false));
-            boolean fol = addGroupsRow(rows, a, store, c);
+            boolean fol = groups ? addGroupsRow(rows, a, store, c) : store.isFollowed(c);
             rows.add(new Sheet.Row(fol ? "★  Unfollow" : "☆  Follow", null, () -> {
                 if (fol) store.unfollow(c);
                 else store.follow(c);
@@ -1305,7 +1310,8 @@ final class Ui {
         choiceSheet(a, null, title, labels, icons, current, pick, back);
     }
 
-    private static void choiceSheet(Activity a, View anchor, String title, String[] labels, String[] icons, int current,
+    /** {@code anchor}: the pill it drops down from (no title then); null for a sheet of its own. */
+    static void choiceSheet(Activity a, View anchor, String title, String[] labels, String[] icons, int current,
                                     java.util.function.IntConsumer pick, Runnable back) {
         Sheet.Rows options = rows -> {
             for (int i = 0; i < labels.length; i++) {
@@ -1489,14 +1495,19 @@ final class Ui {
                 () -> selected[0]);
     }
 
+    /** The names of a list of choices, for {@link #choiceSheet}. */
+    static String[] labels(java.util.List<String> choices, java.util.function.Function<String, String> name) {
+        String[] out = new String[choices.size()];
+        for (int i = 0; i < out.length; i++) out[i] = name.apply(choices.get(i));
+        return out;
+    }
+
     static void sortGroup(Activity a, Store store, Store.Group g, Runnable onChange) {
         sortGroup(a, null, store, g, onChange);
     }
 
     static void sortGroup(Activity a, View anchor, Store store, Store.Group g, Runnable onChange) {
-        String[] labels = new String[GroupSort.ALL.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = GroupSort.label(GroupSort.ALL.get(i));
-        choiceSheet(a, anchor, g.name, labels, null, GroupSort.ALL.indexOf(g.sort), i -> {
+        choiceSheet(a, anchor, g.name, labels(GroupSort.ALL, GroupSort::label), null, GroupSort.ALL.indexOf(g.sort), i -> {
             String sort = GroupSort.ALL.get(i);
             if (store.setGroupSort(g.name, sort) && onChange != null) onChange.run();
         }, null);

@@ -35,6 +35,13 @@ final class SettingGates {
                 return shown.test(Service.KICK) || shown.test(Service.YOUTUBE);
             case "clipsShown":
                 return shown.test(Service.KICK) || shown.test(Service.TWITCH);
+            case "inactiveVideos": // the same services say when a channel last posted a video ({@link Provider#tellsLastVideo})
+            case "streamersOnly": // where a channel can be videos only, and its service says so ({@link Provider#tellsStreamers})
+                return shown.test(Service.ODYSEE) || shown.test(Service.RUMBLE) || shown.test(Service.YOUTUBE);
+            case "inactiveDays": // where the service says when a channel last streamed ({@link Provider#tellsLastStream})
+            case "importDays":
+            case "findInactive":
+                return shown.test(Service.KICK) || shown.test(Service.ODYSEE) || shown.test(Service.RUMBLE) || shown.test(Service.TWITCH) || shown.test(Service.YOUTUBE);
             case "skipMuted": // only Twitch mutes parts of past streams, and says where
             case "showRemoved": // only Twitch says when a moderator removes a message
                 return shown.test(Service.TWITCH);

@@ -202,8 +202,18 @@ final class NativeStream extends StreamView {
         loadLive();
         return true;
     }
+    /** Kick: the bar was put all the way forward in a recording of a stream still going; Kick is being asked whether it still is. */
+    private boolean goingLive;
+
     private final Runnable applySeek = () -> {
         if (pendingSeekMs < 0) return;
+        if (seekGoesLive(pendingSeekMs, seekMax(), snapshot && video.live)) {
+            pendingSeekMs = -1;
+            goingLive = true;
+            updateSeekBar();
+            caughtUpOrEnded();
+            return;
+        }
         seekStream(pendingSeekMs, pendingSeekMs > streamPos());
         pendingSeekMs = -1;
         updateSeekBar();
@@ -930,27 +940,63 @@ final class NativeStream extends StreamView {
         return snapshot && live && state == Player.STATE_ENDED;
     }
 
-    /** Kick: the snapshot ran out and nothing newer came. Still live: carry on with the live stream; else it has ended. */
+    /** Kick couldn't be asked whether the stream is still going: asked again this much later. */
+    private static final long LIVE_ASK_AGAIN_MS = 5000;
+
+    /** What to do with Kick's word on a stream whose recording is at its end. */
+    enum AtEnd { GO_LIVE, FINISH, SEEK_TO_END, ASK_AGAIN }
+
+    /**
+     * {@code stillLive}: Kick's answer, null when it couldn't be asked. A failed call is not "the stream is over": the
+     * recording isn't marked finished for it (no "Finished", no next video, no sleep timer); it is asked again when
+     * the recording has run out, and when the bar was only put all the way forward ({@code asked}) the recording
+     * plays its end as it used to.
+     */
+    static AtEnd atEnd(Boolean stillLive, boolean asked) {
+        if (stillLive == null) return asked ? AtEnd.SEEK_TO_END : AtEnd.ASK_AGAIN;
+        if (stillLive) return AtEnd.GO_LIVE;
+        return asked ? AtEnd.SEEK_TO_END : AtEnd.FINISH;
+    }
+
+    /**
+     * Kick: the snapshot ran out and nothing newer came, or the bar was put all the way forward ({@link #goingLive}).
+     * Still live: carry on with the live stream; over: it has ended ({@link #atEnd}).
+     */
     private void caughtUpOrEnded() {
         final Video v = video;
+        if (v == null || isFinishing()) return;
         io.execute(() -> {
-            boolean live;
+            Boolean live;
             try {
-                Channel c = Provider.of(Service.KICK).channel(J.first(v.channelLogin, v.channelId));
+                // The live stream's own first question, kept a few seconds: going live asks Kick once, not twice.
+                Channel c = Replays.channelForStart(liveOf(v));
                 live = c != null && c.live;
             } catch (Exception e) {
-                live = false;
+                live = null;
             }
-            final boolean stillLive = live;
+            final Boolean stillLive = live;
             main.post(() -> {
                 if (isFinishing() || video != v) return;
-                if (!started || pendingSeekMs >= 0 || player == null || !ranOut(snapshot, v.live, player.getPlaybackState())) return;
-                if (stillLive) {
-                    Ui.notice(a, I18n.t("Caught up with live"));
-                    jumpToLive();
-                } else {
-                    video.live = false;
-                    finished();
+                boolean asked = goingLive;
+                if (!started || pendingSeekMs >= 0 || player == null || !(asked || ranOut(snapshot, v.live, player.getPlaybackState()))) return;
+                goingLive = false;
+                switch (atEnd(stillLive, asked)) {
+                    case GO_LIVE:
+                        if (!asked) Ui.notice(a, I18n.t("Caught up with live")); // one who put the bar there needn't be told
+                        jumpToLive();
+                        break;
+                    case FINISH:
+                        video.live = false;
+                        finished();
+                        break;
+                    case SEEK_TO_END:
+                        if (stillLive != null) video.live = false; // over: its end is the end
+                        seekStream(seekMax(), true);
+                        updateSeekBar();
+                        scheduleHide();
+                        break;
+                    default:
+                        main.postDelayed(this::caughtUpOrEnded, LIVE_ASK_AGAIN_MS);
                 }
             });
         });
@@ -1125,18 +1171,25 @@ final class NativeStream extends StreamView {
     private void updateSeekBar() {
         if (seekBar == null) return;
         long pos = streamPos(), dur = streamDur();
-        boolean playing = player.isPlaying();
+        boolean playing = player.isPlaying(), ended = player.getPlaybackState() == Player.STATE_ENDED;
+        // At the end of a recording of a stream still going it is carrying on (a newer copy, or the live stream): not "Finished".
         String state = pendingSeekMs >= 0 ? SeekBar.seeking(pos, pendingSeekMs)
-                : atLiveEdge() ? I18n.t("LIVE") : video.live && playing ? SeekBar.behind(liveEdgeMs() - pos)
-                : player.getPlaybackState() == Player.STATE_ENDED ? I18n.upper("Finished") : ""; // paused: the big sign says so (PausedSign)
+                : atLiveEdge() ? I18n.t("LIVE") : goingLive ? I18n.upper("Caught up with live")
+                : video.live && (playing || ended) ? SeekBar.behind(liveEdgeMs() - pos)
+                : saysFinished(ended, video.live) ? I18n.upper("Finished") : ""; // paused: the big sign says so (PausedSign)
         seekBar.update(pos, pendingSeekMs, dur, state, video.live ? I18n.f("%s so far", Ui.clock(dur)) : Ui.clock(dur));
+    }
+
+    /** As far forward as the bar goes: a little short of live in a recording that grows, else of its end. */
+    private long seekMax() {
+        return growing() ? liveEdgeMs() - 10_000 : streamDur() - 1000;
     }
 
     private void nudge(long delta) {
         if (!startApplied) return;
         long base = pendingSeekMs >= 0 ? pendingSeekMs : streamPos();
-        long max = growing() ? liveEdgeMs() - 10_000 : streamDur() - 1000;
-        pendingSeekMs = Math.max(windowOffset(), Math.min(max, base + delta));
+        goingLive = false; // another spot is being chosen
+        pendingSeekMs = Math.max(windowOffset(), Math.min(seekMax(), base + delta));
         seekBar.setVisibility(View.VISIBLE);
         main.removeCallbacks(hideOverlay);
         updateSeekBar();

@@ -116,8 +116,13 @@ final class RumbleProvider extends Provider {
         c.viewers = it.optLong("watching_now");
         c.liveThumb = J.str(it, "thumb");
         c.liveVideoId = J.str(it, "permalink_id");
-        c.liveStartedAt = J.utc(J.first(J.str(it, "live_streamed_on"), J.str(it, "upload_date")));
+        c.liveStartedAt = startedAt(it);
         c.playUrl = hls(it);
+    }
+
+    /** When an item of a channel page's list began: its stream, or else its upload. */
+    private static long startedAt(JSONObject it) {
+        return J.utc(J.first(J.str(it, "live_streamed_on"), J.str(it, "upload_date")));
     }
 
     /** Adds the channel unless it is already in the list (a channel with two streams shows once). */
@@ -128,7 +133,10 @@ final class RumbleProvider extends Provider {
 
     /** The JSON list a channel page carries, or an empty list. */
     private JSONArray items(String path) throws IOException {
-        String json = itemsJson(page(path));
+        return listIn(itemsJson(page(path)));
+    }
+
+    private static JSONArray listIn(String json) {
         if (json.isEmpty()) return new JSONArray();
         try {
             JSONArray a = new JSONObject(json).optJSONArray("items");
@@ -136,6 +144,87 @@ final class RumbleProvider extends Provider {
         } catch (Exception e) {
             return new JSONArray();
         }
+    }
+
+    @Override
+    boolean tellsStreamers() {
+        return true;
+    }
+
+    @Override
+    java.util.Set<String> neverStreamed(List<String> ids, java.util.function.IntConsumer answered) throws IOException {
+        return eachNeverStreamed(ids, id -> streamed(page(id + "/livestreams")), answered);
+    }
+
+    /**
+     * Whether a channel's Live tab lists anything (a stream on now, planned or past). Nothing listed counts as "never
+     * streamed" only when the page says so itself ("No videos found" under the tab): one without its list for another
+     * reason says nothing, and throws.
+     */
+    static boolean streamed(String liveTab) throws IOException {
+        return streams(liveTab).length() > 0;
+    }
+
+    /** What a channel's Live (or Videos) tab lists: nothing only where the page says so itself, else it throws. */
+    private static JSONArray streams(String liveTab) throws IOException {
+        JSONArray a = listIn(itemsJson(liveTab));
+        if (a.length() > 0 || liveTab.contains("No videos found")) return a;
+        throw new IOException("Rumble's page doesn't say whether that channel has streamed");
+    }
+
+    @Override
+    boolean tellsLastStream() {
+        return true;
+    }
+
+    /** One request for each channel: its Live tab, as {@link #neverStreamed} reads it. */
+    @Override
+    Map<String, Long> lastStreamed(List<String> ids, java.util.function.IntConsumer answered) throws IOException {
+        return each(ids, id -> lastStreamed(page(id + "/livestreams"), System.currentTimeMillis()), answered);
+    }
+
+    @Override
+    boolean tellsLastVideo() {
+        return true;
+    }
+
+    /** One request for each channel: its Videos tab. */
+    @Override
+    Map<String, Long> lastPosted(List<String> ids, java.util.function.IntConsumer answered) throws IOException {
+        return each(ids, id -> lastPosted(page(id + "/videos")), answered);
+    }
+
+    /** When the newest video on a channel's Videos tab was put up; 0 when the tab says it has none. A page without its list throws. */
+    static Long lastPosted(String videosTab) throws IOException {
+        JSONArray a = streams(videosTab);
+        long last = 0;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject it = a.optJSONObject(i);
+            if (it != null) last = Math.max(last, J.utc(J.str(it, "upload_date")));
+        }
+        return a.length() > 0 && last == 0 ? null : (Long) last; // listed, but without a date: can't be told
+    }
+
+    /**
+     * When a channel last streamed, by its Live tab: {@code now} for a stream on now, the time one is planned for (now
+     * if it's running late), else when its newest past stream ended; 0 when the tab says it has none; null when what it
+     * lists has no date (a waiting room kept up long after its time).
+     */
+    static Long lastStreamed(String liveTab, long now) throws IOException {
+        JSONArray a = streams(liveTab);
+        if (a.length() == 0) return 0L;
+        long last = 0;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject it = a.optJSONObject(i);
+            if (it == null) continue;
+            if (it.optBoolean("live")) return now;
+            long planned = plannedAt(it);
+            last = Math.max(last, Planned.streamsAt(planned, now));
+            if (planned > 0 || it.optBoolean("live_placeholder")) continue; // what waits to begin hasn't been streamed
+            long began = startedAt(it);
+            if (began > 0) last = Math.max(last, began + Math.max(0, it.optLong("duration")) * 1000);
+        }
+        return last > 0 ? last : null;
     }
 
     static String itemsJson(String page) {
@@ -256,7 +345,7 @@ final class RumbleProvider extends Provider {
         v.id = J.str(it, "permalink_id");
         v.title = J.str(it, "title");
         v.live = it.optBoolean("live");
-        v.startedAt = J.utc(J.first(J.str(it, "live_streamed_on"), J.str(it, "upload_date")));
+        v.startedAt = startedAt(it);
         v.durationMs = v.live ? Math.max(0, System.currentTimeMillis() - v.startedAt) : it.optLong("duration") * 1000;
         v.thumb = J.str(it, "thumb");
         v.playUrl = hls(it);

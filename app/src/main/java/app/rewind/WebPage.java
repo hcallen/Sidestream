@@ -13,18 +13,24 @@ final class WebPage {
     private WebPage() {
     }
 
-    static String diagnostics(String title, java.util.Map<String, String> data) {
+    /** {@code about}: for a row's label, the small line under it saying what it is (none for the others). */
+    static String diagnostics(String title, java.util.Map<String, String> data, java.util.Map<String, String> about) {
         StringBuilder b = new StringBuilder();
         b.append("<details class=card><summary>").append(J.escHtml(I18n.t(title))).append("</summary>");
-        return b.append(rows(data)).append("</details>").toString();
+        return b.append(rows(data, about)).append("</details>").toString();
     }
 
-    /** {label, value} rows, a label on the left and its value on the right (Startup diagnostics, Storage, This TV). */
     static String rows(java.util.Map<String, String> data) {
+        return rows(data, java.util.Collections.emptyMap());
+    }
+
+    /** {label, value} rows, a label on the left (with what it is under it, where {@code about} says) and its value on the right (Diagnostics, Storage, This TV). */
+    static String rows(java.util.Map<String, String> data, java.util.Map<String, String> about) {
         StringBuilder b = new StringBuilder();
         for (java.util.Map.Entry<String, String> e : data.entrySet()) {
-            b.append("<div class=hrow><b>").append(J.escHtml(I18n.t(e.getKey()))).append("</b><span>")
-                    .append(J.escHtml(e.getValue())).append("</span></div>");
+            String label = "<b>" + J.escHtml(I18n.t(e.getKey())) + "</b>", what = about.get(e.getKey());
+            if (what != null) label = "<div>" + label + "<p class=sub>" + J.escHtml(I18n.t(what)) + "</p></div>";
+            b.append("<div class=hrow>").append(label).append("<span>").append(J.escHtml(e.getValue())).append("</span></div>");
         }
         return b.toString();
     }
@@ -63,7 +69,7 @@ final class WebPage {
     /** The page's sections: its own first, then the TV's Settings list in the same order, names and icons. */
     static String nav() {
         // Icons from the same table as the TV's menus (Icons), so the TV and this page show the same pictures.
-        StringBuilder nav = new StringBuilder("<a href='#home'><i>" + Icons.svg(Icons.REMOTE) + "</i>Home &amp; remote</a><a href='#following'><i>" + Icons.svg(Icons.PEOPLE)
+        StringBuilder nav = new StringBuilder("<a href='#home'><i>" + Icons.svg(Icons.REMOTE) + "</i>Home &amp; remote</a><a href='#following'><i>" + Icons.svg(Icons.STAR)
                 + "</i>Following</a><a href='#stats'><i>" + Icons.svg(Icons.STATS) + "</i>Stats</a><span class=navsep>Settings</span>");
         java.util.Map<String, String> hash = new java.util.HashMap<>();
         hash.put("home", "homescreen"); // #home is Home & remote
@@ -115,6 +121,7 @@ final class WebPage {
         vars.put("TW_STATE", J.escHtml(twState));
         vars.put("TW_CLASS", signed || secret ? "ok" : "warn");
         vars.put("NAMES", names());
+        vars.put("CLEAN_NOTE", J.escHtml(SettingsActivity.CLEANUP_NOTE));
         vars.put("IMPORT_OPTIONS", importOptions());
         vars.put("TWITCH", twitch(hasId, signed, secret, user));
         vars.put("TWITCH_TURBO", twitchTurbo());
@@ -214,7 +221,8 @@ final class WebPage {
         b.append("</div></li>");
         // 3. import
         b.append("<li class='").append(signed ? "now" : "later").append("'><div class=sn>3</div><div class=sb><b>Import the channels you follow</b><p>Optional: follow the same channels here as on Twitch.</p>")
-                .append("<button ").append(signed ? "class=go onclick=\"say('Getting your Twitch follows…');go('import?service=twitch-account','','Imported')\"" : "disabled").append(">Import my Twitch follows</button></div></li>");
+                .append("<button ").append(signed ? "class=go onclick=\"twSaid('Getting your Twitch follows…');importing('twitch-account','',twSaid)\"" : "disabled").append(">Import my Twitch follows</button>")
+                .append("<div class=out id=twOut hidden></div></div></li>");
         return b.append("</ol>").toString();
     }
 
@@ -262,9 +270,9 @@ final class WebPage {
 
     static final String PAGE = """
 <!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
-<meta name=theme-color content='#0e1012'><link rel=icon type='image/png' href='{{K}}/icon.png'><link rel=apple-touch-icon href='{{K}}/icon.png'><title>Sidestream · {{DEVICE}}</title><style>
+<meta name=theme-color content='#0e1012'><meta name=color-scheme content=dark><link rel=icon type='image/png' href='{{K}}/icon.png'><link rel=apple-touch-icon href='{{K}}/icon.png'><title>Sidestream · {{DEVICE}}</title><style>
 :root{--bg:#0e1012;--panel:#0a0c0d;--ink:#0b0d0e;--card:#1b1f22;--card2:#2a3035;--sel:#1e3224;--line:#262c31;--text:#f2f4f5;--muted:#9aa3a8;--acc:#5ee37a;--accd:#06210d;--warn:#f0b429;--tw:#9146ff;--bad:#ff6b6b}
-html{overflow-y:scroll;scrollbar-color:#3a4248 var(--bg)}
+html{overflow-y:scroll;scrollbar-color:#3a4248 var(--bg);background-color:var(--bg);color-scheme:dark} /* a solid colour of its own: what shows where the browser hasn't painted yet (dragging the scrollbar flashed white) */
 *{box-sizing:border-box}[hidden]{display:none!important}
 .navsep{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:14px 14px 2px}
 .shead{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:26px 0 0 4px}
@@ -301,7 +309,8 @@ h1{color:var(--acc);font-size:30px;margin:4px 0 6px}
 .tab{display:none}.tab.on{display:block}
 .card{background:var(--card);border:2px solid transparent;border-radius:14px;padding:16px 20px 18px;margin-top:10px}
 .card:focus-within{border-color:var(--acc)}
-h2{margin:0 0 2px;font-size:18px}.sub{color:var(--muted);margin:0 0 10px;font-size:15px}
+h2{margin:0 0 2px;font-size:18px}.sub{color:var(--muted);margin:0 0 10px;font-size:15px}.out{color:var(--muted);margin:12px 0 0;font-size:15px;white-space:pre-line}.out .hrow b{color:var(--text)}
+.names{display:flex;flex-wrap:wrap;gap:6px;list-style:none;margin:0 0 10px;padding:0}.names li{background:var(--card2);color:var(--text);border-radius:999px;padding:3px 10px;font-size:14px}
 .rowi{display:flex;align-items:center;gap:14px;background:var(--card);border:2px solid transparent;border-radius:14px;padding:14px 20px;margin-top:10px;color:var(--text);text-decoration:none}
 .rowi:hover,.rowi:focus{border-color:var(--acc);background:var(--sel);outline:none}
 .rowi span{flex:1;min-width:0}.rowi b{font-size:17px;display:block}.rowi small{color:var(--muted);font-size:14px}
@@ -357,6 +366,7 @@ body.off #off{display:flex}body.off .dot{background:var(--bad)}
 .sv-ic{width:16px;height:16px;border-radius:3px;vertical-align:-3px;object-fit:contain;margin-right:4px;flex:none}
 .lbl .sv-ic{margin-right:6px}.chip .sv-ic{width:14px;height:14px;vertical-align:-2px;margin-right:2px}
 .st-bar .sv-ic{width:20px;height:20px;vertical-align:-4px;margin-right:8px}.st-legend .sv-ic{margin-right:0}
+.tag.on-air{color:#fff;background:#e5383b}.fl{color:var(--muted);font-size:13px;margin:4px 0 0}.fsel{display:flex;gap:8px;margin-top:10px}.fsel select{flex:1;min-width:0}
 .tag{display:inline-block;font-size:12px;color:var(--muted);background:var(--card2);padding:2px 8px;border-radius:10px;margin:4px 4px 0 0}
 .fa{display:flex;gap:6px;flex-wrap:wrap}.fa button{margin:0;padding:8px 12px;font-size:14px}
 .gp{width:100%;border-top:1px solid var(--line);padding-top:8px}.gp .chips{margin-top:0}.gp .row{margin-top:10px}
@@ -405,10 +415,12 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 </section>
 
 <section class=tab id=t_following><h1>Following</h1><p class=desc>Everyone you follow on this TV. Organise channels into groups that each show as a row on the home screen; tick channels to change several at once.</p>
-<div class=card><input id=fq type=search placeholder='Search your channels…' oninput='renderF()' autocomplete=off autocapitalize=none><div class=chips id=fchips></div><div class=chips id=fgchips></div></div>
+<div class=card><input id=fq type=search placeholder='Search your channels…' oninput='renderF()' autocomplete=off autocapitalize=none><div class=chips id=fchips></div><div class=chips id=fgchips></div><div class=fsel><select id=fshow title='Show' aria-label='Show' onchange='renderF()'></select><select id=fsort title='Sort' aria-label='Sort' onchange='renderF()'></select></div></div>
+<div class=card id=fclean hidden><h2>Clean up</h2><p class=sub>{{CLEAN_NOTE}}</p><div id=sClean></div>
+<div class=btns><button class=go onclick='findInactive(this)'>Find inactive channels</button></div><div class=out id=cleanOut hidden></div></div>
 <div class=grp id=fcount>Loading…</div>
 <div id=flist></div>
-<div id=fbulk class=bulk hidden><b id=fbn></b><button class=ghost onclick='selAll()'>Select all shown</button><select id=fbgrp onchange='addSelToGroup(this)'></select><span id=fbnew class=row hidden style='max-width:260px'><input type=text id=fbnewIn placeholder='Group name…' onkeydown='if(event.key=="Enter")saveBulkNewG()'><button class=go onclick='saveBulkNewG()'>Add</button></span><button onclick='hideSel()'>Hide</button><button onclick="unF(Object.keys(fsel))">Unfollow</button><button class=ghost onclick='fsel={};renderF()'>Clear</button></div>
+<div id=fbulk class=bulk hidden><b id=fbn></b><button class=ghost onclick='selAll()'>Select all shown</button><select id=fbgrp onchange='addSelToGroup(this)'></select><span id=fbnew class=row hidden style='max-width:260px'><input type=text id=fbnewIn placeholder='Group name…' onkeydown='if(event.key=="Enter")saveBulkNewG()'><button class=go onclick='saveBulkNewG()'>Add</button></span><button onclick='hideSel()'>Hide</button><button onclick="unF(Object.keys(fsel))">Unfollow</button><button class=ghost onclick='fsel={};ftop=false;renderF()'>Clear</button></div>
 <div class=grp>Your groups</div>
 <div class=card><h2>Home screen groups</h2><p class=sub>Each group shows as its own row on the TV's home screen.</p>
 <div class=row><input type=text id=newGrp placeholder='New group name (e.g. Gaming, News)' autocomplete=off><button class=go onclick='createGrp()'>Create</button></div>
@@ -416,8 +428,9 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 </section>
 
 <section class=tab id=t_channels><h1>Add channels</h1><p class=desc>Follow channels on the TV by typing their names, or bring them over from another app or site.</p>
-<div class=grp>By name</div>
-<div class=card><h2>Add channels by name</h2><p class=sub>Separate names with commas. They're followed on the TV.</p>{{NAMES}}</div>
+<div id=sChan class=card hidden></div>
+<div class=grp>Add by name</div>
+<div class=card><h2>Add channels by name</h2><p class=sub>Separate names with commas. They're followed on the TV.</p>{{NAMES}}<div class=out id=addOut hidden></div></div>
 <div class=grp>Import</div>
 <div class=card><h2>Import from another app or site</h2><p class=sub>Bring over the channels you follow elsewhere. Pick a source for the steps:</p>
 <div class=svc>
@@ -429,7 +442,7 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <label class=lbl>What's in it</label><select id=impSvc>{{IMPORT_OPTIONS}}</select>
 <label class=lbl>Paste links or names</label><textarea id=imp rows=4 placeholder='One per line…'></textarea>
 <label class=lbl>Or choose a file</label><input type=file id=impFile accept='.csv,.json,.db,.html,.htm,.txt'>
-<div class=btns><button class=go onclick='runImport()'>Import follows</button></div></div>
+<div class=btns><button class=go onclick='runImport()'>Import follows</button></div><div class=out id=impOut hidden></div></div>
 </section>
 
 <section class=tab id=t_twitch><h1>Twitch</h1><p class=desc>A one-time setup, about 5 minutes: add your Twitch client ID, then sign in with a short code at twitch.tv/activate. Your client ID stays on this TV.</p>
@@ -464,7 +477,7 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <section class=tab id=t_about><h1>About &amp; updates</h1><p class=desc>Sidestream {{VERSION}} · a lightweight TV app for BitChute, Kick, Odysee, Rumble, Twitch, Vaughn Live and YouTube.</p>
 <div class=grp>Updates</div>
 <div class=card><h2>Check for updates</h2><p class=sub>Looks for a newer Sidestream on GitHub; your follows, settings and keys stay when it updates.</p><div class=btns><button class=go onclick="go('update','','Checking for updates on the TV')">Check on the TV</button></div><div id=sAbout></div></div>
-<div id=startupBody></div>
+<div id=diagBody></div>
 <div class=grp>Crash reports</div>
 <div class=card><p class=sub>If Sidestream crashes, what happened is saved on this TV (the newest 10), to look at or share when reporting a problem. Nothing is sent anywhere.</p><div id=crashBody><p class=muted>Loading…</p></div></div>
 <div class=grp>Privacy</div>
@@ -495,6 +508,8 @@ function cardsS(items,desc){var h='',cur=desc?"<p class=sub>"+esc(desc)+"</p>":'
  items.forEach(function(it){if(it.type=='heading'){flush();h+=itemS(it)}else cur+=itemS(it)});flush();return h}
 function renderS(o){var h='',n='';o.groups.forEach(function(g){
  if(g.id=='about'){if($('sAbout'))$('sAbout').innerHTML=g.items.map(itemS).join('');return}
+ if(g.id=='channels'){var add=g.items.filter(function(i){return i.id=='streamersOnly'||i.id=='importDays'}),cl=g.items.filter(function(i){return i.id=='inactiveDays'||i.id=='inactiveVideos'});
+  $('sChan').innerHTML=add.map(itemS).join('');$('sChan').hidden=!add.length;$('sClean').innerHTML=cl.map(itemS).join('');$('fclean').hidden=!cl.length;return}
  if(sGroup&&g.id!=sGroup)return;
  if(sGroup){$('sTitle').textContent=g.title;$('sDesc').textContent=g.desc||'';h+=cardsS(g.items);return}
  n+="<button class=chip data-g='"+esc(g.id)+"' onclick='goS(this)'>"+esc(g.title)+"</button>";
@@ -514,10 +529,10 @@ var SG={language:'language',services:'services',homescreen:'home',watching:'watc
 function tab(){var h=(location.hash||'#home').slice(1);if(h=='keys')h='twitch';if(h=='settings')h='language';var page=SG[h]?'settings':h;sGroup=SG[h]||null;if(!$('t_'+page))h=page='home';
  document.querySelectorAll('.tab').forEach(function(e){e.classList.toggle('on',e.id=='t_'+page)});
  document.querySelectorAll('nav a').forEach(function(a){a.classList.toggle('on',a.getAttribute('href')=='#'+h)});window.scrollTo(0,0);
- var on=document.querySelector('nav a.on');if(on)on.scrollIntoView({block:'nearest',inline:'center'});if(h=='following')loadF();if(sGroup)loadS();if(h=='backup')findPeers(false);if(h=='stats')loadStats();if(h=='about'){loadStartup();loadCrashes();loadS()}if(h=='history')loadHist()}
+ var on=document.querySelector('nav a.on');if(on)on.scrollIntoView({block:'nearest',inline:'center'});if(h=='following')loadF();if(sGroup)loadS();if(h=='backup')findPeers(false);if(h=='stats')loadStats();if(h=='about'){loadDiag();loadCrashes();loadS()}if(h=='channels'||h=='following')loadS();if(h=='history')loadHist()}
 function loadHist(){fetch(K+'/history',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){$('histBody').innerHTML=t}).catch(lost)}
 function histDo(x,ask){if(ask&&!confirm(ask+'?'))return;fetch(K+'/history',{method:'POST',body:x}).then(function(r){return r.text()}).then(function(t){$('histBody').innerHTML=t;say(ask?'Cleared':'Saved')}).catch(lost)}
-function loadStartup(){fetch(K+'/startup',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){$('startupBody').innerHTML=t}).catch(lost)}
+function loadDiag(){fetch(K+'/diagnostics',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){$('diagBody').innerHTML=t}).catch(lost)}
 function loadCrashes(){fetch(K+'/crashes',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){$('crashBody').innerHTML=t}).catch(lost)}
 function clearCrashes(){if(!confirm('Delete all crash reports on the TV?'))return;fetch(K+'/crashes',{method:'POST',body:'clear'}).then(function(r){return r.text()}).then(function(t){$('crashBody').innerHTML=t;say('Crash reports deleted')}).catch(lost)}
 function loadStats(){fetch(K+'/stats',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){$('statsBody').innerHTML=t}).catch(lost)}
@@ -559,11 +574,15 @@ function saveKeys(){var p=[],els=document.querySelectorAll('#kf input[data-key]'
  if(v==o)continue;p.push(encodeURIComponent(k)+'='+encodeURIComponent(v||'-'))}
  if(!p.length){say('Nothing changed');return false}
  fetch(K+'/keys',{method:'POST',body:p.join('&')}).then(function(){say('Keys saved on the TV');setTimeout(function(){location.reload()},900)}).catch(lost);return false}
-var F={follows:[],groups:[]},fsel={},fsvc='',fgrp='',fopen='',NOGRP=' none';
+var F={follows:[],groups:[]},fsel={},fsvc='',fgrp='',fopen='',NOGRP=' none',ftop=false; // ftop: the ticked ones first (after Find inactive channels)
 function inGrp(f){var g=f.groups||[];return !fgrp||(fgrp==NOGRP?!g.length:g.indexOf(fgrp)>=0)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function kOf(el){return el.closest('[data-k]').dataset.k}
-function loadF(){fetch(K+'/follows',{cache:'no-store'}).then(function(r){return r.json()}).then(function(o){F=o;F.groups=F.groups||[];renderF()}).catch(lost)}
+// Its look-again waits while the page is hidden, and goes on when it's back.
+document.addEventListener('visibilitychange',function(){if(!document.hidden&&waitF)loadF(true)});
+var againF,rawF,waitF;function loadF(again){clearTimeout(againF);if(again===true&&document.hidden){waitF=1;return}waitF=0;fetch(K+'/follows',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var o=JSON.parse(t),e=document.activeElement,typing=again===true&&e&&e.type=='text'&&e.closest('#flist');
+ if(!typing&&!(again===true&&t===rawF)){rawF=t;F=o;F.groups=F.groups||[];renderF()}
+ if(o.checking&&location.hash=='#following')againF=setTimeout(function(){loadF(true)},4000)}).catch(lost)}
 function editF(body,done){return fetch(K+'/follows/edit',{method:'POST',body:JSON.stringify(body)}).then(function(r){return r.text()}).then(function(t){
  return fetch(K+'/follows',{cache:'no-store'}).then(function(r){return r.json()}).then(function(o){F=o;F.groups=F.groups||[];
   Object.keys(fsel).forEach(function(k){if(!F.follows.some(function(f){return f.key==k&&(fgrp!=NOGRP||inGrp(f))}))delete fsel[k]});renderF();if(done)done(t);else say(t)})}).catch(lost)}
@@ -574,6 +593,9 @@ function keyNewG(ev,inp){if(ev.key=='Enter'){ev.preventDefault();addNewG(kOf(inp
 function bulkDone(t){fsel={};renderF();say(t)}
 function saveBulkNewG(){var inp=$('fbnewIn'),g=(inp.value||'').trim();if(!g){say('Type a group name first');return}
  inp.value='';$('fbnew').hidden=true;editF({action:'group_add',keys:Object.keys(fsel),group:g},bulkDone)}
+// A choice list filled from what the TV offers; its options are written again only when they changed, keeping what was picked (at first: the one named).
+function pickF(id,opts,first){var e=$(id),m=opts.map(function(x){return "<option value='"+esc(x.id)+"'>"+esc(x.label)+"</option>"}).join('');
+ if(e._m!==m){var v=e._m==null?first:e.value;e.innerHTML=m;e._m=m;e.value=v;if(e.value!==v)e.value=first}return e.value}
 function renderF(){var q=($('fq').value||'').trim().toLowerCase(),n=Object.create(null);
  F.follows.forEach(function(f){if(!n[f.service])n[f.service]=[f.service,f.label,0];n[f.service][2]++});
  var ch=[['','All',F.follows.length]];Object.keys(n).sort().forEach(function(s){ch.push(n[s])});
@@ -584,8 +606,10 @@ function renderF(){var q=($('fq').value||'').trim().toLowerCase(),n=Object.creat
   +"<button class='chip"+(fgrp==NOGRP?" on":"")+"' onclick='setGrp(NOGRP)'>Not in a group <small>"+F.follows.filter(function(f){return !(f.groups||[]).length}).length+"</small></button>"
   +F.groups.map(function(g){return "<button class='chip"+(fgrp==g.name?" on":"")+"' data-g=\\""+esc(g.name)+"\\" onclick='setGrp(this.dataset.g)'>{{I_FOLDER}} "+esc(g.name)+" <small>"+g.count+"</small></button>"}).join('')}
  else{gc.hidden=true;fgrp=''}
- var list=F.follows.filter(function(f){return(!fsvc||f.service==fsvc)&&inGrp(f)&&(!q||f.name.toLowerCase().indexOf(q)>=0||f.id.toLowerCase().indexOf(q)>=0)})
-  .sort(function(a,b){return a.name.toLowerCase()<b.name.toLowerCase()?-1:1});
+ // Who is shown and the order: the TV's own choices (FollowFilter); each channel says what it is in and where it sorts.
+ var show=pickF('fshow',F.shows||[],'all'),si=(F.sorts||[]).map(function(x){return x.id}).indexOf(pickF('fsort',F.sorts||[],'az'));
+ var list=F.follows.filter(function(f){return(!fsvc||f.service==fsvc)&&inGrp(f)&&(show=='all'||(f.in||[]).indexOf(show)>=0)&&(!q||f.name.toLowerCase().indexOf(q)>=0||f.id.toLowerCase().indexOf(q)>=0)})
+  .sort(function(a,b){var x=ftop?!fsel[a.key]-!fsel[b.key]:0;return x||(si>=0&&a.rank&&b.rank?a.rank[si]-b.rank[si]:(a.name.toLowerCase()<b.name.toLowerCase()?-1:1))});
  F.shown=list;
  $('fcount').textContent=list.length==F.follows.length?F.follows.length+(F.follows.length==1?' channel':' channels'):list.length+' of '+F.follows.length+' channels';
  var emptyMsg=!F.follows.length?"You're not following anyone yet. <a href='#channels'>Add channels</a>"
@@ -604,8 +628,8 @@ function rowF(f){var on=!!fsel[f.key],open=fopen==f.key,gs=f.groups||[],ch=(f.na
   +"</div><div class=row><input type=text placeholder='New group name…' onkeydown='keyNewG(event,this)'><button onclick='addNewG(kOf(this),this.previousElementSibling)'>Add</button></div></div>":"";
  return "<div class='fr"+(on?" sel":"")+"' data-k=\\""+esc(f.key)+"\\"><label class=fc><input type=checkbox"+(on?" checked":"")+" onchange='selF(kOf(this),this.checked)'></label>"
  +(f.avatar?"<img class=av src=\\""+esc(f.avatar)+"\\" alt='' referrerpolicy=no-referrer loading=lazy data-ch=\\""+esc(ch)+"\\" onerror='avErr(this)'>":"<div class=av>"+esc(ch)+"</div>")
- +"<div class=fm><b>"+esc(f.name)+"</b><img class=sv-ic src='"+K+"/favicon/"+esc(f.service)+"' alt='"+esc(f.label)+"' title='"+esc(f.label)+"' data-l='"+esc(f.label)+"' data-c='"+esc(f.color)+"' data-t='"+esc(f.text)+"' onerror='svErr(this)'>"+(f.hidden?"<span class=tag>hidden</span>":"")
- +gs.map(function(g){return "<span class=tag>{{I_FOLDER}} "+esc(g)+"</span>"}).join('')+"</div>"
+ +"<div class=fm><b>"+esc(f.name)+"</b><img class=sv-ic src='"+K+"/favicon/"+esc(f.service)+"' alt='"+esc(f.label)+"' title='"+esc(f.label)+"' data-l='"+esc(f.label)+"' data-c='"+esc(f.color)+"' data-t='"+esc(f.text)+"' onerror='svErr(this)'>"+(f.live?"<span class='tag on-air'>Live now</span>":"")+(f.hidden?"<span class=tag>hidden</span>":"")
+ +gs.map(function(g){return "<span class=tag>{{I_FOLDER}} "+esc(g)+"</span>"}).join('')+(!f.live&&f.last?"<p class=fl>"+esc(f.last)+"</p>":"")+"</div>"
  +"<div class=fa><button class=ghost onclick='togOpen(this)'>Groups"+(gs.length?" ("+gs.length+")":"")+"</button>"
  +"<button class=ghost onclick=\\"editF({action:'open',keys:[kOf(this)]})\\">Open on TV</button><button class=ghost onclick=\\"editF({action:(F.follows.filter(function(f){return f.key==kOf(this)},this)[0]||{}).hidden?'unhide':'hide',keys:[kOf(this)]})\\">"+(f.hidden?"Show":"Hide")+"</button>"
  +"<button class=ghost onclick='unF([kOf(this)])'>Unfollow</button></div>"+gp+"</div>"}
@@ -618,6 +642,10 @@ function addSelToGroup(sel){var g=sel.value;sel.value='';if(!g)return;
  $('fbnew').hidden=true;editF({action:'group_add',keys:Object.keys(fsel),group:g},bulkDone)}
 function selF(k,on){if(on)fsel[k]=1;else delete fsel[k];renderF()}
 function selAll(){(F.shown||[]).forEach(function(f){fsel[f.key]=1});renderF()}
+// Ticks the followed channels that haven't streamed for the time chosen (the TV asks their services): Unfollow, or untick the ones to keep.
+function findInactive(b){b.disabled=true;cleanSaid('Checking who has streamed live…');watchCheck(cleanSaid);fetch(K+'/follows/inactive',{cache:'no-store'}).then(function(r){return r.json()}).then(function(o){
+ endCheck();b.disabled=false;var n=o.keys.length;fsel={};o.keys.forEach(function(k){fsel[k]=1});$('fq').value='';fsvc='';fgrp='';ftop=n>0;renderF();
+ var m=o.said;say(m);cleanSaid(m+(n?', ticked. Unfollow them in the bar below, or untick the ones to keep.':'')+(o.untold?' '+o.untold:''))}).catch(function(){endCheck();cleanSaid('');b.disabled=false;lost()})}
 function unF(keys){if(!keys.length)return;var items=F.follows.filter(function(f){return keys.indexOf(f.key)>=0});
  if(keys.length>1&&!confirm('Unfollow '+keys.length+' channels?'))return;
  editF({action:'unfollow',keys:keys},function(t){keys.forEach(function(k){delete fsel[k]});renderF();sayUndo(t,function(){editF({action:'follow',items:items})})})}
@@ -646,11 +674,24 @@ function syncTv(btn,push){var ip=btn.dataset.ip,port=+btn.dataset.p||13390,name=
  say(push?'Sent to '+name+' — confirm on that TV screen…':'Copying from '+name+'…');
  fetch(K+'/sync',{method:'POST',body:JSON.stringify({dir:push?'push':'pull',ip:ip,port:port,keys:keys})}).then(function(r){return r.text().then(function(t){
   say(t);if(!push&&r.ok)setTimeout(function(){location.reload()},1200)})}).catch(lost)}
-function addNames(svc){var e=$('n_'+svc),t=e.value.trim();if(!t){say('Type some names first');return}say('Adding…');go('import?service='+svc,t,'Added').then(function(){e.value=''})}
+function addNames(svc){var e=$('n_'+svc),t=e.value.trim();if(!t){say('Type some names first');return}addSaid('Adding…');importing(svc,t,addSaid).then(function(){e.value=''})}
+// What an import or a clean-up said stays under its button after the toast has gone.
+function keeps(id){return function(t,html){var o=$(id);o[html?'innerHTML':'textContent']=t||'';o.hidden=!t}}
+var impSaid=keeps('impOut'),addSaid=keeps('addOut'),twSaid=keeps('twOut'),cleanSaid=keeps('cleanOut');
+/* Adding channels, by name or from an import: how far it is shows under its button (out); at the end a short pop-up, and under the
+   button the counts as rows with the names they stand for. */
+function importing(svc,body,out){watchCheck(out);return fetch(K+'/import?service='+encodeURIComponent(svc),{method:'POST',body:body}).then(function(r){return r.text()}).then(function(t){
+ endCheck();var o;try{o=JSON.parse(t)}catch(e){o={text:t,brief:t,parts:[]}}
+ say(o.brief);if(!o.parts.length){out(o.text);return}
+ out(o.parts.map(function(p){return "<div class=hrow><div><b>"+esc(p.label)+"</b>"+(p.note?"<p class=sub>"+esc(p.note)+"</p>":'')+"</div><span>"+p.count+"</span></div>"
+  +(p.names.length?"<ul class=names>"+p.names.map(function(n){return "<li>"+esc(n)+"</li>"}).join('')+"</ul>":'')}).join(''),true)}).catch(function(){endCheck();out('');lost()})}
+// While the TV checks who has streamed live (an import, or the clean-up), it's asked each second how far it is; `to` shows it.
+var chkT;function watchCheck(to){clearInterval(chkT);chkT=setInterval(function(){if(document.hidden)return;fetch(K+'/follows/checking',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){if(t&&chkT)to(t)}).catch(function(){})},1000)}
+function endCheck(){clearInterval(chkT);chkT=0}
 // A saved YouTube page is over 10 MB, more than the TV takes: only its links are sent, with the parts of the page they're in.
 function slim(t){return t.indexOf('<ytd-app')<0?t:(t.match(/<\\/?ytd-(?:app|guide-section-renderer|expanded-shelf-contents-renderer|channel-renderer)\\b[^>]*>|<a\\b(?:[^<>"']|"[^"]*"|'[^']*')*>/g)||[]).join('\\n')}
 function runImport(){var svc=$('impSvc').value,txt=$('imp').value.trim(),file=$('impFile').files[0];
- function send(d){say('Importing…');go('import?service='+encodeURIComponent(svc),slim(d),'Imported').then(function(){$('imp').value='';$('impFile').value=''})}
+ function send(d){impSaid('Importing…');importing(svc,slim(d),impSaid).then(function(){$('imp').value='';$('impFile').value=''})}
  if(file){var r=new FileReader();r.onload=function(){send(r.result)};r.readAsText(file)}else if(txt)send(txt);else say('Paste channels or choose a file first')}
 // twOn: a code is waiting, so the TV is asked whether it was entered; not while this page is hidden, and one question at a time.
 var twT,twOn=false,twAsking=false;

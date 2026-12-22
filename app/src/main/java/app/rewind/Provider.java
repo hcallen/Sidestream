@@ -126,7 +126,9 @@ abstract class Provider {
      * that asked about it counts as checked and other screens can share it, instead of it being unknown every time.
      */
     static Channel gone(Store.Followed f) {
-        return f.channel();
+        Channel c = f.channel();
+        c.gone = true; // kept by the check ({@link LiveState#gone}), for the Following list's "not found" choice
+        return c;
     }
 
     /** Whether {@link #schedules} answers here: not where the live check already says what's planned, or nothing does. */
@@ -151,6 +153,94 @@ abstract class Provider {
 
     interface Schedule {
         List<Planned.Stream> planned(String id) throws IOException;
+    }
+
+    /**
+     * Whether {@link #neverStreamed} answers here: on a service where a channel can be videos only, and that says
+     * dependably which ones are. Not where every channel is a stream (Kick, Twitch, Vaughn).
+     */
+    boolean tellsStreamers() {
+        return false;
+    }
+
+    /**
+     * Of these channels (by id), the ones that have never streamed live: nothing live, planned or kept from a stream
+     * on their page. One that can't be told (a request failed) isn't among them. {@code answered} hears how many more
+     * channels have been asked about, as the answers come. Network.
+     */
+    java.util.Set<String> neverStreamed(List<String> ids, java.util.function.IntConsumer answered) throws IOException {
+        return new java.util.HashSet<>();
+    }
+
+    /** The same for a service asked about one channel at a time ({@link #each}): {@code streamed} says whether it ever has. */
+    static java.util.Set<String> eachNeverStreamed(List<String> ids, Ask<Boolean> streamed, java.util.function.IntConsumer answered) throws IOException {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (Map.Entry<String, Boolean> e : each(ids, streamed, answered).entrySet()) if (!e.getValue()) out.add(e.getKey());
+        return out;
+    }
+
+    /** A question about one channel, by id; null for "can't be told". */
+    interface Ask<T> {
+        T of(String id) throws IOException;
+    }
+
+    /**
+     * Asks about one channel at a time, {@link Inactive#AT_ONCE} together: each channel's answer, without the ones
+     * that can't be told (the answer was null, or its request failed). {@code answered} hears of each as it comes.
+     */
+    static <T> Map<String, T> each(List<String> ids, Ask<T> ask, java.util.function.IntConsumer answered) throws IOException {
+        List<java.util.concurrent.Callable<T>> asks = new ArrayList<>();
+        for (String id : ids) asks.add(() -> {
+            try {
+                return ask.of(id);
+            } finally {
+                answered.accept(1);
+            }
+        });
+        List<T> got = Workers.atOnce(Inactive.AT_ONCE, asks);
+        Map<String, T> out = new java.util.HashMap<>();
+        for (int i = 0; i < ids.size(); i++) if (got.get(i) != null) out.put(ids.get(i), got.get(i));
+        return out;
+    }
+
+    /** Whether {@link #lastStreamed} answers here. */
+    boolean tellsLastStream() {
+        return false;
+    }
+
+    /**
+     * When each of these channels (by id) last streamed live, in ms since 1970: its newest stream that the service
+     * still shows; the time now (or later) for one that is live or has a stream planned; 0 for one that has never
+     * streamed, only where {@link #tellsStreamers}. A channel is left out when that can't be told: a request failed, or
+     * it keeps none of its past streams. {@code answered} hears how many more channels have been asked about. Network.
+     */
+    Map<String, Long> lastStreamed(List<String> ids, java.util.function.IntConsumer answered) throws IOException {
+        return new java.util.HashMap<>();
+    }
+
+
+    /** Whether {@link #lastPosted} answers here: where a channel also posts videos that were never streams (YouTube, Rumble, Odysee). */
+    boolean tellsLastVideo() {
+        return false;
+    }
+
+    /**
+     * When each of these channels (by id) last posted a video, in ms since 1970: the newest one the service lists, a
+     * past stream's recording included; 0 for a channel with none. One that can't be told (a request failed) is left
+     * out. {@code answered} hears how many more channels have been asked about. Network.
+     */
+    Map<String, Long> lastPosted(List<String> ids, java.util.function.IntConsumer answered) throws IOException {
+        return new java.util.HashMap<>();
+    }
+
+    /**
+     * When the newest of these past streams ended (one still live: now), in ms since 1970; null when none has a date.
+     * For a service whose list of past streams says each one's start and length (Twitch, Kick).
+     */
+    static Long lastEnded(List<Video> past) {
+        long last = 0;
+        for (Video v : past) if (v.startedAt > 0) last = Math.max(last, v.startedAt + Math.max(0, v.durationMs));
+        return last > 0 ? last : null;
     }
 
     /** Chat replay for past streams, or null if the site doesn't offer it. */

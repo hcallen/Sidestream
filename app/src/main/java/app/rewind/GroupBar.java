@@ -61,14 +61,18 @@ final class GroupBar {
         return inBar(pill, action);
     }
 
+    /** The Sort pill, on a group and on the Following list: the order's name (not yet translated), lit when it isn't the usual one. */
+    static TextView sortPill(Activity a, String order, boolean changed, View.OnClickListener open) {
+        return action(a, Icons.SORT, I18n.f("Sort: %s", I18n.t(order)) + " ▾", changed, open);
+    }
+
     static int randomIndex(int size) {
         return java.util.concurrent.ThreadLocalRandom.current().nextInt(size);
     }
 
     static void add(Activity a, LinearLayout bar, Store store, Store.Group g, boolean several,
                     List<Channel> together, List<GroupCard> choices, Runnable refresh) {
-        if (several) bar.addView(action(a, Icons.SORT, I18n.f("Sort: %s", I18n.t(GroupSort.label(g.sort))) + " ▾",
-                !GroupSort.DEFAULT.equals(g.sort), v -> Ui.sortGroup(a, v, store, g, refresh)));
+        if (several) bar.addView(sortPill(a, GroupSort.label(g.sort), !GroupSort.DEFAULT.equals(g.sort), v -> Ui.sortGroup(a, v, store, g, refresh)));
         bar.addView(action(a, Icons.EDIT, I18n.t("Edit") + " ▾", false, v -> Ui.editGroup(a, store, g, refresh)));
         if (GroupCard.multi(together.size())) bar.addView(action(a, Icons.GRID, I18n.t("Multi-view"), false,
                 v -> MultiView.openChannels(a, together, store.multiFocus())));

@@ -311,9 +311,11 @@ final class PhoneLink {
                 send(out, "200 OK", "text/html; charset=utf-8", WebHistory.pageHtml());
                 return;
             }
-            case "/startup":
-                send(out, "200 OK", "text/html; charset=utf-8", WebPage.diagnostics("Startup diagnostics", Diagnostics.startup()));
+            case "/diagnostics": {
+                java.util.Map<String, String> about = new java.util.HashMap<>();
+                send(out, "200 OK", "text/html; charset=utf-8", WebPage.diagnostics("Diagnostics", Diagnostics.rows(about), about));
                 return;
+            }
             case "/crashes":
                 if (post) Crashes.clear();
                 send(out, "200 OK", "text/html; charset=utf-8", Crashes.pageHtml());
@@ -337,6 +339,12 @@ final class PhoneLink {
             case "/follows/edit":
                 if (!post) break;
                 send(out, "200 OK", "text/plain; charset=utf-8", WebFollows.edit(text));
+                return;
+            case "/follows/inactive":
+                send(out, "200 OK", "application/json; charset=utf-8", WebFollows.inactive().toString());
+                return;
+            case "/follows/checking": // how far an import's or a clean-up's check of who has streamed live is
+                send(out, "200 OK", "text/plain; charset=utf-8", Inactive.doing());
                 return;
             case "/twitch/state":
                 send(out, "200 OK", "application/json", WebTwitch.state().toString());
@@ -414,8 +422,9 @@ final class PhoneLink {
                 for (String part : query.split("&")) {
                     if (part.startsWith("service=")) svc = URLDecoder.decode(part.substring(8), "UTF-8");
                 }
-                reply = Importer.run(text, svc).text;
-                final String toastMsg = reply;
+                Outcome imported = Importer.run(text, svc);
+                reply = imported.json(); // the page lays the summary out; the TV says it in a sentence
+                final String toastMsg = imported.text;
                 main.post(() -> {
                     toast(toastMsg);
                     Activity a = App.current();

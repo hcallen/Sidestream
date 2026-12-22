@@ -134,6 +134,17 @@ final class Icons {
         return frame(1, 4, 23 - chat - 1.5f, 20) + box(23 - chat, 4, 23, 20);
     }
 
+    /**
+     * A multi-view layout's picture: each stream's place ({x, y, width, height} in a room {@code rw} by {@code rh}) as
+     * an outline on the same screen the chat pictures use, a little apart so they read as tiles.
+     */
+    static String tiles(int[][] rects, int rw, int rh) {
+        StringBuilder out = new StringBuilder();
+        float sx = 22f / rw, sy = 16f / rh, gap = 0.4f;
+        for (int[] r : rects) out.append(frame(1 + r[0] * sx + gap, 4 + r[1] * sy + gap, 1 + (r[0] + r[2]) * sx - gap, 4 + (r[1] + r[3]) * sy - gap));
+        return out.toString();
+    }
+
     /** A solid rectangle, drawn clockwise. */
     private static String box(float l, float t, float r, float b) {
         return String.format(java.util.Locale.ROOT, "M%.1f,%.1fH%.1fV%.1fH%.1fz", l, t, r, b, l);

@@ -45,6 +45,16 @@ final class YouTubeProvider extends Provider {
 
         /** The channel's "streams" or "videos" page. */
         YouTubeWeb.Page channel(String channelId, String tab) throws IOException;
+
+        /** The channel's feed of live streams; null when it has none ({@link YouTubeWeb#streams}). */
+        default String streams(String channelId) throws IOException {
+            return YouTubeWeb.streams(channelId);
+        }
+
+        /** The channel's feed of everything it posts; null when it has none ({@link YouTubeWeb#uploads}). */
+        default String uploads(String channelId) throws IOException {
+            return YouTubeWeb.uploads(channelId);
+        }
     }
 
     Web web = new Web() {
@@ -146,6 +156,55 @@ final class YouTubeProvider extends Provider {
     @Override
     List<Channel> search(String q) throws IOException {
         return YouTubeWeb.search(q);
+    }
+
+    @Override
+    boolean tellsStreamers() {
+        return true;
+    }
+
+    @Override
+    java.util.Set<String> neverStreamed(List<String> ids, java.util.function.IntConsumer answered) throws IOException {
+        return eachNeverStreamed(ids, id -> web.streams(id) != null, answered);
+    }
+
+    @Override
+    boolean tellsLastStream() {
+        return true;
+    }
+
+    /** One request for each channel's feed of streams (about 30 KB), and a small one more where its newest is a day old or more. */
+    @Override
+    Map<String, Long> lastStreamed(List<String> ids, java.util.function.IntConsumer answered) throws IOException {
+        return each(ids, this::lastStreamed, answered);
+    }
+
+    /**
+     * When the channel last streamed: its feed's newest stream, unless that is a day old or more and one is on now (a
+     * stream that runs for weeks keeps the day it began) or waiting to begin. 0 when it has no feed; null when the feed
+     * lists nothing it shows.
+     */
+    Long lastStreamed(String id) throws IOException {
+        String feed = web.streams(id);
+        if (feed == null) return 0L;
+        long newest = YouTubeWeb.newestStream(feed), now = clock.getAsLong();
+        if (newest > now - LiveState.DAY_MS) return newest;
+        if (web.hasStream(id)) return now;
+        return newest > 0 ? newest : null;
+    }
+
+    @Override
+    boolean tellsLastVideo() {
+        return true;
+    }
+
+    /** One small request for each channel: the feed of what it posts, read as the streams' feed is. */
+    @Override
+    Map<String, Long> lastPosted(List<String> ids, java.util.function.IntConsumer answered) throws IOException {
+        return each(ids, id -> {
+            String feed = web.uploads(id);
+            return feed == null ? 0L : YouTubeWeb.newestStream(feed);
+        }, answered);
     }
 
     /** How many channel pages one check reads: they are large, and a TV has many other things to load. */

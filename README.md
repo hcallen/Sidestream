@@ -24,7 +24,7 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 ## Features
 
 ### Live streams
-- **Rewind:** go back or start from the beginning on Kick, Rumble, Twitch and YouTube, then catch up at up to 2×.
+- **Rewind:** go back or start from the beginning on Kick, Rumble, Twitch and YouTube, then catch up at up to 2×, or seek all the way forward to go straight back to live.
 - **Watch live or from the start:** choose when you pick a live stream.
 - **How long they've been live:** shown on the bar over the stream.
 - **Channel surfing:** CH+ / CH− moves between live channels you follow.
@@ -47,7 +47,7 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 
 ### Multi-view
 - **Up to four at once:** live and past streams from any service.
-- **Grid or Focus:** all the same size, or one large with the rest beside it.
+- **Grid or Focus:** all the same size, or one large with the rest beside it; each choice shows a small picture of its layout.
 - **Smooth with four:** each stream's quality fits its tile and steps down if it stutters.
 - **Select a stream:** its sound, chat and controls follow.
 - **Chat:** one per stream, or all merged.
@@ -80,7 +80,7 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 - **Key hints:** what each button does, on screen.
 - **Hold OK** for options, on a tile or while you watch.
 - **Pause live streams:** carry on from where you paused.
-- **Quick and steady:** who's live is checked only while you look, and frozen streams are retried.
+- **Quick and steady:** who's live is checked only while you look, with a count of how far the check is, and frozen streams are retried.
 - **Low memory mode:** lighter on older TVs and sticks.
 - **Stream health and Device status:** quality, buffer, dropped frames, memory, CPU and network in a corner.
 
@@ -88,6 +88,9 @@ Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, 
 - **Stats:** watch time, streaks, top channels and data used, kept on the TV.
 - **13 menu languages.**
 - **Companion page:** a remote, links, settings, backups and follow imports from your phone or computer. Open **Phone & computer** in the side menu and scan the QR code, or visit `http://<tv-ip>:13390/sidestream`.
+- **Following:** everyone you follow in one list, showing who's live now and when each channel was last live. Open a channel or unfollow it from there. Pills filter the list by service and by who's live now, never streamed live, hasn't streamed in 30 days to a year, or is possibly banned or deleted, and sort it by name, last live or how much you watch; the phone & computer page has the same choices.
+- **Streamers only:** adding and importing skip YouTube, Rumble and Odysee channels that have never streamed live, or any channel that hasn't streamed in the time you pick, so checking who's live stays quick. The summary counts what was imported and left out; the phone page names them too.
+- **Find inactive channels:** in Following, lists the channels that haven't streamed for a while (30 days to a year) so you can unfollow them. Posted videos can count as activity too.
 - **History & storage:** see and clear what's saved.
 - **Sync with another TV:** copy your setup over your home network.
 - **Diagnostics:** playback times and crash reports on the companion page.

@@ -116,9 +116,95 @@ public class ChatPicturesTest {
         String js = Sources.main("WebPage");
         assertTrue("the picture follows the choice", js.contains("p.innerHTML=op.getAttribute('data-ic')"));
         // One choice list draws them: its rows put the picture after the tick.
-        String ui = Sources.method(DriftTest.src("Ui.java"), "    private static void choiceSheet(Activity a, View anchor,");
+        String ui = Sources.method(DriftTest.src("Ui.java"), "    static void choiceSheet(Activity a, View anchor,");
         assertTrue(ui.contains("rows.add(icons == null ? r : r.iconFirst(icons[i]));"));
         assertEquals(ChatLayout.menuLabels().length, ChatLayout.menuIcons().length);
+    }
+
+    /**
+     * Every other position choice has its picture too (Stream health, Chat stats, Device status: owner, 2026-12-22): a
+     * panel in the corner it names, wherever a corner is picked (Settings, the menu while watching, the phone page).
+     */
+    @Test
+    public void everyCornerChoiceShowsItsCorner() throws Exception {
+        String[] icons = StreamHealth.cornerIcons();
+        assertEquals(StreamHealth.CORNERS.length, icons.length);
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < icons.length; i++) {
+            String corner = StreamHealth.CORNERS[i];
+            assertTrue(corner + " has its own picture", seen.add(icons[i]));
+            float[] screen = null, panel = null;
+            for (float[] s : shapes(icons[i])) {
+                if (s[4] == 1) screen = s;
+                else panel = s;
+            }
+            assertEquals("the screen and one panel", 2, shapes(icons[i]).size());
+            float midX = (screen[0] + screen[2]) / 2, midY = (screen[1] + screen[3]) / 2;
+            assertTrue(corner + ": inside the screen", panel[0] > screen[0] && panel[2] < screen[2] && panel[1] > screen[1] && panel[3] < screen[3]);
+            assertEquals(corner, corner.endsWith("left"), (panel[0] + panel[2]) / 2 < midX);
+            assertEquals(corner, corner.startsWith("top"), (panel[1] + panel[3]) / 2 < midY);
+        }
+        assertTrue(Sources.method(Sources.main("SettingsActivity"), "private void cornerRow(").contains("StreamHealth.CORNER_NAMES, StreamHealth.cornerIcons(),"));
+        assertTrue("while watching", Sources.method(Sources.main("StreamHealth"), "static Sheet.Row cornerRow(").contains("Ui.choiceSheet(a, title, CORNER_NAMES, cornerIcons(),"));
+        assertTrue("the phone page", Sources.method(Sources.main("WebSettings"), "private static String[][] cornerOpts()").contains("new String[]{StreamHealth.CORNERS[i], StreamHealth.CORNER_NAMES[i], icons[i]}"));
+        // Each of the three corner settings is offered through those: none lists its corners by itself.
+        assertEquals(3, Sources.count(Sources.main("SettingsActivity"), "cornerRow(\""));
+        assertEquals(3, Sources.count(Sources.main("WebSettings"), "cornerOpts(), s::"));
+    }
+
+    /**
+     * Multi-view's Layout choices have pictures too (owner, 2026-12-22): every stream an outline where that layout
+     * puts it, by the rectangles the layout itself uses.
+     */
+    @Test
+    public void everyMultiViewLayoutShowsWhereTheStreamsGo() throws Exception {
+        for (int n = 2; n <= MultiView.MAX; n++) { // every count the Layout row is offered for
+            String[] icons = MultiView.layoutIcons(n);
+            assertEquals(n + " streams: one picture for each choice", MultiView.layouts(n).length, icons.length);
+            Set<String> seen = new HashSet<>();
+            for (String icon : icons) {
+                assertTrue(n + ": each looks different", seen.add(icon));
+                List<float[]> tiles = shapes(icon);
+                assertEquals("every stream is drawn", n, tiles.size());
+                for (float[] t : tiles) {
+                    assertEquals("a stream is an outline, as the video is in the chat pictures", 1f, t[4], 0);
+                    assertTrue("on the screen", t[0] >= 1 && t[2] <= 23 && t[1] >= 4 && t[3] <= 20);
+                    assertTrue("big enough to show as an outline (its line is 1.6 wide on each side)", t[2] - t[0] > 4 && t[3] - t[1] > 4);
+                }
+                for (int i = 0; i < n; i++)
+                    for (int j = i + 1; j < n; j++) {
+                        float[] a = tiles.get(i), b = tiles.get(j);
+                        assertTrue("no two overlap", a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1]);
+                    }
+            }
+            // Focus, the last choice: the first stream large on the left, the others in a column to its right.
+            List<float[]> focus = shapes(icons[icons.length - 1]);
+            float[] large = focus.get(0);
+            for (int i = 1; i < n; i++) {
+                float[] small = focus.get(i);
+                assertTrue(small[0] >= large[2] && small[2] - small[0] < (large[2] - large[0]) / 2);
+            }
+        }
+        // Two streams: stacked first, then side by side.
+        List<float[]> stacked = shapes(MultiView.layoutIcons(2)[0]), beside = shapes(MultiView.layoutIcons(2)[1]);
+        assertTrue("one above the other", stacked.get(1)[1] >= stacked.get(0)[3] && stacked.get(0)[0] == stacked.get(1)[0]);
+        assertTrue("side by side", beside.get(1)[0] >= beside.get(0)[2] && beside.get(0)[1] == beside.get(1)[1]);
+        // Four in a grid: two rows of two equal tiles.
+        List<float[]> four = shapes(MultiView.layoutIcons(4)[0]);
+        assertEquals(four.get(0)[1], four.get(1)[1], 0.01f);
+        assertEquals(four.get(0)[0], four.get(2)[0], 0.01f);
+        assertEquals(four.get(0)[2] - four.get(0)[0], four.get(3)[2] - four.get(3)[0], 0.11f);
+        // The pictures and the screen go by the same rectangles, and the menu shows them.
+        String mv = Sources.main("MultiView");
+        assertTrue(Sources.method(mv, "private int[][] rectsIn(int rw, int rh)").contains("return gridRects(n, store.multiSideBySide(), rw, rh);"));
+        assertTrue(mv.contains("Ui.choiceSheet(this, \"Layout\", layouts, layoutIcons(n), layoutIndex(), i -> {"));
+        // OK on Layout opens its own list of every choice (owner, 2026-12-22): the row never flips the layout in place,
+        // so it isn't one of the rows that act and stay (their last argument is true), and Back returns to the menu.
+        String row = mv.substring(mv.indexOf("rows.add(new Sheet.Row(\"📐  Layout\", layouts[layoutIndex()], () -> Ui.choiceSheet("));
+        row = row.substring(0, row.indexOf("if (mergingChats()"));
+        assertTrue(row.trim().endsWith("}, () -> s.reopenMenu(\"📐\")), false));"));
+        assertEquals("the layout is set in one place, by the choice picked", 1, Sources.count(mv, "store.setMultiFocus(focus);"));
+        assertFalse(mv.contains("focusLayout = !focusLayout"));
     }
 
     /** A row whose picture changed is drawn again; the same picture isn't. */

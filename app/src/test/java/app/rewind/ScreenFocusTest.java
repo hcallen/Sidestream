@@ -56,7 +56,7 @@ public class ScreenFocusTest {
         assertTrue(header.contains("} else Sheet.returnTo(this, header, header.findViewWithTag(\"primary\"));"));
         String back = Sources.method(Sources.main("Sheet"), "static void returnTo(");
         assertTrue(back.contains("in.findViewWithTag(tag)"));
-        assertTrue(back.contains("s.from = again != null ? again : otherwise;"));
+        assertTrue(back.contains("s.from(again != null ? again : otherwise);"));
         String grid = Sources.method(Sources.main("ChannelActivity"), "private void fillGrid()");
         assertTrue("a past stream's own menu", grid.contains("Sheet.returnTo(this, grid, grid.getChildAt(0));"));
     }

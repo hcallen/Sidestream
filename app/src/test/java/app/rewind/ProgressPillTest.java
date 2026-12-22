@@ -287,4 +287,90 @@ public class ProgressPillTest {
         assertTrue(carry.contains("if (noticeOn.get() == a) return;"));
         assertTrue(carry.contains("ProgressPill.of(a).note(noticeText, left);"));
     }
+
+    /**
+     * After an import, Home is drawn again: the summary is carried onto it and Home's own "Checking who's live…" comes
+     * up in the same moment. The summary wasn't laid out yet, so its height read 0 and Home's pill sat half behind it
+     * for as long as it showed (seen on the TiVo, 2026-12-22).
+     */
+    @Test public void aPillSitsAboveOneThatOnlyJustCameUp() throws Exception {
+        assertEquals("laid out: as it is", 52, ProgressPill.size(52, () -> 99));
+        assertEquals("not laid out yet: as it measures", 44, ProgressPill.size(0, () -> 44));
+        String lift = Sources.method(Sources.main("ProgressPill"), "private float lift()");
+        assertTrue(lift.contains("h = size(o.view.getHeight(), () -> measured(o.view).getMeasuredHeight());"));
+        assertTrue(lift.contains("up = Math.max(up, -o.view.getTranslationY() + h + gap);"));
+        assertEquals("no height read straight from a pill that may not be laid out", 0, Sources.count(lift, "o.view.getHeight() + gap"));
+    }
+
+    /** A message can have a smaller line under it saying how far it is ("38 of 207 channels"), on whichever pill says it (owner, 2026-12-22). */
+    @Test
+    public void aMessageCanHaveALineUnderIt() throws Exception {
+        ProgressPill.Details d = new ProgressPill.Details();
+        assertNull(d.of("Checking who's live…"));
+        assertNull("no message, no line", d.of(null));
+        assertTrue(d.set("Checking who's live…", "38 of 207 channels"));
+        assertEquals("38 of 207 channels", d.of("Checking who's live…"));
+        assertFalse("the same line again changes nothing, so nothing is drawn", d.set("Checking who's live…", "38 of 207 channels"));
+        assertTrue(d.set("Checking who's live…", "90 of 207 channels"));
+        assertNull("another message has none", d.of("Loading…"));
+        assertTrue("over: the line goes", d.set("Checking who's live…", null));
+        assertNull(d.of("Checking who's live…"));
+        assertFalse(d.set("Checking who's live…", ""));
+        String pill = src("ProgressPill");
+        String detail = Sources.method(pill, "static void detail(String message, String line)");
+        ScreensTest.inOrder(detail, "if (!DETAILS.set(message, line)) return;", "for (ProgressPill p : all) if (p.shown && message.equals(p.waits.current())) p.showDetail();");
+        ScreensTest.inOrder(Sources.method(pill, "private void display(String shownText)"), "Ui.setText(text, shownText);", "showDetail();", "if (shown) return;");
+        String show = Sources.method(pill, "private void showDetail()");
+        assertTrue(show.contains("String line = DETAILS.of(waits.current());"));
+        assertTrue("shown or hidden only when that changes", show.contains("if (detail.getVisibility() != want) detail.setVisibility(want);"));
+        assertTrue("smaller and lighter than the message", pill.contains("detail = Ui.rawText(c, \"\", 12, INK, false);"));
+        // The shared check says it under the message every screen's pill already shows: no screen has to ask.
+        String said = Sources.method(src("LiveState"), "private static Inactive.Progress onPills()");
+        assertTrue(said.contains("String line = total <= 0 ? null : count(Math.min(done, total), total);"));
+        ScreensTest.inOrder(said, "if (line == null) ProgressPill.detailOver(I18n.t(\"Checking who's live…\"));", "else ProgressPill.detail(I18n.t(\"Checking who's live…\"), line);");
+        assertTrue("one check says it at a time (FollowFilterTest.theCountIsSaidByOneCheckAtATime)", said.contains("if (total <= 0 ? !VOICES.end(mine) : !VOICES.speaks(mine)) return;"));
+        assertEquals("38 of 207 channels", LiveState.count(38, 207));
+    }
+
+    /**
+     * The pill doesn't lose its count before it goes (owner, 2026-12-22: "at the end of checking who's live, there was
+     * a toast that showed checking who's live without the channel count"): a check that has looked at every channel,
+     * or is over, leaves the line for as long as a pill still says the message.
+     */
+    @Test
+    public void theCountStaysUntilThePillGoes() throws Exception {
+        String m = "Checking who's live…";
+        ProgressPill.Details d = new ProgressPill.Details();
+        d.set(m, "207 of 207 channels");
+        d.over(m, true); // the check is over while Home's pill is still up
+        assertEquals("still under the message", "207 of 207 channels", d.of(m));
+        d.unsaid(m, true); // one of two pills saying it went: the other keeps it
+        assertEquals("207 of 207 channels", d.of(m));
+        d.unsaid(m, false); // the last pill stopped saying it
+        assertNull("gone with the pill, so the next one doesn't start with an old count", d.of(m));
+        // Over with no pill up (a check in the background): the line goes at once.
+        d.set(m, "12 of 207 channels");
+        d.over(m, false);
+        assertNull(d.of(m));
+        // The next check's first count starts afresh: a pill ending afterwards doesn't take the new line with it.
+        d.set(m, "207 of 207 channels");
+        d.over(m, true);
+        assertTrue(d.set(m, "0 of 210 channels"));
+        d.unsaid(m, false);
+        assertEquals("0 of 210 channels", d.of(m));
+        // A line that isn't over stays when a pill stops saying its message (another screen's pill will say it).
+        d.unsaid(m, false);
+        assertEquals("0 of 210 channels", d.of(m));
+        d.over("Loading…", true);
+        assertNull("nothing to keep for a message without a line", d.of("Loading…"));
+        // Every channel looked at is still a count, not none: "207 of 207 channels".
+        String said = Sources.method(src("LiveState"), "private static Inactive.Progress onPills()");
+        assertFalse(said.contains("done >= total ? null"));
+        String pill = src("ProgressPill");
+        assertTrue(Sources.method(pill, "static void detailOver(String message)").contains("DETAILS.over(message, said(message));"));
+        ScreensTest.inOrder(Sources.method(pill, "void end(String key)"), "String was = waits.current();", "if (!waits.end(key)) return;", "if (waits.current() == null) conceal();",
+                "DETAILS.unsaid(was, said(was));");
+        ScreensTest.inOrder(Sources.method(pill, "void begin(String key, String shownText)"), "if (!(shown && shownText.equals(waits.current()))) DETAILS.unsaid(shownText, said(shownText));",
+                "waits.begin(key, shownText);");
+    }
 }

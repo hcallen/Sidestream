@@ -16,6 +16,8 @@ final class Channel implements Serializable {
     long numericId; // Kick's numeric channel id
 
     boolean live;
+    /** A live check's answer for a followed channel: its service says it has no such channel (banned, deleted or renamed). */
+    boolean gone;
     String liveTitle = "";
     String liveCategory = "";
     /** Language of the live stream, as the service gives it ("en" or "English"); empty if unknown. */
@@ -40,6 +42,10 @@ final class Channel implements Serializable {
     boolean hasPastStreams = true;
 
     String key() {
+        return key(service, id);
+    }
+
+    static String key(Service service, String id) {
         return service.name() + ":" + id;
     }
 
@@ -61,6 +67,7 @@ final class Channel implements Serializable {
         c.followers = followers;
         c.numericId = numericId;
         c.live = live;
+        c.gone = gone;
         c.liveTitle = liveTitle;
         c.liveCategory = liveCategory;
         c.language = language;

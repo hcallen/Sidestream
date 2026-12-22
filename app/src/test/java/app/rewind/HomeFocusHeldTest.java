@@ -25,6 +25,35 @@ public class HomeFocusHeldTest {
         assertEquals("nothing to go to yet", -1, FocusHold.target(Collections.emptyList(), "KICK:a"));
     }
 
+    /**
+     * Home checks who's live as you come back from a stream; pick a tile meanwhile and the row was drawn again under its
+     * Watch live menu. The menu then had nothing to go back to: the highlight went to the screen's first view (a filter
+     * pill), and the next OK opened that instead of the tile (owner, 2026-12-22).
+     */
+    @Test public void aMenuGoesBackToItsTileDrawnAgainUnderIt() throws Exception {
+        List<Object> row = Arrays.asList("together", "c:kick:a", "c:kick:b", "c:kick:c");
+        assertEquals("the same tile, wherever it is now", 2, FocusHold.target(row, "c:kick:b", 1));
+        assertEquals("it went offline: the one in its place", 1, FocusHold.target(row, "c:kick:z", 1));
+        assertEquals("the row is shorter now: its last", 3, FocusHold.target(row, "c:kick:z", 7));
+        assertEquals("a view without a tag: its place", 2, FocusHold.target(row, null, 2));
+        assertEquals("its place wasn't known", 0, FocusHold.target(row, "c:kick:z", -1));
+        assertEquals("the row is empty", -1, FocusHold.target(Collections.emptyList(), "c:kick:b", 1));
+
+        String sheet = Sources.main("Sheet");
+        String origin = Sources.method(sheet, "private View origin()");
+        assertTrue("still there: back to it", origin.contains("if (from == null || onScreen(from)) return from;"));
+        assertTrue(origin.contains("int at = FocusHold.target(tags, tag, fromAt);"));
+        assertTrue("its row went too: the same tile anywhere", origin.contains("content.findViewWithTag(tag)"));
+        String close = Sources.method(sheet, "void dismiss()");
+        ScreensTest.inOrder(close, "View to = origin();", "to.requestFocus();", "content.requestFocus();", "removeView(this);");
+        assertFalse("not only what it remembered", close.contains("from.requestFocus()"));
+        // Where it sat is noted as the menu opens, for a menu opened from a menu too.
+        assertTrue(Sources.method(sheet, "static Sheet show(Activity a, String title, Rows rows)").contains("s.comeFrom(open, focus);"));
+        assertTrue(Sources.method(sheet, "static void qr(").contains("s.comeFrom(open, focus);"));
+        String came = Sources.method(sheet, "private void from(View v)");
+        assertTrue(came.contains("fromAt = fromIn == null ? -1 : fromIn.indexOfChild(v);"));
+    }
+
     /** Another service answering adds its tiles between the others (the lists are mixed); the tiles there stay. */
     @Test public void anotherAnswerOnlyAddsItsTilesInPlace() {
         List<String> kick = Arrays.asList("KICK:a", "KICK:b");

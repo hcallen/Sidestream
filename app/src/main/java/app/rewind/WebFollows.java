@@ -17,27 +17,55 @@ final class WebFollows {
     private WebFollows() {
     }
 
-    /** {follows: [{key, service, label, name, id, avatar, hidden, groups}], groups: [{name, count}]} */
+    /**
+     * {follows: [{key, service, label, name, id, avatar, hidden, groups, live, last, in: [show ids], rank: [place in each sort]}],
+     * groups: [{name, count}], shows: [{id, label}], sorts: [{id, label}], checking}
+     */
     static JSONObject list() throws JSONException {
         Importer.repairNames();
         Store s = new Store(Provider.app);
-        java.util.Set<String> hidden = new java.util.HashSet<>();
-        for (Store.Followed h : s.hiddenChannels()) hidden.add(h.key().toLowerCase(Locale.ROOT));
         List<Store.Group> groups = s.groups();
         JSONArray out = new JSONArray();
         List<Store.Followed> all = s.followed();
-        for (Store.Followed f : all) {
-            String k = f.key().toLowerCase(Locale.ROOT);
-            JSONArray gs = new JSONArray();
-            for (Store.Group g : groups) if (g.keys.contains(k)) gs.put(g.name);
+        java.util.Map<String, Channel> live = LiveState.liveNow();
+        // What each is in and where it sorts, by the TV's own rules (FollowFilter): the page only compares what it is sent.
+        // "Not in a group" is one of the page's group chips already, so it isn't offered a second time.
+        List<FollowFilter.Entry> entries = FollowFilter.entries(all, live.keySet(), LiveState.gone(), LastLive.known(s), groups, s.hiddenChannels());
+        List<String> shows = FollowFilter.shows(entries, false);
+        java.util.Map<String, int[]> ranks = FollowFilter.ranks(entries, FollowFilter.SORTS);
+        long now = System.currentTimeMillis();
+        for (FollowFilter.Entry e : entries) {
+            Store.Followed f = e.follow;
+            JSONArray gs = new JSONArray(), in = new JSONArray();
+            for (String show : shows) if (!FollowFilter.ALL.equals(show) && FollowFilter.shown(show, e, now)) in.put(show);
+            for (Store.Group g : groups) if (g.keys.contains(e.key)) gs.put(g.name);
             out.put(new JSONObject().put("key", f.key()).put("service", f.service.name()).put("label", f.service.label)
                     .put("color", J.color(f.service.color)).put("text", J.color(f.service.textColor))
-                    .put("name", f.name.isEmpty() ? f.id : f.name).put("id", f.id).put("avatar", f.avatar)
-                    .put("hidden", hidden.contains(k)).put("groups", gs));
+                    .put("name", e.name).put("id", f.id).put("avatar", f.avatar)
+                    .put("hidden", e.hidden).put("groups", gs)
+                    .put("live", e.live).put("last", FollowFilter.line(Provider.app, e))
+                    .put("in", in).put("rank", new JSONArray(ranks.get(e.key))));
         }
         JSONArray ga = new JSONArray();
         for (Store.Group g : groups) ga.put(new JSONObject().put("name", g.name).put("count", Store.countIn(g, all)));
-        return new JSONObject().put("follows", out).put("groups", ga);
+        // The services are asked when the others last streamed, for the ones not asked about in the last day: the page looks again while that runs.
+        JSONArray showList = new JSONArray(), sortList = new JSONArray();
+        for (String show : shows) showList.put(new JSONObject().put("id", show).put("label", FollowFilter.showLabel(show)));
+        for (String sort : FollowFilter.SORTS) sortList.put(new JSONObject().put("id", sort).put("label", I18n.t(FollowFilter.sortLabel(sort))));
+        return new JSONObject().put("follows", out).put("groups", ga).put("shows", showList).put("sorts", sortList).put("checking", LastLive.inBackground(all, live.keySet()));
+    }
+
+    /**
+     * The keys of the followed channels that haven't streamed for the days chosen in "Inactive after" ({@link Inactive}):
+     * the page ticks them, to unfollow or keep. Network.
+     */
+    static JSONObject inactive() throws JSONException {
+        Store s = new Store(Provider.app);
+        int days = s.inactiveDays();
+        JSONArray keys = new JSONArray();
+        Inactive.Found found = Inactive.followed(s, days);
+        for (Channel c : found.quiet) keys.put(c.key());
+        return new JSONObject().put("keys", keys).put("said", Inactive.said(days, keys.length())).put("untold", Inactive.untold(found.unknown));
     }
 
     /**
@@ -76,7 +104,7 @@ final class WebFollows {
         String reply;
         switch (action) {
             case "unfollow":
-                for (Channel c : chosen) s.unfollow(c);
+                s.unfollowAll(chosen);
                 reply = chosen.size() == 1 ? "Unfollowed " + chosen.get(0).name : "Unfollowed " + chosen.size() + " channels";
                 break;
             case "follow": {

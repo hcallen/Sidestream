@@ -635,6 +635,55 @@ final class YouTubeWeb {
     /** How many of these small questions are asked together. */
     static final int LOOKS_AT_ONCE = 6;
 
+    /**
+     * The feed YouTube keeps of a channel's live streams (past, on now and planned): there is none, "not found", for a
+     * channel that has never streamed. About 30 KB with streams and 2 KB without, against over 1 MB for its page.
+     */
+    static String streamsFeed(String channelId) throws IOException {
+        if (!channelId.startsWith("UC") || channelId.length() < 3) throw new IOException("Not a YouTube channel ID");
+        return "https://www.youtube.com/feeds/videos.xml?playlist_id=UULV" + channelId.substring(2); // not the phone site's address: that only leads here
+    }
+
+    /**
+     * The channel's {@link #streamsFeed}, or null when YouTube says there is none: it has never streamed live. A failed
+     * request throws: only "not found" says it hasn't.
+     */
+    static String streams(String channelId) throws IOException {
+        return feed(streamsFeed(channelId));
+    }
+
+    /** The feed YouTube keeps of everything a channel posts (videos, Shorts and streams alike), newest first. */
+    static String uploadsFeed(String channelId) throws IOException {
+        return streamsFeed(channelId).replace("playlist_id=UULV", "playlist_id=UU");
+    }
+
+    /** The channel's {@link #uploadsFeed}, or null when YouTube says there is none: it has posted nothing. A failed request throws. */
+    static String uploads(String channelId) throws IOException {
+        return feed(uploadsFeed(channelId));
+    }
+
+    private static String feed(String address) throws IOException {
+        try {
+            return Http.getString(address, null);
+        } catch (IOException e) {
+            if (Provider.missing(e)) return null;
+            throw e;
+        }
+    }
+
+    /**
+     * When the newest stream in a {@link #streamsFeed} was put up, in ms since 1970; 0 when it lists none. That date
+     * is when a stream began (one still on), or about when it ended (its recording put up): never later than it was
+     * last live. A page that isn't the feed says nothing, and throws.
+     */
+    static long newestStream(String feed) throws IOException {
+        if (!feed.contains("<feed")) throw new IOException("YouTube didn't send the channel's streams");
+        long newest = 0;
+        for (String entry : J.between(feed, "<entry>", "</entry>"))
+            for (String at : J.between(entry, "<published>", "</published>")) newest = Math.max(newest, J.utc(at.trim()));
+        return newest;
+    }
+
     /** Whether the channel has a stream on now, or one waiting to begin: its /live address then leads to that video. */
     static boolean hasStream(String channelId) throws IOException {
         return !streamVideo(channelId).isEmpty();

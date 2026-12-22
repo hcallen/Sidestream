@@ -338,7 +338,11 @@ final class TwitchProvider extends Provider {
             }
             for (Channel c : part) {
                 JSONObject u = byId.get(c.id);
-                if (u == null) continue;
+                if (u == null) {
+                    // Twitch answered and left a followed channel out: it has no such user (banned or deleted).
+                    if (keep && !c.live) c.gone = true;
+                    continue;
+                }
                 apply(c, J.str(u, "login"), J.str(u, "display_name"), J.str(u, "profile_image_url"), J.str(u, "description"));
                 if (keep) known.put(c.id, J.str(u, "login"), J.str(u, "display_name"), c.avatar, c.bio, now);
             }
@@ -427,7 +431,12 @@ final class TwitchProvider extends Provider {
 
     @Override
     List<Video> videos(Channel ch) throws IOException {
-        JSONArray a = helix("videos?type=archive&first=50&user_id=" + Http.enc(ch.id)).optJSONArray("data");
+        return videos(ch, 50);
+    }
+
+    /** The channel's newest past streams, up to {@code most}. */
+    private List<Video> videos(Channel ch, int most) throws IOException {
+        JSONArray a = helix("videos?type=archive&first=" + most + "&user_id=" + Http.enc(ch.id)).optJSONArray("data");
         List<Video> out = new ArrayList<>();
         if (a == null) return out;
         for (int i = 0; i < a.length(); i++) {
@@ -534,6 +543,35 @@ final class TwitchProvider extends Provider {
         });
     }
 
+    @Override
+    boolean tellsLastStream() {
+        return true;
+    }
+
+    /**
+     * Who's live (one request for every 100 channels), then each other channel's newest past stream (one small request
+     * each). Twitch keeps past streams for weeks only, and not for every channel: one with none listed can't be told.
+     */
+    @Override
+    Map<String, Long> lastStreamed(List<String> ids, java.util.function.IntConsumer answered) throws IOException {
+        Map<String, Channel> live = liveAmong(ids);
+        long now = System.currentTimeMillis();
+        Map<String, Long> out = new HashMap<>();
+        List<String> rest = new ArrayList<>();
+        for (String id : ids) {
+            if (live.containsKey(id)) out.put(id, now);
+            else rest.add(id);
+        }
+        answered.accept(out.size());
+        out.putAll(each(rest, id -> {
+            Channel c = new Channel();
+            c.service = Service.TWITCH;
+            c.id = id;
+            return lastEnded(videos(c, 1));
+        }, answered));
+        return out;
+    }
+
     /** The streams on a channel's schedule that aren't called off, nor during its time away. */
     static List<Planned.Stream> planned(JSONObject answer) {
         JSONObject data = answer.optJSONObject("data"), away = data == null ? null : data.optJSONObject("vacation");
@@ -550,15 +588,23 @@ final class TwitchProvider extends Provider {
         return out;
     }
 
+    /** Which of these channels (by id) are live, with their streams: one request for every 100. */
+    private Map<String, Channel> liveAmong(List<String> ids) throws IOException {
+        Map<String, Channel> live = new HashMap<>();
+        for (int i = 0; i < ids.size(); i += 100) {
+            StringBuilder q = new StringBuilder("streams?first=100");
+            for (String id : ids.subList(i, Math.min(ids.size(), i + 100))) q.append("&user_id=").append(Http.enc(id));
+            for (Channel c : streams(helix(q.toString()))) live.put(c.id, c);
+        }
+        return live;
+    }
+
     @Override
     List<Channel> refresh(List<Store.Followed> list) throws IOException {
         List<Channel> out = new ArrayList<>();
-        Map<String, Channel> live = new HashMap<>();
-        for (int i = 0; i < list.size(); i += 100) {
-            StringBuilder q = new StringBuilder("streams?first=100");
-            for (int j = i; j < Math.min(list.size(), i + 100); j++) q.append("&user_id=").append(Http.enc(list.get(j).id));
-            for (Channel c : streams(helix(q.toString()))) live.put(c.id, c);
-        }
+        List<String> ids = new ArrayList<>();
+        for (Store.Followed f : list) ids.add(f.id);
+        Map<String, Channel> live = liveAmong(ids);
         for (Store.Followed f : list) {
             Channel c = live.get(f.id);
             if (c == null) {

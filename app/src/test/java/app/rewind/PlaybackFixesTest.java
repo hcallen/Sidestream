@@ -49,7 +49,10 @@ public class PlaybackFixesTest {
         // whileOpen copies a row field by field: a field added to Row must be copied there too
         int fields = 0;
         for (java.lang.reflect.Field f : Sheet.Row.class.getDeclaredFields()) if (!f.isSynthetic() && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) fields++;
-        assertEquals("Sheet.Row has a new field: copy it in StreamView.whileOpen", 11, fields);
+        assertEquals("Sheet.Row has a new field: copy it in StreamView.whileOpen", 12, fields);
+        Sheet.Row told = new Sheet.Row("X", null, () -> {}, false);
+        told.about = "what it is";
+        assertEquals("the line under a row's name is copied too", "what it is", StreamView.whileOpen(told, () -> false).about);
     }
 
     /** Every way a stream leaves its pane first closes the menu and ends Rewind & fast-forward through it. */

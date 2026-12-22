@@ -24,6 +24,8 @@ final class OdyseeProvider extends Provider {
     static final String SITE = "https://odysee.com";
     private static final String RPC = "https://api.na-backend.odysee.com/api/v1/proxy";
     private static final String LIVE_ALL = "https://api.odysee.live/livestream/all";
+    /** One channel's stream: on now or not, when it last began, and its stream claims (planned ones too). */
+    private static final String LIVE_ONE = "https://api.odysee.live/livestream/is_live?channel_claim_id=";
     private static final String SEARCH = "https://lighthouse.odysee.tv/search";
     private static final String COMMENTS = "https://comments.odysee.tv/api/v2";
 
@@ -346,6 +348,139 @@ final class OdyseeProvider extends Provider {
         return true;
     }
 
+    /** The question for these channels' claims, up to {@code pageSize} of them an answer. */
+    private static JSONObject claimsOf(JSONArray ids, int pageSize) throws JSONException {
+        return new JSONObject().put("channel_ids", ids).put("claim_type", new JSONArray().put("stream")).put("page_size", pageSize).put("no_totals", true);
+    }
+
+    @Override
+    boolean tellsStreamers() {
+        return true;
+    }
+
+    /** Channels asked about in one request. */
+    static final int STREAMED_PAGE = 50;
+    /** The tag a planned stream's claim keeps once its recording is uploaded in its place. */
+    private static final String WAS_PLANNED = "c:scheduled-livestream";
+
+    /**
+     * A stream is a claim without a video (live now, planned, or kept as it was), or one tagged as having been planned:
+     * a channel with neither has never streamed. Two requests for every {@link #STREAMED_PAGE} channels; the ones in a
+     * request that failed can't be told, and aren't in the answer.
+     */
+    @Override
+    java.util.Set<String> neverStreamed(List<String> ids, java.util.function.IntConsumer answered) throws IOException {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        paged(ids, answered, some -> {
+            JSONArray asked = new JSONArray(some);
+            java.util.Set<String> streamed = signers(rpc("claim_search", claimsOf(asked, STREAMED_PAGE).put("limit_claims_per_channel", 1).put("has_no_source", true)));
+            streamed.addAll(signers(rpc("claim_search", claimsOf(asked, STREAMED_PAGE).put("limit_claims_per_channel", 1).put("any_tags", new JSONArray().put(WAS_PLANNED)))));
+            out.addAll(Inactive.without(some, streamed));
+        });
+        return out;
+    }
+
+    /** What is asked about one page of channels. */
+    interface Page {
+        void ask(List<String> some) throws IOException, JSONException;
+    }
+
+    /**
+     * Asks about {@code ids} {@link #STREAMED_PAGE} at a time. The channels in a request that failed can't be told:
+     * they are left out of the answer and still counted as gone through. Being stopped ends it.
+     */
+    static void paged(List<String> ids, java.util.function.IntConsumer answered, Page page) throws IOException {
+        for (int i = 0; i < ids.size(); i += STREAMED_PAGE) {
+            List<String> some = ids.subList(i, Math.min(ids.size(), i + STREAMED_PAGE));
+            try {
+                page.ask(some);
+            } catch (JSONException e) {
+                throw new IOException(e);
+            } catch (java.io.InterruptedIOException e) {
+                throw e;
+            } catch (IOException ignored) { // these can't be told
+            }
+            answered.accept(some.size());
+        }
+    }
+
+    @Override
+    boolean tellsLastVideo() {
+        return true;
+    }
+
+    /** One request for every {@link #STREAMED_PAGE} channels: each one's newest upload. */
+    @Override
+    Map<String, Long> lastPosted(List<String> ids, java.util.function.IntConsumer answered) throws IOException {
+        Map<String, Long> out = new HashMap<>();
+        paged(ids, answered, some -> {
+            Map<String, Long> newest = newestBySigner(rpc("claim_search", claimsOf(new JSONArray(some), STREAMED_PAGE).put("limit_claims_per_channel", 1)
+                    .put("has_source", true).put("order_by", new JSONArray().put("release_time"))));
+            for (String id : some) out.put(id, newest.containsKey(id) ? newest.get(id) : 0L); // answered and left out: it has posted nothing
+        });
+        return out;
+    }
+
+    /** For each channel that signed a claim in an answer: when its newest one there was released. One without its list throws. */
+    static Map<String, Long> newestBySigner(JSONObject answer) throws IOException {
+        JSONArray items = answer.optJSONArray("items");
+        if (items == null) throw new IOException("Odysee didn't list those channels' claims");
+        Map<String, Long> out = new HashMap<>();
+        for (int k = 0; k < items.length(); k++) {
+            JSONObject it = items.optJSONObject(k), by = it == null ? null : it.optJSONObject("signing_channel");
+            if (by != null) out.merge(J.str(by, "claim_id"), releasedAt(it), Math::max);
+        }
+        return out;
+    }
+
+    /** The channels that signed the claims in an answer. One without its list says nothing, and throws. */
+    static java.util.Set<String> signers(JSONObject answer) throws IOException {
+        return new java.util.HashSet<>(newestBySigner(answer).keySet());
+    }
+
+    @Override
+    boolean tellsLastStream() {
+        return true;
+    }
+
+    /**
+     * One small request for each channel: Odysee's live service says when its stream last began. A stream claim's own
+     * date doesn't: a channel may stream on the same claim for years.
+     */
+    @Override
+    Map<String, Long> lastStreamed(List<String> ids, java.util.function.IntConsumer answered) throws IOException {
+        return each(ids, id -> lastStreamed(web.get(LIVE_ONE + Http.enc(id)), System.currentTimeMillis()), answered);
+    }
+
+    /**
+     * When a channel last streamed, by the live service's answer: {@code now} while it's live, the time a stream is
+     * planned for (now if it's running late), else when its last stream began. 0 when it has never begun one and has
+     * no stream claim either; null when it has claims but no stream on record. An answer without the channel throws.
+     */
+    static Long lastStreamed(Object answer, long now) throws IOException {
+        JSONObject d = answer instanceof JSONObject ? ((JSONObject) answer).optJSONObject("data") : null;
+        if (d == null) throw new IOException("Odysee didn't say whether that channel streams");
+        if (d.optBoolean("Live")) return now;
+        List<JSONObject> claims = new ArrayList<>();
+        claims.add(d.optJSONObject("ActiveClaim"));
+        for (String list : new String[]{"PastClaims", "FutureClaims"}) {
+            JSONArray a = d.optJSONArray(list);
+            for (int i = 0; a != null && i < a.length(); i++) claims.add(a.optJSONObject(i));
+        }
+        long planned = 0;
+        boolean any = false;
+        for (JSONObject c : claims) {
+            if (c == null || J.str(c, "ClaimID").isEmpty()) continue;
+            any = true;
+            long at = J.utc(J.str(c, "ReleaseTime"));
+            if (c.optBoolean("Scheduled")) planned = Math.max(planned, Planned.streamsAt(at, now));
+        }
+        if (planned > 0) return planned;
+        long began = J.utc(J.str(d, "Start")); // "0001-01-01T00:00:00Z" when none ever did
+        if (began > 0) return began;
+        return any ? null : 0L;
+    }
+
     /** Planned streams a request gives, and how many requests for the same channels at most. */
     private static final int SCHEDULE_PAGE = 50, SCHEDULE_PAGES = 4;
 
@@ -362,9 +497,9 @@ final class OdyseeProvider extends Provider {
             }
             try {
                 for (int page = 1, got = SCHEDULE_PAGE; got == SCHEDULE_PAGE && page <= SCHEDULE_PAGES; page++) { // one channel may fill a page alone
-                    JSONArray items = rpc("claim_search", new JSONObject().put("channel_ids", ids).put("claim_type", new JSONArray().put("stream"))
+                    JSONArray items = rpc("claim_search", claimsOf(ids, SCHEDULE_PAGE)
                             .put("has_no_source", true).put("release_time", ">" + (now - Planned.LATE_MS) / 1000).put("order_by", new JSONArray().put("^release_time"))
-                            .put("page_size", SCHEDULE_PAGE).put("page", page).put("no_totals", true)).optJSONArray("items");
+                            .put("page", page)).optJSONArray("items");
                     got = items == null ? 0 : items.length();
                     for (int k = 0; items != null && k < items.length(); k++) {
                         JSONObject it = items.optJSONObject(k), by = it == null ? null : it.optJSONObject("signing_channel");
@@ -403,6 +538,14 @@ final class OdyseeProvider extends Provider {
         return out;
     }
 
+    /** When a claim was released (else made), in ms since 1970. */
+    private static long releasedAt(JSONObject it) {
+        JSONObject val = it.optJSONObject("value"), meta = it.optJSONObject("meta");
+        long rt = val == null ? 0 : val.optLong("release_time");
+        if (rt <= 0) rt = meta == null ? 0 : meta.optLong("creation_timestamp");
+        return rt * 1000;
+    }
+
     private static Video video(JSONObject it, Channel ch) {
         JSONObject val = it.optJSONObject("value");
         JSONObject src = val == null ? null : val.optJSONObject("source");
@@ -413,12 +556,7 @@ final class OdyseeProvider extends Provider {
         String claimId = J.str(it, "claim_id");
         v.id = J.str(it, "name") + ":" + claimId;
         v.title = J.str(val, "title");
-        long rt = val.optLong("release_time");
-        if (rt <= 0) {
-            JSONObject meta = it.optJSONObject("meta");
-            rt = meta == null ? 0 : meta.optLong("creation_timestamp");
-        }
-        v.startedAt = rt * 1000;
+        v.startedAt = releasedAt(it);
         JSONObject vid = val.optJSONObject("video");
         v.durationMs = vid == null ? 0 : vid.optLong("duration") * 1000;
         v.thumb = pic(thumbOf(it), 480, 270);

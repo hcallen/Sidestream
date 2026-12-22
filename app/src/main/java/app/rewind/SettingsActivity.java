@@ -47,6 +47,23 @@ public class SettingsActivity extends Activity implements Screens.Told {
             {ABOUT, Icons.INFO, "About & updates"},
     };
 
+    static final String FOLLOWED = "followed", CLEANUP = "cleanup";
+    /** The Following screen's own list ({@link FollowingActivity}): the same layout with the follows in place of the settings. */
+    static final String[][] FOLLOWING = {
+            {FOLLOWED, Icons.STAR, "Channels"},
+            {CLEANUP, Icons.DELETE, "Clean up"},
+    };
+
+    /** This screen's sections, {id, icon, name}. */
+    String[][] sections() {
+        return SECTIONS;
+    }
+
+    /** The screen's own icon and name, over its sections, and what its keys do. */
+    String[] heading() {
+        return new String[]{Icons.SETTINGS, "Settings", "OK  change  ·  ◀ ▶  switch sides"};
+    }
+
     /** Opens Settings at a section (SERVICES, TWITCH, …). */
     static void open(Context c, String section) {
         Intent i = new Intent(c, SettingsActivity.class).putExtra(EXTRA_SECTION, section);
@@ -61,7 +78,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     private SideBar side;
     private LinearLayout nav, pane;
     private ScrollView paneScroll, navScroll;
-    private String section = LANGUAGE;
+    private String section;
     /** Where focus goes after the next rebuild of the settings (-1: the first one). */
     private int focusAfter = -1;
     private static boolean languageJustChanged;
@@ -81,20 +98,21 @@ public class SettingsActivity extends Activity implements Screens.Told {
         Ui.fullScreenBg(this);
         store = new Store(this);
         String s = b != null ? b.getString(EXTRA_SECTION) : getIntent().getStringExtra(EXTRA_SECTION);
-        if (s != null) section = s;
+        section = sections()[0][0];
+        for (String[] sec : sections()) if (sec[0].equals(s)) section = s; // one this screen doesn't have (any more) opens on its first
 
         LinearLayout root = new LinearLayout(this);
 
         // The sections: the same panel, heading and entries as Home's menu (SideBar), so the two menus match.
         LinearLayout left = SideBar.column(this);
         android.widget.ImageView gear = new android.widget.ImageView(this);
-        gear.setImageDrawable(Icons.drawable(this, Icons.SETTINGS, 28));
+        gear.setImageDrawable(Icons.drawable(this, heading()[0], 28));
         gear.setImageTintList(ColorStateList.valueOf(Ui.ACCENT));
         gear.setScaleType(android.widget.ImageView.ScaleType.CENTER);
-        LinearLayout head = SideBar.header(this, gear, "Settings");
+        LinearLayout head = SideBar.header(this, gear, heading()[1]);
         head.setPadding(head.getPaddingLeft(), 0, 0, Ui.dp(this, 4));
         left.addView(head);
-        TextView hint = Ui.keys(this, "OK  change  ·  ◀ ▶  switch sides", 13, Ui.MUTED, false);
+        TextView hint = Ui.keys(this, heading()[2], 13, Ui.MUTED, false);
         hint.setPadding(Ui.dp(this, 14), 0, 0, Ui.dp(this, 14));
         left.addView(hint);
         nav = new LinearLayout(this);
@@ -118,7 +136,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         side = SideBar.secondary(this, this::build);
         setContentView(side.wrap(root));
 
-        for (String[] sec : SECTIONS) nav.addView(navItem(sec[0], sec[1], sec[2]));
+        for (String[] sec : sections()) nav.addView(navItem(sec[0], sec[1], sec[2]));
     }
 
     @Override
@@ -133,7 +151,10 @@ public class SettingsActivity extends Activity implements Screens.Told {
         View f = getCurrentFocus();
         if (f != null && f.getTag() instanceof Integer) focusAfter = (Integer) f.getTag();
         boolean inPane = started && f != null && Ui.isInside(f, pane);
-        build();
+        // Back on the list of follows (from a channel's screen): its 200 rows stay, only what changed is touched.
+        if (FOLLOWED.equals(section) && followCount != null && followCount.getParent() == pane) {
+            if (!followsNow()) followCheck();
+        } else build();
         if (!started && languageJustChanged) {
             // Reopened in the new language: stay on the Language row (the first row of Language).
             languageJustChanged = false;
@@ -274,10 +295,16 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     /** Asks before something is removed or cleared: {@code yes} does it, Keep it (or Back) leaves it. */
     private void confirm(String question, String yes, Runnable run) {
+        confirm(question, yes, run, null);
+    }
+
+    /** {@code more}: rows under the two answers (what is about to go, to look at first). */
+    private void confirm(String question, String yes, Runnable run, java.util.function.Consumer<List<Sheet.Row>> more) {
         Sheet.show(this, question, rows -> {
             rows.add(new Sheet.Row(yes, null, run, false));
             rows.add(new Sheet.Row("✕  Keep it", null, () -> {
             }, false));
+            if (more != null) more.accept(rows);
         });
     }
 
@@ -307,6 +334,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 case BACKUP: backup(); break;
                 case HISTORY: history(); break;
                 case ABOUT: about(); break;
+                case FOLLOWED: followed(); break;
+                case CLEANUP: cleanUp(); break;
             }
             styleNav();
             if (refocus) {
@@ -351,6 +380,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     /** A setting: title and note on the left, its value on the right; OK runs it. */
     private View row(String label, String note, String value, Runnable run) {
+        return row(Ui.text(this, label, 17, Ui.TEXT, true), note == null || note.isEmpty() ? null : Ui.text(this, note, 13, Ui.MUTED, false), value, run);
+    }
+
+    /** The same with its name and the line under it as given: a channel's name isn't put into the TV's language. */
+    private View row(TextView label, TextView note, String value, Runnable run) {
         final int my = idx++;
         LinearLayout r = new LinearLayout(this);
         r.setTag(my);
@@ -361,8 +395,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
         r.setBackground(Ui.rowBg(this));
         LinearLayout text = new LinearLayout(this);
         text.setOrientation(LinearLayout.VERTICAL);
-        text.addView(Ui.text(this, label, 17, Ui.TEXT, true));
-        if (note != null && !note.isEmpty()) text.addView(Ui.text(this, note, 13, Ui.MUTED, false));
+        text.addView(label);
+        if (note != null) text.addView(note);
         r.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (value != null) {
             TextView v = Ui.text(this, value, 16, Ui.ACCENT, true);
@@ -442,6 +476,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 {"healthPosition", "Stream health position", "The corner it sits in: of the video, or of the screen with several streams (for the selected one); with Chat stats in the same corner, it sits above it"},
                 {"deviceShown", "Show device status", "A panel over the video: the TV's memory, CPU, network, storage and heat, shown once in multi-view too; also in the options (Hold OK)"},
                 {"devicePosition", "Device status position", "The corner of the screen it sits in; with other panels in the same corner, it sits below them"},
+                {"streamersOnly", "Only channels that have streamed live", "Adding and importing skip YouTube, Rumble and Odysee channels that never streamed live. Fewer channels make the check of who's live shorter"},
+                {"importDays", "Last streamed within", "Adding and importing skip channels whose last live stream is older than this, on Kick and Twitch too"},
+                {"inactiveDays", "Inactive after", "How long since a channel's last live stream before Find inactive channels lists it"},
+                {"inactiveVideos", "Posted videos count too", "A channel that has posted a video in that time isn't listed as inactive, on YouTube, Rumble and Odysee"},
+                {"findInactive", "Find inactive channels", "Checks when the channels you follow last streamed live, then asks before unfollowing any. Fewer channels make the check of who's live shorter"},
                 {"reminder", "Watch-time reminder", "A pop-up once a day when you've watched that long"},
                 {"autoUpdate", "Check for updates automatically", "Once a day when Sidestream opens"},
         };
@@ -701,7 +740,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     /** A choice of corner (Stream health, Chat stats). */
     private void cornerRow(String key, String now, java.util.function.Consumer<String> set) {
-        choose(label(key), note(key), StreamHealth.cornerName(now), StreamHealth.CORNER_NAMES,
+        choose(label(key), note(key), StreamHealth.cornerName(now), StreamHealth.CORNER_NAMES, StreamHealth.cornerIcons(),
                 java.util.Arrays.asList(StreamHealth.CORNERS).indexOf(now), i -> set.accept(StreamHealth.CORNERS[i]));
     }
 
@@ -860,10 +899,286 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     private void channels() {
         title("Add channels", "Type names separated by commas (for example channelname, anotherchannel), then Add. Easier to type on the phone & computer page.");
+        // First, as on the phone & computer page: it applies to every way of adding below (owner, 2026-12-22).
+        boolean streamers = SettingGates.offered("streamersOnly");
+        if (streamers) toggle(label("streamersOnly"), note("streamersOnly"), store.streamersOnly(), store::setStreamersOnly);
+        if (SettingGates.offered("importDays")) days("importDays", Inactive::within, store.importDays(), store::setImportDays);
+        group("Add by name");
         for (Service s : Service.values()) if (SettingGates.offered("add:" + s.name())) namesRow(s);
         group("More ways");
         link("Import from a computer or phone", "Lists, links, Google Takeout for YouTube, saved Kick, Rumble, Twitch and YouTube pages", () -> PhoneActivity.open(this));
         if (((TwitchProvider) Provider.of(Service.TWITCH)).signedIn()) link("Import my Twitch follows", "Follow the channels your Twitch account follows", this::importTwitch);
+    }
+
+    // ---------------- the Following screen ----------------
+
+    /** The rows of the channels shown, by key, and the line saying how many there are: one unfollowed takes only its own row away. */
+    private final java.util.Map<String, View> followRows = new java.util.LinkedHashMap<>();
+    /** The line under each one's name, by {@link LiveState#key}: live now, or when it was last live. */
+    private final java.util.Map<String, TextView> followLines = new java.util.HashMap<>();
+    private TextView followCount;
+
+    /** Everyone followed, by service and name: OK on one opens it or unfollows it. Its groups are the Groups screen's (owner, 2026-12-22). */
+    /** The Following list's filters, for as long as the screen is open: one service (null: all) and one of {@link FollowFilter#shows}. */
+    private Service followService;
+    private String followShow = FollowFilter.ALL;
+    private LinearLayout followBar;
+    /** What the list was drawn from: who is shown, in order (their keys), the choices its pills offer, the order, and how many are followed. */
+    private List<String> followOrder = new ArrayList<>(), followShows = new ArrayList<>();
+    private String followSorted = "";
+    private int followTotal;
+
+    /** The follows as the list shows them now: filtered and in order, with what the pills offer. Read once per look. */
+    private final class Follows {
+        final List<Store.Followed> all = store.followed();
+        final java.util.Map<String, Channel> live = LiveState.liveNow();
+        final String sort = store.followSort();
+        final List<String> shows;
+        final List<FollowFilter.Entry> shown;
+
+        Follows() {
+            List<FollowFilter.Entry> entries = FollowFilter.entries(all, live.keySet(), LiveState.gone(), LastLive.known(store), store.groups(), store.hiddenChannels());
+            // A choice that isn't there any more (its service's last channel unfollowed, the last hidden one shown again) falls back to all.
+            if (followService != null && !FollowFilter.counts(all).containsKey(followService)) followService = null;
+            shows = FollowFilter.shows(entries, true);
+            if (!shows.contains(followShow)) followShow = FollowFilter.ALL;
+            shown = FollowFilter.filtered(entries, followService, followShow, System.currentTimeMillis());
+            FollowFilter.order(shown, sort);
+        }
+    }
+
+    private void followed() {
+        Follows now = new Follows();
+        followRows.clear();
+        followLines.clear();
+        followsAt = System.currentTimeMillis();
+        followOrder = FollowFilter.keys(now.shown);
+        followShows = now.shows;
+        followSorted = now.sort;
+        followTotal = now.all.size();
+        title("Following", null);
+        followCount = Ui.rawText(this, "", 14, Ui.MUTED, false);
+        followCount.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 6));
+        pane.addView(followCount);
+        link("Add channels", "By name, or from another app or site", () -> open(this, CHANNELS));
+        // Right above the list they filter: Down from "Add channels" reaches them, and Down again the first channel.
+        if (followTotal > 0) followPills(now.shows, now.sort);
+        if (now.shown.isEmpty() && followTotal > 0) pane.addView(Ui.text(this, "No channels match.", 15, Ui.MUTED, false));
+        boolean headed = FollowFilter.BY_SERVICE.equals(now.sort); // the other orders mix the services: no headings
+        Service under = null;
+        for (FollowFilter.Entry e : now.shown) {
+            if (headed && e.service != under) {
+                under = e.service;
+                group(under.label);
+            }
+            Channel c = e.follow.channel();
+            TextView line = Ui.rawText(this, "", 13, Ui.MUTED, false);
+            followLine(line, now.live.get(e.key), e);
+            followLines.put(e.key, line);
+            View row = row(Ui.rawText(this, e.name, 17, Ui.TEXT, true), line, "›",
+                    () -> Ui.channelSheet(this, store, c, this::followsNow, null, new Sheet.Row[0], false));
+            if (followRows.isEmpty() && followTotal > 0) row.setNextFocusUpId(followBar.getChildAt(0).getId());
+            followRows.put(e.key, row);
+        }
+        Ui.setText(followCount, followSaid(followRows.size(), followTotal));
+        followCheck();
+    }
+
+    /**
+     * The pills above the list, as on Groups: which service, who is shown (live now, never streamed, no stream for
+     * some days…) and the order. Each is only its icon until it is highlighted or set to something. Picking the
+     * choice that is already ticked draws nothing.
+     */
+    private void followPills(List<String> shows, String sort) {
+        followBar = new LinearLayout(this);
+        followBar.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 10));
+        TextView first = GroupBar.servicePill(this, followService, v -> {
+            List<Store.Followed> all = store.followed(); // counted when asked: a follow may have gone since the list was drawn
+            java.util.Map<Service, Integer> counts = FollowFilter.counts(all);
+            Ui.serviceSheet(this, v, new ArrayList<>(counts.keySet()), counts, all.size(), followService, s -> {
+                followService = s;
+                followsAgain(0);
+            });
+        });
+        // Down from the row above goes to the first pill, as Up from the first channel does (not to whichever is nearest its middle).
+        first.setId(View.generateViewId());
+        if (pane.getChildCount() > 0) pane.getChildAt(pane.getChildCount() - 1).setNextFocusDownId(first.getId());
+        followBar.addView(first);
+        followBar.addView(GroupBar.action(this, Icons.SHOW, I18n.f("Show: %s", FollowFilter.showLabel(followShow)) + " ▾", !FollowFilter.ALL.equals(followShow),
+                v -> Ui.choiceSheet(this, v, null, Ui.labels(shows, FollowFilter::showLabel), null, shows.indexOf(followShow), i -> {
+                    if (shows.get(i).equals(followShow)) return;
+                    followShow = shows.get(i);
+                    followsAgain(1);
+                }, null)));
+        followBar.addView(GroupBar.sortPill(this, FollowFilter.sortLabel(sort), !FollowFilter.BY_SERVICE.equals(sort),
+                v -> Ui.choiceSheet(this, v, null, Ui.labels(FollowFilter.SORTS, FollowFilter::sortLabel), null, FollowFilter.SORTS.indexOf(sort), i -> {
+                    if (store.setFollowSort(FollowFilter.SORTS.get(i))) followsAgain(2);
+                }, null)));
+        pane.addView(followBar);
+    }
+
+    /** A pill's choice was made: the list is drawn for it, and the highlight goes back to that pill (the one at {@code at} in the new bar). */
+    private void followsAgain(int at) {
+        build(true);
+        View again = followBar.getParent() == pane ? followBar.getChildAt(at) : null;
+        if (again != null) again.requestFocus();
+    }
+
+    /** A followed channel's line: red while it's live, with what and how many (as on Groups), else when it was last live. Nothing is set that already shows. */
+    private void followLine(TextView line, Channel live, FollowFilter.Entry e) {
+        String text = live != null ? Ui.liveLine(live) : FollowFilter.line(this, e);
+        int color = live != null ? Ui.LIVE : Ui.MUTED, shown = text.isEmpty() ? View.GONE : View.VISIBLE;
+        if (!text.contentEquals(line.getText())) line.setText(text);
+        if (line.getCurrentTextColor() != color) line.setTextColor(color);
+        if (line.getVisibility() != shown) line.setVisibility(shown);
+    }
+
+    /**
+     * Who's live, by the check every screen shares (the saved one while it is fresh), then the services' word on when
+     * the others last streamed, for the ones not asked about in the last day ({@link LastLive#ask}).
+     */
+    private void followCheck() {
+        long drawn = followsAt;
+        io.execute(() -> {
+            LiveState.Result r = LiveState.check(store.allFollowed(), null, LiveState.freshMs(), 0, null);
+            if (!r.interrupted && LiveState.checkedAt() > drawn) main.post(this::followsNow); // not for the check the list was drawn from
+        });
+        // On its own thread: a slow service mustn't keep the next look at who's live waiting.
+        Workers.run(() -> {
+            if (LastLive.ask(store)) main.post(this::followsNow);
+        });
+    }
+
+    /** When the list was last set against what is known: a check of who's live saved since then has something new for it. */
+    private long followsAt;
+
+    /** Under the title: how many are followed, or with a filter on how many of them are shown ("12 of 207 channels"). */
+    static String followSaid(int shown, int all) {
+        return all == 0 ? I18n.t("You don't follow any channels yet") : I18n.f("%s. OK on one opens it or unfollows it.", shown == all ? I18n.channels(all) : LiveState.count(shown, all));
+    }
+
+    /**
+     * The list against what is known now: a follow gone (here, or from the phone & computer page), a channel hidden,
+     * shown again or put in a group, a check of who's live or of who last streamed answered. While the same channels
+     * show in the same order, only the lines and the count that changed are touched; when some of them simply left
+     * (unfollowed, or not in what the pills show any more), only their rows go, the highlight moving to the next.
+     * Anything else (someone new, another order, other choices on a pill, a heading left with nothing under it, nobody
+     * left) draws the list again. True when it was drawn again.
+     */
+    private boolean followsNow() {
+        if (!FOLLOWED.equals(section) || followCount == null || isFinishing() || isDestroyed()) return false;
+        Follows now = new Follows();
+        List<String> keys = FollowFilter.keys(now.shown);
+        List<String> gone = FollowList.gone(followOrder, keys);
+        if (gone == null || !now.shows.equals(followShows) || !now.sort.equals(followSorted)
+                || (!gone.isEmpty() && (keys.isEmpty() || (FollowFilter.BY_SERVICE.equals(now.sort) && FollowList.emptied(gone, keys))))) {
+            build(false);
+            return true;
+        }
+        followsAt = System.currentTimeMillis();
+        followOrder = keys;
+        followTotal = now.all.size();
+        for (String key : gone) {
+            View row = followRows.remove(key);
+            followLines.remove(key);
+            int at = pane.indexOfChild(row);
+            // The row the highlight is on, or was when its menu opened (the menu gives it back as it closes).
+            boolean mine = row.hasFocus() || Integer.valueOf(lastPaneIdx).equals(row.getTag());
+            pane.removeView(row);
+            if (!mine) continue;
+            View next = at < pane.getChildCount() && pane.getChildAt(at).isFocusable() ? pane.getChildAt(at) : pane.getChildAt(at - 1);
+            if (next == null || !(next.getTag() instanceof Integer)) continue;
+            lastPaneIdx = (Integer) next.getTag();
+            if (focusAfter >= 0) focusAfter = lastPaneIdx; // OK on the row noted it as where to come back to
+            if (!Sheet.isOpen(this)) next.requestFocus();
+        }
+        Ui.setText(followCount, followSaid(followRows.size(), followTotal));
+        for (FollowFilter.Entry e : now.shown) followLine(followLines.get(e.key), now.live.get(e.key), e);
+        return false;
+    }
+
+    /** What changed in a list of follows on screen. */
+    static final class FollowList {
+        /**
+         * The keys drawn that aren't in the list now, when the list now is what is drawn without them, in the same
+         * order; null when it is anything else (someone new, another order): the list is drawn again.
+         */
+        static List<String> gone(List<String> drawn, List<String> now) {
+            List<String> out = new ArrayList<>();
+            int next = 0;
+            for (String k : drawn) {
+                if (next < now.size() && now.get(next).equals(k)) next++;
+                else out.add(k);
+            }
+            return next == now.size() ? out : null;
+        }
+
+        /** Whether one of the keys gone ("service:id") was the last one shown of its service: its heading has nothing under it. */
+        static boolean emptied(List<String> gone, List<String> left) {
+            java.util.Set<String> services = new java.util.HashSet<>();
+            for (String k : left) services.add(service(k));
+            for (String k : gone) if (!services.contains(service(k))) return true;
+            return false;
+        }
+
+        private static String service(String key) {
+            return key.substring(0, Math.max(0, key.indexOf(':')));
+        }
+    }
+
+    /** Under "Clean up", on the TV and on the page's Following tab. */
+    static final String CLEANUP_NOTE = "Find channels that have stopped streaming, to unfollow or keep. Fewer channels make the check of who's live shorter.";
+
+    /** Finding the channels that have stopped streaming: on the Following screen, as on the page's Following tab. */
+    private void cleanUp() {
+        title("Clean up", CLEANUP_NOTE);
+        days("inactiveDays", Inactive::label, store.inactiveDays(), store::setInactiveDays);
+        // Not for "Never streamed live": that asks only whether a channel ever has.
+        if (Inactive.videosOffered(store.inactiveDays()))
+            toggle(label("inactiveVideos"), note("inactiveVideos"), store.inactiveVideos(), store::setInactiveVideos);
+        link(label("findInactive"), note("findInactive"), this::findInactive);
+    }
+
+    /** A choice among {@link Inactive#DAYS}, the same for importing and for the clean-up; {@code name}: what each is called there. */
+    private void days(String id, java.util.function.IntFunction<String> name, int chosen, java.util.function.IntConsumer set) {
+        int[] days = Inactive.DAYS;
+        String[] names = new String[days.length];
+        int now = 0;
+        for (int k = 0; k < days.length; k++) {
+            names[k] = name.apply(days[k]);
+            if (days[k] == chosen) now = k;
+        }
+        choose(label(id), note(id), names[now], names, now, i -> set.accept(days[i]));
+    }
+
+    /** Looks for followed channels that haven't streamed for the days chosen ({@link Inactive}), then asks before unfollowing them. */
+    private void findInactive() {
+        int days = store.inactiveDays();
+        Workers.run(() -> {
+            Inactive.Found found = Inactive.followed(store, days); // it says how far it is itself, on the pill
+            List<Channel> never = found.quiet;
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                String untold = Inactive.untold(found.unknown);
+                String said = Inactive.said(days, never.size());
+                if (never.isEmpty()) {
+                    Ui.notice(this, Outcome.done(said).plus(untold).text);
+                    return;
+                }
+                Ui.notice(this, untold);
+                String who = I18n.channels(never.size());
+                confirm(said, I18n.f("Unfollow %s", who), () -> {
+                    store.unfollowAll(never);
+                    Ui.notice(this, I18n.f("Unfollowed %s.", who));
+                }, rows -> {
+                    for (Channel c : never) { // each one's page, to look before unfollowing: the question stays open under it
+                        Sheet.Row r = new Sheet.Row(c.name, null, () -> ChannelActivity.open(this, c), true);
+                        r.service = c.service;
+                        rows.add(r);
+                    }
+                });
+            });
+        });
     }
 
     /** One service's name box with its Add button (Twitch's says what's needed until it's set up). */
@@ -998,10 +1313,14 @@ public class SettingsActivity extends Activity implements Screens.Told {
         link("Save or restore a backup", "Opens the phone & computer page: choose Backup & sync there", () -> PhoneActivity.open(this));
     }
 
-    private void diagnostics(String title, java.util.Map<String, String> data) {
+    /** {@code about}: for a row's name, the small line under it saying what it is (none for the others). */
+    private void diagnostics(String title, java.util.Map<String, String> data, java.util.Map<String, String> about) {
         Sheet.show(this, title, rows -> {
-            for (java.util.Map.Entry<String, String> e : data.entrySet())
-                rows.add(new Sheet.Row(e.getKey(), e.getValue(), () -> {}, false));
+            for (java.util.Map.Entry<String, String> e : data.entrySet()) {
+                Sheet.Row r = new Sheet.Row(e.getKey(), e.getValue(), () -> {}, false);
+                r.about = about.get(e.getKey());
+                rows.add(r);
+            }
         });
     }
 
@@ -1076,7 +1395,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 : "Choose one to see its stats", this::savedChatStats);
         group("Storage");
         link("Storage dashboard", null, () -> loadThenShow("storage", Diagnostics.Storage::new,
-                storage -> diagnostics("Storage dashboard", storage.rows)));
+                storage -> diagnostics("Storage dashboard", storage.rows, java.util.Collections.emptyMap())));
         final int my = idx;
         row("Clear cache", "Saved pictures, emotes, hype maps and web pages · they download again when needed", shown.cache + " ›", () ->
                 confirm(I18n.t("Clear cache") + "?", "🗑  Yes, clear it", () -> CacheLimit.clearAll(() -> {
@@ -1120,6 +1439,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     public void savedChanged() {
         if (HISTORY.equals(section)) readHistory(null, null, -1);
         else if (WATCHING.equals(section) && store.hiddenChannels().size() != hiddenShown) build(false);
+        else followsNow();
     }
 
     private void cleared() {
@@ -1150,7 +1470,10 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 Ui.notice(this, I18n.t("The TV's settings didn't open"));
             }
         });
-        link("Startup diagnostics", null, () -> diagnostics("Startup diagnostics", Diagnostics.startup()));
+        link("Diagnostics", null, () -> {
+            java.util.Map<String, String> about = new java.util.HashMap<>();
+            diagnostics("Diagnostics", Diagnostics.rows(about), about);
+        });
         group("Privacy");
         // Short points, one per line (each translated on its own); the phone & computer page shows the same.
         LinearLayout priv = new LinearLayout(this);
