@@ -9,17 +9,17 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 | | |
 |---|---|
 | ![Home: Live now, then the Relax group with its buttons](docs/screenshots/home.jpg) | ![Options over four streams, in sections: Streams (change, full screen, remove), then This stream](docs/screenshots/multiview-options.jpg) |
-| Home shows Live now and your follow groups, with Multi-view on each | The multi-view options (`Hold OK` or `Menu`) are grouped into Streams, This stream and All streams |
+| Home, with who's live now and one of your groups | The multi-view options, grouped into Streams, This stream and All streams |
 | ![Multi-view grid: four live streams at once, with their names, services and which one is heard](docs/screenshots/multiview.jpg) | ![Multi-view focus layout: one large stream with three beside it](docs/screenshots/multiview-focus.jpg) |
-| Up to four streams at once in multi-view, where `◀ ▲ ▼ ▶` choose the one you hear | The Focus layout has one large stream with the rest beside it |
+| Four live streams at once in multi-view, with a mark on the one you hear | The Focus layout, with one large stream and the rest beside it |
 | ![Adding a stream right over a full-screen live stream: followed live channels first, search and service filters](docs/screenshots/add-stream.jpg) | ![Live stream options: add stream, change stream, chat, quality, watch from the start and groups](docs/screenshots/live-options.jpg) |
-| Add stream lists the live channels you follow first, and can search for any streamer | The options on a live stream: add or change a stream, adjust chat and quality, manage groups, watch from the start |
+| Adding a stream over the one playing, with the live channels you follow listed first | The options on a live stream, such as Add stream, Quality and Watch from the start |
 | ![Search with the service dropdown open above live nature, music and space streams](docs/screenshots/search.jpg) | ![A channel page: the live stream, the Follow, Groups and Hide buttons, and past streams](docs/screenshots/channel.jpg) |
-| Search can be narrowed to one service or to the channels you follow | A channel's page has its live stream, Follow and Groups, and its past streams |
+| Search, with the list of services open to narrow it to one | A channel's page, with its live stream, the Follow and Groups buttons and its past streams |
 | ![Live streams settings with 'When a live stream ends' selected](docs/screenshots/live-streams.jpg) | ![The phone & computer page: type or send links, Watch later and a remote D-pad, with the TV's settings sections in the menu](docs/screenshots/web.jpg) |
-| In Settings you choose what happens when a live stream ends | The companion page sends links to the TV and has Watch later, a remote and the sleep timer |
+| The Live streams settings, with the choice of what happens when a stream ends | The companion page, which sends links to the TV and works as a remote |
 | ![Chat settings: chat stats, their history and which stats to show](docs/screenshots/settings.jpg) | ![Your stats: watch time, sessions, streaks and the last two weeks by service](docs/screenshots/stats.jpg) |
-| Settings, with sections on the left and choices on the right | Stats, with watch time, streaks, the last two weeks, data used and services |
+| The Chat settings, with the chat stats to collect and show | Your stats, with watch time, streaks and the last two weeks by service |
 
 ## Features
 
