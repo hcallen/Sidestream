@@ -17,8 +17,8 @@ android {
         applicationId = 'app.rewind'
         minSdk = 24
         targetSdk = 35
-        versionCode = 75
-        versionName = '2026.12.9'
+        versionCode = 76
+        versionName = '2026.12.10'
         buildConfigField 'String', 'TWITCH_CLIENT_ID', key('TWITCH_CLIENT_ID')
     }
 

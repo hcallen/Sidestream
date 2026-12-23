@@ -848,7 +848,7 @@ final class Ui {
         if (v.live) {
             // Still live: join where the stream is now; once you've started it, your place and the start are offered too.
             v.liveChecked = false;
-            if (p != null && p.resumable()) liveChoices(a, v.title, () -> startVideoAtLive(a, v), v, p);
+            if (p != null && p.resumable()) liveChoices(a, v.title, () -> startVideoAtLive(a, v), v, p, true); // picked as the stream you left: on Resume
             else startVideoAtLive(a, v);
             return;
         }
@@ -951,7 +951,7 @@ final class Ui {
             v.live = true;
             v.startedAt = c.liveStartedAt;
             boolean rewinds = Replays.canRewind(c);
-            liveChoices(a, J.first(c.liveTitle, c.name), live, v, null, rewinds ? null : Boolean.FALSE, !rewinds ? null : () -> {
+            liveChoices(a, J.first(c.liveTitle, c.name), live, v, null, false, rewinds ? null : Boolean.FALSE, !rewinds ? null : () -> {
                 Video rec = Replays.recording(c, 0);
                 return rec == null ? new Found(v, Boolean.FALSE) : new Found(rec, null);
             });
@@ -961,7 +961,7 @@ final class Ui {
         Video v = p.video;
         v.live = true;
         if (v.startedAt <= 0 && c.liveStartedAt > 0) v.startedAt = c.liveStartedAt;
-        liveChoices(a, J.first(c.liveTitle, v.title, c.name), live, v, p);
+        liveChoices(a, J.first(c.liveTitle, v.title, c.name), live, v, p, false);
     }
 
     /** Where you left off ({@code atClock}); in a round-the-clock stream, where 892:34:55 means nothing, when that was. */
@@ -984,11 +984,21 @@ final class Ui {
     }
 
     /** A stream you've started: whether the site keeps it (Kick, YouTube) is asked while the choices are up. */
-    private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p) {
+    private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p, boolean resume) {
         Boolean known = Replays.knownSaved(v);
         boolean ask = known == null && (v.service == Service.KICK || v.service == Service.YOUTUBE);
         if (!ask) Replays.fillStartedAt(v);
-        liveChoices(a, title, live, v, p, known, ask ? () -> new Found(v, Replays.saved(v)) : null); // saved() also fills in when it started
+        liveChoices(a, title, live, v, p, resume, known, ask ? () -> new Found(v, Replays.saved(v)) : null); // saved() also fills in when it started
+    }
+
+    /**
+     * The row a stream's choices open on. One picked as the stream you left (Continue watching: {@code resume}) opens on
+     * Resume (owner, 2026-12-23), also while it is still being checked ({@code checking}); a Resume that can't play, and
+     * a live tile, open on the first row, Watch live.
+     */
+    static String firstChoice(java.util.List<Sheet.Row> rows, boolean resume, boolean checking) {
+        if (resume) for (Sheet.Row r : rows) if (r.title.startsWith("▶") && (r.off == null || checking)) return r.title;
+        return rows.isEmpty() ? "" : rows.get(0).title;
     }
 
     /** What a look-up found: the stream to start, and whether the site keeps it (null: not known). */
@@ -1005,9 +1015,10 @@ final class Ui {
     /**
      * Watch live, Resume where you left off, Watch from the start. Watch live is there at once; what {@code ask} looks
      * up (null: nothing) comes meanwhile, on threads a check of who's live doesn't fill, and until then the other rows
-     * say so (owner, 2026-12-21: on Live now during a refresh, Watch live didn't come).
+     * say so (owner, 2026-12-21: on Live now during a refresh, Watch live didn't come). {@code resume}: it opens on
+     * Resume ({@link #firstChoice}).
      */
-    private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p, Boolean saved,
+    private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p, boolean resume, Boolean saved,
                                     java.util.function.Supplier<Found> ask) {
         CHECKING.forget(a); // this menu takes over from a saved live video still being checked on the same screen
         if (ask != null && Workers.askedFull()) { // no menu that would close again at once
@@ -1018,6 +1029,7 @@ final class Ui {
         boolean[] checking = {ask != null};
         Sheet s = Sheet.show(a, title.isEmpty() ? "Live stream" : title,
                 rows -> replayRows(rows, a, now[0].v, p, now[0].saved, System.currentTimeMillis(), live, checking[0]));
+        if (resume) s.focusRow(firstChoice(s.rows(), true, checking[0]));
         if (ask == null) return;
         ProgressPill pill = ProgressPill.of(a);
         String key = ProgressPill.key("replay", s);
@@ -1026,7 +1038,11 @@ final class Ui {
             pill.end(key);
             now[0] = answer;
             checking[0] = false;
-            if (Sheet.current(a) == s) s.refresh(); // only the rows that changed are drawn again
+            if (Sheet.current(a) != s) return;
+            s.refresh(); // only the rows that changed are drawn again
+            Sheet.Row on = s.focused();
+            // Still on the Resume it opened on, which turned out not to play: on to Watch live, as a live tile's menu.
+            if (resume && on != null && on.off != null && on.title.startsWith("▶")) s.focusRow(firstChoice(s.rows(), true, false));
         };
         // A slow request can still supply the player. Release the sheet and its activity as soon as it closes.
         java.util.concurrent.atomic.AtomicReference<java.util.function.Consumer<Found>> waiting =

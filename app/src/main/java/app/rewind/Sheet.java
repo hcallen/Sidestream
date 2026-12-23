@@ -327,6 +327,16 @@ final class Sheet extends FrameLayout {
         return true;
     }
 
+    /** The rows as they are now (to read, not to change). */
+    List<Row> rows() {
+        return java.util.Collections.unmodifiableList(rows);
+    }
+
+    /** The row with the highlight; null when there is none. */
+    Row focused() {
+        return focus >= 0 && focus < rows.size() ? rows.get(focus) : null;
+    }
+
     /** Puts the focus on the first row whose title starts with this. */
     Sheet focusRow(String titleStart) {
         for (int i = 0; i < rows.size(); i++) {

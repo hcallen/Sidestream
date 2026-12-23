@@ -716,6 +716,22 @@ abstract class StreamView {
         return ended && !live;
     }
 
+    /**
+     * How far a stream that began at {@code startedAt} has got by the clock ({@code now}); when its start isn't known,
+     * {@code loaded}: the length of what the player holds. Never before its start (a TV clock that runs behind).
+     */
+    static long liveEdge(long startedAt, long now, long loaded) {
+        return Math.max(0, startedAt > 0 ? now - startedAt : loaded);
+    }
+
+    /**
+     * Whether the bar of a stream still going says how far behind live it is: while it plays, at the end of its copy,
+     * and while you hold it paused, when the gap grows by the second (owner, 2026-12-23). Not while it loads.
+     */
+    static boolean saysBehind(boolean live, boolean playing, boolean ended, boolean pausedByYou) {
+        return live && (playing || ended || pausedByYou);
+    }
+
     /** A recording of a stream that's still live: its live stream takes over. */
     final void jumpToLive() {
         if (isFinishing()) return;

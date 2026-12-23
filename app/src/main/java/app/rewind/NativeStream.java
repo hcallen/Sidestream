@@ -1036,9 +1036,8 @@ final class NativeStream extends StreamView {
     }
 
     private long liveEdgeMs() {
-        if (video.startedAt > 0) return Math.max(0, System.currentTimeMillis() - video.startedAt);
         long d = player.getDuration();
-        return d == C.TIME_UNSET ? Math.max(0, video.durationMs) : Math.max(0, d);
+        return liveEdge(video.startedAt, System.currentTimeMillis(), d == C.TIME_UNSET ? video.durationMs : d);
     }
 
     /** Position in the stream (from its start). */
@@ -1170,14 +1169,15 @@ final class NativeStream extends StreamView {
 
     private void updateSeekBar() {
         if (seekBar == null) return;
-        long pos = streamPos(), dur = streamDur();
+        // A copy of a stream still going (Kick) is as long as it was when it loaded: the stream's own length is by the clock.
+        long pos = streamPos(), dur = SeekBar.total(streamDur(), liveEdgeMs(), video.live);
         boolean playing = player.isPlaying(), ended = player.getPlaybackState() == Player.STATE_ENDED;
         // At the end of a recording of a stream still going it is carrying on (a newer copy, or the live stream): not "Finished".
         String state = pendingSeekMs >= 0 ? SeekBar.seeking(pos, pendingSeekMs)
                 : atLiveEdge() ? I18n.t("LIVE") : goingLive ? I18n.upper("Caught up with live")
-                : video.live && (playing || ended) ? SeekBar.behind(liveEdgeMs() - pos)
+                : saysBehind(video.live, playing, ended, !player.getPlayWhenReady()) ? SeekBar.behind(liveEdgeMs() - pos)
                 : saysFinished(ended, video.live) ? I18n.upper("Finished") : ""; // paused: the big sign says so (PausedSign)
-        seekBar.update(pos, pendingSeekMs, dur, state, video.live ? I18n.f("%s so far", Ui.clock(dur)) : Ui.clock(dur));
+        seekBar.update(pos, pendingSeekMs, dur, state, Ui.clock(dur)); // a stream still going: its time alone, no words after it (owner, 2026-12-23)
     }
 
     /** As far forward as the bar goes: a little short of live in a recording that grows, else of its end. */

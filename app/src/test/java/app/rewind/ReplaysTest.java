@@ -284,14 +284,59 @@ public class ReplaysTest {
         assertTrue(Replays.canStart(ytCh, ytRec));
     }
 
+    /** Owner, 2026-12-23: "when selecting a 'continue watching' stream that's live, have the pop-up default to the 'Resume' option instead of 'Watch live'". */
+    @Test
+    public void aLiveStreamYouLeftOpensOnResume() throws Exception {
+        Video v = new Video();
+        v.live = true;
+        v.service = Service.YOUTUBE;
+        v.startedAt = NOW - 5 * H;
+        Store.Progress p = new Store.Progress();
+        p.positionMs = 3 * H;
+        p.durationMs = 4 * H;
+        java.util.List<Sheet.Row> rows = new java.util.ArrayList<>();
+        Ui.replayRows(rows, null, v, p, true, NOW, () -> { }, false);
+        assertEquals("🔴  Watch live", rows.get(0).title); // still the first row: only the highlight starts lower
+        assertEquals("picked from Continue watching", "▶  Resume", Ui.firstChoice(rows, true, false));
+        assertEquals("a live tile (Live now, Following) stays on Watch live", "🔴  Watch live", Ui.firstChoice(rows, false, false));
+        rows.clear();
+        // Still asking whether the site keeps the stream: it opens on Resume all the same, which says it is checking.
+        Ui.replayRows(rows, null, v, p, null, NOW, () -> { }, true);
+        assertEquals("Checking the stream…", rows.get(1).off);
+        assertEquals("▶  Resume", Ui.firstChoice(rows, true, true));
+        rows.clear();
+        // The answer: the site doesn't keep it. A Resume that can't play isn't where the highlight is put.
+        Ui.replayRows(rows, null, v, p, false, NOW, () -> { }, false);
+        assertEquals(Replays.NOT_AVAILABLE, rows.get(1).off);
+        assertEquals("🔴  Watch live", Ui.firstChoice(rows, true, false));
+        rows.clear();
+        // Nothing to resume: the first row.
+        Ui.replayRows(rows, null, v, null, true, NOW, () -> { }, false);
+        assertEquals("🔴  Watch live", Ui.firstChoice(rows, true, false));
+        assertEquals("", Ui.firstChoice(new java.util.ArrayList<>(), true, false));
+
+        String ui = DriftTest.src("Ui.java");
+        // A saved stream's tile (Continue watching) asks for it; a live channel's tile doesn't.
+        assertTrue(Sources.method(ui, "    static void openVideo(Activity a, Video v, Store store) {")
+                .contains("if (p != null && p.resumable()) liveChoices(a, v.title, () -> startVideoAtLive(a, v), v, p, true);"));
+        String tile = Sources.method(ui, "    static void openLive(Activity a, Channel c, Store store) {");
+        assertTrue(tile.contains("liveChoices(a, J.first(c.liveTitle, v.title, c.name), live, v, p, false);"));
+        assertTrue(tile.contains("live, v, null, false, rewinds ? null : Boolean.FALSE"));
+        // The menu puts the highlight there as it opens, and moves it off a Resume the answer ruled out.
+        String code = Sources.method(ui, "    private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p, boolean resume, Boolean saved,");
+        ScreensTest.inOrder(code, "Sheet s = Sheet.show(", "if (resume) s.focusRow(firstChoice(s.rows(), true, checking[0]));", "if (ask == null) return;",
+                "s.refresh();", "Sheet.Row on = s.focused();",
+                "if (resume && on != null && on.off != null && on.title.startsWith(\"▶\")) s.focusRow(firstChoice(s.rows(), true, false));");
+    }
+
     @Test
     public void bothMenusCheckBeforeOfferingActions() throws Exception {
         String ui = DriftTest.src("Ui.java");
-        String code = Sources.method(ui, "    private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p, Boolean saved,");
+        String code = Sources.method(ui, "    private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p, boolean resume, Boolean saved,");
         // Watch live is offered at once (owner, 2026-12-21: on Live now, during a check of who's live, it didn't come);
         // what's looked up comes meanwhile, on threads a refresh doesn't fill, and the menu is then drawn again.
         ScreensTest.inOrder(code, "Sheet s = Sheet.show(", "replayRows(rows, a, now[0].v, p, now[0].saved", "if (ask == null) return;",
-                "pill.end(key);", "checking[0] = false;", "if (Sheet.current(a) == s) s.refresh();",
+                "pill.end(key);", "checking[0] = false;", "if (Sheet.current(a) != s) return;", "s.refresh();",
                 "Runnable task = () -> {", "if (waiting.get() == null) return;", "got = ask.get();", "} catch (RuntimeException e) {",
                 "got = new Found(v, Boolean.FALSE);", "waiting.getAndSet(null)", "if (accept != null) accept.accept(answer);",
                 "s.onClose(() -> {", "waiting.set(null);",
@@ -305,8 +350,8 @@ public class ReplaysTest {
         // Review, 2026-12-21: the pill went with the menu only when the answer came; a look-up that threw left it up for good.
         assertFalse(code.contains("Workers.run("));
         // A stream you've started asks whether the site keeps it, through the same menu.
-        assertTrue(Sources.method(ui, "    private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p) {")
-                .contains("liveChoices(a, title, live, v, p, known, ask ? () -> new Found(v, Replays.saved(v)) : null);"));
+        assertTrue(Sources.method(ui, "    private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p, boolean resume) {")
+                .contains("liveChoices(a, title, live, v, p, resume, known, ask ? () -> new Found(v, Replays.saved(v)) : null);"));
         // Holding OK on a video doesn't offer what OK itself does (watch live, resume, start over), so it checks nothing first (owner, 2026-12-20).
         String hold = Sources.method(ui, "    static void videoOptions(");
         for (String no : new String[]{"replayRows(", "liveChoices(", "resumeRow(", "startOverRow(", "Watch live"}) assertFalse(no, hold.contains(no));

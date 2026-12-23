@@ -91,7 +91,7 @@ final class LiveScrub {
     }
 
     private long liveEdge() {
-        return Math.max(0, System.currentTimeMillis() - channel.liveStartedAt);
+        return StreamView.liveEdge(channel.liveStartedAt, System.currentTimeMillis(), 0);
     }
 
     private void start(Channel c) {
@@ -120,7 +120,7 @@ final class LiveScrub {
             Ui.liveAgain(a);
             return;
         }
-        bar.update(edge, pending, edge, "◀◀ " + I18n.f("%s behind live", Ui.clock(edge - pending)), I18n.f("%s so far", Ui.clock(edge)));
+        bar.update(edge, pending, edge, "◀◀ " + I18n.f("%s behind live", Ui.clock(edge - pending)), Ui.clock(edge));
         main.removeCallbacks(commit);
         main.postDelayed(commit, COMMIT_AFTER_MS);
     }

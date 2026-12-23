@@ -20,10 +20,10 @@ public class LiveEndTest {
         // Both players ask it, and say how far behind live they are instead (or that live is taking over).
         String kick = Sources.method(Sources.main("NativeStream"), "    private void updateSeekBar() {");
         ScreensTest.inOrder(kick, ": atLiveEdge() ? I18n.t(\"LIVE\") : goingLive ? I18n.upper(\"Caught up with live\")",
-                ": video.live && (playing || ended) ? SeekBar.behind(liveEdgeMs() - pos)", ": saysFinished(ended, video.live) ? I18n.upper(\"Finished\") : \"\";");
+                ": saysBehind(video.live, playing, ended, !player.getPlayWhenReady()) ? SeekBar.behind(liveEdgeMs() - pos)", ": saysFinished(ended, video.live) ? I18n.upper(\"Finished\") : \"\";");
         String web = Sources.method(Sources.main("WebStream"), "    private void updateOverlay() {");
         ScreensTest.inOrder(web, "caughtUp() || (switchingToLive && video.live) ? I18n.upper(\"Caught up with live\")",
-                ": video.live && pendingSeekMs < 0 && (!paused || ended) ? SeekBar.behind(liveEdgeMs() - posMs)", ": saysFinished(ended, video.live) ? I18n.upper(\"Finished\")");
+                ": pendingSeekMs < 0 && saysBehind(video.live, !paused, ended, userPaused) ? SeekBar.behind(liveEdgeMs() - posMs)", ": saysFinished(ended, video.live) ? I18n.upper(\"Finished\")");
         for (String player : new String[]{"NativeStream", "WebStream"})
             assertEquals(player + ": \"Finished\" only where it is asked", 1, Sources.count(Sources.main(player), "I18n.upper(\"Finished\")"));
     }

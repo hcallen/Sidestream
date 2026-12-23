@@ -137,6 +137,9 @@ final class WebStream extends StreamView {
 
     /** The page can restore mute or zero volume separately. Use the same correction on a sound change and on a poll. */
     private static final String TWITCH_SOUND_JS = "if(m.muted!==mu)m.muted=mu;if(!mu&&m.volume<0.05)m.volume=1;";
+    /** Twitch's notice over a recording it won't play (past streams for subscribers only): its words, not its button. */
+    static final String TWITCH_GATE = "[data-a-target=\"player-overlay-content-gate\"] strong";
+
     static final String TWITCH_VOD_POLL_JS =
             "(function(on,showChat,vl,vw,cl,cr,ct,cb,cw,ch,co,cbg,cfs,csh,badges,scrape,health,count,mu,minSeconds){var w=window,d=document,K=w.__ktv;if(!K){K=w.__ktv={mod:[]};}"
                     + "var R=d.documentElement;R.classList.add('tw-root--theme-dark');R.classList.remove('tw-root--theme-light');"
@@ -203,7 +206,8 @@ final class WebStream extends StreamView {
                     // Sound is only turned on for the recording itself (a lone pre-roll is left alone); muting always holds.
                     + "var duration=m&&isFinite(m.duration)?m.duration:0;"
                     + "if(mu!==null&&a===m&&(mu||duration>0&&duration>=minSeconds)){" + TWITCH_SOUND_JS + "}"
-                    + "return JSON.stringify({health:health?health(m):null,ms:ms,f:!!m,t:m?m.currentTime:0,d:duration,p:m?m.paused:true,"
+                    + "var gt=m&&m.readyState>1?null:d.querySelector('" + TWITCH_GATE + "');"
+                    + "return JSON.stringify({health:health?health(m):null,ms:ms,g:gt?gt.textContent:'',f:!!m,t:m?m.currentTime:0,d:duration,p:m?m.paused:true,"
                     + "e:m?m.ended:false,ad:!!(a&&a!==m),r:m?m.readyState:0,ch:!!c,cm:!!(c&&c.querySelector('li .chat-author__display-name,li .video-chat__message'))});})";
 
     private ImageLoader images;
@@ -1593,14 +1597,13 @@ final class WebStream extends StreamView {
         if (overlay == null) return;
         // At the end of a copy of a stream still going it is carrying on (a newer copy, or the live stream): not "Finished".
         String state = ad ? I18n.upper("Ad") : caughtUp() || (switchingToLive && video.live) ? I18n.upper("Caught up with live")
-                : video.live && pendingSeekMs < 0 && (!paused || ended) ? SeekBar.behind(liveEdgeMs() - posMs)
+                : pendingSeekMs < 0 && saysBehind(video.live, !paused, ended, userPaused) ? SeekBar.behind(liveEdgeMs() - posMs)
                 : saysFinished(ended, video.live) ? I18n.upper("Finished")
                 : pendingSeekMs >= 0 ? SeekBar.seeking(posMs, pendingSeekMs)
                 : paused && found && readyState > 0 && !userPaused && readyState < 3 ? I18n.upper("Loading…") // after a seek the page waits for the video, not you
                 : ""; // paused: the big sign says so (PausedSign)
-        long total = video.live ? Math.max(durMs, liveEdgeMs()) : durMs;
-        overlay.update(posMs, pendingSeekMs, total, state,
-                video.live ? I18n.f("%s so far", Ui.clock(liveEdgeMs())) : durMs > 0 ? Ui.clock(durMs) : "");
+        overlay.update(posMs, pendingSeekMs, SeekBar.total(durMs, liveEdgeMs(), video.live), state,
+                video.live ? Ui.clock(liveEdgeMs()) : durMs > 0 ? Ui.clock(durMs) : "");
     }
 
     @Override
@@ -1700,6 +1703,7 @@ final class WebStream extends StreamView {
                 applyChatLayout();
             }
         }
+        if (twitchVodPage && video != null) noteGate(o.optString("g"));
         found = isStream;
         ad = o.optBoolean("ad") || (twitchVodPage && o.optBoolean("f") && d > 0 && !isStream);
         readyState = isStream ? o.optInt("r") : 0;
@@ -1981,7 +1985,7 @@ final class WebStream extends StreamView {
 
     /** How far the live stream has got, measured from when it started. */
     private long liveEdgeMs() {
-        return video.startedAt > 0 ? System.currentTimeMillis() - video.startedAt : durMs;
+        return liveEdge(video.startedAt, System.currentTimeMillis(), durMs);
     }
 
     private boolean caughtUp() {
@@ -2358,12 +2362,34 @@ final class WebStream extends StreamView {
             gateTapAt = SystemClock.uptimeMillis();
             tap(web.getWidth() / 2f, web.getHeight() * (gateTaps == 1 ? 0.62f : 0.5f));
         }
-        if (waited > helpAfterMs(several()) && coverText != null) {
-            // the site's own reason where it gave one (YouTube: "This live stream recording is not available")
-            String why = video != null && video.unplayable != null && !video.unplayable.isEmpty() ? video.service.label + ": " + video.unplayable : "";
-            coverText.setText(why.isEmpty() ? I18n.t("This stream isn't starting · Hold OK for options") : why + "  ·  " + I18n.t("Hold OK for options"));
-            helpShown = true;
-        }
+        if (waited > helpAfterMs(several())) sayStuck();
+    }
+
+    /** The loading screen says how to move on, with the site's own reason where it gave one (YouTube: "This live stream recording is not available"). */
+    private void sayStuck() {
+        if (coverText == null) return;
+        String why = video != null && video.unplayable != null && !video.unplayable.isEmpty() ? video.service.label + ": " + video.unplayable : "";
+        // Asked at every look while it loads: set once.
+        Ui.setText(coverText, why.isEmpty() ? I18n.t("This stream isn't starting · Hold OK for options") : why + "  ·  " + I18n.t("Hold OK for options"));
+        helpShown = true;
+    }
+
+    /**
+     * Twitch's page says why the recording won't play (found 2026-12-23: a channel whose past streams are for
+     * subscribers only, where the loading screen only said "This stream isn't starting"). The loading screen says it at
+     * once, in Twitch's words. On this page the reason only comes from that notice ({@link #TWITCH_GATE}): gone with it.
+     */
+    private void noteGate(String said) {
+        video.unplayable = gateReason(said);
+        if (!video.unplayable.isEmpty() && !helpShown && loading()) sayStuck();
+    }
+
+    /** What Twitch's notice says, without its call to subscribe: its first sentence, on one line. */
+    static String gateReason(String said) {
+        String s = said == null ? "" : said.trim().replaceAll("\\s+", " ");
+        int end = s.indexOf(". ");
+        if (end > 0) s = s.substring(0, end + 1);
+        return s.length() > 120 ? s.substring(0, 119).trim() + "…" : s;
     }
 
     /**

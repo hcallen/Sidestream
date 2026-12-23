@@ -98,7 +98,8 @@ public class ScreensTest {
         String start = ui.substring(from);
         inOrder(start, "Object mine = CHECKING.ask(io, c.key());", "if (mine == null) return;", "pill.begin(");
         assertTrue(start.contains("if (!stillOpens(io, mine, a)) return;"));
-        assertTrue("a stream's choices change only their own menu", ui.contains("if (Sheet.current(a) == s) s.refresh(); // only the rows that changed are drawn again"));
+        // A stream's choices change only their own menu.
+        inOrder(ui, "checking[0] = false;", "if (Sheet.current(a) != s) return;", "s.refresh(); // only the rows that changed are drawn again");
         assertTrue(Sources.method(ui, "private static void play(Activity a, Channel c, Video v, long startMs, boolean atLive) {").contains("CHECKING.forget(a);"));
     }
 

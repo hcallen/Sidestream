@@ -320,6 +320,14 @@ final class SeekBar extends LinearLayout {
         return live || total <= 0 ? "" : " · " + I18n.f("%s left", Ui.clock(Math.max(0, total - pos), true));
     }
 
+    /**
+     * What the whole bar stands for: a past stream's length ({@code dur}); for a stream still going, how far it has got
+     * by the clock ({@code edge}), which the copy that was loaded falls behind by the second.
+     */
+    static long total(long dur, long edge, boolean live) {
+        return live ? Math.max(dur, edge) : dur;
+    }
+
     /** "LIVE · 0:30 behind". */
     static String behind(long ms) {
         return I18n.f("LIVE · %s behind", Ui.clock(Math.max(0, ms)));

@@ -32,6 +32,6 @@ public class YouTubeUnplayableTest {
     public void shownOnTheStream() throws Exception {
         String ws = DriftTest.src("WebStream.java");
         assertTrue(ws.contains("video.service.label + \": \" + video.unplayable"));
-        assertTrue(ws.contains("coverText.setText(why.isEmpty() ? I18n.t(\"This stream isn't starting · Hold OK for options\") : why + \"  ·  \" + I18n.t(\"Hold OK for options\"));"));
+        assertTrue(ws.contains("Ui.setText(coverText, why.isEmpty() ? I18n.t(\"This stream isn't starting · Hold OK for options\") : why + \"  ·  \" + I18n.t(\"Hold OK for options\"));"));
     }
 }

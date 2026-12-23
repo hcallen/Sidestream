@@ -23,7 +23,7 @@ public class WebStartWaitTest {
     public void longerWaitWithSeveral() throws Exception {
         assertEquals(30_000, WebStream.helpAfterMs(false));
         assertEquals(60_000, WebStream.helpAfterMs(true));
-        assertTrue(DriftTest.src("WebStream.java").contains("if (waited > helpAfterMs(several()) && coverText != null) {"));
+        assertTrue(DriftTest.src("WebStream.java").contains("if (waited > helpAfterMs(several())) sayStuck();"));
     }
 
     /** The loading help and the start taps come only once it has begun. */
@@ -34,6 +34,8 @@ public class WebStartWaitTest {
         String body = s.substring(at, s.indexOf("\n    }\n", at));
         int guard = body.indexOf("if (waited < 0) return;");
         assertTrue(body.contains("long waited = waited(openedAt, SystemClock.uptimeMillis());"));
-        assertTrue(guard > 0 && guard < body.indexOf("tap(") && guard < body.indexOf("This stream isn't starting"));
+        int says = body.indexOf("sayStuck();"); // the words "This stream isn't starting"
+        assertTrue(says > 0 && Sources.method(s, "    private void sayStuck() {").contains("This stream isn't starting"));
+        assertTrue(guard > 0 && guard < body.indexOf("tap(") && guard < says);
     }
 }
