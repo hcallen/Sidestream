@@ -73,7 +73,7 @@ final class LiveScrub {
         if (k == KeyEvent.KEYCODE_BACK) {
             if (down) {
                 cancel();
-                Ui.notice(a, I18n.t("Back to live"));
+                Ui.liveAgain(a);
             }
             return true;
         }
@@ -117,7 +117,7 @@ final class LiveScrub {
         pending = Math.max(earliest(), Math.min(edge - MIN_BEHIND_MS + 1, pending + dir * step));
         if (dir > 0 && pending > edge - MIN_BEHIND_MS) {
             cancel();
-            Ui.notice(a, I18n.t("Back to live"));
+            Ui.liveAgain(a);
             return;
         }
         bar.update(edge, pending, edge, "◀◀ " + I18n.f("%s behind live", Ui.clock(edge - pending)), I18n.f("%s so far", Ui.clock(edge)));

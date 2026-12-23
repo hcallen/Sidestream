@@ -46,4 +46,31 @@ public class YouTubePageTest {
         assertNull(YouTubeWeb.videoOn("<title>Supported browsers</title>", "demo", NOW));
         assertNull(YouTubeWeb.videoOn("\"videoDetails\":{\"title\":", "demo", NOW));
     }
+
+    /**
+     * A watch page whose player answer lacks the video (YouTube sends these now and then). The page's overlay is
+     * also called "videoDetails": read as the video, it made a link to a live stream open as an untitled past one.
+     */
+    private static final String NO_PLAYER_DETAILS =
+            "<script>var ytInitialPlayerResponse = {\"playabilityStatus\":{\"status\":\"OK\"}};</script>"
+            + "<script>var ytInitialData = {\"contents\":{\"twoColumnWatchNextResults\":{\"results\":{\"results\":{\"contents\":[{\"videoPrimaryInfoRenderer\":"
+            + "{\"title\":{\"runs\":[{\"text\":\"Demo radio\"}]},\"viewCount\":{\"videoViewCountRenderer\":{\"viewCount\":{\"runs\":[{\"text\":\"8,803\"},{\"text\":\" watching now\"}]},\"isLive\":true}}}}]}}}},"
+            + "\"playerOverlays\":{\"playerOverlayRenderer\":{\"videoDetails\":{\"playerOverlayVideoDetailsRenderer\":{\"title\":{\"simpleText\":\"Demo radio\"}}}}}};</script>";
+
+    @Test public void thePlayerOverlayIsNotTheVideo() {
+        assertNull(YouTubeWeb.videoOn(NO_PLAYER_DETAILS, "demo", NOW));
+        // the player's own details are still found when the overlay comes first
+        Video v = YouTubeWeb.videoOn(NO_PLAYER_DETAILS + page(",\"isLive\":true", ""), "demo", NOW);
+        assertTrue(v.live);
+        assertEquals("A \"demo\" {stream}", v.title);
+    }
+
+    /** Without the player's details the page still says whether the video is live, so a link to it opens it live. */
+    @Test public void thePageSaysWhetherItIsLiveWithoutThePlayer() throws Exception {
+        assertTrue(YouTubeWeb.liveOnPage(NO_PLAYER_DETAILS));
+        assertFalse(YouTubeWeb.liveOnPage(NO_PLAYER_DETAILS.replace("\"isLive\":true", "\"isLive\":false")));
+        assertFalse(YouTubeWeb.liveOnPage(""));
+        assertTrue(YouTubeWeb.liveOnPage("{\"isLiveNow\":true}"));
+        assertTrue(Sources.method(Sources.main("YouTubeWeb"), "    static Video video(String id)").contains("v.live = liveOnPage(h);"));
+    }
 }

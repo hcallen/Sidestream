@@ -182,7 +182,7 @@ public class ProgressPillTest {
         assertTrue(nat.contains("main.removeCallbacks(jumpSlow);"));
     }
 
-    /** Messages use the app's pill too ("Back to live", the muted parts): Android's own toast only when no Sidestream screen shows. */
+    /** Messages use the app's pill too ("Watching live again", the muted parts): Android's own toast only when no Sidestream screen shows. */
     @Test
     public void messagesUseThePill() throws Exception {
         StringBuilder bad = new StringBuilder();
@@ -210,10 +210,10 @@ public class ProgressPillTest {
         ProgressPill.Waits w = new ProgressPill.Waits();
         w.begin("live", "Checking who's live…");
         assertEquals(false, ProgressPill.Waits.isNote(w.currentKey()));
-        w.begin(ProgressPill.Waits.NOTE + "Back to live", "Back to live");
-        assertEquals("Back to live", w.current());
+        w.begin(ProgressPill.Waits.NOTE + "Watching live again", "Watching live again");
+        assertEquals("Watching live again", w.current());
         assertTrue(ProgressPill.Waits.isNote(w.currentKey()));
-        assertTrue(w.end(ProgressPill.Waits.NOTE + "Back to live"));
+        assertTrue(w.end(ProgressPill.Waits.NOTE + "Watching live again"));
         assertEquals("Checking who's live…", w.current());
         assertEquals(false, ProgressPill.Waits.isNote(w.currentKey()));
         assertEquals(false, ProgressPill.Waits.isNote(null));

@@ -4,7 +4,8 @@ import android.app.Activity;
 
 /** Stops playback after a while; it carries on across streams until it goes off. */
 final class SleepTimer {
-    private static final int[] STEPS = {0, 15, 30, 60, 90, 120, 150, 180};
+    /** Minutes: off, then by half hours up to 3 hours. */
+    private static final int[] STEPS = {0, 30, 60, 90, 120, 150, 180};
     private static volatile long endsAt;
     private static volatile boolean atEnd;
     private static final Runnable fire = () -> {
@@ -73,7 +74,7 @@ final class SleepTimer {
         App.MAIN.postDelayed(fire, STEPS[i] * 60_000L);
     }
 
-    /** Off → 15 → 30 min, then every 30 min up to 3 h → End of video → Off. */
+    /** Off → every 30 min up to 3 h → End of video → Off. */
     static void next() {
         set(after(atEnd, endsAt == 0 ? -1 : (endsAt - System.currentTimeMillis()) / 60_000));
     }

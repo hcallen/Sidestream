@@ -473,7 +473,11 @@ final class YouTubeWeb {
         } catch (IOException ignored) {
         }
         Video v = videoOn(h, id, System.currentTimeMillis());
-        if (v == null) return videoOembed(id);
+        if (v == null) {
+            v = videoOembed(id);
+            v.live = liveOnPage(h); // oEmbed can't say; the page's own view count does ("watching now")
+            return v;
+        }
         // A past one is usually opened next: what the seek bar and chat need is on the same page.
         if (!v.live) PAGES.put(id, readReplay(h), System.currentTimeMillis());
         return v;
@@ -487,16 +491,32 @@ final class YouTubeWeb {
             "\"videoOwnerRenderer\":\\{\"thumbnail\":\\{\"thumbnails\":\\[\\{\"url\":\"(https://[^\"\\\\]+)\"");
     private static final Pattern PUBLISH_DATE = Pattern.compile("\"publishDate\":\"([^\"]+)\"");
 
-    /** The video a watch page is about, live or past; null when the page doesn't say. */
-    static Video videoOn(String h, String id, long now) {
-        int i = h.indexOf("\"videoDetails\":{");
-        if (i < 0) return null;
-        JSONObject d;
+    /** Whether a watch page shows its video as live now, from its view count ("8,803 watching now"): for a page without the player's details. */
+    static boolean liveOnPage(String h) {
+        int i = h.indexOf("\"videoViewCountRenderer\":{");
+        if (i < 0) return h.contains("\"isLiveNow\":true");
         try {
-            d = (JSONObject) new JSONTokener(h.substring(i + 15)).nextValue();
+            return ((JSONObject) new JSONTokener(h.substring(i + 25)).nextValue()).optBoolean("isLive");
         } catch (Exception e) {
-            return null;
+            return false;
         }
+    }
+
+    /**
+     * The video a watch page is about, live or past; null when the page doesn't say. Only the player's own
+     * "videoDetails" counts (it names the video): the page's overlay has a block by that name too, and read as the
+     * video it made a live stream an untitled past one.
+     */
+    static Video videoOn(String h, String id, long now) {
+        JSONObject d = null;
+        for (int i = h.indexOf("\"videoDetails\":{"); i >= 0 && d == null; i = h.indexOf("\"videoDetails\":{", i + 16)) {
+            try {
+                JSONObject o = (JSONObject) new JSONTokener(h.substring(i + 15)).nextValue();
+                if (!J.str(o, "videoId").isEmpty()) d = o;
+            } catch (Exception ignored) {
+            }
+        }
+        if (d == null) return null;
         Video v = new Video();
         v.service = Service.YOUTUBE;
         v.id = id;

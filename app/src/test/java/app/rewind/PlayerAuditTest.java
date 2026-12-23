@@ -221,12 +221,18 @@ public class PlayerAuditTest {
         assertTrue(Sources.method(web, "    private void save(long at) {").contains("durMs : at, Math.max(durMs, at));"));
     }
 
+    /** The sleep timer's times go by half hours, up to 3 hours (owner, 2026-12-23: no 15 minutes). */
+    @Test public void theSleepTimerGoesByHalfHours() {
+        assertEquals(Arrays.asList("Off", "30 min", "1 h", "1 h 30 min", "2 h", "2 h 30 min", "3 h", "End of video"), Arrays.asList(SleepTimer.choices()));
+    }
+
     /** The phone page's button steps through the same choices as the menu. */
     @Test public void thePhonesSleepButtonStepsThroughEveryChoice() {
         List<String> all = Arrays.asList(SleepTimer.choices());
-        assertEquals("15 min", all.get(SleepTimer.after(false, -1)));
-        assertEquals("30 min", all.get(SleepTimer.after(false, 14)));
+        assertEquals("30 min", all.get(SleepTimer.after(false, -1)));
         assertEquals("1 h", all.get(SleepTimer.after(false, 29)));
+        assertEquals("1 h", all.get(SleepTimer.after(false, 14)));
+        assertEquals("1 h 30 min", all.get(SleepTimer.after(false, 59)));
         assertEquals("End of video", all.get(SleepTimer.after(false, 179)));
         assertEquals("Off", all.get(SleepTimer.after(true, -1)));
     }

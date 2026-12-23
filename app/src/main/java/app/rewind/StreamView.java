@@ -408,16 +408,9 @@ abstract class StreamView {
             moreLiveRows(rows);
             rows.add(audioOnlyRow(this::audioOnlyOn));
             if (!several() && channel.live && behindFromPause() > 8000) rows.add(new Sheet.Row("🔴  Jump to live", "The stream is still live: go to where it is now", this::playAtLive, false));
-            if (Replays.canStart(channel, liveRec)) rows.add(new Sheet.Row("⏮  Watch from the start", "The stream so far, saved as you go", this::watchFromStart, false));
+            if (Replays.canStart(channel, liveRec)) rows.add(new Sheet.Row("⏮  Watch from the start", null, this::watchFromStart, false));
             if (channel.live && channel.service.liveChat()) rows.add(chatMenu.row(true));
-            boolean fol = Ui.addGroupsRow(rows, a, store, channel);
-            rows.add(new Sheet.Row(fol ? "★  Unfollow" : "☆  Follow", null, () -> {
-                Channel c = channel();
-                if (store.isFollowed(c)) store.unfollow(c);
-                else store.follow(c);
-                liveBar.show(c);
-            }, true));
-            if (channel.service.pastStreams()) rows.add(new Sheet.Row("🎞  Past streams", null, () -> ChannelActivity.open(a, channel()), false));
+            rows.add(Ui.channelRow(a, channel.name, this::channel));
             rows.add(phoneRow(null));
             rows.add(health().row(a, backTo(true, "📊")));
             if (!several()) rows.add(sleepRow(a, backTo(true, "🌙")));
@@ -458,6 +451,17 @@ abstract class StreamView {
     /** The Sleep timer row, the same in every menu; Back from its choices goes to {@code back}. */
     static Sheet.Row sleepRow(Activity a, Runnable back) {
         return new Sheet.Row("🌙  Sleep timer", SleepTimer.label(), () -> Ui.choiceSheet(a, "Sleep timer", SleepTimer.choices(), SleepTimer.choiceIndex(), SleepTimer::set, back), false);
+    }
+
+    /**
+     * Follow or Unfollow the channel being watched, the same row in a live stream's menu and a past one's (owner,
+     * 2026-12-23). It stays open and turns into the other; a live stream's bar shows the change too.
+     */
+    private Sheet.Row followRow() {
+        final boolean live = menuLive;
+        return Ui.followRow(store, () -> live || video() == null ? channel() : Ui.channelOf(video()), c -> {
+            if (live) liveBar.show(c);
+        }, true);
     }
 
     // ---------------- the paused sign ----------------
@@ -852,25 +856,62 @@ abstract class StreamView {
 
     // ---------------- stall watchdog ----------------
 
-    /** When the position last moved (uptime ms). */
-    long progressAt = android.os.SystemClock.uptimeMillis();
-    private long lastPos = Long.MIN_VALUE;
-    /** When it was last reloaded for stalling, and how many times in a row without it moving since. */
-    long recoveredAt;
-    int recoveries;
+    /**
+     * One stream's stall count: when it last played on, and how often it was reloaded in a row without playing since.
+     * Only a position that goes forward about as fast as the clock is playing: a frozen live page still jumps from 0
+     * to where the stream is now after every reload, and to it again later, without showing a second picture.
+     */
+    static final class Stall {
+        /** Reloads in a row before it's left alone: it's likely really gone (it starts again once it plays). */
+        private static final int TRIES = 3;
+        /** Readings that must play on after a reload before the tries start over. */
+        private static final int STEADY = 3;
+        private long progressAt, lastPos = Long.MIN_VALUE, lastAt, recoveredAt;
+        private int recoveries, steady;
 
-    /** Called with the current position as it plays; a change counts as progress. */
-    void noteProgress(long posMs) {
-        if (posMs != lastPos) {
-            lastPos = posMs;
-            progressAt = android.os.SystemClock.uptimeMillis();
-            recoveries = 0;
+        Stall(long now) {
+            progressAt = lastAt = now;
         }
+
+        /** The position at each reading while it should be playing. */
+        void at(long posMs, long now) {
+            long moved = lastPos == Long.MIN_VALUE ? -1 : posMs - lastPos, waited = now - lastAt;
+            lastPos = posMs;
+            lastAt = now;
+            // Up to 2× speed, with room for a late reading; anything further is a jump (a seek, a resync), not playing.
+            // (A live stream in the built-in player also steps back a little whenever its window moves on: not a stall.)
+            if (moved <= 0 || moved > waited * 3 + 5_000) return;
+            progressAt = now;
+            if (++steady >= STEADY) recoveries = 0;
+        }
+
+        /** Waiting is expected (loading, paused): the clock restarts. */
+        void waiting(long now) {
+            progressAt = now;
+        }
+
+        /** Whether to reload it now: it hasn't played for stallMs, and the reload before this one had retryMs to work. */
+        boolean due(long now, long stallMs, long retryMs) {
+            return recoveries < TRIES && now - progressAt > stallMs && (recoveries == 0 || now - recoveredAt > retryMs);
+        }
+
+        void reloaded(long now) {
+            recoveredAt = progressAt = now;
+            recoveries++;
+            steady = 0;
+        }
+    }
+
+    final Stall stall = new Stall(android.os.SystemClock.uptimeMillis());
+
+    /** Called with the current position as it plays. */
+    void noteProgress(long posMs) {
+        stall.at(posMs, android.os.SystemClock.uptimeMillis());
     }
 
     /** Waiting is expected (loading, paused): the clock restarts. */
     void resetProgress() {
-        progressAt = android.os.SystemClock.uptimeMillis();
+        stall.waiting(android.os.SystemClock.uptimeMillis());
     }
 
     /** Saving a live stream's spot and Up next belong to the highlighted stream. */
@@ -1213,19 +1254,17 @@ abstract class StreamView {
             "⏩", // Speed
             "🏃", // Catch up to live
             "⏮", // Watch from the start / Start from the beginning
+            "✓", // Mark as watched and close (owner, 2026-12-23: right below Start from the beginning)
             "📑", // Bookmarks
             "🎬", "🔥", "🔁", "⏳", // Clips, Hype moments, Most replayed (and while they load)
             "☆", // Follow
-            "📁", // Groups
             "★", // Unfollow
-            "🎞", // Past streams
-            "👤", // The channel
+            "👤", // The channel: its page has its groups and past streams, so neither has a row here (owner, 2026-12-23)
             "🎧", // Audio only
             "🔤", // Closed captions
             "🌙", // Sleep timer
             "📱", // Open on your phone
             "📊", // Stream health
-            "✓", // Mark as watched and close
     };
 
     /** Where a row goes in {@link #MENU_ORDER}; one it doesn't name goes after them, in the order it was added. */
@@ -1234,12 +1273,16 @@ abstract class StreamView {
         return MENU_ORDER.length;
     }
 
-    /** An options menu: the screen's rows first and last, this stream's own ({@code own}) between, most used first. */
+    /**
+     * An options menu: the screen's rows first and last, this stream's own ({@code own}) between, most used first.
+     * Live or past, the same rows sit in the same order: Follow or Unfollow, then the channel row (not a Groups or
+     * Past streams row), which opens the channel's page.
+     */
     void menuRows(List<Sheet.Row> rows, java.util.function.Consumer<List<Sheet.Row>> own) {
         host.topRows(this, rows);
         List<Sheet.Row> mine = new java.util.ArrayList<>();
         own.accept(mine);
-        if (!menuLive && video() != null) Ui.addGroupsRow(mine, a, store, Ui.channelOf(video()));
+        mine.add(followRow());
         mostUsedFirst(mine);
         rows.addAll(mine);
         host.bottomRows(this, rows);

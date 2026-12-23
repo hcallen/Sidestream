@@ -1152,6 +1152,29 @@ final class Ui {
         return c;
     }
 
+    /**
+     * Follow or Unfollow a channel: the one row every menu uses. {@code c} is asked when the menu is built and again on
+     * the press (a playing stream's channel is filled in after it opens); {@code then} hears which channel changed.
+     */
+    static Sheet.Row followRow(Store store, java.util.function.Supplier<Channel> c, java.util.function.Consumer<Channel> then, boolean keepOpen) {
+        Channel shown = c.get();
+        return new Sheet.Row(shown != null && store.isFollowed(shown) ? "★  Unfollow" : "☆  Follow", null, () -> {
+            Channel ch = c.get();
+            if (ch == null) return;
+            if (store.isFollowed(ch)) store.unfollow(ch);
+            else store.follow(ch);
+            then.accept(ch);
+        }, keepOpen);
+    }
+
+    /**
+     * A stream's or video's channel in a menu, by its name: opens the channel's page, where following, groups and
+     * past streams are. {@code c} is asked on the press, since a playing stream's channel is filled in after it opens.
+     */
+    static Sheet.Row channelRow(Activity a, String name, java.util.function.Supplier<Channel> c) {
+        return new Sheet.Row("👤  " + name, "Open the channel", () -> ChannelActivity.open(a, c.get()), false);
+    }
+
     /** Hold OK on a video: watch later, mark watched, forget position, its channel (OK itself offers Resume and the start). */
     static void videoOptions(Activity a, Video v, Store store, Runnable changed) {
         Sheet.show(a, v.title.isEmpty() ? "Video" : v.title, rows -> {
@@ -1172,7 +1195,7 @@ final class Ui {
                 changed.run();
             }, false));
             Channel c = channelOf(v);
-            rows.add(new Sheet.Row("👤  " + v.channelName, "Open the channel", () -> ChannelActivity.open(a, c), false));
+            rows.add(channelRow(a, v.channelName, () -> c));
             addGroupsRow(rows, a, store, c);
             rows.add(hideRow(a, store, c, changed));
         }).options();
@@ -1196,10 +1219,8 @@ final class Ui {
         Sheet.show(a, c.name, rows -> {
             if (first != null) rows.add(first);
             rows.add(new Sheet.Row("👤  Open channel", "Past streams and info", () -> ChannelActivity.open(a, c), false));
-            boolean fol = groups ? addGroupsRow(rows, a, store, c) : store.isFollowed(c);
-            rows.add(new Sheet.Row(fol ? "★  Unfollow" : "☆  Follow", null, () -> {
-                if (fol) store.unfollow(c);
-                else store.follow(c);
+            if (groups) addGroupsRow(rows, a, store, c);
+            rows.add(followRow(store, () -> c, x -> {
                 if (changed != null) changed.run();
             }, false));
             rows.add(hideRow(a, store, c, changed));
@@ -1343,15 +1364,14 @@ final class Ui {
 
 
 
-    /** Also return the follow state for the adjacent Follow row. */
-    static boolean addGroupsRow(java.util.List<Sheet.Row> rows, Activity a, Store store, Channel c) {
-        if (c == null || c.id == null || c.id.isEmpty()) return false;
+    /** A channel's Groups row, for one that is known by its id: which home rows it is in, or how to add it to one. */
+    static void addGroupsRow(java.util.List<Sheet.Row> rows, Activity a, Store store, Channel c) {
+        if (c == null || c.id == null || c.id.isEmpty()) return;
         boolean followed = store.isFollowed(c);
         java.util.List<String> groups = store.groupsOf(c);
         String note = !followed ? "Adding to a group also follows the channel"
                 : groups.isEmpty() ? "Add to a home row" : join(groups.toArray(new String[0]));
         rows.add(new Sheet.Row("📁  Groups", note, () -> groupSheet(a, store, c, groupsChanged(a, store, c, followed)), false));
-        return followed;
     }
 
     /** After each change to a channel's groups from a menu: the screen under the menu shows it. */
@@ -1624,7 +1644,15 @@ final class Ui {
     }
 
     /**
-     * A short message ("Back to live", "Saved"): the app's pill on the screen in front, without the spinner. Any thread.
+     * The message on returning to where a live stream is now, the same from every player. It says what happened, in
+     * words that can't be taken for a button to press (owner, 2026-12-23: it was "Back to live").
+     */
+    static void liveAgain(Context c) {
+        notice(c, I18n.t("Watching live again"));
+    }
+
+    /**
+     * A short message ("Watching live again", "Saved"): the app's pill on the screen in front, without the spinner. Any thread.
      * Between screens it waits for the next one; with no Sidestream screen showing (the sleep timer, the phone page) it's
      * Android's toast, the only kind that shows over other apps.
      */

@@ -60,8 +60,9 @@ public class FollowingScreenTest {
         assertTrue("the menu every channel has, without its groups row", list.contains("Ui.channelSheet(this, store, c, this::followsNow, null, new Sheet.Row[0], false)"));
         assertTrue(list.contains("link(\"Add channels\", \"By name, or from another app or site\", () -> open(this, CHANNELS));"));
         String sheet = Sources.method(Sources.main("Ui"), "static void channelSheet(Activity a, Store store, Channel c, Runnable changed, Sheet.Row first, Sheet.Row[] extra, boolean groups)");
-        assertTrue(sheet.contains("boolean fol = groups ? addGroupsRow(rows, a, store, c) : store.isFollowed(c);"));
-        ScreensTest.inOrder(sheet, "Open channel", "★  Unfollow", "hideRow(a, store, c, changed)");
+        assertTrue(sheet.contains("if (groups) addGroupsRow(rows, a, store, c);"));
+        assertEquals("one Follow or Unfollow row", 1, Sources.count(sheet, "followRow("));
+        ScreensTest.inOrder(sheet, "Open channel", "rows.add(followRow(store, () -> c, x -> {", "if (changed != null) changed.run();", "}, false));", "hideRow(a, store, c, changed)");
         assertTrue("everywhere else it stays", Sources.main("Ui").contains("channelSheet(a, store, c, changed, first, extra, true);"));
         // The clean-up's settings are here now, not under Settings ▶ Add channels.
         ScreensTest.inOrder(Sources.method(settings, "private void cleanUp()"), "title(\"Clean up\",", "days(\"inactiveDays\",", "toggle(label(\"inactiveVideos\"),",

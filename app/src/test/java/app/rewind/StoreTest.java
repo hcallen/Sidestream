@@ -36,6 +36,34 @@ public class StoreTest {
         store = FakePrefs.store(app);
     }
 
+    /**
+     * The one Follow or Unfollow row every menu uses ({@link Ui#followRow}): it reads as what a press will do, a press
+     * does it to the channel it is given at that moment, and whoever shows the menu hears which channel changed.
+     */
+    @Test public void theFollowRowFollowsThenUnfollowsTheChannelItIsGivenOnThePress() {
+        Channel first = Ui.channelOf(video("42", false)), second = Ui.channelOf(video("43", false));
+        Channel[] now = {first};
+        List<Channel> heard = new ArrayList<>();
+        Sheet.Row row = Ui.followRow(store, () -> now[0], heard::add, true);
+        assertEquals("☆  Follow", row.title);
+        assertTrue(row.keepOpen);
+        assertFalse("nothing changes until it is pressed", store.isFollowed(first));
+        row.action.run();
+        assertTrue(store.isFollowed(first));
+        assertEquals("★  Unfollow", Ui.followRow(store, () -> now[0], heard::add, false).title);
+        now[0] = second; // the stream's channel was filled in after the menu opened
+        row.action.run();
+        assertTrue(store.isFollowed(second));
+        assertTrue("the first one is left as it was", store.isFollowed(first));
+        row.action.run();
+        assertFalse(store.isFollowed(second));
+        assertEquals(Arrays.asList(first, second, second), heard);
+        now[0] = null; // nothing to follow yet: a press does nothing
+        row.action.run();
+        assertEquals(3, heard.size());
+        assertEquals("☆  Follow", Ui.followRow(store, () -> null, heard::add, true).title);
+    }
+
     @Test public void returningToCustomKeepsTheSavedOrderAndMovingIsOnlyOnTheGroupsScreen() throws Exception {
         Channel a = Ui.channelOf(video("1", false)), b = Ui.channelOf(video("2", false));
         store.addGroup("Music");

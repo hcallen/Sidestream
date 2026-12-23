@@ -806,7 +806,7 @@ final class NativeStream extends StreamView {
         boolean gone = player.getPlaybackState() == Player.STATE_IDLE;
         liveLagMs = 0;
         endPause();
-        Ui.notice(a, I18n.t("Back to live"));
+        Ui.liveAgain(a);
         if (gone) {
             loadLive();
             return;
@@ -1238,7 +1238,7 @@ final class NativeStream extends StreamView {
                 updateSeekBar();
             }, () -> seekBar.setBookmarks(store.bookmarks(video)), this::backToOptions), false));
             if (chat != null && chat.available()) rows.add(chatMenu.row(false));
-            rows.add(new Sheet.Row("👤  " + video.channelName, "Open the channel", () -> ChannelActivity.open(a, Ui.channelOf(video)), false));
+            rows.add(Ui.channelRow(a, video.channelName, () -> Ui.channelOf(video)));
             rows.add(phoneRow(streamPos()));
             rows.add(health.row(a, backTo(false, "📊")));
             if (!several()) rows.add(sleepRow(a, backTo(false, "🌙")));

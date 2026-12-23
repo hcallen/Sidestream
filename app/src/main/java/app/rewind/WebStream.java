@@ -2149,7 +2149,7 @@ final class WebStream extends StreamView {
     void playAtLive() {
         liveLagMs = 0;
         endPause();
-        Ui.notice(a, I18n.t("Back to live"));
+        Ui.liveAgain(a);
         if (channel.service == Service.YOUTUBE) recover(); // a fresh player starts at live
         else play();
     }
@@ -2327,7 +2327,7 @@ final class WebStream extends StreamView {
                 updateOverlay();
             }, () -> overlay.setBookmarks(store.bookmarks(video)), this::backToOptions), false));
             if (replayChatThere()) rows.add(chatMenu.row(false));
-            rows.add(new Sheet.Row("👤  " + video.channelName, "Open the channel", () -> ChannelActivity.open(a, Ui.channelOf(video)), false));
+            rows.add(Ui.channelRow(a, video.channelName, () -> Ui.channelOf(video)));
             rows.add(phoneRow(posMs));
             rows.add(health.row(a, backTo(false, "📊")));
             if (!several()) rows.add(sleepRow(a, backTo(false, "🌙")));

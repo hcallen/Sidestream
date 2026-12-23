@@ -574,11 +574,8 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                     s.resetProgress();
                     continue;
                 }
-                // Three tries in a row: it's likely really gone (it starts again once it moves).
-                if (s.recoveries < 3 && now - s.progressAt > STALL_MS && (s.recoveries == 0 || now - s.recoveredAt > STALL_MS + WATCH_EVERY_MS * 2)) {
-                    s.recoveredAt = now;
-                    s.recoveries++;
-                    s.resetProgress();
+                if (s.stall.due(now, STALL_MS, STALL_MS + WATCH_EVERY_MS * 2)) {
+                    s.stall.reloaded(now);
                     s.recover();
                     break; // one at a time: a TV that's struggling isn't helped by reloading everything at once
                 }
