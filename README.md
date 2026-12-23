@@ -2,7 +2,7 @@
 
 Watch live streams and replays from **BitChute, Kick, Odysee, Rumble, Twitch, Vaughn Live and YouTube** on Android TV, Google TV or Fire TV. Resume where you left off or watch up to four streams at once.
 
-Sidestream was called Rewind before version 1.5.0. Updating keeps your follows, history, settings and sign-ins.
+Sidestream was called Rewind until December 2026. It's the same app, so updating from Rewind keeps your follows, history, settings and sign-ins.
 
 ![Multi-view: live streams from Twitch, YouTube, Kick and Rumble side by side](docs/screenshots/multiview-services.jpg)
 
