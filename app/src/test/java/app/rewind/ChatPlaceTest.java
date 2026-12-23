@@ -133,9 +133,12 @@ public class ChatPlaceTest {
     public void everyBarUsesIt() throws Exception {
         String nat = DriftTest.src("NativeStream.java"), web = DriftTest.src("WebStream.java");
         assertTrue(nat.contains("ChatLayout.keepBarClear(seekBar, box, store, on && over, true);"));
-        assertTrue(nat.contains("ChatLayout.keepBarClear(liveBar, box, store, liveChat != null && liveChat.visible() && ChatLayout.overVideo(store), true);"));
-        assertTrue(web.contains("ChatLayout.keepBarClear(liveBar, box, store, liveChat != null && liveChat.visible(), true);"));
-        assertTrue(web.contains("ChatLayout.keepBarClear(overlay, box, store, on, !twitchVodPage || feedMode());"));
+        ScreensTest.inOrder(Sources.method(nat, "    private void syncLiveBarMargin() {"), "boolean over = liveChat != null && liveChat.visible() && ChatLayout.overVideo(store);",
+                "ChatLayout.keepBarClear(liveBar, box, store, over, true);");
+        ScreensTest.inOrder(Sources.method(web, "    private void syncLiveBarMargin() {"), "boolean on = liveChat != null && liveChat.visible();",
+                "ChatLayout.keepBarClear(liveBar, box, store, on, true);");
+        assertTrue(web.contains("ChatLayout.keepBarClear(overlay, box, store, on, !pageChat());"));
+        assertTrue(Sources.method(web, "    private boolean pageChat() {").contains("return twitchVodPage && !feedMode();"));
         int bars = Math.max(web.indexOf("root.addView(overlay,"), web.indexOf("root.addView(liveBar,"));
         assertTrue(bars > 0 && web.indexOf("chat, feed, ytChat}) if (panel != null) panel.bringToFront();") > bars);
         assertTrue(DriftTest.src("LiveScrub.java").contains("if (chat != null && chat.getParent() == root) chat.bringToFront();"));

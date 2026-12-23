@@ -597,8 +597,28 @@ final class WebStream extends StreamView {
     private android.webkit.ValueCallback<String> pollAnswer() {
         int generation = loadGeneration;
         return result -> {
-            if (generation == loadGeneration && resumed) onPoll(result);
+            if (generation == loadGeneration && resumed && !oldPageAnswers(SystemClock.uptimeMillis(), oldPageUntil)) onPoll(result);
         };
+    }
+
+    /**
+     * Until when (uptime ms) the page in the player is the one being replaced; 0 once the new one has taken over. A
+     * reload is asked of a player that still holds the stalled page, and that page goes on answering "there is a
+     * picture" until the new one arrives: the loading screen came down at once and the bare site showed as it loaded.
+     */
+    private long oldPageUntil;
+    /** How long a new page gets to take over before the answers count again whatever happened to it. */
+    static final long NEW_PAGE_MS = 15_000;
+
+    /** Whether an answer still comes from the page that is being replaced. */
+    static boolean oldPageAnswers(long now, long until) {
+        return now < until;
+    }
+
+    /** Opens a new page in the player, in place of the one it holds. */
+    private void open(String url) {
+        oldPageUntil = SystemClock.uptimeMillis() + NEW_PAGE_MS;
+        web.loadUrl(url);
     }
 
     /** Twitch past streams play on their own page when its chat replay is wanted, to show or to count. */
@@ -619,6 +639,11 @@ final class WebStream extends StreamView {
 
     private boolean feedMode() {
         return twitchVodPage && feed != null && several();
+    }
+
+    /** Twitch's own page shows its chat itself, inside the player (in multi-view Sidestream shows it instead). */
+    private boolean pageChat() {
+        return twitchVodPage && !feedMode();
     }
 
     /**
@@ -830,7 +855,8 @@ final class WebStream extends StreamView {
         LinearLayout cl = new LinearLayout(a);
         cl.setOrientation(LinearLayout.VERTICAL);
         cl.setGravity(Gravity.CENTER_HORIZONTAL);
-        cl.addView(new ProgressBar(a), new LinearLayout.LayoutParams(Ui.dp(a, NativeStream.SPINNER_DP), Ui.dp(a, NativeStream.SPINNER_DP)));
+        coverSpinner = new ProgressBar(a);
+        cl.addView(coverSpinner, new LinearLayout.LayoutParams(Ui.dp(a, NativeStream.SPINNER_DP), Ui.dp(a, NativeStream.SPINNER_DP)));
         coverText = Ui.text(a, NativeStream.startLabel(atLive, startMs), 18, Ui.TEXT, false);
         coverText.setGravity(Gravity.CENTER);
         coverText.setPadding(0, Ui.dp(a, 14), 0, 0);
@@ -928,8 +954,15 @@ final class WebStream extends StreamView {
             }
 
             @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                super.onPageCommitVisible(view, url);
+                if (view == web) oldPageUntil = 0; // the new page is the one answering now
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
                 if (view != web) return;
+                oldPageUntil = 0;
                 volumePage.reset();
                 if (!polls(web != null, liveGone, resumed)) return; // the screen is away: resume() starts it
                 main.removeCallbacks(poll);
@@ -1137,7 +1170,8 @@ final class WebStream extends StreamView {
 
     @Override
     boolean playingNow() {
-        return playing(found, paused, userPaused, ended);
+        // Not while it says it stopped: a frozen page can go on calling itself playing, and would keep the TV awake for good.
+        return !saysStopped() && playing(found, paused, userPaused, ended);
     }
 
     /**
@@ -1244,7 +1278,7 @@ final class WebStream extends StreamView {
                 nudges = 15;
                 main.removeCallbacks(poll);
                 main.post(poll);
-            } else web.loadUrl(vodUrl(video, ms));
+            } else open(vodUrl(video, ms));
             prepared = false;
             return;
         }
@@ -1252,10 +1286,10 @@ final class WebStream extends StreamView {
             if (youTubePage) {
                 // A live stream's page starts at live; the start seek then moves it (a start in its link
                 // would put the page on another timeline from the one Sidestream counts in).
-                web.loadUrl(youTubePageUrl(video != null ? video.id : channel.liveVideoId, video != null && !video.live ? ms : 0));
+                open(youTubePageUrl(video != null ? video.id : channel.liveVideoId, video != null && !video.live ? ms : 0));
                 return;
             }
-            web.loadUrl(video == null && channel.service == Service.VAUGHN ? VaughnProvider.SITE + "/" + Http.enc(VaughnProvider.clean(channel.login))
+            open(video == null && channel.service == Service.VAUGHN ? VaughnProvider.SITE + "/" + Http.enc(VaughnProvider.clean(channel.login))
                     : OdyseeProvider.embedUrl(video != null ? video.id : channel.liveVideoId));
             return;
         }
@@ -1278,6 +1312,7 @@ final class WebStream extends StreamView {
             html = video.service == Service.TWITCH ? Embed.twitch(video.channelLogin, video.id, ms, muted, maxQ)
                     : Embed.youtube(video.id, ms, video.live, muted, maxQ);
         }
+        oldPageUntil = SystemClock.uptimeMillis() + NEW_PAGE_MS;
         web.loadDataWithBaseURL(Embed.BASE, html, "text/html", "utf-8", null);
     }
 
@@ -1557,7 +1592,9 @@ final class WebStream extends StreamView {
     }
 
     private void syncLiveBarMargin() {
-        ChatLayout.keepBarClear(liveBar, box, store, liveChat != null && liveChat.visible(), true);
+        boolean on = liveChat != null && liveChat.visible();
+        ChatLayout.keepBarClear(liveBar, box, store, on, true);
+        signClearOfChat(on && ChatLayout.overVideo(store));
     }
 
     private void applyChatLayout() {
@@ -1588,7 +1625,9 @@ final class WebStream extends StreamView {
 
     /** The title and bar stay clear of the chat ({@code on}: it shows), also when the chat sits over the video. */
     private void barClearOfChat(boolean on) {
-        ChatLayout.keepBarClear(overlay, box, store, on, !twitchVodPage || feedMode()); // Twitch's own page draws its chat under the bar
+        ChatLayout.keepBarClear(overlay, box, store, on, !pageChat()); // Twitch's own page draws its chat under the bar
+        // Twitch's own page fills the player and puts its chat inside it, beside the video or over it: covered either way.
+        signClearOfChat(on && (pageChat() || ChatLayout.overVideo(store)));
     }
 
     // ---------------- overlay ----------------
@@ -1822,11 +1861,12 @@ final class WebStream extends StreamView {
         boolean playing = found && !paused && readyState >= 2;
         playingPolls = playing ? playingPolls + 1 : 0;
 
-        if (found && readyState >= 2 && cover.getVisibility() == View.VISIBLE) {
+        // A stream that said it stopped keeps saying so until it plays on (a frozen page still holds a picture).
+        if (found && readyState >= 2 && cover.getVisibility() == View.VISIBLE && !saysStopped()) {
             cover.setVisibility(View.GONE);
             showOverlay();
         }
-        if (gateDue(waitingForSwitch, playing, loading(), userPaused && !holdingFirst)) passGate(); // loading to its first picture: helped along
+        if (!saysStopped() && gateDue(waitingForSwitch, playing, loading(), userPaused && !holdingFirst)) passGate(); // loading to its first picture: helped along
         if (video == null) {
             // The bar's timer leaves it up while paused; a slow autoplay starts later, so time it again from then.
             if (wasPaused && !paused && liveBar != null && liveBar.getVisibility() == View.VISIBLE) {
@@ -2088,6 +2128,7 @@ final class WebStream extends StreamView {
 
     @Override
     void toggleLive() {
+        if (retryOnOk()) return; // as in togglePlay: a pause under the words would hold the page it loads next on its first picture
         if (livePaused) playLive();
         else pauseLive();
     }
@@ -2165,7 +2206,8 @@ final class WebStream extends StreamView {
 
     /** The big paused sign: up while you paused it (also while it loads), not once it ended or the loading screen says it's stuck. */
     private void syncPaused() {
-        showPaused(signShown(userPaused, ended, ad, loading() && helpShown));
+        boolean stuck = loading() && helpShown;
+        showPaused(signShown(userPaused, ended, ad, stuck), playsAgain(userPaused, ended, ad || stuck));
     }
 
     /** Whether the paused sign shows: paused by you, not ended, no ad playing, and not over the words saying the stream isn't starting. */
@@ -2179,7 +2221,50 @@ final class WebStream extends StreamView {
     /** The loading screen says it's loading (again). */
     private void coverSays(String text) {
         coverText.setText(text);
+        if (coverSpinner.getVisibility() != View.VISIBLE) coverSpinner.setVisibility(View.VISIBLE); // loading again after it said it stopped
         helpShown = false;
+        if (stoppedShown) {
+            stoppedShown = false;
+            // Loaded again some other way than OK (a seek, another quality): that load gets its three reloads too.
+            if (stall.stopped()) tryStalledAgain();
+        }
+    }
+
+    /** The loading screen holds the words of {@link #stopped}; any loading since (a reload, a seek) took them away. */
+    private boolean stoppedShown;
+
+    /** It says it has stopped, and hasn't played on since: the words stay, and OK tries again. */
+    private boolean saysStopped() {
+        return stoppedShown && stall.stopped();
+    }
+
+    /** The loading screen's turning circle: gone while it says the stream has stopped. */
+    private ProgressBar coverSpinner;
+
+    /**
+     * Every reload was used up and it still doesn't play (owner, 2026-12-23: the site's own spinner turned for good with
+     * no word from Sidestream): the loading screen comes back over the page and says so, as the built-in player does.
+     * It stays until the stream plays on by itself ({@link Stall#stopped}), loads again, or OK tries again.
+     */
+    @Override
+    void stopped() {
+        if (cover == null || web == null) return;
+        cover.setVisibility(View.VISIBLE);
+        coverSpinner.setVisibility(View.GONE);
+        coverText.setText(stoppedSays(siteReason()));
+        stoppedShown = true;
+        helpShown = true; // the paused sign keeps off the words
+        syncPaused();
+    }
+
+    /** OK on a stream that said it stopped loads it again, where it was, with three new tries. */
+    @Override
+    boolean retryOnOk() {
+        if (!saysStopped()) return false;
+        tryStalledAgain();
+        userPaused = false;
+        recover();
+        return true;
     }
 
     /**
@@ -2233,6 +2318,7 @@ final class WebStream extends StreamView {
     }
 
     private void togglePlay() {
+        if (retryOnOk()) return; // it said it stopped: OK, or a play or pause key, tries again (nothing to pause)
         if (video == null) {
             toggleLive();
             return;
@@ -2365,10 +2451,15 @@ final class WebStream extends StreamView {
         if (waited > helpAfterMs(several())) sayStuck();
     }
 
+    /** The site's own reason for not playing, with its name in front ("Twitch: This video is only available to subscribers."); empty when it gave none. */
+    private String siteReason() {
+        return video != null && video.unplayable != null && !video.unplayable.isEmpty() ? video.service.label + ": " + video.unplayable : "";
+    }
+
     /** The loading screen says how to move on, with the site's own reason where it gave one (YouTube: "This live stream recording is not available"). */
     private void sayStuck() {
         if (coverText == null) return;
-        String why = video != null && video.unplayable != null && !video.unplayable.isEmpty() ? video.service.label + ": " + video.unplayable : "";
+        String why = siteReason();
         // Asked at every look while it loads: set once.
         Ui.setText(coverText, why.isEmpty() ? I18n.t("This stream isn't starting · Hold OK for options") : why + "  ·  " + I18n.t("Hold OK for options"));
         helpShown = true;

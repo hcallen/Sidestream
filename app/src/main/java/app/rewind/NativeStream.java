@@ -199,6 +199,7 @@ final class NativeStream extends StreamView {
     boolean retryOnOk() {
         if (message.getVisibility() != View.VISIBLE) return false;
         recovery.reset();
+        tryStalledAgain();
         loadLive();
         return true;
     }
@@ -276,6 +277,9 @@ final class NativeStream extends StreamView {
         root.addView(startText, stl);
         message = Ui.text(a, "", 18, Ui.TEXT, false);
         message.setGravity(Gravity.CENTER);
+        // Over a picture that froze (a stream that stopped), not only over black: the paused sign's backing keeps it readable.
+        message.setBackground(Ui.rounded(PausedSign.BACKING, Ui.dp(a, 12)));
+        message.setPadding(Ui.dp(a, 20), Ui.dp(a, 12), Ui.dp(a, 20), Ui.dp(a, 12));
         message.setVisibility(View.GONE);
         root.addView(message, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         addPausedSign(root, () -> surface, spinner, startText);
@@ -630,13 +634,16 @@ final class NativeStream extends StreamView {
             chat.setClear(ChatLayout.seeThrough(store));
             ChatLayout.place(chat, root, on, over, store); // what chat beside the video pushes aside
             ChatLayout.keepBarClear(seekBar, box, store, on && over, true); // beside the video, the bar moves with it
+            signClearOfChat(on && over);
         }
         if (lastSize != null) root.post(() -> fitVideo(lastSize));
     }
 
     /** Chat over the video: the channel bar stays clear of it. (Beside the video, the bar moves with the video.) */
     private void syncLiveBarMargin() {
-        ChatLayout.keepBarClear(liveBar, box, store, liveChat != null && liveChat.visible() && ChatLayout.overVideo(store), true);
+        boolean over = liveChat != null && liveChat.visible() && ChatLayout.overVideo(store);
+        ChatLayout.keepBarClear(liveBar, box, store, over, true);
+        signClearOfChat(over);
     }
 
     /** It has had a picture at least once (before that, a slow start is still its first load). */
@@ -657,13 +664,20 @@ final class NativeStream extends StreamView {
     @Override
     void recover() {
         if (!started) return;
-        if (!recovery.retry()) { // it keeps stalling: say so (hidden again if it starts moving by itself)
-            showMessage(I18n.t("Playback stopped") + tryAgain());
-            if (video == null && channel != null) askIfEnded(channel, liveLoads, 0);
+        if (!recovery.retry()) {
+            stopped();
             return;
         }
         main.removeCallbacks(retryLoad);
         retryLoad.run();
+    }
+
+    /** It keeps stalling: say so (hidden again if it starts moving by itself). */
+    @Override
+    void stopped() {
+        if (!started) return;
+        showMessage(stoppedSays(null));
+        if (video == null && channel != null) askIfEnded(channel, liveLoads, 0);
     }
 
     @Override
@@ -1354,10 +1368,6 @@ final class NativeStream extends StreamView {
     }
 
     /** The line under a message that OK tries again. */
-    private static String tryAgain() {
-        return "\n" + I18n.t("Press OK to try again.");
-    }
-
     /** A message over the picture (already translated). */
     private void showMessage(String s) {
         spinner.setVisibility(View.GONE);
@@ -1372,7 +1382,9 @@ final class NativeStream extends StreamView {
         if (player == null) return;
         // A paused live stream's player error is left for playing again (onPlayerError): it's still paused, not failed.
         boolean failed = message.getVisibility() == View.VISIBLE || (player.getPlayerError() != null && !livePaused);
-        showPaused(signShown(video == null, player.getPlayWhenReady(), livePaused, player.getPlaybackState() == Player.STATE_ENDED, failed));
+        boolean ended = player.getPlaybackState() == Player.STATE_ENDED;
+        showPaused(signShown(video == null, player.getPlayWhenReady(), livePaused, ended, failed),
+                playsAgain(video == null ? livePaused : !player.getPlayWhenReady(), ended, failed));
     }
 
     /**
@@ -1418,6 +1430,7 @@ final class NativeStream extends StreamView {
                     if (!centerLongPressed) {
                         if (message.getVisibility() == View.VISIBLE) {
                             recovery.reset();
+                            tryStalledAgain();
                             player.play(); // OK to try again: it plays
                             playVideo();
                         } else togglePlay();

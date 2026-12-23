@@ -475,11 +475,27 @@ abstract class StreamView {
         root.addView(pausedSign, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
     }
 
-    /** Puts the paused sign up or takes it down. */
-    final void showPaused(boolean on) {
+    /**
+     * Says whether a chat lies over the picture ({@code chatOver}; beside it, the picture itself is narrower): the paused
+     * sign and the play symbol then sit in the middle of what the chat leaves free (owner, 2026-12-23).
+     */
+    final void signClearOfChat(boolean chatOver) {
+        if (pausedSign != null) pausedSign.covered(ChatLayout.sideRoom(box, store, chatOver));
+    }
+
+    /** Puts the paused sign up or takes it down; {@code played}: it is down because the stream plays again ({@link #playsAgain}). */
+    final void showPaused(boolean on, boolean played) {
         if (pausedSign == null || pausedSign.shown() == (on && !released)) return;
-        pausedSign.show(on && !released);
+        pausedSign.show(on && !released, played && !released);
         rehint(); // a past stream's bar says what OK does now
+    }
+
+    /**
+     * Whether a paused sign that comes down does so because the stream plays again, which gets the play symbol: you
+     * are no longer pausing it, and it hasn't ended or failed (those take the sign away without one).
+     */
+    static boolean playsAgain(boolean pausedByYou, boolean ended, boolean failed) {
+        return !pausedByYou && !ended && !failed;
     }
 
     // ---------------- audio only ----------------
@@ -792,6 +808,24 @@ abstract class StreamView {
     /** Reloads it where it was (it stopped moving). */
     abstract void recover();
 
+    /** It kept stalling through every reload ({@link Stall#spent}): the stream says so, and OK tries again. */
+    abstract void stopped();
+
+    /** "Press OK to try again.", on a line of its own under what went wrong. */
+    static String tryAgain() {
+        return "\n" + I18n.t("Press OK to try again.");
+    }
+
+    /** What a stream that has stopped says: the site's own reason ({@code why}) where it gave one, and how to try again. */
+    static String stoppedSays(String why) {
+        return (why == null || why.isEmpty() ? I18n.t("Playback stopped") : why) + tryAgain();
+    }
+
+    /** OK on a stream that said it stopped: three new reloads, starting with one now. */
+    final void tryStalledAgain() {
+        stall.again(android.os.SystemClock.uptimeMillis());
+    }
+
     // ---------------- pausing live ----------------
 
     /** Paused by you while live; playing again carries on from there. */
@@ -884,6 +918,8 @@ abstract class StreamView {
         private static final int STEADY = 3;
         private long progressAt, lastPos = Long.MIN_VALUE, lastAt, recoveredAt;
         private int recoveries, steady;
+        /** Its reloads are used up and it was said so ({@link #spent}): until it plays on or is tried again. */
+        private boolean told;
 
         Stall(long now) {
             progressAt = lastAt = now;
@@ -898,7 +934,10 @@ abstract class StreamView {
             // (A live stream in the built-in player also steps back a little whenever its window moves on: not a stall.)
             if (moved <= 0 || moved > waited * 3 + 5_000) return;
             progressAt = now;
-            if (++steady >= STEADY) recoveries = 0;
+            if (++steady >= STEADY) {
+                recoveries = 0;
+                told = false;
+            }
         }
 
         /** Waiting is expected (loading, paused): the clock restarts. */
@@ -908,7 +947,33 @@ abstract class StreamView {
 
         /** Whether to reload it now: it hasn't played for stallMs, and the reload before this one had retryMs to work. */
         boolean due(long now, long stallMs, long retryMs) {
-            return recoveries < TRIES && now - progressAt > stallMs && (recoveries == 0 || now - recoveredAt > retryMs);
+            return recoveries < TRIES && stalled(now, stallMs, retryMs);
+        }
+
+        private boolean stalled(long now, long stallMs, long retryMs) {
+            return now - progressAt > stallMs && (recoveries == 0 || now - recoveredAt > retryMs);
+        }
+
+        /**
+         * Whether to say it has stopped: its reloads are used up and the last one had its time too (owner, 2026-12-23:
+         * until then the site's spinner turned for good with no word). True once, until it plays on or is tried again.
+         */
+        boolean spent(long now, long stallMs, long retryMs) {
+            if (told || recoveries < TRIES || !stalled(now, stallMs, retryMs)) return false;
+            told = true;
+            return true;
+        }
+
+        /** It was said to have stopped, and hasn't played on since. */
+        boolean stopped() {
+            return told;
+        }
+
+        /** Tried again by the viewer: the reloads start over. */
+        void again(long now) {
+            recoveries = steady = 0;
+            told = false;
+            progressAt = now;
         }
 
         void reloaded(long now) {

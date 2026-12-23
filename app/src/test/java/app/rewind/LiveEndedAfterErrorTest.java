@@ -26,7 +26,9 @@ public class LiveEndedAfterErrorTest {
         String src = Sources.main("NativeStream");
         ScreensTest.inOrder(src, "showMessage(I18n.f(\"Playback stopped: %s\", error.getErrorCodeName()) + tryAgain());",
                 "if (video == null && channel != null) askIfEnded(channel, liveLoads, 0);");
-        ScreensTest.inOrder(Sources.method(src, "    void recover() {"), "showMessage(I18n.t(\"Playback stopped\") + tryAgain());",
+        // Out of reloads after a stall: recover() and the stall watchdog both end in stopped(), which says so and asks.
+        ScreensTest.inOrder(Sources.method(src, "    void recover() {"), "if (!recovery.retry()) {", "stopped();", "return;");
+        ScreensTest.inOrder(Sources.method(src, "    void stopped() {"), "showMessage(stoppedSays(null));",
                 "if (video == null && channel != null) askIfEnded(channel, liveLoads, 0);");
     }
 

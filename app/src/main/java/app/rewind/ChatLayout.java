@@ -323,11 +323,23 @@ final class ChatLayout {
 
     /** {left, right} room bars along the bottom leave, so they stay clear of the chat. */
     private static int[] barMargins(View within, Store store, boolean on) {
-        if (!on || columnOn()) return new int[]{0, 0};
-        String pos = store.chatPosition();
-        int w = widthIn(within, store);
-        boolean bottomOrSide = isSide(pos) || pos.startsWith("bottom");
-        if (!bottomOrSide) return new int[]{0, 0};
+        return room(store.chatPosition(), on && !columnOn() ? widthIn(within, store) : 0, true);
+    }
+
+    /**
+     * {left, right} px of the picture a chat at its side lies over ({@code on}: it shows, over the picture), which the
+     * paused sign keeps out of to stay in the middle of what you can see. A corner chat leaves the middle free.
+     */
+    static int[] sideRoom(View within, Store store, boolean on) {
+        return room(store.chatPosition(), on && !columnOn() ? widthIn(within, store) : 0, false);
+    }
+
+    /**
+     * {left, right} px a chat w px wide (0: none showing) takes at position {@code pos}: one at a side over its whole
+     * height; {@code alongBottom}: also one in a bottom corner, which a bar along the bottom would run into.
+     */
+    static int[] room(String pos, int w, boolean alongBottom) {
+        if (w <= 0 || !(isSide(pos) || (alongBottom && pos.startsWith("bottom")))) return new int[]{0, 0};
         return pos.endsWith("left") ? new int[]{w, 0} : new int[]{0, w};
     }
 }

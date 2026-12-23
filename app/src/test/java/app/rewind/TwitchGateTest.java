@@ -51,7 +51,8 @@ public class TwitchGateTest {
         ScreensTest.inOrder(note, "video.unplayable = gateReason(said);", "if (!video.unplayable.isEmpty() && !helpShown && loading()) sayStuck();");
         // The same words as for any stream that won't start, with the reason in front; set once, not at every look.
         String stuck = Sources.method(ws, "    private void sayStuck() {");
-        assertTrue(stuck.contains("video.service.label + \": \" + video.unplayable"));
+        assertTrue(stuck.contains("String why = siteReason();"));
+        assertTrue(Sources.method(ws, "    private String siteReason() {").contains("video.service.label + \": \" + video.unplayable"));
         assertTrue(stuck.contains("Ui.setText(coverText, why.isEmpty() ? I18n.t(\"This stream isn't starting · Hold OK for options\") : why + \"  ·  \" + I18n.t(\"Hold OK for options\"));"));
         assertFalse(stuck.contains("coverText.setText("));
         assertTrue(Sources.method(ws, "    private void passGate() {").contains("if (waited > helpAfterMs(several())) sayStuck();"));

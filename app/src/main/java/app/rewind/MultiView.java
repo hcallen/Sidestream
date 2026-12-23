@@ -579,6 +579,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                     s.recover();
                     break; // one at a time: a TV that's struggling isn't helped by reloading everything at once
                 }
+                if (s.stall.spent(now, STALL_MS, STALL_MS + WATCH_EVERY_MS * 2)) s.stopped();
             }
         }
     };

@@ -66,8 +66,8 @@ public class PausedSignTest {
         String start = body(nat, "    private void start(String url) {");
         assertFalse(start.contains("player.play();"));
         // ...but OK on a "can't be played" message does play
-        int ok = nat.indexOf("recovery.reset();\n                            player.play();");
-        assertTrue(ok > 0 && nat.indexOf("playVideo();", ok) - ok < 120);
+        int ok = nat.indexOf("recovery.reset();\n                            tryStalledAgain();\n                            player.play();");
+        assertTrue(ok > 0 && nat.indexOf("playVideo();", ok) - ok < 170);
     }
 
     @Test public void sitePlayerShowsTheSignOnlyWhileYouPausedItAndNotOverTheStuckHelp() {
@@ -82,7 +82,7 @@ public class PausedSignTest {
     @Test public void sitePlayerStuckHelpAndLivePauseAfterAReload() throws Exception {
         String web = Sources.main("WebStream");
         // the sign gives way only to the help actually shown, and every "Loading…" clears it
-        assertTrue(web.contains("signShown(userPaused, ended, ad, loading() && helpShown)"));
+        ScreensTest.inOrder(body(web, "    private void syncPaused() {"), "boolean stuck = loading() && helpShown;", "signShown(userPaused, ended, ad, stuck)");
         assertEquals("every \"Loading…\" goes through coverSays, which clears it", 0, Sources.count(web, "coverText.setText(I18n.t(\"Loading…\"));"));
         assertTrue(body(web, "    private void coverSays(String text) {").contains("helpShown = false;"));
         // a live pause keeps its spot also while it loads or reloads (worked out from the clock): play carries on from there
@@ -113,7 +113,7 @@ public class PausedSignTest {
         assertFalse("playing", WebStream.gateDue(false, true, true, false));
         assertFalse("switching to live", WebStream.gateDue(true, false, true, false));
         String web = Sources.main("WebStream");
-        assertTrue(web.contains("if (gateDue(waitingForSwitch, playing, loading(), userPaused && !holdingFirst)) passGate();"));
+        assertTrue(web.contains("if (!saysStopped() && gateDue(waitingForSwitch, playing, loading(), userPaused && !holdingFirst)) passGate();"));
         // played again: the wait counts from then
         assertTrue(body(web, "    private void endPause() {").contains("loadWaitFromNow();"));
         assertTrue(body(web, "    private void togglePlay() {").contains("loadWaitFromNow();"));
@@ -159,7 +159,7 @@ public class PausedSignTest {
     @Test public void aPausedReplaysBarSaysOkPlays() throws Exception {
         String sv = Sources.main("StreamView");
         assertTrue(body(sv, "    String seekHint() {").contains("pausedSign != null && pausedSign.shown()"));
-        assertTrue("the bar's words change with the sign", body(sv, "    final void showPaused(boolean on) {").contains("rehint();"));
+        assertTrue("the bar's words change with the sign", body(sv, "    final void showPaused(boolean on, boolean played) {").contains("rehint();"));
     }
 
     @Test public void bothPlayersPutTheSignOverThePictureAndPauseWhileLoading() throws Exception {
@@ -183,5 +183,99 @@ public class PausedSignTest {
         String start = web.substring(web.indexOf("\"⏮  Start from the beginning\""));
         start = start.substring(0, start.indexOf("}, false));"));
         assertTrue(start.indexOf("userPaused = false;") >= 0 && start.indexOf("userPaused = false;") < start.indexOf("play();"));
+    }
+
+    // ---- played again: a play symbol the same size, fading away (owner, 2026-12-23) ----
+
+    @Test public void theSignComesDownWithAPlaySymbolOnlyWhenTheStreamPlaysAgain() {
+        // pausedByYou, ended, failed
+        assertTrue("you pressed play", StreamView.playsAgain(false, false, false));
+        assertFalse("still paused", StreamView.playsAgain(true, false, false));
+        assertFalse("it ended while paused", StreamView.playsAgain(false, true, false));
+        assertFalse("it failed while paused", StreamView.playsAgain(false, false, true));
+        assertFalse(StreamView.playsAgain(true, true, true));
+    }
+
+    @Test public void thePlaySymbolSitsOnTheSameDiskBalancedOnItsCentre() {
+        float[] p = PausedSign.playArrow(500, 300, 100); // a sign 100 px wide centred on 500, 300
+        assertEquals(6, p.length);
+        assertEquals("top of the back", 488f, p[0], 0.01f);
+        assertEquals(280f, p[1], 0.01f);
+        assertEquals("bottom of the back, straight below", 488f, p[2], 0.01f);
+        assertEquals(320f, p[3], 0.01f);
+        assertEquals("the point, to the right, level with the centre", 524f, p[4], 0.01f);
+        assertEquals(300f, p[5], 0.01f);
+        // Its weight is on the centre, so it doesn't look pushed to one side.
+        assertEquals(500f, (p[0] + p[2] + p[4]) / 3, 0.01f);
+        assertEquals(300f, (p[1] + p[3] + p[5]) / 3, 0.01f);
+        // Every corner is well inside the disk (radius 50), at any size.
+        for (float d : new float[]{44, 100, 281, 720}) {
+            float[] q = PausedSign.playArrow(0, 0, d);
+            for (int i = 0; i < 6; i += 2) assertTrue(d + " px", Math.hypot(q[i], q[i + 1]) < d / 2 * 0.6);
+        }
+    }
+
+    @Test public void thePlaySymbolFadesAwayAndLeavesNothingRunning() throws Exception {
+        String sign = Sources.main("PausedSign");
+        String show = body(sign, "    void show(boolean on, boolean played) {");
+        // Only a sign that was up can come down with it; a pause during the fade stops the fade.
+        ScreensTest.inOrder(show, "if (on == shown) return;", "animate().cancel();", "playing = !on && played;", "setAlpha(1f);",
+                "setVisibility(on || playing ? VISIBLE : GONE);",
+                "animate().alpha(0f).setStartDelay(0).setDuration(PLAY_FADE_MS).withEndAction(() -> {", "playing = false;", "setVisibility(GONE);", "setAlpha(1f);");
+        assertEquals("about half a second, from the moment it shows (owner, 2026-12-23)", 500, PausedSign.PLAY_FADE_MS);
+        // The same disk, then the arrow in place of the bars.
+        ScreensTest.inOrder(body(sign, "    protected void onDraw(Canvas c) {"), "c.drawCircle(cx, cy, d / 2, disk);", "if (playing) {", "playArrow(cx, cy, d)", "c.drawPath(arrow, tip);", "return;", "c.drawRoundRect(r, round, round, bar);");
+        // The same style as the paused sign (owner, 2026-12-23): its disk, its white, its soft corners; only the symbol differs.
+        assertEquals("one disk, drawn before either symbol", 1, Sources.count(sign, "c.drawCircle("));
+        assertTrue(sign.contains("bar.setColor(Ui.TEXT);") && sign.contains("tip.setColor(Ui.TEXT);"));
+        assertTrue(sign.contains("tip.setStrokeJoin(Paint.Join.ROUND);"));
+        // The fade is the view's alpha, without a screen-sized layer; closing the player mid-fade stops it.
+        assertTrue(body(sign, "    public boolean hasOverlappingRendering() {").contains("return false;"));
+        ScreensTest.inOrder(body(sign, "    protected void onDetachedFromWindow() {"), "if (playing) {", "animate().cancel();", "setVisibility(GONE);");
+        // Both players say why the sign comes down, by the one shared rule.
+        assertTrue(body(Sources.main("NativeStream"), "    private void syncPaused() {").contains("playsAgain(video == null ? livePaused : !player.getPlayWhenReady(), ended, failed));"));
+        assertTrue(body(Sources.main("WebStream"), "    private void syncPaused() {").contains("showPaused(signShown(userPaused, ended, ad, stuck), playsAgain(userPaused, ended, ad || stuck));"));
+        assertTrue(body(Sources.main("StreamView"), "    final void showPaused(boolean on, boolean played) {").contains("pausedSign.show(on && !released, played && !released);"));
+    }
+
+    // ---- a chat over the picture: the sign in the middle of what it leaves free (owner, 2026-12-23) ----
+
+    @Test public void theSignSitsInTheMiddleOfWhatAChatOverThePictureLeavesFree() {
+        // left edge, width, covered at the left, covered at the right -> {centre x, free width}
+        assertArrayEquals("no chat over it: the middle of the picture", new float[]{960, 1920}, PausedSign.place(0, 1920, 0, 0), 0.01f);
+        assertArrayEquals("chat over the right 480 px", new float[]{720, 1440}, PausedSign.place(0, 1920, 0, 480), 0.01f);
+        assertArrayEquals("chat over the left 480 px", new float[]{1200, 1440}, PausedSign.place(0, 1920, 480, 0), 0.01f);
+        assertArrayEquals("a pane that starts 960 px in, 384 px of it under a chat at the right", new float[]{1248, 576}, PausedSign.place(960, 960, 0, 384), 0.01f);
+        assertArrayEquals("a chat as wide as the picture is ignored", new float[]{200, 400}, PausedSign.place(0, 400, 0, 400), 0.01f);
+    }
+
+    @Test public void onlyAChatAtASideMovesTheSignAndBothPlayersSayWhenItIsOverThePicture() throws Exception {
+        // position, chat width (0: none showing), along the bottom (the bars' rule) -> {left, right}
+        assertArrayEquals(new int[]{0, 480}, ChatLayout.room("right", 480, false));
+        assertArrayEquals(new int[]{480, 0}, ChatLayout.room("left", 480, false));
+        for (String corner : new String[]{"top-right", "bottom-right", "top-left", "bottom-left"})
+            assertArrayEquals(corner + " leaves the middle free", new int[]{0, 0}, ChatLayout.room(corner, 480, false));
+        assertArrayEquals("no chat showing", new int[]{0, 0}, ChatLayout.room("right", 0, false));
+        // The bars' rule, built on the same sum, is as it was: a bottom corner counts for them, a top corner doesn't.
+        assertArrayEquals(new int[]{480, 0}, ChatLayout.room("bottom-left", 480, true));
+        assertArrayEquals(new int[]{0, 480}, ChatLayout.room("bottom-right", 480, true));
+        assertArrayEquals(new int[]{0, 0}, ChatLayout.room("top-right", 480, true));
+        assertArrayEquals(new int[]{0, 480}, ChatLayout.room("right", 480, true));
+        String lay = Sources.main("ChatLayout");
+        assertTrue(body(lay, "    static int[] sideRoom(View within, Store store, boolean on) {").contains("return room(store.chatPosition(), on && !columnOn() ? widthIn(within, store) : 0, false);"));
+        assertTrue(body(lay, "    private static int[] barMargins(View within, Store store, boolean on) {").contains("return room(store.chatPosition(), on && !columnOn() ? widthIn(within, store) : 0, true);"));
+        String sign = Sources.main("PausedSign");
+        ScreensTest.inOrder(body(sign, "    protected void onDraw(Canvas c) {"), "float[] at = place(left, w, coverL, coverR);", "diameter((int) at[1], (int) h,", "float cx = at[0], cy = top + h / 2;", "c.drawCircle(cx, cy, d / 2, disk);");
+        // Told again with the same sides, nothing is redrawn; a new place redraws only a sign that is up.
+        ScreensTest.inOrder(body(sign, "    void covered(int[] sides) {"), "if (sides[0] == coverL && sides[1] == coverR) return;", "if (shown || playing) invalidate();");
+        assertTrue(body(Sources.main("StreamView"), "    final void signClearOfChat(boolean chatOver) {").contains("pausedSign.covered(ChatLayout.sideRoom(box, store, chatOver));"));
+        // Beside the picture a chat makes the picture itself narrower, so only one over it counts...
+        String nat = Sources.main("NativeStream"), web = Sources.main("WebStream");
+        assertTrue(body(nat, "    void relayout() {").contains("signClearOfChat(on && over);"));
+        ScreensTest.inOrder(body(nat, "    private void syncLiveBarMargin() {"), "boolean over = liveChat != null && liveChat.visible() && ChatLayout.overVideo(store);", "signClearOfChat(over);");
+        assertTrue(body(web, "    private void syncLiveBarMargin() {").contains("signClearOfChat(on && ChatLayout.overVideo(store));"));
+        // ...except in Twitch's own page, which fills the player and keeps its chat inside it either way.
+        assertTrue(body(web, "    private void barClearOfChat(boolean on) {").contains("signClearOfChat(on && (pageChat() || ChatLayout.overVideo(store)));"));
+        assertTrue(body(web, "    private boolean pageChat() {").contains("return twitchVodPage && !feedMode();"));
     }
 }
