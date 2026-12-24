@@ -33,7 +33,6 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **When a stream ends:** follow the raid, jump to another live channel or stay put.
 - **Quality, captions and audio only:** change them while you watch.
 - **Even volume:** loud and quiet streams play about the same.
-- **Clean Twitch player:** no ad banners or links a remote can't reach.
 
 ### Past streams
 - **Continue watching:** pick up where you left off.
