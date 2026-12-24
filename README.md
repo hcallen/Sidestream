@@ -57,7 +57,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **Home:** Live now, past streams, groups and more, in any order.
 - **Search:** channels on all seven services, and live streams by category or language.
 - **Groups:** sort channels into your own groups, in any order. Pick a random stream or watch several together.
-- **Guide:** planned streams day by day (Kick, Odysee, Rumble, Twitch and YouTube), with reminders and who's running late. Also a row on Home. Live streamers can be shown too.
+- **Guide:** planned streams day by day (Kick, Odysee, Rumble, Twitch and YouTube), with reminders and who's running late. Also a row on Home.
 - **Filters:** show one service at a time.
 - **Hide channels:** hold OK on a tile.
 
