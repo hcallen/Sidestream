@@ -42,6 +42,16 @@ final class Embed {
             + "if(o&&!v.paused&&t-o[1]>=500&&t-o[1]<=5000&&n>=o[0])h.fps=(n-o[0])*1000/(t-o[1]);v.__rwF=[n,t];h.skippedFrames=q.droppedVideoFrames;}"
             + "else h.skippedFrames=v.webkitDroppedFrameCount;}catch(e){}return h;}";
     /**
+     * What YouTube's player draws over the picture, mostly while paused, and Sidestream doesn't want there (owner,
+     * 2026-12-23: its "More videos" and logo). {@code #player-control-overlay} holds all of it in the player the TVs
+     * get (seen on a Fire TV, 2026-12-23): the title and channel picture along the top, the pause or play symbol in the
+     * middle (Sidestream shows its own), Share, "More videos" and the YouTube logo along the bottom, the row of other
+     * videos under them and the shade behind. The rest are the same things in YouTube's older player. Its errors stay.
+     */
+    static final String YOUTUBE_HIDDEN = "#player-control-overlay,.ytp-overlays-container,.ytp-chrome-top,.ytp-pause-overlay-container,"
+            + ".ytp-pause-overlay,.ytp-more-videos-view,.ytp-watermark,.ytp-youtube-button,.ytp-impression-link,.ytp-bezel";
+
+    /**
      * Runs in YouTube's frames. YouTube's player asks whether each format plays, with its size and frame rate: the Fire
      * TV's WebView says no to any frame rate over 30 (its decoder plays 1080p60 smoothly), so YouTube dropped 720p60 and
      * 1080p60 and live streams stayed at 480p. A no that's only down to a frame rate (up to 60) is asked again without it.
@@ -67,7 +77,7 @@ final class Embed {
             // The embed page says it again each time playback starts: only a new choice undoes giving up on a stall.
             + "if(typeof e.data.rwQuality==='number'){if(e.data.rwQuality!==Wq){Wq=e.data.rwQuality;gave=false;}pin();return;}if(e.data.rwHealth!==1)return;"
             + "var v=document.querySelector('video');e.source.postMessage({rwYt:H(v)},'*');});"
-            + addStyle("':focus-visible{outline:none!important;box-shadow:none!important}'") + "})();";
+            + addStyle("':focus-visible{outline:none!important;box-shadow:none!important}" + YOUTUBE_HIDDEN + "{display:none!important}'") + "})();";
 
     /** Adds a script to a player's WebView, run first in every frame of every page it loads (where the WebView can). */
     static void everyFrame(android.webkit.WebView w, String js) {

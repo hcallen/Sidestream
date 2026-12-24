@@ -55,34 +55,27 @@ final class SeekBar extends LinearLayout {
         super(c);
         setOrientation(VERTICAL);
         setClipToPadding(false); // the state moves up for the preview
-        setPadding(Ui.dp(c, 48), Ui.dp(c, 48), Ui.dp(c, 48), Ui.dp(c, 28));
         setBackground(Ui.bottomShade());
 
-        state = Ui.text(c, "", 14, Ui.ACCENT, true);
+        // Every size here is set in size(), for the window the stream plays in.
+        state = Ui.text(c, "", STATE_SP, Ui.ACCENT, true);
         addView(state);
-        title = Ui.text(c, v.title, 22, Ui.TEXT, true);
-        title.setMaxLines(2);
+        title = Ui.text(c, v.title, TITLE_SP, Ui.TEXT, true);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setPadding(0, Ui.dp(c, 4), 0, 0);
         addView(title);
         who = new LinearLayout(c);
         who.setGravity(Gravity.CENTER_VERTICAL);
-        who.setPadding(0, Ui.dp(c, 4), 0, Ui.dp(c, 14));
-        who.addView(Ui.serviceIcon(c, v.service));
-        TextView sub = Ui.text(c, Ui.join(v.channelName, Ui.when(c, v.startedAt), v.category), 15, Ui.MUTED, false);
-        sub.setPadding(Ui.dp(c, 8), 0, 0, 0);
+        sub = Ui.text(c, Ui.join(v.channelName, Ui.when(c, v.startedAt), v.category), TEXT_SP, Ui.MUTED, false);
         who.addView(sub);
         video = v;
-        countdown = Ui.rawText(c, "", 15, Ui.MUTED, false);
+        countdown = Ui.rawText(c, "", TEXT_SP, Ui.MUTED, false);
         countdown.setVisibility(GONE);
         who.addView(countdown);
         addView(who);
 
         graph = new HypeGraph(c, false);
         graph.setVisibility(GONE);
-        LayoutParams glp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 22));
-        glp.bottomMargin = Ui.dp(c, 4);
-        addView(graph, glp);
+        addView(graph, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
 
         bar = new FrameLayout(c);
         bar.setBackground(Ui.rounded(0x55FFFFFF, Ui.dp(c, 3)));
@@ -95,33 +88,80 @@ final class SeekBar extends LinearLayout {
         seek.setBackground(Ui.rounded(0xFFFFFFFF, Ui.dp(c, 2)));
         seek.setVisibility(GONE);
         bar.addView(seek, new FrameLayout.LayoutParams(Ui.dp(c, 4), ViewGroup.LayoutParams.MATCH_PARENT));
-        addView(bar, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 6)));
+        addView(bar, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
         // Under the bar, hanging down: where people clipped (Kick, Twitch) or YouTube's Most replayed.
         below = new HypeGraph(c, true);
         below.setVisibility(GONE);
-        LayoutParams blp = new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(c, 16));
-        blp.topMargin = Ui.dp(c, 3);
-        addView(below, blp);
+        addView(below, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
 
-        LinearLayout times = new LinearLayout(c);
-        times.setPadding(0, Ui.dp(c, 8), 0, 0);
+        times = new LinearLayout(c);
         // The times always fit on one line; the key hint gets what's left (cut short in a narrow multi-view tile).
-        left = Ui.text(c, "", 15, Ui.TEXT, true);
+        left = Ui.text(c, "", TEXT_SP, Ui.TEXT, true);
         left.setSingleLine(true);
         times.addView(left, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        hint = Ui.keys(c, hintText, 13, Ui.MUTED, false);
+        hint = Ui.keys(c, hintText, HINT_SP, Ui.MUTED, false);
         hintShown = hintText;
         hint.setSingleLine(true);
         hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
         hint.setGravity(Gravity.CENTER);
-        hint.setPadding(Ui.dp(c, 12), 0, Ui.dp(c, 12), 0);
         times.addView(hint, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        right = Ui.text(c, "", 15, Ui.TEXT, true);
+        right = Ui.text(c, "", TEXT_SP, Ui.TEXT, true);
         right.setSingleLine(true);
         right.setGravity(Gravity.END);
         times.addView(right, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addView(times);
+        size(1);
         setPreviews(Previews.of(v));
+    }
+
+    private static final float STATE_SP = 14, TITLE_SP = 22, TEXT_SP = 15, HINT_SP = 13;
+    private final TextView sub;
+    private final LinearLayout times;
+    private View icon;
+    private float scale;
+
+    /**
+     * Sizes the bar for a window of this share of the screen ({@link BarSize#of}; 1 is the whole screen): in a
+     * multi-view window it's smaller, with the title on one line, so it doesn't fill the window.
+     */
+    void size(float k) {
+        if (k == scale) return;
+        scale = k;
+        Context c = getContext();
+        setPadding(px(c, 48), px(c, 48), px(c, 48), px(c, 28));
+        ChatLayout.ownPadding(this);
+        state.setTextSize(BarSize.sp(STATE_SP, k));
+        title.setTextSize(BarSize.sp(TITLE_SP, k));
+        title.setMaxLines(BarSize.titleLines(k));
+        title.setPadding(0, px(c, 4), 0, 0);
+        who.setPadding(0, px(c, 4), 0, px(c, 14));
+        if (icon != null) who.removeView(icon);
+        icon = ServiceIcons.badge(c, video.service, Math.round(BarSize.sp(Ui.SERVICE_ICON_DP, k)), false); // as the text beside it
+        who.addView(icon, 0);
+        sub.setTextSize(BarSize.sp(TEXT_SP, k));
+        sub.setPadding(px(c, 8), 0, 0, 0);
+        countdown.setTextSize(BarSize.sp(TEXT_SP, k));
+        tall(graph, px(c, 22), 0, px(c, 4));
+        tall(bar, Math.max(Ui.dp(c, 4), px(c, 6)), 0, 0); // the line stays thick enough to see
+        tall(below, px(c, 16), px(c, 3), 0);
+        times.setPadding(0, px(c, 8), 0, 0);
+        left.setTextSize(BarSize.sp(TEXT_SP, k));
+        right.setTextSize(BarSize.sp(TEXT_SP, k));
+        hint.setTextSize(BarSize.sp(HINT_SP, k));
+        hint.setPadding(px(c, 12), 0, px(c, 12), 0);
+        if (getVisibility() == VISIBLE && onShown != null) post(onShown); // as tall as it is now
+    }
+
+    private int px(Context c, float dp) {
+        return Ui.dp(c, BarSize.dp(dp, scale));
+    }
+
+    private static void tall(View v, int height, int above, int below) {
+        LayoutParams lp = (LayoutParams) v.getLayoutParams();
+        lp.height = height;
+        lp.topMargin = above;
+        lp.bottomMargin = below;
+        v.setLayoutParams(lp);
     }
 
     /** Small pictures of the stream above the seek marker; null for none. */
@@ -163,14 +203,15 @@ final class SeekBar extends LinearLayout {
         previewAt = at;
         if (previews != null && at >= 0) previews.at(at, previewSrc); // starts fetching it
         // Full size on a wide bar; smaller on a narrow one (a multi-view pane with chat beside it).
-        int w = Math.min(Ui.dp(getContext(), PREVIEW_W), bar.getWidth() * 3 / 5), h = w * PREVIEW_H / PREVIEW_W, gap = Ui.dp(getContext(), 8);
+        int gap = Ui.dp(getContext(), 8), above = graph.getVisibility() == VISIBLE ? graph.getTop() : bar.getTop();
+        int w = previewWidth(Ui.dp(getContext(), PREVIEW_W), bar.getWidth(), above - gap), h = w * PREVIEW_H / PREVIEW_W;
         boolean on = at >= 0 && previews != null && lastTotal > 0 && w >= Ui.dp(getContext(), PREVIEW_MIN_W) && previews.covers(at);
         title.setVisibility(on ? INVISIBLE : VISIBLE);
         who.setVisibility(on ? INVISIBLE : VISIBLE);
         if (on) {
             float x = bar.getLeft() + bar.getWidth() * Math.min(1f, at / (float) lastTotal) - w / 2f;
             x = Math.max(bar.getLeft(), Math.min(bar.getRight() - w, x));
-            float y = (graph.getVisibility() == VISIBLE ? graph.getTop() : bar.getTop()) - gap - h;
+            float y = above - gap - h;
             previewBox.set(x, y, x + w, y + h);
             state.setTranslationY(Math.min(0, y - gap - state.getBottom()));
         } else {
@@ -178,6 +219,14 @@ final class SeekBar extends LinearLayout {
             state.setTranslationY(0);
         }
         invalidate();
+    }
+
+    /**
+     * How wide the seek picture is: full size with room, less on a narrow bar, and in a small window's bar no taller
+     * than the room above the line ({@code room}), so its top isn't cut off.
+     */
+    static int previewWidth(int full, int barWidth, int room) {
+        return Math.min(Math.min(full, barWidth * 3 / 5), Math.max(0, room) * PREVIEW_W / PREVIEW_H);
     }
 
     @Override

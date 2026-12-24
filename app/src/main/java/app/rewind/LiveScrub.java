@@ -33,6 +33,11 @@ final class LiveScrub {
     java.util.function.LongSupplier behind = () -> 0;
     /** The stream's channel bar, which keeps clear of chat: this bar takes the same place. */
     android.view.View channelBar;
+    /**
+     * The stream's bars along the bottom ({@link StreamHealth#bottomBars}): the rewind bar is one of them while it's up,
+     * so it's lifted over multi-view's key bar, kept on the picture and sized with the rest when the window changes.
+     */
+    java.util.List<android.view.View> bars;
     /** The stream's chat: drawn over the bars, whose shade runs on behind it. */
     android.view.View chat;
 
@@ -105,8 +110,10 @@ final class LiveScrub {
         bar = new SeekBar(a, v, "◀ ▶  move  ·  OK  watch from here  ·  BACK  return to live");
         bar.setPreviews(Previews.ofLive(c));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        ChatLayout.sameRoom(bar, channelBar);
+        if (channelBar instanceof LiveBar) bar.size(((LiveBar) channelBar).scale()); // the size of the bar it takes the place of
+        ChatLayout.sameRoom(bar, lp, channelBar);
         root.addView(bar, lp);
+        if (bars != null) bars.add(bar);
         if (chat != null && chat.getParent() == root) chat.bringToFront(); // over this bar too, as over the channel's
         pending = liveEdge() - Math.max(MIN_BEHIND_MS, behind.getAsLong()) + 10_000; // the first step lands there
     }
@@ -127,7 +134,10 @@ final class LiveScrub {
 
     private void cancel() {
         main.removeCallbacks(commit);
-        if (bar != null) root.removeView(bar);
+        if (bar != null) {
+            root.removeView(bar);
+            if (bars != null) bars.remove(bar);
+        }
         bar = null;
         pending = -1;
     }

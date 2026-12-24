@@ -867,6 +867,7 @@ final class WebStream extends StreamView {
 
         if (video != null) {
             overlay = new SeekBar(a, video, SEEK_HINT);
+            sizeBars();
             overlay.setBookmarks(store.bookmarks(video));
             overlay.setVisibility(View.GONE);
             overlay.onShown = () -> {
@@ -902,6 +903,7 @@ final class WebStream extends StreamView {
             maps.start();
         } else {
             liveBar = new LiveBar(a, images, store, this::watchFromStart, () -> host.addStream(this), this::showOverlay);
+            sizeBars();
             scrub = new LiveScrub(a, root, store, io, main, this::playInPlace);
             scrub.behind = this::behindFromPause;
             scrub.channelBar = liveBar;
@@ -917,6 +919,7 @@ final class WebStream extends StreamView {
         health = new StreamHealth(root, store);
         if (liveBar != null) health.bottomBars.add(liveBar);
         if (overlay != null) health.bottomBars.add(overlay);
+        if (scrub != null) scrub.bars = health.bottomBars;
         health.who = this::whoLabel;
         health.chatShown = () -> chatOn() || (liveChat != null && liveChat.visible()) || (feed != null && feed.getVisibility() == View.VISIBLE);
         chatStats = new ChatStats(a, store, io, health);
@@ -1113,12 +1116,14 @@ final class WebStream extends StreamView {
      */
     private void placePanels() {
         WebView w = web;
+        if (pausedSign != null) pausedSign.shape(chatInPage() ? 0 : WEB_RATIO); // a replay page with its chat beside the video: the page places it
         if (w == null || chatInPage() || w.getWidth() == 0 || w.getHeight() == 0) {
-            health.place(several(), 0, 0);
+            health.place(several(), 0, 0, 0, 0);
             return;
         }
         int[] box = fit(w.getWidth(), w.getHeight(), WEB_RATIO);
-        health.place(several(), w.getLeft() + box[0], w.getTop() + box[1]);
+        int left = w.getLeft() + box[0], top = w.getTop() + box[1];
+        health.place(several(), left, top, root.getWidth() - left - box[2], root.getHeight() - top - box[3]);
     }
 
     @Override
@@ -1129,6 +1134,11 @@ final class WebStream extends StreamView {
     @Override
     StreamHealth health() {
         return health;
+    }
+
+    @Override
+    SeekBar seekBar() {
+        return overlay;
     }
 
     @Override

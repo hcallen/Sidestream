@@ -292,6 +292,7 @@ final class NativeStream extends StreamView {
             liveChat.several = this::several;
             liveChat.attach(outer, root);
             liveBar = new LiveBar(a, images, store, this::watchFromStart, () -> host.addStream(this), this::showOverlay);
+            sizeBars();
             scrub = new LiveScrub(a, root, store, io, main, this::playInPlace);
             scrub.behind = this::behindFromPause;
             scrub.channelBar = liveBar;
@@ -301,6 +302,7 @@ final class NativeStream extends StreamView {
             root.addView(liveBar, bottom);
         } else {
             seekBar = new SeekBar(a, video, SEEK_HINT);
+            sizeBars();
             seekBar.setBookmarks(store.bookmarks(video));
             seekBar.setVisibility(View.GONE);
             root.addView(seekBar, bottom);
@@ -338,6 +340,7 @@ final class NativeStream extends StreamView {
         health = new StreamHealth(root, store);
         if (liveBar != null) health.bottomBars.add(liveBar);
         if (seekBar != null) health.bottomBars.add(seekBar);
+        if (scrub != null) scrub.bars = health.bottomBars;
         health.who = this::whoLabel;
         health.chatShown = () -> (liveChat != null && liveChat.visible()) || (chat != null && chat.getVisibility() == View.VISIBLE);
         chatStats = new ChatStats(a, store, io, health);
@@ -621,6 +624,11 @@ final class NativeStream extends StreamView {
     @Override
     StreamHealth health() {
         return health;
+    }
+
+    @Override
+    SeekBar seekBar() {
+        return seekBar;
     }
 
     @Override
@@ -1404,7 +1412,7 @@ final class NativeStream extends StreamView {
         ViewGroup.LayoutParams lp = surface.getLayoutParams();
         if (lp == null || lp.width != box[2] || lp.height != box[3]) // the same size again (a relayout): no new layout
             surface.setLayoutParams(new FrameLayout.LayoutParams(box[2], box[3], Gravity.CENTER));
-        health.place(several(), box[0], box[1]);
+        health.place(several(), box[0], box[1], w - box[0] - box[2], h - box[1] - box[3]);
     }
 
     // ---------------- keys ----------------

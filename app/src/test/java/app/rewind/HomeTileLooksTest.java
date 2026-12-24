@@ -168,4 +168,13 @@ public class HomeTileLooksTest {
         ScreensTest.inOrder(Sources.method(home, "    private void swapTiles("), "boolean focused = old.hasFocus();", "if (focused) grown(old, now);",
                 "row.addView(now, before + i,", "if (focused) now.requestFocus();", "row.removeView(old);");
     }
+
+    /** Owner, 2026-12-23: "Watch together in Live now and groups" is off until it's switched on; off, there's no tile. */
+    @Test public void watchTogetherIsOffUntilSwitchedOn() throws Exception {
+        FakePrefs.App app = new FakePrefs.App();
+        assertFalse("a new install", FakePrefs.store(app).watchTogetherCard());
+        FakePrefs.store(app).setWatchTogetherCard(true);
+        assertTrue("it stays as chosen", FakePrefs.store(app).watchTogetherCard());
+        assertTrue(Sources.method(Sources.main("MainActivity"), "private String togetherLook(List<Channel> live)").contains("if (!store.watchTogetherCard() || live.size() < 2) return \"\";"));
+    }
 }

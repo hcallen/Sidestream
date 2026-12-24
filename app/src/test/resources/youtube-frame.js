@@ -118,6 +118,19 @@ assert.equal(yp2.ranges.length, 0);
 
 // No focus ring in the embedded player: its hidden "Show player controls" button can take the focus, and drew a small
 // blue square (a box-shadow) in the picture's corner. YouTube's own pages and other sites' frames keep theirs.
-assert.deepEqual(f.styles, ['style :focus-visible{outline:none!important;box-shadow:none!important}']);
+// One style sheet: no focus ring, and nothing of YouTube's own drawn over the picture (the title, "More videos" and
+// logo it shows when paused; owner, 2026-12-23). The rule is read as a browser would: selectors, then what they get.
+assert.equal(f.styles.length, 1);
+const rules = f.styles[0].replace(/^style /, '').split('}').filter(Boolean).map(r => r.split('{'));
+assert.deepEqual(rules[0], [':focus-visible', 'outline:none!important;box-shadow:none!important']);
+assert.equal(rules.length, 2);
+assert.equal(rules[1][1], 'display:none!important');
+const hidden = rules[1][0].split(',');
+// The element holding the whole pause overlay in the player the TVs get, as read on a Fire TV.
+assert.ok(hidden.includes('#player-control-overlay'));
+// Never the player, its video or its error message: hiding those would leave a black window.
+for (const kept of ['#player', '#movie_player', '.html5-video-player', 'video', '.html5-video-container', '.ytp-error', 'body', 'html', '*'])
+    assert.ok(!hidden.includes(kept), kept);
+for (const sel of hidden) assert.ok(/^[#.][\w-]+$/.test(sel), 'one plain element each: ' + sel);
 assert.deepEqual(frame('www.youtube.com', {video}).styles, []);
 assert.deepEqual(frame('player.twitch.tv', {parent, video}).styles, []);

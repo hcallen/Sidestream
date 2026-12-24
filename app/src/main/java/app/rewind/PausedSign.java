@@ -159,14 +159,44 @@ final class PausedSign extends View {
         return new float[]{cx - w / 3, cy - h / 2, cx - w / 3, cy + h / 2, cx + w * 2 / 3, cy};
     }
 
+    /**
+     * The picture's shape (width / height) where the view the sign is over isn't the picture itself: a web player's
+     * page draws its 16:9 video in the middle of its window, with black around it in a multi-view window of another
+     * shape. 0: the view is the picture.
+     */
+    private float shape;
+
+    void shape(float ratio) {
+        if (ratio == shape) return;
+        shape = ratio;
+        if (shown || playing) invalidate();
+    }
+
+    /**
+     * The sign on a view w × h px at {@code left, top}: {centre x, centre y, width}. It's placed and sized on the
+     * picture: with a {@code shape}, the picture fitted in the view (a sign sized by a tall window was far too big for
+     * the small picture in it, and lay over the name in its bar), and a chat counts only for what it covers of that.
+     */
+    static float[] sign(float left, float top, int w, int h, float shape, int coverL, int coverR, float density) {
+        if (shape > 0 && w > 0 && h > 0) {
+            int[] box = StreamView.fit(w, h, shape);
+            coverL = Math.max(0, coverL - box[0]);
+            coverR = Math.max(0, coverR - (w - box[0] - box[2]));
+            left += box[0];
+            top += box[1];
+            w = box[2];
+            h = box[3];
+        }
+        float[] at = place(left, w, coverL, coverR);
+        return new float[]{at[0], top + h / 2f, diameter((int) at[1], h, density)};
+    }
+
     @Override
     protected void onDraw(Canvas c) {
         View t = target();
         float left = t == this ? 0 : t.getLeft() - getLeft(), top = t == this ? 0 : t.getTop() - getTop();
-        float w = t.getWidth(), h = t.getHeight();
-        float[] at = place(left, w, coverL, coverR);
-        float d = diameter((int) at[1], (int) h, getResources().getDisplayMetrics().density);
-        float cx = at[0], cy = top + h / 2;
+        float[] at = sign(left, top, t.getWidth(), t.getHeight(), shape, coverL, coverR, getResources().getDisplayMetrics().density);
+        float cx = at[0], cy = at[1], d = at[2];
         c.drawCircle(cx, cy, d / 2, disk);
         if (playing) {
             float[] p = playArrow(cx, cy, d);

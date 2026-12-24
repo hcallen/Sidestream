@@ -359,7 +359,7 @@ public class GuideTest {
                 home.substring(home.indexOf("Runnable clockTick"), home.indexOf("boolean manualRefresh;")).contains("if (System.currentTimeMillis() >= guideChangesAt) steady(() -> fillGuide("));
     }
 
-    /** "Hide live streamers from the guide" (on at first): only the stream that's on goes, from the Guide and Home's row alike. */
+    /** "Hide live streams from the guide" (on at first): only the stream that's on goes, from the Guide and Home's row alike. */
     @Test
     public void liveStreamersCanBeLeftOut() throws Exception {
         Channel ann = channel("ann", true, NOW, NOW + 5 * H), bob = channel("bob", false, NOW, NOW + 2 * H);
@@ -376,6 +376,9 @@ public class GuideTest {
         String guide = Sources.main("GuideActivity");
         assertTrue(Sources.method(guide, "planned(List<Store.Followed> follows").contains("hideLive ? Planned.on(c) : 0"));
         assertTrue("changed on the phone page while the Guide shows", Sources.method(guide, "private String readFrom()").contains("store.guideHideLive()"));
+        // Owner, 2026-12-23: it hides streams, so it says streams, not streamers; the TV and the page take the one name.
+        assertEquals("Hide live streams from the guide", SettingsActivity.label("guideHideLive"));
+        assertEquals(0, Sources.count(Sources.main("SettingsActivity") + Sources.main("WebSettings") + Sources.main("WebPage"), "live streamers from the guide"));
     }
 
     @Test

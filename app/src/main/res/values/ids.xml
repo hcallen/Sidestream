@@ -10,5 +10,7 @@
     <item name="chat_support" type="id" />
     <!-- A player bar's own side padding, before it makes room for chat (ChatLayout.keepBarClear). -->
     <item name="bar_padding" type="id" />
+    <!-- What a player bar keeps clear of: the chat and, in a multi-view window, the black bars beside the picture (ChatLayout.place). -->
+    <item name="bar_place" type="id" />
     <item name="progress_pill" type="id" />
 </resources>

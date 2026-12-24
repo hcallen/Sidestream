@@ -698,6 +698,30 @@ abstract class StreamView {
     /** Chat, layout or highlight changed: places chat again (only the highlighted stream shows chat when several show). */
     abstract void relayout();
 
+    private float barScale = 1;
+
+    /**
+     * The window's share of the screen ({@link BarSize#of}): this stream's bars are drawn to suit, smaller in a
+     * multi-view window (owner, 2026-12-23). Bars made later take it as they're made ({@link #sizeBars()}).
+     */
+    final void sizeBars(float k) {
+        if (k == barScale) return;
+        barScale = k;
+        sizeBars();
+    }
+
+    /** Gives the bars there are the size for this stream's window: called when one is made. */
+    final void sizeBars() {
+        if (liveBar != null) liveBar.size(barScale);
+        SeekBar bar = seekBar();
+        if (bar != null) bar.size(barScale);
+        StreamHealth h = health(); // a bar that joined them later: the rewind bar of a live stream
+        if (h != null) for (View joined : h.bottomBars) if (joined != bar && joined instanceof SeekBar) ((SeekBar) joined).size(barScale);
+    }
+
+    /** A past stream's bar; null for a live one, or before it's made. */
+    abstract SeekBar seekBar();
+
     /** This stream's panels (Stream health; the screen's Device status when its corner holds it). */
     abstract StreamHealth health();
 

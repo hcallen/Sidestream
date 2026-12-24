@@ -401,8 +401,8 @@ public class ChatStatsTest {
         String web = DriftTest.src("WebStream.java"), app = DriftTest.src("NativeStream.java");
         assertTrue(web.contains("    void relayout() {\n        placePanels();"));
         assertTrue(web.contains("int[] box = fit(w.getWidth(), w.getHeight(), WEB_RATIO);"));
-        assertTrue(web.contains("health.place(several(), w.getLeft() + box[0], w.getTop() + box[1]);"));
-        assertTrue(app.contains("health.place(several(), box[0], box[1]);"));
+        assertTrue(web.contains("int left = w.getLeft() + box[0], top = w.getTop() + box[1];\n        health.place(several(), left, top, "));
+        assertTrue(app.contains("health.place(several(), box[0], box[1], "));
     }
 
     /**

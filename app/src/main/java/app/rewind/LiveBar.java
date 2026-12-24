@@ -26,8 +26,40 @@ final class LiveBar extends LinearLayout {
         this.touched = touched;
         this.multi = multi;
         setOrientation(VERTICAL);
-        setPadding(Ui.dp(a, 36), Ui.dp(a, 32), Ui.dp(a, 36), Ui.dp(a, 24));
         setBackground(Ui.bottomShade());
+        pad();
+    }
+
+    /** Its padding at this size: set when the size changes, not with each thing it shows (the room made for chat stays). */
+    private void pad() {
+        setPadding(px(36), px(32), px(36), px(24));
+        ChatLayout.ownPadding(this);
+    }
+
+    float scale() {
+        return scale;
+    }
+
+    private float scale = 1;
+    private Channel shown;
+
+    /**
+     * Sizes the bar for a window of this share of the screen ({@link BarSize#of}; 1 is the whole screen): in a
+     * multi-view window it's drawn smaller, so the name and title fit and the bar doesn't fill the window.
+     */
+    void size(float k) {
+        if (k == scale) return;
+        scale = k;
+        pad();
+        if (shown != null) show(shown);
+    }
+
+    private int px(float dp) {
+        return Ui.dp(a, BarSize.dp(dp, scale));
+    }
+
+    private float sp(float full) {
+        return BarSize.sp(full, scale);
     }
 
     /** Paused: the hint says OK plays it (the big sign over the picture says it's paused). */
@@ -59,16 +91,17 @@ final class LiveBar extends LinearLayout {
     }
 
     void show(Channel c) {
+        shown = c;
         hint = null;
         removeAllViews();
         LinearLayout top = new LinearLayout(a);
         top.setOrientation(HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(Ui.avatarView(a, images, c.name, c.avatar, 60, c.live));
+        top.addView(Ui.avatarView(a, images, c.name, c.avatar, Math.round(BarSize.dp(60, Math.max(scale, 0.5f))), c.live)); // a face, not a dot
         LinearLayout info = new LinearLayout(a);
         info.setOrientation(VERTICAL);
-        info.setPadding(Ui.dp(a, 16), 0, 0, 0);
-        TextView nm = Ui.rawText(a, c.name, 22, Ui.TEXT, true);
+        info.setPadding(px(16), 0, 0, 0);
+        TextView nm = Ui.rawText(a, c.name, sp(22), Ui.TEXT, true);
         // A long name gets cut short rather than pushing the service off a narrow pane.
         LinearLayout name = new LinearLayout(a) {
             @Override
@@ -91,16 +124,16 @@ final class LiveBar extends LinearLayout {
         name.setGravity(Gravity.CENTER_VERTICAL);
         nm.setSingleLine(true);
         nm.setEllipsize(TextUtils.TruncateAt.END);
-        name.addView(ServiceIcons.badge(a, c.service, 22, false));
+        name.addView(ServiceIcons.badge(a, c.service, Math.round(sp(22)), false)); // as tall as the name
         name.addView(nm, Ui.gap(a));
         info.addView(name);
         if (!c.liveTitle.isEmpty()) {
-            TextView t = Ui.rawText(a, c.liveTitle, 15, Ui.TEXT, false);
+            TextView t = Ui.rawText(a, c.liveTitle, sp(15), Ui.TEXT, false);
             t.setMaxLines(1);
             t.setEllipsize(TextUtils.TruncateAt.END);
             info.addView(t);
         }
-        TextView status = Ui.rawText(a, status(c), 13, c.live ? Ui.LIVE : Ui.MUTED, false);
+        TextView status = Ui.rawText(a, status(c), sp(13), c.live ? Ui.LIVE : Ui.MUTED, false);
         info.addView(status);
         top.addView(info, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         addView(top);
@@ -108,8 +141,8 @@ final class LiveBar extends LinearLayout {
         first = null;
         // While a stream plays, hold OK / Menu has all of these (and more), so the bar only says what's on.
         if (c.live) {
-            hint = Ui.keys(a, hint(paused, false), 13, Ui.MUTED, false);
-            hint.setPadding(0, Ui.dp(a, 10), 0, 0);
+            hint = Ui.keys(a, hint(paused, false), sp(13), Ui.MUTED, false);
+            hint.setPadding(0, px(10), 0, 0);
             addView(hint);
             showHint();
             return;
@@ -118,7 +151,7 @@ final class LiveBar extends LinearLayout {
         LinearLayout buttons = new LinearLayout(a);
         buttons.setOrientation(HORIZONTAL);
         buttons.setGravity(Gravity.CENTER_VERTICAL);
-        buttons.setPadding(0, Ui.dp(a, 14), 0, 0);
+        buttons.setPadding(0, px(14), 0, 0);
         first = null;
         TextView add = Ui.button(a, "+ Add stream");
         add.setOnClickListener(v -> multi.run());

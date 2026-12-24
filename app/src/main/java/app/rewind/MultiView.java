@@ -1510,6 +1510,8 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 lp.height = r[i][3];
             }
             p.box.setLayoutParams(lp);
+            // Its name and seek bar suit the window: smaller in a small one, so they don't fill it.
+            if (p.s != null && !p.s.released) p.s.sizeBars(n == 1 ? 1 : BarSize.of(r[i][2], r[i][3], root.getWidth(), root.getHeight()));
             if (n > 1) {
                 int[] at = badgeSpot(r[i], Ui.dp(this, 10), Ui.dp(this, 340));
                 FrameLayout.LayoutParams b = (FrameLayout.LayoutParams) p.badge.getLayoutParams();

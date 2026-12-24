@@ -75,7 +75,7 @@ final class StreamHealth {
         Context c = root.getContext();
         panel = box(c);
         view = new InfoPanel(panel, null, () -> roomPx(store.healthPosition()));
-        place(false, 0, 0);
+        place(false, 0, 0, 0, 0);
         sync();
         // Chat shown, hidden or moved, or a panel grew: check the panels still keep clear of it.
         root.addOnLayoutChangeListener(relaid);
@@ -364,11 +364,14 @@ final class StreamHealth {
         v.setPadding(p, q, p, q);
     }
 
-    /** {@code left, top}: where the video starts in the view (black bars). */
-    void place(boolean small, int left, int top) {
+    /** {@code left, top}: where the video starts in the view (black bars); {@code right, bottom}: the black bars at its other sides. */
+    void place(boolean small, int left, int top, int right, int bottom) {
         this.small = small;
         this.left = left;
         this.top = top;
+        this.right = right;
+        this.bottom = bottom;
+        placeBars();
         arrange();
         pad(panel);
         if (extra != null) pad(extra);
@@ -404,13 +407,45 @@ final class StreamHealth {
 
     /** Multi-view's key bar shows along the screen's bottom, over this stream's (px; 0 when it's gone): its bars sit above it. */
     void liftBars(int px) {
+        lift = px;
+        placeBars();
+    }
+
+    private int lift, right, bottom;
+
+    /**
+     * The bars along the bottom sit on the picture: in a multi-view window inside the black bars beside and under it
+     * (owner, 2026-12-23: only over the video, not the whole window), and above multi-view's key bar.
+     */
+    private void placeBars() {
+        int[] at = barInsets(small, left, right, bottom, root.getWidth(), lift, Ui.dp(root.getContext(), 2));
         for (View bar : bottomBars) {
             if (!(bar.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams)) continue;
+            ChatLayout.sideInset(bar, at[0], at[1]);
             android.view.ViewGroup.MarginLayoutParams lp = (android.view.ViewGroup.MarginLayoutParams) bar.getLayoutParams();
-            if (lp.bottomMargin == px) continue;
-            lp.bottomMargin = px;
+            if (lp.bottomMargin == at[2]) continue; // laid out again only when it moves
+            lp.bottomMargin = at[2];
             bar.setLayoutParams(lp);
         }
+    }
+
+    /**
+     * {left, right, bottom} px a bottom bar keeps clear of in a view {@code width} wide: for one stream of several,
+     * the black bars at the picture's {@code left}, {@code right} and {@code bottom} (the two sides together no more
+     * than half the width, shared as the black bars are, so a tall picture's bar still has room for its words); and at
+     * the bottom at least {@code lift}, multi-view's key bar. A stream alone keeps its bar across the screen. The bar
+     * reaches {@code slack} into the black, where its shade doesn't show: a web player rounds its picture's size its own
+     * way, and a bar ending a pixel or two short left a bright line of picture under it (seen on a Fire TV).
+     */
+    static int[] barInsets(boolean several, int left, int right, int bottom, int width, int lift, int slack) {
+        lift = Math.max(0, lift);
+        if (!several) return new int[]{0, 0, lift};
+        int l = Math.max(0, left - slack), r = Math.max(0, right - slack), most = Math.max(0, width / 2);
+        if (l + r > most) {
+            l = Math.round((float) most * l / (l + r));
+            r = most - l;
+        }
+        return new int[]{l, r, Math.max(lift, bottom - slack)};
     }
 
     /** How far a bar reaches up from the bottom: its height, and what lifts it. */

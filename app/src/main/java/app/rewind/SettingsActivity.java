@@ -436,7 +436,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         String[][] t = {
                 {"streamLang", "Live stream language", "For live lists in Search and multi-view (Kick, Odysee and Twitch say a stream's language)"},
                 {"watchTogether", "Watch together in Live now and groups", "Show a one-click multi-view card when 2+ followed channels are live"},
-                {"guideHideLive", "Hide live streamers from the guide", "The Guide and its row on the home screen list only streams that haven't started"},
+                {"guideHideLive", "Hide live streams from the guide", "The Guide and its row on the home screen list only streams that haven't started"},
                 {"lowMemory", "Low memory mode", "Use smaller thumbnails, a smaller picture cache and shorter video buffers"},
                 {"autoRecover", "Recover frozen streams", "Retry a stalled player up to three times"},
                 {"autoNext", "Play the next past stream", "When one ends"},

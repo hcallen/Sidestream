@@ -33,15 +33,21 @@ public class MenusMatchTest {
 
     @Test public void phonePageListsTheSectionsWithTheSameIcons() {
         String nav = WebPage.nav();
-        int from = 0;
-        for (String[] sec : SettingsActivity.SECTIONS) {
-            int at = nav.indexOf(Icons.svg(sec[1]) + "</i>" + J.escHtml(sec[2]), from);
-            assertTrue(sec[2] + " is listed in order with the TV's icon", at >= from);
-            from = at;
-        }
+        for (String[] sec : SettingsActivity.SECTIONS)
+            assertEquals(sec[2] + " is listed once, with the TV's icon", 1, Sources.count(nav, Icons.svg(sec[1]) + "</i>" + J.escHtml(sec[2]) + "</a>"));
         // The page's own sections (Home & remote, Following, Stats) are drawn the same way: no emoji left anywhere.
         assertTrue(nav, nav.codePoints().noneMatch(cp -> cp > 0x2000));
         assertTrue(nav.contains(Icons.svg(Icons.REMOTE)) && nav.contains(Icons.svg(Icons.STAR) + "</i>Following") && nav.contains(Icons.svg(Icons.STATS)));
+    }
+
+    /** Owner, 2026-12-23: on the page, Add channels comes right below Following; the settings keep the TV's order under their heading. */
+    @Test public void phonePageHasAddChannelsBelowFollowing() {
+        java.util.List<String> shown = new java.util.ArrayList<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("<a href='#([a-z]+)'><i>.*?</i>([^<]+)</a>|<span class=navsep>([^<]+)</span>").matcher(WebPage.nav());
+        while (m.find()) shown.add(m.group(3) != null ? "-- " + m.group(3) : m.group(1) + ": " + m.group(2));
+        assertEquals(java.util.Arrays.asList("home: Home &amp; remote", "following: Following", "channels: Add channels", "stats: Stats", "-- Settings",
+                "language: Language", "services: Services", "homescreen: Home screen", "watching: Watching", "live: Live streams", "chat: Chat",
+                "twitch: Twitch", "backup: Backup &amp; sync", "history: History &amp; storage", "about: About &amp; updates"), shown);
     }
 
     @Test public void svgDrawsThePathInTheTextColour() {

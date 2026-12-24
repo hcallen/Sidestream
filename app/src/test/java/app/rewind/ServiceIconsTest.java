@@ -87,7 +87,9 @@ public class ServiceIconsTest {
         String ui = DriftTest.src("Ui.java");
         assertFalse("text serviceChip should be retired in favor of website favicons", ui.contains("serviceChip("));
         assertTrue(ui.contains("ServiceIcons.badge(card.getContext(), s, 24, true)"));
-        assertTrue(ui.contains("ServiceIcons.badge(c, s, 20, false)"));
+        // 20 dp, by its name: the seek bar sizes its own from the same number (BarSizeTest).
+        assertTrue(ui.contains("ServiceIcons.badge(c, s, SERVICE_ICON_DP, false)") && ui.contains("static final int SERVICE_ICON_DP = 20;"));
+        assertTrue(DriftTest.src("SeekBar.java").contains("ServiceIcons.badge(c, video.service, Math.round(BarSize.sp(Ui.SERVICE_ICON_DP, k)), false)"));
         assertTrue(DriftTest.src("MainActivity.java").contains("GroupBar.servicePill(this, selected, "));
         assertTrue(DriftTest.src("GuideActivity.java").contains("GroupBar.servicePill(this, serviceFilter, "));
         assertTrue(DriftTest.src("GroupBar.java").contains("ServiceIcons.applyFilterIcon(pill, service, 16)"));

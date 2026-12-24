@@ -265,7 +265,11 @@ public class PausedSignTest {
         assertTrue(body(lay, "    static int[] sideRoom(View within, Store store, boolean on) {").contains("return room(store.chatPosition(), on && !columnOn() ? widthIn(within, store) : 0, false);"));
         assertTrue(body(lay, "    private static int[] barMargins(View within, Store store, boolean on) {").contains("return room(store.chatPosition(), on && !columnOn() ? widthIn(within, store) : 0, true);"));
         String sign = Sources.main("PausedSign");
-        ScreensTest.inOrder(body(sign, "    protected void onDraw(Canvas c) {"), "float[] at = place(left, w, coverL, coverR);", "diameter((int) at[1], (int) h,", "float cx = at[0], cy = top + h / 2;", "c.drawCircle(cx, cy, d / 2, disk);");
+        ScreensTest.inOrder(body(sign, "    static float[] sign(float left, float top, int w, int h, float shape, int coverL, int coverR, float density) {"),
+                "float[] at = place(left, w, coverL, coverR);", "return new float[]{at[0], top + h / 2f, diameter((int) at[1], h, density)};");
+        ScreensTest.inOrder(body(sign, "    protected void onDraw(Canvas c) {"), "float[] at = sign(left, top, t.getWidth(), t.getHeight(), shape, coverL, coverR,", "float cx = at[0], cy = at[1], d = at[2];", "c.drawCircle(cx, cy, d / 2, disk);");
+        // A chat over the right 480 px of a 1920 × 1080 picture: the sign is in the middle of the 1440 left, as big as that allows.
+        assertArrayEquals(new float[]{720, 540, 280.8f}, PausedSign.sign(0, 0, 1920, 1080, 0, 0, 480, 2f), 0.01f);
         // Told again with the same sides, nothing is redrawn; a new place redraws only a sign that is up.
         ScreensTest.inOrder(body(sign, "    void covered(int[] sides) {"), "if (sides[0] == coverL && sides[1] == coverR) return;", "if (shown || playing) invalidate();");
         assertTrue(body(Sources.main("StreamView"), "    final void signClearOfChat(boolean chatOver) {").contains("pausedSign.covered(ChatLayout.sideRoom(box, store, chatOver));"));
@@ -277,5 +281,27 @@ public class PausedSignTest {
         // ...except in Twitch's own page, which fills the player and keeps its chat inside it either way.
         assertTrue(body(web, "    private void barClearOfChat(boolean on) {").contains("signClearOfChat(on && (pageChat() || ChatLayout.overVideo(store)));"));
         assertTrue(body(web, "    private boolean pageChat() {").contains("return twitchVodPage && !feedMode();"));
+    }
+
+    /**
+     * A web player's sign is sized and centred on its 16:9 picture, not on the window the page fills: in a tall
+     * multi-view window (538 × 1080 px) the picture is 538 × 303, so the sign is the smallest there is (88 px at
+     * density 2), where sizing by the window made it 140 px, over the name in the bar under it.
+     */
+    @Test
+    public void aWebPlayersSignIsSizedByItsPicture() throws Exception {
+        assertArrayEquals(new float[]{269, 539.5f, 88}, PausedSign.sign(0, 0, 538, 1080, 16f / 9, 0, 0, 2f), 0.01f); // 303 rows from row 388
+        assertArrayEquals("no shape: the view is the picture", new float[]{269, 540, 139.88f}, PausedSign.sign(0, 0, 538, 1080, 0, 0, 0, 2f), 0.01f);
+        // The whole screen is 16:9 already: nothing changes for a stream alone.
+        assertArrayEquals(PausedSign.sign(0, 0, 1920, 1080, 0, 0, 0, 2f), PausedSign.sign(0, 0, 1920, 1080, 16f / 9, 0, 0, 2f), 0.01f);
+        // A wide window (1280 × 360): the picture is 640 wide from 320. A chat over the window's right 400 px covers
+        // 80 px of the picture: the sign sits in the middle of the 560 left, and one over only the black moves nothing.
+        assertArrayEquals(new float[]{600, 180, 93.6f}, PausedSign.sign(0, 0, 1280, 360, 16f / 9, 0, 400, 2f), 0.01f);
+        assertArrayEquals(new float[]{640, 180, 93.6f}, PausedSign.sign(0, 0, 1280, 360, 16f / 9, 0, 300, 2f), 0.01f);
+        assertArrayEquals("where the view starts counts too", new float[]{700, 210, 93.6f}, PausedSign.sign(60, 30, 1280, 360, 16f / 9, 0, 300, 2f), 0.01f);
+        String web = DriftTest.src("WebStream.java"), sign = DriftTest.src("PausedSign.java");
+        assertTrue(web.contains("if (pausedSign != null) pausedSign.shape(chatInPage() ? 0 : WEB_RATIO);"));
+        assertTrue(sign.contains("float[] at = sign(left, top, t.getWidth(), t.getHeight(), shape, coverL, coverR, getResources().getDisplayMetrics().density);"));
+        assertTrue("drawn again only when the shape changed", Sources.method(sign, "void shape(float ratio)").contains("if (ratio == shape) return;"));
     }
 }

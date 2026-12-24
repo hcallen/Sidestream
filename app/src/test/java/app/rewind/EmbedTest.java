@@ -86,7 +86,8 @@ public class EmbedTest {
 
     /**
      * YouTube's 720p60 and 1080p60 are offered on a TV whose WebView says no to frame rates over 30, and YouTube's frame
-     * tells the embed page its Stream health and draws no focus ring (a blue square in the corner) (the real script, run).
+     * tells the embed page its Stream health, draws no focus ring (a blue square in the corner) and hides what YouTube
+     * draws over a paused picture: its title, "More videos" and logo (the real script, run).
      */
     @Test
     public void youtubeFrame() throws Exception {

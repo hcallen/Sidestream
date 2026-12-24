@@ -66,18 +66,32 @@ final class WebPage {
         return "<i class=ic>" + Icons.svg(icon) + "</i>";
     }
 
-    /** The page's sections: its own first, then the TV's Settings list in the same order, names and icons. */
+    /**
+     * The page's sections: its own first, then the TV's Settings list in the same order, names and icons. Add channels
+     * sits right below Following, whose list it fills, and so not among the settings (owner, 2026-12-23).
+     */
     static String nav() {
         // Icons from the same table as the TV's menus (Icons), so the TV and this page show the same pictures.
-        StringBuilder nav = new StringBuilder("<a href='#home'><i>" + Icons.svg(Icons.REMOTE) + "</i>Home &amp; remote</a><a href='#following'><i>" + Icons.svg(Icons.STAR)
-                + "</i>Following</a><a href='#stats'><i>" + Icons.svg(Icons.STATS) + "</i>Stats</a><span class=navsep>Settings</span>");
-        java.util.Map<String, String> hash = new java.util.HashMap<>();
-        hash.put("home", "homescreen"); // #home is Home & remote
-        for (String[] sec : SettingsActivity.SECTIONS) {
-            String id = hash.containsKey(sec[0]) ? hash.get(sec[0]) : sec[0];
-            nav.append("<a href='#").append(id).append("'><i>").append(Icons.svg(sec[1])).append("</i>").append(J.escHtml(sec[2])).append("</a>");
-        }
+        StringBuilder nav = new StringBuilder();
+        navLink(nav, "home", Icons.REMOTE, "Home & remote");
+        navLink(nav, "following", Icons.STAR, "Following");
+        navSections(nav, true);
+        navLink(nav, "stats", Icons.STATS, "Stats");
+        nav.append("<span class=navsep>Settings</span>");
+        navSections(nav, false);
         return nav.toString();
+    }
+
+    /** The TV's Settings sections that go below Following ({@code belowFollowing}), or all the others. */
+    private static void navSections(StringBuilder nav, boolean belowFollowing) {
+        for (String[] sec : SettingsActivity.SECTIONS) {
+            if (SettingsActivity.CHANNELS.equals(sec[0]) != belowFollowing) continue;
+            navLink(nav, SettingsActivity.HOME.equals(sec[0]) ? "homescreen" : sec[0], sec[1], sec[2]); // #home is Home & remote
+        }
+    }
+
+    private static void navLink(StringBuilder nav, String hash, String icon, String name) {
+        nav.append("<a href='#").append(hash).append("'><i>").append(Icons.svg(icon)).append("</i>").append(J.escHtml(name)).append("</a>");
     }
 
     static String html(String key) {

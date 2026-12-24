@@ -722,8 +722,10 @@ final class Ui {
 
     /** Compact square website favicon badge (with monogram fallback until loaded). */
     static View serviceIcon(Context c, Service s) {
-        return ServiceIcons.badge(c, s, 20, false);
+        return ServiceIcons.badge(c, s, SERVICE_ICON_DP, false);
     }
+
+    static final int SERVICE_ICON_DP = 20;
 
     /** Website favicon paired with the service's name (for headers and setup rows). */
     static LinearLayout serviceLabel(Context c, Service s, float sp) {

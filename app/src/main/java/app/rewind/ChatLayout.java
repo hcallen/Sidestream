@@ -297,28 +297,81 @@ final class ChatLayout {
      */
     static void keepBarClear(View bar, View within, Store store, boolean on, boolean chatOnTop) {
         if (bar == null) return;
+        int[] chat = barMargins(within, store, on), p = place(bar);
+        p[0] = chat[0];
+        p[1] = chat[1];
+        p[2] = chatOnTop ? 1 : 0;
+        settle(bar);
+    }
+
+    /**
+     * The black bars at the picture's {@code left} and {@code right} in a multi-view window (px; 0 for none): a bar
+     * along the bottom ends at the picture's edges (owner, 2026-12-23: over the video, not the whole window).
+     */
+    static void sideInset(View bar, int left, int right) {
+        int[] p = place(bar);
+        if (p[3] == left && p[4] == right) return;
+        p[3] = left;
+        p[4] = right;
+        settle(bar);
+    }
+
+    /**
+     * A bar was sized for another window ({@link BarSize}) and set its own side padding again: that's what making room
+     * for chat starts from now, and the room it had made is added back.
+     */
+    static void ownPadding(View bar) {
+        if (bar.getTag(R.id.bar_padding) == null) return; // it never made room
+        bar.setTag(R.id.bar_padding, bar.getPaddingLeft());
+        settle(bar);
+    }
+
+    /** What a bar keeps clear of: {chat at its left, at its right, chat drawn over it (1), black bar at its left, at its right}. */
+    private static int[] place(View bar) {
+        Object p = bar.getTag(R.id.bar_place);
+        if (p == null) bar.setTag(R.id.bar_place, p = new int[]{0, 0, 1, 0, 0});
+        return (int[]) p;
+    }
+
+    /** Gives the bar its margins and side padding, the one place both are set: only when they change. */
+    private static void settle(View bar) {
         Object kept = bar.getTag(R.id.bar_padding);
         if (kept == null) bar.setTag(R.id.bar_padding, kept = bar.getPaddingLeft()); // its own, the same at both sides
-        int[] r = barRoom(barMargins(within, store, on), (Integer) kept, chatOnTop);
-        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
+        int[] p = place(bar), r = barRoom(new int[]{p[0], p[1]}, (Integer) kept, p[2] == 1, new int[]{p[3], p[4]});
         if (bar.getPaddingLeft() != r[2] || bar.getPaddingRight() != r[3]) bar.setPadding(r[2], bar.getPaddingTop(), r[3], bar.getPaddingBottom());
+        if (!(bar.getLayoutParams() instanceof ViewGroup.MarginLayoutParams)) return;
+        ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) bar.getLayoutParams();
         if (lp.leftMargin == r[0] && lp.rightMargin == r[1]) return; // laid out again only when it moves
         lp.leftMargin = r[0];
         lp.rightMargin = r[1];
         bar.setLayoutParams(lp);
     }
 
-    /** Gives a bar that hasn't been placed yet the room {@code like} leaves for chat drawn over it. */
-    static void sameRoom(View bar, View like) {
+    /**
+     * Gives a bar that hasn't been placed yet ({@code lp}: the place it will get) the room {@code like} leaves for chat
+     * drawn over it, and its margins: the picture's edges in a multi-view window, and multi-view's key bar under it.
+     */
+    static void sameRoom(View bar, ViewGroup.MarginLayoutParams lp, View like) {
+        if (lp != null && like != null && like.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            ViewGroup.MarginLayoutParams from = (ViewGroup.MarginLayoutParams) like.getLayoutParams();
+            lp.leftMargin = from.leftMargin;
+            lp.rightMargin = from.rightMargin;
+            lp.bottomMargin = from.bottomMargin;
+        }
         Object own = like == null ? null : like.getTag(R.id.bar_padding);
         if (own == null) return; // it never had to make room
         int l = like.getPaddingLeft() - (Integer) own, r = like.getPaddingRight() - (Integer) own;
         bar.setPadding(bar.getPaddingLeft() + l, bar.getPaddingTop(), bar.getPaddingRight() + r, bar.getPaddingBottom());
     }
 
-    /** {left margin, right margin, left padding, right padding} of a bar with {@code own} padding that leaves {@code chat} {left, right} free. */
-    static int[] barRoom(int[] chat, int own, boolean chatOnTop) {
-        return chatOnTop ? new int[]{0, 0, own + chat[0], own + chat[1]} : new int[]{chat[0], chat[1], own, own};
+    /**
+     * {left margin, right margin, left padding, right padding} of a bar with {@code own} padding that leaves {@code chat}
+     * {left, right} free and ends at the picture's edges, {@code inset} {left, right} in from the window's. Chat lies
+     * over the black bars too, so the two overlap: the bar keeps clear of whichever reaches further in.
+     */
+    static int[] barRoom(int[] chat, int own, boolean chatOnTop, int[] inset) {
+        if (chatOnTop) return new int[]{inset[0], inset[1], own + Math.max(0, chat[0] - inset[0]), own + Math.max(0, chat[1] - inset[1])};
+        return new int[]{Math.max(chat[0], inset[0]), Math.max(chat[1], inset[1]), own, own};
     }
 
     /** {left, right} room bars along the bottom leave, so they stay clear of the chat. */
