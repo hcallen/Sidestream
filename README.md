@@ -6,26 +6,80 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 
 ![Multi-view: Live streams from Twitch, YouTube, Kick and Rumble side by side](docs/screenshots/multiview-services.jpg)
 
-| | |
-|---|---|
-| ![Home: Live now, then the Relax group with its buttons](docs/screenshots/home.jpg) | ![Options over four streams, in sections: Streams (change, full screen, remove), then This stream](docs/screenshots/multiview-options.jpg) |
-| **Home:** Rows for who's live, your groups, the Schedule and more; move or hide them in Settings | **Multi-view options (`Hold OK` / `Menu`):** Change a stream, watch it full screen or remove it, and set its chat and quality |
-| ![Multi-view grid: Four live streams at once, with their names, services and which one is heard](docs/screenshots/multiview.jpg) | ![Multi-view focus layout: One large stream with three beside it](docs/screenshots/multiview-focus.jpg) |
-| **Multi-view:** Up to four streams at once; steer the sound with `◀ ▲ ▼ ▶` | **Focus layout:** One large stream with the rest beside it |
-| ![Adding a stream right over a full-screen live stream: Followed live channels first, search and service filters](docs/screenshots/add-stream.jpg) | ![Live stream options: Add stream, change stream, chat, quality, watch from the start, follow and the channel](docs/screenshots/live-options.jpg) |
-| **Add stream:** Followed live channels first, or search any streamer | **Live options:** Add or change a stream, adjust chat and quality, watch from the start, follow or open the channel |
-| ![Search with the service dropdown open above live nature, music and space streams](docs/screenshots/search.jpg) | ![A channel page: The live stream, the Follow, Groups and Hide buttons, and past streams](docs/screenshots/channel.jpg) |
-| **Search:** Filter by service or show only channels you follow | **Channel page:** Watch live, follow, add to groups and browse past streams |
-| ![Home: The Relax and Space groups, each with a category tile among its live channels](docs/screenshots/groups.jpg) | ![Home: The Categories row, five followed categories with their service and how many are live and watching](docs/screenshots/categories.jpg) |
-| **Groups:** Gather channels and categories into your own rows on Home; sort each one, pick a random stream or watch several together | **Categories:** Follow games and categories; each tile shows how many are live and watching |
-| ![Following: The list of followed channels by service, with who is live and when each was last live](docs/screenshots/following.jpg) | ![Schedule: Planned streams by day, with the highlighted one's picture and key hints](docs/screenshots/schedule.jpg) |
-| **Following:** Everyone you follow, with who's live now and when each was last live | **Schedule:** Planned streams day by day; `OK` sets a reminder |
-| ![A past stream with its bar: Title, channel, category, time left and the position](docs/screenshots/past-stream.jpg) | ![Chat position choices in Settings, each with a small picture of where chat goes](docs/screenshots/chat-position.jpg) |
-| **Past streams:** Pick up where you left off; the bar shows the category and the time left | **Chat position:** Put chat beside the video or over it, at either side or in a corner |
-| ![Live streams settings with 'When a live stream ends' selected](docs/screenshots/live-streams.jpg) | ![The phone & computer page: Type or send links, Watch later and a remote D-pad, with the TV's settings sections in the menu](docs/screenshots/web.jpg) |
-| **Live streams settings:** Choose what happens when a stream ends | **Companion page:** Type or send links to the TV, save to Watch later and use a remote |
-| ![Chat settings: Chat stats, their history and which stats to show](docs/screenshots/settings.jpg) | ![Your stats: Watch time, sessions, streaks and the last two weeks by service](docs/screenshots/stats.jpg) |
-| **Chat stats settings:** Collect chat stats, keep their history and pick which to show | **Stats:** Watch time, sessions, streaks and the last two weeks by service |
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/home.jpg" alt="Home: Live now, then the Relax group with its buttons"></td>
+<td width="50%"><img src="docs/screenshots/multiview-options.jpg" alt="Options over four streams, in sections: Streams (change, full screen, remove), then This stream"></td>
+</tr>
+<tr>
+<td valign="top"><b>Home:</b> Rows for who's live, your groups, the Schedule and more; move or hide them in Settings</td>
+<td valign="top"><b>Multi-view options (<code>Hold OK</code> / <code>Menu</code>):</b> Change a stream, watch it full screen or remove it, and set its chat and quality</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/multiview.jpg" alt="Multi-view grid: Four live streams at once, with their names, services and which one is heard"></td>
+<td width="50%"><img src="docs/screenshots/multiview-focus.jpg" alt="Multi-view focus layout: One large stream with three beside it"></td>
+</tr>
+<tr>
+<td valign="top"><b>Multi-view:</b> Up to four streams at once; steer the sound with <code>◀ ▲ ▼ ▶</code></td>
+<td valign="top"><b>Focus layout:</b> One large stream with the rest beside it</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/add-stream.jpg" alt="Adding a stream right over a full-screen live stream: Followed live channels first, search and service filters"></td>
+<td width="50%"><img src="docs/screenshots/live-options.jpg" alt="Live stream options: Add stream, change stream, chat, quality, watch from the start, follow and the channel"></td>
+</tr>
+<tr>
+<td valign="top"><b>Add stream:</b> Followed live channels first, or search any streamer</td>
+<td valign="top"><b>Live options:</b> Add or change a stream, adjust chat and quality, watch from the start, follow or open the channel</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/search.jpg" alt="Search with the service dropdown open above live nature, music and space streams"></td>
+<td width="50%"><img src="docs/screenshots/channel.jpg" alt="A channel page: The live stream, the Follow, Groups and Hide buttons, and past streams"></td>
+</tr>
+<tr>
+<td valign="top"><b>Search:</b> Filter by service or show only channels you follow</td>
+<td valign="top"><b>Channel page:</b> Watch live, follow, add to groups and browse past streams</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/groups.jpg" alt="Home: The Relax and Space groups, each with a category tile among its live channels"></td>
+<td width="50%"><img src="docs/screenshots/categories.jpg" alt="Home: The Categories row, five followed categories with their service and how many are live and watching"></td>
+</tr>
+<tr>
+<td valign="top"><b>Groups:</b> Gather channels and categories into your own rows on Home; sort each one, pick a random stream or watch several together</td>
+<td valign="top"><b>Categories:</b> Follow games and categories; each tile shows how many are live and watching</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/following.jpg" alt="Following: The list of followed channels by service, with who is live and when each was last live"></td>
+<td width="50%"><img src="docs/screenshots/schedule.jpg" alt="Schedule: Planned streams by day, with the highlighted one&#x27;s picture and key hints"></td>
+</tr>
+<tr>
+<td valign="top"><b>Following:</b> Everyone you follow, with who's live now and when each was last live</td>
+<td valign="top"><b>Schedule:</b> Planned streams day by day; <code>OK</code> sets a reminder</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/past-stream.jpg" alt="A past stream with its bar: Title, channel, category, time left and the position"></td>
+<td width="50%"><img src="docs/screenshots/chat-position.jpg" alt="Chat position choices in Settings, each with a small picture of where chat goes"></td>
+</tr>
+<tr>
+<td valign="top"><b>Past streams:</b> Pick up where you left off; the bar shows the category and the time left</td>
+<td valign="top"><b>Chat position:</b> Put chat beside the video or over it, at either side or in a corner</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/live-streams.jpg" alt="Live streams settings with &#x27;When a live stream ends&#x27; selected"></td>
+<td width="50%"><img src="docs/screenshots/web.jpg" alt="The phone &amp; computer page: Type or send links, Watch later and a remote D-pad, with the TV&#x27;s settings sections in the menu"></td>
+</tr>
+<tr>
+<td valign="top"><b>Live streams settings:</b> Choose what happens when a stream ends</td>
+<td valign="top"><b>Companion page:</b> Type or send links to the TV, save to Watch later and use a remote</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/settings.jpg" alt="Chat settings: Chat stats, their history and which stats to show"></td>
+<td width="50%"><img src="docs/screenshots/stats.jpg" alt="Your stats: Watch time, sessions, streaks and the last two weeks by service"></td>
+</tr>
+<tr>
+<td valign="top"><b>Chat stats settings:</b> Collect chat stats, keep their history and pick which to show</td>
+<td valign="top"><b>Stats:</b> Watch time, sessions, streaks and the last two weeks by service</td>
+</tr>
+</table>
 
 ## Features
 
