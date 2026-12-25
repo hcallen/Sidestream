@@ -9,7 +9,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 | | |
 |---|---|
 | ![Home: Live now, then the Relax group with its buttons](docs/screenshots/home.jpg) | ![Options over four streams, in sections: Streams (change, full screen, remove), then This stream](docs/screenshots/multiview-options.jpg) |
-| **Home:** who's live now, then a row for each of your groups, with buttons to watch a group together or pick a random stream | **Multi-view options (`Hold OK` / `Menu`):** change a stream, watch it full screen or remove it, and set its chat and quality |
+| **Home:** who's live now, then a row for each of your groups | **Multi-view options (`Hold OK` / `Menu`):** change a stream, watch it full screen or remove it, and set its chat and quality |
 | ![Multi-view grid: four live streams at once, with their names, services and which one is heard](docs/screenshots/multiview.jpg) | ![Multi-view focus layout: one large stream with three beside it](docs/screenshots/multiview-focus.jpg) |
 | **Multi-view:** up to four streams at once; steer the sound with `◀ ▲ ▼ ▶` | **Focus layout:** one large stream with the rest beside it |
 | ![Adding a stream right over a full-screen live stream: followed live channels first, search and service filters](docs/screenshots/add-stream.jpg) | ![Live stream options: add stream, change stream, chat, quality, watch from the start, follow and the channel](docs/screenshots/live-options.jpg) |
