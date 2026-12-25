@@ -9,7 +9,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 | | |
 |---|---|
 | ![Home: Live now, then the Relax group with its buttons](docs/screenshots/home.jpg) | ![Options over four streams, in sections: Streams (change, full screen, remove), then This stream](docs/screenshots/multiview-options.jpg) |
-| **Home:** two of its rows, Live now and a group called Relax | **Multi-view options (`Hold OK` / `Menu`):** change a stream, watch it full screen or remove it, and set its chat and quality |
+| **Home:** rows for who's live, your groups, the Schedule and more; move or hide them in Settings | **Multi-view options (`Hold OK` / `Menu`):** change a stream, watch it full screen or remove it, and set its chat and quality |
 | ![Multi-view grid: four live streams at once, with their names, services and which one is heard](docs/screenshots/multiview.jpg) | ![Multi-view focus layout: one large stream with three beside it](docs/screenshots/multiview-focus.jpg) |
 | **Multi-view:** up to four streams at once; steer the sound with `◀ ▲ ▼ ▶` | **Focus layout:** one large stream with the rest beside it |
 | ![Adding a stream right over a full-screen live stream: followed live channels first, search and service filters](docs/screenshots/add-stream.jpg) | ![Live stream options: add stream, change stream, chat, quality, watch from the start, follow and the channel](docs/screenshots/live-options.jpg) |
@@ -17,11 +17,11 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 | ![Search with the service dropdown open above live nature, music and space streams](docs/screenshots/search.jpg) | ![A channel page: the live stream, the Follow, Groups and Hide buttons, and past streams](docs/screenshots/channel.jpg) |
 | **Search:** filter by service or show only channels you follow | **Channel page:** watch live, follow, add to groups and browse past streams |
 | ![Home: the Relax and Space groups, each with a category tile among its live channels](docs/screenshots/groups.jpg) | ![Home: the Categories row, five followed categories with their service and how many are live and watching](docs/screenshots/categories.jpg) |
-| **Groups:** a category joins a group as one tile, sorted with its channels | **Categories:** the games and categories you follow, with how many are live and watching |
+| **Groups:** a category joins a group as one tile, sorted with its channels | **Categories:** follow games and categories; each tile shows how many are live and watching |
 | ![Following: the list of followed channels by service, with who is live and when each was last live](docs/screenshots/following.jpg) | ![Schedule: planned streams by day, with the highlighted one's picture and key hints](docs/screenshots/schedule.jpg) |
 | **Following:** everyone you follow, with who's live now and when each was last live | **Schedule:** planned streams day by day; `OK` sets a reminder |
 | ![A past stream with its bar: title, channel, category, time left and the position](docs/screenshots/past-stream.jpg) | ![Chat position choices in Settings, each with a small picture of where chat goes](docs/screenshots/chat-position.jpg) |
-| **Past streams:** the bar shows the category, the time left and where you are | **Chat position:** each choice shows a small picture of where chat goes |
+| **Past streams:** pick up where you left off; the bar shows the category and the time left | **Chat position:** put chat beside the video or over it, at either side or in a corner |
 | ![Live streams settings with 'When a live stream ends' selected](docs/screenshots/live-streams.jpg) | ![The phone & computer page: type or send links, Watch later and a remote D-pad, with the TV's settings sections in the menu](docs/screenshots/web.jpg) |
 | **Live streams settings:** choose what happens when a stream ends | **Companion page:** type or send links to the TV, save to Watch later and use a remote |
 | ![Chat settings: chat stats, their history and which stats to show](docs/screenshots/settings.jpg) | ![Your stats: watch time, sessions, streaks and the last two weeks by service](docs/screenshots/stats.jpg) |
