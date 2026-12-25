@@ -24,14 +24,14 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 ## Features
 
 ### Live streams
-- **Rewind:** go back or start from the beginning on Kick, Rumble, Twitch and YouTube, then catch up at up to 2×, or seek all the way forward to go straight back to live.
+- **Rewind:** go back or start from the beginning on Kick, Rumble, Twitch and YouTube, then catch up at up to 2×, or seek all the way forward to return to live.
 - **Watch live or from the start:** choose when you pick a live stream.
 - **How long they've been live:** shown on the bar over the stream.
 - **Channel surfing:** CH+ / CH− moves between live channels you follow.
 - **Live alerts:** a pop-up when a channel you follow goes live.
 - **Next live time:** shown on offline channels with a planned stream.
-- **When a stream ends:** follow the raid, jump to another live channel or stay put.
-- **Quality, captions and audio only:** change them while you watch.
+- **When a stream ends:** follow the raid, go to another live channel you follow, see the choices or stay put.
+- **Quality and audio only:** change them while you watch, and turn on captions on YouTube.
 - **Even volume:** loud and quiet streams play about the same.
 
 ### Past streams
@@ -42,46 +42,53 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **Chat replay:** in sync with the video on Kick, Twitch and YouTube.
 - **Highlights on the seek bar:** busy chat moments, clips, most-replayed and muted parts.
 - **Skip muted portions:** Twitch past streams play and seek straight past what was muted for copyright.
-- **Playback speed and sleep timer:** 1× to 2×, and stop when you choose.
+- **Playback speed and sleep timer:** play at 1× to 2×, and stop after 30 minutes to 3 hours or at the end of the video.
 
 ### Multi-view
 - **Up to four at once:** live and past streams from any service.
 - **Grid or Focus:** all the same size, or one large with the rest beside it; each choice shows a small picture of its layout.
 - **Smooth with four:** each stream's quality fits its tile and steps down if it stutters.
 - **Select a stream:** its sound, chat and controls follow.
-- **Chat:** one per stream, or all merged.
+- **Chat:** the selected stream's, or all of them merged into one.
 - **Line-ups:** save combinations and switch with CH+ / CH−.
 
 ### Finding things
-- **Home:** Live now, past streams, groups and more, in any order.
+- **Home:** rows for Live now, Continue watching, your groups, Schedule and more. Move or hide them in Settings.
 - **Search:** channels on all seven services, and live streams by category or language. Kick, Rumble and Twitch games and categories are found by name.
 - **Categories:** follow games and categories on Kick, Rumble and Twitch. Each is a tile with its service's icon, showing how many are live and watching, in Search and in a row on Home.
-- **Groups:** sort channels into your own groups, in any order. Pick a random stream or watch several together. Add a category and it joins the group as one tile, sorted with its channels.
+- **Groups:** put channels in your own groups and sort each one your way. Pick a random stream or watch several together. Add a category and it joins the group as one tile, sorted with its channels.
 - **Schedule:** planned streams day by day (Kick, Odysee, Rumble, Twitch and YouTube), with reminders and who's running late. Also a row on Home.
-- **Filters:** show one service at a time.
-- **Hide channels:** hold OK on a tile.
+- **Service filter:** show one service at a time on Home and in Search, Groups and Schedule.
+- **Hide channels:** hold OK on a tile to keep a channel out of live lists and past streams.
+
+### Following
+- **Following:** everyone you follow in one list, showing who's live now and when each channel was last live. Open a channel or unfollow it from there, on the TV or the companion page.
+- **Filter and sort:** by service, who's live now, never streamed live, hasn't streamed in 30 days to a year, or is possibly banned or deleted; by name, last live or how much you watch.
+- **Add categories:** by name on Kick, Rumble and Twitch, or bring over the ones you follow on Twitch or Kick from a saved page. They're listed under Following, where each can go in a group or be unfollowed.
+- **Streamers only:** adding and importing skip YouTube, Rumble and Odysee channels that have never streamed live, or any channel that hasn't streamed in the time you pick, so checking who's live stays quick. The summary counts what was imported and left out; the companion page names them too.
+- **Find inactive channels:** lists the channels that haven't streamed for a while (30 days to a year) so you can unfollow them. Posted videos can count as activity too.
 
 ### Chat
 - **Beside or over the video:** at a side or corner, on black or transparent. Each choice shows a small picture of where chat goes.
-- **Badges and emotes:** including 7TV, BetterTTV and FrankerFaceZ.
+- **Badges and emotes:** chat badges, and emotes from 7TV, BetterTTV and FrankerFaceZ.
 - **Replies and mentions:** replies show the whole message they answer (Kick, Twitch and YouTube), and mentions of the streamer stand out.
 - **Actions:** Twitch /me messages show in italics.
 - **Support:** subs, gifts, raids, Bits, Kicks, Super Chats, rants and tips.
 - **Profile pictures:** in YouTube and Rumble chat.
 - **Filters:** hide bots, commands, emote-only lines, support or chatters you name.
-- **Removed messages:** keep the messages moderators remove in view, with a red box around them if you like.
-- **Chat from your phone:** scan the QR code on the TV.
+- **Removed messages:** in Twitch chat, keep the messages moderators remove in view, with a red box around them if you like.
+- **Chat from your phone:** hold OK while you watch, choose **Chat on your phone** and scan the QR code.
 
 ### Chat stats
-- **Live panel:** chatters, message rate, top chatter, top emote and moderator actions. Pick what to show.
+- **Stats panel:** chatters, message rate, top chatter, top emote and moderator actions, for live streams and past ones with chat replay. Pick what to show.
 - **Support and earnings:** what viewers gave, and about what the streamer gets after the service's cut.
-- **History:** your last 5 to 50 streams, or download them as JSON.
+- **History:** keep the chat stats of your last 5 to 50 streams, or download them as JSON from the companion page.
 
 ### Made for a remote
 - **Key hints:** what each button does, on screen.
 - **Hold OK** for options, on a tile or while you watch.
 - **Pause live streams:** carry on from where you paused.
-- **Quick and steady:** who's live is checked only while you look, with a count of how far the check is, and frozen streams are retried.
+- **Quick and steady:** who's live is checked only while you're looking, with a count of how far along the check is, and a stream that freezes reloads by itself.
 - **Low memory mode:** lighter on older TVs and sticks.
 - **Stream health and Device status:** quality, buffer, dropped frames, memory, CPU and network in a corner.
 
@@ -89,13 +96,9 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **Stats:** watch time, streaks, top channels and data used, kept on the TV.
 - **13 menu languages.**
 - **Companion page:** a remote, links, settings, backups and follow imports from your phone or computer. Open **Phone & computer** in the side menu and scan the QR code, or visit `http://<tv-ip>:13390/sidestream`.
-- **Following:** everyone you follow in one list, showing who's live now and when each channel was last live. Open a channel or unfollow it from there. Pills filter the list by service and by who's live now, never streamed live, hasn't streamed in 30 days to a year, or is possibly banned or deleted, and sort it by name, last live or how much you watch; the phone & computer page has the same choices.
-- **Category import:** add categories by name for each service, or bring over the ones you follow on Twitch or Kick from a saved page. They're listed under Following, where each can go in a group or be unfollowed.
-- **Streamers only:** adding and importing skip YouTube, Rumble and Odysee channels that have never streamed live, or any channel that hasn't streamed in the time you pick, so checking who's live stays quick. The summary counts what was imported and left out; the phone page names them too.
-- **Find inactive channels:** in Following, lists the channels that haven't streamed for a while (30 days to a year) so you can unfollow them. Posted videos can count as activity too.
 - **History & storage:** see and clear what's saved.
 - **Sync with another TV:** copy your setup over your home network.
-- **Diagnostics:** playback times and crash reports on the companion page.
+- **Diagnostics:** how long start-up, live checks and playback take, and crash reports on the companion page.
 
 ## Installing
 
