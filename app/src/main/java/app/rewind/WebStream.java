@@ -241,7 +241,7 @@ final class WebStream extends StreamView {
     }
 
     /** In the pages' scripts: a name as {@link Store#chatterName} saves it, to look up among the hidden ones. */
-    static final String CHATTER_NAME_JS = "function chatterName(n){return n.replace(/\\s*,\\s*/g,' ').trim().replace(/^@/,'').trim().toLowerCase();}";
+    static final String CHATTER_NAME_JS = "function chatterName(n){return n.split(',').map(function(p){return p.trim();}).join(' ').trim().replace(/^@/,'').trim().toLowerCase();}";
 
     /** {@code words} is null until they're loaded: lines are hidden from the start, and get their emotes and cheers then. */
     static final String TWITCH_EMOTES_JS =

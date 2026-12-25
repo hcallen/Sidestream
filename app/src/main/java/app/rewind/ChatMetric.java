@@ -11,7 +11,7 @@ enum ChatMetric {
     CHATTERS("Chatters"), MESSAGES("Messages"), BUSIEST("Busiest moment"),
     TOP_CHATTER("Top chatter"), TOP_EMOTE("Top emote"), ROLES("Of chatters"),
     BANS("Bans"), TIMEOUTS("Timeouts"), DELETED("Deleted messages"),
-    CLEARED("Chat cleared"), TIERS("Sub tiers"), SUBS("Subs"), GIFTS("Gifted subs"), BITS("Bits"), KICKS("Kicks"), RAIDS("Raids"),
+    CLEARED("Chat cleared"), SUBS("Subs"), TIERS("Sub tiers"), GIFTS("Gifted subs"), BITS("Bits"), KICKS("Kicks"), RAIDS("Raids"),
     SUPER_CHATS("Super Chats"), STICKERS("Super Stickers"), MEMBERS("Memberships"),
     GIFTED_MEMBERS("Gifted memberships"), SUPPORT("Support"), EARNINGS("Support earnings");
 
@@ -39,8 +39,8 @@ enum ChatMetric {
             case TIMEOUTS:
             case DELETED:
             case CLEARED: return Group.MODERATION;
-            case TIERS:
             case SUBS:
+            case TIERS:
             case GIFTS:
             case MEMBERS:
             case GIFTED_MEMBERS: return Group.SUBS;
@@ -56,7 +56,8 @@ enum ChatMetric {
 
     /**
      * Lists the switches among those {@code offered} by group: a group's title goes to {@code heading}, then its
-     * switches to {@code row} in the panel's order. A group with nothing offered isn't named.
+     * switches to {@code row} in the order they are declared in (Subs before Sub tiers: owner, 2026-12-25). A group with
+     * nothing offered isn't named.
      */
     static void grouped(java.util.function.Predicate<ChatMetric> offered, java.util.function.Consumer<String> heading,
             java.util.function.Consumer<ChatMetric> row) {

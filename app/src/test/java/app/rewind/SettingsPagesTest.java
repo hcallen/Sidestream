@@ -145,7 +145,7 @@ public class SettingsPagesTest {
         assertEquals(Arrays.asList(
                 "# Activity", "Chatters", "Messages", "Busiest moment", "Top chatter", "Top emote", "Of chatters", "Raids and hosts",
                 "# Moderation", "Bans", "Timeouts", "Deleted messages", "Chat cleared",
-                "# Subs & memberships", "Sub tiers", "Subs", "Gifted subs", "Memberships", "Gifted memberships",
+                "# Subs & memberships", "Subs", "Sub tiers", "Gifted subs", "Memberships", "Gifted memberships", // owner, 2026-12-25: "put subs before sub tiers"
                 "# Paid messages & tips", "Bits", "Kicks", "Super Chats", "Super Stickers", "Rants and tips", "Support earnings"), listed);
         assertEquals("every switch once", ChatMetric.values().length + ChatMetric.Group.values().length, listed.size());
 

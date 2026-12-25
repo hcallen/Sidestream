@@ -179,11 +179,31 @@ public class HiddenChattersTest {
     @Test
     public void thePagesReadNamesAsTheAppDoes() throws Exception {
         org.json.JSONArray pairs = new org.json.JSONArray();
-        for (String drawn : new String[]{"RiverAtlas", " @RiverAtlas-x7k ", "River Atlas, Live", "smith,john", "@ Spaced", "ÀÉÎ Name", "plain_name99"})
+        for (String drawn : new String[]{"RiverAtlas", " @RiverAtlas-x7k ", "River Atlas, Live", "smith,john", "@ Spaced", "ÀÉÎ Name", "plain_name99",
+                "a ,\tb", ",Lead", "Trail ,", "one,,two", "x , , y", "@a,b , c"})
             pairs.put(new org.json.JSONArray().put(drawn).put(Store.chatterName(drawn)));
         assertEquals("river atlas live", Store.chatterName("River Atlas, Live"));
         assertEquals("riveratlas-x7k", Store.chatterName(" @RiverAtlas-x7k "));
+        assertEquals("the spaces around a comma go with it", "a b", Store.chatterName("a ,\tb"));
+        assertEquals("lead", Store.chatterName(",Lead"));
+        assertEquals("trail", Store.chatterName("Trail ,"));
+        assertEquals("a b c", Store.chatterName("@a,b , c"));
+        assertEquals("spaces inside a part stay", "two  words x", Store.chatterName("Two  Words,x"));
         EmbedTest.runScript("/chatter-name.js", WebStream.CHATTER_NAME_JS, pairs.toString());
+    }
+
+    /**
+     * Code scanning, 2026-12-25 (java/polynomial-redos): a name comes from chat, and the pattern that took the commas
+     * out of it grew slower with the square of a run of spaces. A long one is read at once now, by the pages too.
+     */
+    @Test(timeout = 4000)
+    public void aLongNameIsReadAtOnce() {
+        // The slow case: a long run of spaces with no comma after it (each place in it was tried, to its end), then one.
+        StringBuilder name = new StringBuilder();
+        for (int i = 0; i < 200_000; i++) name.append('\t');
+        for (int i = 0; i < 20; i++) assertEquals("x b", Store.chatterName(name + "x,b"));
+        assertFalse("no pattern with spaces repeated around the comma", WebStream.CHATTER_NAME_JS.contains("\\s*"));
+        assertTrue(WebStream.CHATTER_NAME_JS.contains("n.split(',').map(function(p){return p.trim();}).join(' ')"));
     }
 
     /** Lines already in chat follow a name hidden or shown again, without the stream being opened again. */

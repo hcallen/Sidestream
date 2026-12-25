@@ -527,7 +527,15 @@ final class Store {
      * ({@link WebStream#CHATTER_NAME_JS}).
      */
     static String chatterName(String name) {
-        String n = (name.indexOf(',') < 0 ? name : name.replaceAll("\\s*,\\s*", " ")).trim();
+        String n = name;
+        if (name.indexOf(',') >= 0) {
+            // Part by part, not with a pattern: a name comes from chat, and "\\s*,\\s*" takes ever longer over a long
+            // run of spaces (code scanning, 2026-12-25).
+            StringBuilder b = new StringBuilder(name.length());
+            for (String part : name.split(",", -1)) b.append(b.length() == 0 ? "" : " ").append(part.trim());
+            n = b.toString();
+        }
+        n = n.trim();
         return (n.startsWith("@") ? n.substring(1) : n).trim().toLowerCase(java.util.Locale.ROOT);
     }
 
