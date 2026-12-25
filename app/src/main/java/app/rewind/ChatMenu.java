@@ -159,9 +159,8 @@ final class ChatMenu {
             removals |= s.video() == null && s.liveChatView() != null && c != null && c.service == Service.TWITCH;
             avatars |= s.hasAvatars();
         }
-        if (removals) rows.add(switchRow("🛡  Messages moderators remove", v.store.showRemoved(), "Shown", "Hidden", v.store::setShowRemoved, all));
-        if (removals && v.store.showRemoved()) // only while they're shown
-            rows.add(switchRow("🛡  Highlight messages moderators remove", v.store.highlightRemoved(), "On", "Off", v.store::setHighlightRemoved, all));
+        if (removals) rows.add(choiceRow("🛡", "Messages moderators remove", Options.REMOVED, Options::removedName,
+                v.store.removedMessages(), v.store::setRemovedMessages, again));
         if (hasBadges(all)) rows.add(badgesRow(all));
         if (avatars) rows.add(avatarsRow(all));
         rows.add(switchRow("📣  Highlight streamer mentions", v.store.streamerMentions(), "On", "Off", v.store::setStreamerMentions, all));

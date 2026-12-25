@@ -335,7 +335,7 @@ final class LiveChat {
 
     /**
      * A message that @mentions the streamer has a green box around it while that setting is on; one a moderator
-     * removed a red one, and isn't dimmed, while "Highlight messages moderators remove" is.
+     * removed a red one, and isn't dimmed, while "Messages moderators remove" is Highlighted.
      */
     private static void boxLine(TextView line, Store store) {
         CharSequence s = line.getText();
@@ -1899,8 +1899,8 @@ final class LiveChat {
     }
 
     /**
-     * Dims the line and adds why (once): it stays readable rather than vanishing; or, with "Show messages
-     * moderators remove" off, it goes, as on Twitch.
+     * Dims the line and adds why (once): it stays readable rather than vanishing; or, with "Messages
+     * moderators remove" on Hidden, it goes, as on Twitch.
      */
     private void markRemoved(TextView t, String label) {
         String[] m = (String[]) t.getTag(R.id.chat_msg);

@@ -930,13 +930,18 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         ChatMenu.apply(on);
     };
 
+    private final Runnable refreshFilters = () -> {
+        for (Pane pane : panes) if (pane.s != null && !pane.s.released) pane.s.refreshChatFilters();
+    };
+
     /** Settings changed while something plays (in its options, in Settings or on the phone page): what's on screen follows. */
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener columnPrefs = (sp, key) -> {
         if (key == null || "evenVolume".equals(key)) store.evenVolume();
         if ("liveEnd".equals(key) || key == null) updateEndChecks();
-        if (chatFilterKey(key)) main.post(() -> {
-            for (Pane pane : panes) if (pane.s != null && !pane.s.released) pane.s.refreshChatFilters();
-        });
+        if (chatFilterKey(key)) {
+            main.removeCallbacks(refreshFilters); // one choice can be saved in two parts (messages moderators remove): gone through once for both
+            main.post(refreshFilters);
+        }
         if (("mvChatSide".equals(key) || "chatArea".equals(key)) && columnShown()) main.post(this::settle);
         // chat moved, resized or on another background, from its options, Settings or the phone page: what's playing follows
         if (chatPlaceKey(key, columnShown())) {

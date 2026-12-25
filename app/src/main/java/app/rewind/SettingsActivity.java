@@ -510,8 +510,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 {"emoteOnly", "Show emote-only messages", "Messages with only emotes or emoji · Kick, Odysee, Twitch, Vaughn and YouTube chat"},
                 {"showSupport", "Show support", "Subs, gifts, raids, Bits, Kicks, Super Chats, rants and tips · live chat, and Twitch and YouTube chat replay"},
                 {"bots", "Show bots & !commands", "Chat bots like Nightbot and StreamElements, and messages starting with ! · Kick, Odysee, Twitch, Vaughn and YouTube chat"},
-                {"showRemoved", "Show messages moderators remove", "Twitch chat: kept, dimmed and labelled Deleted, Timed out or Banned; off: they disappear"},
-                {"highlightRemoved", "Highlight messages moderators remove", "Twitch chat: a red box around each one, as bright as the rest"},
+                {"removedMessages", "Messages moderators remove", "Twitch chat: shown, they're dimmed and labelled Deleted, Timed out or Banned; highlighted, each has a red box and stays bright"},
                 {"chatStats", "Collect chat stats", "Counts chat in the background while it runs: messages, chatters, top emotes, moderator actions and more"},
                 {"chatStatsShown", "Show chat stats", "A panel over the video, like Stream health; also in the chat menu (Hold OK)"},
                 {"chatStatsPosition", "Chat stats position", "The corner it sits in: of the video, or of the screen with several streams (for the selected one); it moves aside to keep clear of the chat"},
@@ -888,9 +887,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
         toggle(label("emoteOnly"), note("emoteOnly"), !store.hideEmoteOnly(), on -> store.setHideEmoteOnly(!on));
         toggle(label("bots"), note("bots"), !store.hideBots(), on -> store.setHideBots(!on));
         if (Support.anyShown()) toggle(label("showSupport"), note("showSupport"), store.showSupport(), store::setShowSupport);
-        if (SettingGates.offered("showRemoved")) toggle(label("showRemoved"), note("showRemoved"), store.showRemoved(), store::setShowRemoved);
-        // Only while they're shown: there's nothing to highlight otherwise.
-        if (SettingGates.highlightRemoved(store)) toggle(label("highlightRemoved"), note("highlightRemoved"), store.highlightRemoved(), store::setHighlightRemoved);
+        if (SettingGates.offered("removedMessages")) choose(label("removedMessages"), note("removedMessages"), Options.removedName(store.removedMessages()),
+                names(Options.REMOVED, Options::removedName), at(Options.REMOVED, store.removedMessages()), i -> store.setRemovedMessages(Options.REMOVED[i]));
         group("Chat stats");
         toggle(label("chatStats"), note("chatStats"), store.chatStats(), store::setChatStats);
         if (store.chatStats()) toggle(label("chatStatsShown"), note("chatStatsShown"), store.chatStatsShown(), store::setChatStatsShown);

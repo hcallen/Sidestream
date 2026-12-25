@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -208,7 +209,7 @@ public class ChatReplyTest {
 
     /**
      * Owner, 2026-12-24: messages moderators remove can be highlighted, with a red box around each (as a mention of
-     * the streamer has a green one); then they aren't dimmed. Offered only where they're shown at all.
+     * the streamer has a green one); then they aren't dimmed.
      */
     @Test
     public void removedMessagesCanBeBoxedInRed() throws Exception {
@@ -222,26 +223,82 @@ public class ChatReplyTest {
         ScreensTest.inOrder(Sources.method(live, "private static void boxLine("), "boolean removed = line.getTag() instanceof Integer && ((Integer) line.getTag() & REMOVED) != 0;",
                 "float alpha = highlight ? 1f : REMOVED_DIM;", "if (line.getAlpha() != alpha) line.setAlpha(alpha);");
         ScreensTest.inOrder(Sources.method(live, "    private void markRemoved(TextView t, String label) {"), "t.setTag(f);", "boxLine(t, store);", "if (hidden(f, store)) t.setVisibility(View.GONE);");
-        FakePrefs.App app = new FakePrefs.App();
-        Store store = FakePrefs.store(app);
-        assertFalse("off until chosen", store.highlightRemoved());
-        store.setHighlightRemoved(true);
-        assertTrue(new Store(app).highlightRemoved());
         assertTrue("lines already shown change with it", MultiView.chatFilterKey("highlightRemoved"));
         assertTrue("the chat's look includes it", live.contains("store.showRemoved() + \" \" + store.highlightRemoved() + \" \""));
-        assertFalse("only Twitch says when a moderator removes a message", SettingGates.offered("highlightRemoved", s -> s == Service.KICK));
-        assertTrue(SettingGates.offered("highlightRemoved", s -> s == Service.TWITCH));
-        assertEquals("Highlight messages moderators remove", SettingsActivity.label("highlightRemoved"));
-        assertTrue("on the TV, only while they're shown", Sources.main("SettingsActivity").contains("if (SettingGates.highlightRemoved(store)) toggle(label(\"highlightRemoved\"),"));
-        assertTrue("on the page too", Sources.main("WebSettings").contains("if (SettingGates.highlightRemoved(s)) chat.bool(\"highlightRemoved\","));
-        assertTrue(Sources.method(Sources.main("SettingGates"), "    static boolean highlightRemoved(Store store) {").contains("return offered(\"highlightRemoved\") && store.showRemoved();"));
-        store.setShowRemoved(false);
-        assertFalse("hidden: nothing to highlight", SettingGates.highlightRemoved(store));
-        store.setShowRemoved(true);
-        ScreensTest.inOrder(Sources.main("ChatMenu"), "\"🛡  Messages moderators remove\"", "if (removals && v.store.showRemoved()) // only while they're shown",
-                "switchRow(\"🛡  Highlight messages moderators remove\", v.store.highlightRemoved(), \"On\", \"Off\", v.store::setHighlightRemoved, all)");
-        ScreensTest.inOrder(Sources.method(Sources.main("ChatMenu"), "    private Sheet.Row switchRow("), "return new Sheet.Row(title, on ? onWord : offWord, () -> {", "set.accept(!on);", "refresh(all);");
-        assertTrue("a backup keeps it", Sources.main("Backup").contains("|showRemoved|highlightRemoved|") || Sources.main("Backup").contains("showRemoved|highlightRemoved"));
+        assertTrue("a backup keeps it", Sources.main("Backup").contains("|showRemoved|highlightRemoved|"));
+    }
+
+    /**
+     * Owner, 2026-12-25: showing and highlighting the messages moderators remove are one setting with three choices,
+     * picked from a list of its own, in place of a second switch that came and went with the first.
+     */
+    @Test
+    public void removedMessagesAreOneChoice() throws Exception {
+        FakePrefs.App app = new FakePrefs.App();
+        Store store = FakePrefs.store(app);
+        assertEquals("until chosen: kept, dimmed", Options.REMOVED_SHOWN, store.removedMessages());
+        assertFalse(removedLineHidden(store));
+        assertEquals(0, removedLineBox(store));
+
+        store.setRemovedMessages(Options.REMOVED_HIGHLIGHTED);
+        assertEquals(Options.REMOVED_HIGHLIGHTED, new Store(app).removedMessages());
+        assertFalse(removedLineHidden(store));
+        assertEquals(LiveChat.REMOVED_BOX, removedLineBox(store));
+
+        store.setRemovedMessages(Options.REMOVED_HIDDEN);
+        assertEquals(Options.REMOVED_HIDDEN, new Store(app).removedMessages());
+        assertTrue(removedLineHidden(store));
+
+        store.setRemovedMessages(Options.REMOVED_SHOWN);
+        assertEquals(Options.REMOVED_SHOWN, new Store(app).removedMessages());
+        assertFalse(removedLineHidden(store));
+        assertEquals("shown again without the box it had before it was hidden", 0, removedLineBox(store));
+
+        // Saved under the two names it always had: an earlier copy's values (and a backup's) read as the same choice.
+        FakePrefs old = app.file("settings");
+        old.edit().putBoolean("showRemoved", true).putBoolean("highlightRemoved", true).apply();
+        assertEquals(Options.REMOVED_HIGHLIGHTED, new Store(app).removedMessages());
+        old.edit().putBoolean("showRemoved", false).apply();
+        assertEquals("hidden, whatever the highlight was left at", Options.REMOVED_HIDDEN, new Store(app).removedMessages());
+        old.edit().putBoolean("showRemoved", true).putBoolean("highlightRemoved", false).apply();
+        assertEquals(Options.REMOVED_SHOWN, new Store(app).removedMessages());
+
+        // One save for a choice that changes both parts, and none for the choice it already is.
+        store.setRemovedMessages(Options.REMOVED_HIDDEN);
+        int writes = old.writes;
+        store.setRemovedMessages(Options.REMOVED_HIGHLIGHTED);
+        assertEquals(writes + 1, old.writes);
+        store.setRemovedMessages(Options.REMOVED_HIGHLIGHTED);
+        assertEquals(writes + 1, old.writes);
+        ScreensTest.inOrder(Sources.main("MultiView"), "if (chatFilterKey(key)) {", "main.removeCallbacks(refreshFilters);", "main.post(refreshFilters);");
+
+        assertArrayEquals(new int[]{Options.REMOVED_HIDDEN, Options.REMOVED_SHOWN, Options.REMOVED_HIGHLIGHTED}, Options.REMOVED);
+        assertEquals("Hidden", Options.removedName(Options.REMOVED_HIDDEN));
+        assertEquals("Shown", Options.removedName(Options.REMOVED_SHOWN));
+        assertEquals("Highlighted", Options.removedName(Options.REMOVED_HIGHLIGHTED));
+
+        assertFalse("only Twitch says when a moderator removes a message", SettingGates.offered("removedMessages", s -> s == Service.KICK));
+        assertTrue(SettingGates.offered("removedMessages", s -> s == Service.TWITCH));
+        assertEquals("Messages moderators remove", SettingsActivity.label("removedMessages"));
+        // A list of its own in all three places, each built from the one list of choices.
+        assertTrue("TV", Sources.main("SettingsActivity").contains("choose(label(\"removedMessages\"), note(\"removedMessages\"), Options.removedName(store.removedMessages()),"));
+        assertTrue("page", Sources.main("WebSettings").contains("chat.ints(\"removedMessages\", SettingsActivity.label(\"removedMessages\"), SettingsActivity.note(\"removedMessages\"),"));
+        assertTrue("chat menu", Sources.main("ChatMenu").contains("choiceRow(\"🛡\", \"Messages moderators remove\", Options.REMOVED, Options::removedName,"));
+        for (String screen : new String[]{"SettingsActivity", "WebSettings", "ChatMenu", "SettingGates"}) {
+            assertFalse(screen + ": no second row", Sources.main(screen).contains("ighlight messages moderators remove"));
+            assertFalse(screen + ": no second setting", Sources.main(screen).contains("\"highlightRemoved\""));
+            assertFalse(screen + ": no switch", Sources.main(screen).contains("\"showRemoved\""));
+        }
+    }
+
+    /** Whether a line a moderator removed is taken out of chat, with the settings as saved. */
+    private static boolean removedLineHidden(Store store) {
+        return LiveChat.hidden(LiveChat.REMOVED, store.hideEmoteOnly(), store.hideBots(), store.showSupport(), store.showRemoved());
+    }
+
+    /** The box around a line a moderator removed (no mention in it), with the settings as saved. */
+    private static int removedLineBox(Store store) {
+        return LiveChat.boxColor(true, store.highlightRemoved(), false, store.streamerMentions());
     }
 
     /** The streamer's @name looks like any other @name, in every chat: only the box tells, and only it follows the switch (owner, 2026-12-20). */
@@ -266,6 +323,7 @@ public class ChatReplyTest {
         assertTrue(Sources.main("SettingsActivity").contains("store.streamerMentions(), store::setStreamerMentions);"));
         assertTrue(Sources.main("WebSettings").contains("s::streamerMentions, s::setStreamerMentions);"));
         assertTrue(Sources.method(Sources.main("ChatMenu"), "private void lookRows(").contains("switchRow(\"📣  Highlight streamer mentions\", v.store.streamerMentions(), \"On\", \"Off\", v.store::setStreamerMentions, all)"));
+        ScreensTest.inOrder(Sources.method(Sources.main("ChatMenu"), "    private Sheet.Row switchRow("), "return new Sheet.Row(title, on ? onWord : offWord, () -> {", "set.accept(!on);", "refresh(all);");
         assertTrue(Backup.valid("settings", "streamerMentions", "b", false));
         assertFalse(Backup.valid("settings", "streamerMentions", "s", "false"));
     }

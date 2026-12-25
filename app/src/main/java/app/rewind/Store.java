@@ -544,17 +544,20 @@ final class Store {
         return settings.getBoolean("showRemoved", true);
     }
 
-    void setShowRemoved(boolean on) {
-        settings.edit().putBoolean("showRemoved", on).apply();
-    }
-
     /** Twitch chat: a red box around the messages a moderator removes, which then aren't dimmed (only while they're shown). */
     boolean highlightRemoved() {
         return settings.getBoolean("highlightRemoved", false);
     }
 
-    void setHighlightRemoved(boolean on) {
-        settings.edit().putBoolean("highlightRemoved", on).apply();
+    /** The one setting those two make ({@link Options#REMOVED}): hidden, shown, or shown and highlighted. */
+    int removedMessages() {
+        return !showRemoved() ? Options.REMOVED_HIDDEN : highlightRemoved() ? Options.REMOVED_HIGHLIGHTED : Options.REMOVED_SHOWN;
+    }
+
+    /** Saved under the two names it always had, in one write, so backups and other TVs read it as before. */
+    void setRemovedMessages(int choice) {
+        if (choice == removedMessages()) return; // the choice it already is, picked again: nothing to save
+        settings.edit().putBoolean("showRemoved", choice != Options.REMOVED_HIDDEN).putBoolean("highlightRemoved", choice == Options.REMOVED_HIGHLIGHTED).apply();
     }
 
     /** Count chat in the background while it runs, for Chat stats (off: no counting, and no Chat stats options). */

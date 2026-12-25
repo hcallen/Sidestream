@@ -242,9 +242,8 @@ final class WebSettings {
         // Like the TV: only when a service that's shown can put support in its chat.
         if (Support.anyShown()) chat.bool("showSupport", SettingsActivity.label("showSupport"), SettingsActivity.note("showSupport"), s::showSupport, s::setShowSupport);
         // Only Twitch says when a moderator removes a message.
-        if (SettingGates.offered("showRemoved")) chat.bool("showRemoved", SettingsActivity.label("showRemoved"), SettingsActivity.note("showRemoved"), s::showRemoved, s::setShowRemoved);
-        // Like the TV: its other option only while they're shown.
-        if (SettingGates.highlightRemoved(s)) chat.bool("highlightRemoved", SettingsActivity.label("highlightRemoved"), SettingsActivity.note("highlightRemoved"), s::highlightRemoved, s::setHighlightRemoved);
+        if (SettingGates.offered("removedMessages")) chat.ints("removedMessages", SettingsActivity.label("removedMessages"), SettingsActivity.note("removedMessages"),
+                Options.REMOVED, Options::removedName, s::removedMessages, s::setRemovedMessages);
         chat.heading("Chat stats")
                 .bool("chatStats", SettingsActivity.label("chatStats"), SettingsActivity.note("chatStats"), s::chatStats, s::setChatStats);
         // Like the TV: its other option only while collecting is on.

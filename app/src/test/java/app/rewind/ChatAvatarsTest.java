@@ -81,10 +81,12 @@ public class ChatAvatarsTest {
     /** Changed on the phone page while a stream plays: lines already shown follow (they used to wait for the stream to reopen). */
     @Test
     public void phoneChangesReachAPlayingChat() throws Exception {
-        for (String k : new String[]{"chatBadges", "chatAvatars", "streamerMentions", "hideEmoteOnly", "hideBots", "showSupport", "showRemoved", "hiddenChatters_KICK"})
+        for (String k : new String[]{"chatBadges", "chatAvatars", "streamerMentions", "hideEmoteOnly", "hideBots", "showSupport", "showRemoved", "highlightRemoved", "hiddenChatters_KICK"})
             assertTrue(k, MultiView.chatFilterKey(k));
         for (String k : new String[]{"chatSize", "chatArea", "lang", null}) assertEquals(String.valueOf(k), false, MultiView.chatFilterKey(k));
-        assertTrue(DriftTest.src("MultiView.java").contains("if (chatFilterKey(key)) main.post(() -> {"));
+        String player = DriftTest.src("MultiView.java");
+        ScreensTest.inOrder(player, "if (chatFilterKey(key)) {", "main.post(refreshFilters);");
+        ScreensTest.inOrder(player, "private final Runnable refreshFilters = () -> {", "pane.s.refreshChatFilters();");
         assertTrue(DriftTest.src("WebStream.java").contains("if (ytChat != null) styleYtChat();"));
     }
 

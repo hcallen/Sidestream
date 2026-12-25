@@ -43,16 +43,10 @@ final class SettingGates {
                 for (Service s : Service.values()) if (s.hasCategories() && shown.test(s)) return true;
                 return false;
             case "skipMuted": // only Twitch mutes parts of past streams, and says where
-            case "showRemoved": // only Twitch says when a moderator removes a message
-            case "highlightRemoved":
+            case "removedMessages": // only Twitch says when a moderator removes a message
                 return shown.test(Service.TWITCH);
             default:
                 return true;
         }
-    }
-
-    /** "Highlight messages moderators remove" is offered where they are, and only while they're shown: there's nothing to highlight otherwise. */
-    static boolean highlightRemoved(Store store) {
-        return offered("highlightRemoved") && store.showRemoved();
     }
 }

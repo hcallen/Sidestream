@@ -61,6 +61,14 @@ final class Options {
         return color == Color.BLACK ? "Black" : "Transparent";
     }
 
+    /** What becomes of a Twitch chat message a moderator removes: it goes, stays dimmed and labelled, or stays bright in a red box. */
+    static final int REMOVED_HIDDEN = 0, REMOVED_SHOWN = 1, REMOVED_HIGHLIGHTED = 2;
+    static final int[] REMOVED = {REMOVED_HIDDEN, REMOVED_SHOWN, REMOVED_HIGHLIGHTED};
+
+    static String removedName(int choice) {
+        return choice == REMOVED_HIDDEN ? "Hidden" : choice == REMOVED_SHOWN ? "Shown" : "Highlighted";
+    }
+
     /** Speeds a live stream you're behind on catches up at. */
     static final float[] CATCH_UP_SPEEDS = {1.25f, 1.5f, 1.75f, 2f};
 }

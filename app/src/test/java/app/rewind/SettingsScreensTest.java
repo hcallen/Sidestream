@@ -97,7 +97,7 @@ public class SettingsScreensTest {
     /** The TV's Settings and the page's ask the same question, so neither lists a row the other leaves out. */
     @Test public void tvAndPageGateTheSameSettings() throws Exception {
         String tv = Sources.main("SettingsActivity"), page = Sources.main("WebSettings");
-        for (String id : new String[]{"captions", "chatReplay", "hypeMap", "clipsShown", "replaysShown", "skipMuted", "showRemoved", "seekBar"}) {
+        for (String id : new String[]{"captions", "chatReplay", "hypeMap", "clipsShown", "replaysShown", "skipMuted", "removedMessages", "seekBar"}) {
             assertTrue("TV " + id, tv.contains("SettingGates.offered(\"" + id + "\")"));
             assertTrue("page " + id, page.contains("SettingGates.offered(\"" + id + "\")"));
         }

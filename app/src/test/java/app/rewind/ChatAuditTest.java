@@ -288,7 +288,7 @@ public class ChatAuditTest {
         List<Object> was = LiveChat.styleKey(store, false);
         assertEquals(was, LiveChat.styleKey(store, false));
         assertNotEquals(was, LiveChat.styleKey(store, true));
-        store.setShowRemoved(!store.showRemoved());
+        store.setRemovedMessages(Options.REMOVED_HIDDEN);
         List<Object> now = LiveChat.styleKey(store, false);
         assertNotEquals(was, now);
         for (String key : new String[]{"chatBadges", "chatAvatars", "streamerMentions", "hideEmoteOnly", "hideBots", "showSupport"}) {
