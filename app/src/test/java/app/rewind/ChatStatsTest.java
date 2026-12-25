@@ -137,7 +137,7 @@ public class ChatStatsTest {
 
     @Test
     public void chatterNamesRespectScopeAndDisplayNames() {
-        assertEquals("hiddenChatters", Store.hiddenChattersKey(null));
+        assertEquals("hiddenChatters_TWITCH", Store.hiddenChattersKey(Service.TWITCH));
         assertNotEquals(Store.hiddenChattersKey(Service.TWITCH), Store.hiddenChattersKey(Service.KICK));
         assertEquals(Arrays.asList("demo", "example name"), new ArrayList<>(
                 Store.chatterNames(" @DEMO, demo, Example Name\n @Demo ")));
@@ -454,7 +454,10 @@ public class ChatStatsTest {
         List<String> rows = new ArrayList<>();
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:new Sheet\\.Row|cornerRow|heading)\\((?:a, )?\"([^\"]+)\"|if \\(!on\\(\\)\\) (return);").matcher(menu);
         while (m.find()) rows.add(m.group(1) != null ? m.group(1) : m.group(2));
-        assertEquals(Arrays.asList("Show chat stats", "Collect chat stats", "return", "Chat stats position", "Keep chat stats history", "Stats to display"), rows);
+        assertEquals(Arrays.asList("Show chat stats", "Collect chat stats", "return", "Chat stats position", "Keep chat stats history"), rows);
+        // …then the stats to display, under their groups' headings as in Settings.
+        ScreensTest.inOrder(menu, "\"Keep chat stats history\"", "ChatMetric.grouped(metric -> metric.availableDuring(source, past), title -> rows.add(Sheet.Row.heading(title)), metric -> {",
+                "() -> store.setChatMetricShown(metric, !enabled), true));");
         assertTrue(menu.contains("if (on()) rows.add(new Sheet.Row(\"Show chat stats\""));
     }
 }

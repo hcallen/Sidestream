@@ -771,7 +771,7 @@ public class CategoriesTest {
         assertEquals("only the adding ones: nothing to set them apart from", 0, SettingsActivity.setApart(new String[][]{SettingsActivity.SECTIONS[0], SettingsActivity.SECTIONS[1]}));
         assertEquals(0, SettingsActivity.setApart(new String[][]{SettingsActivity.SECTIONS[2], SettingsActivity.SECTIONS[0]}));
         String settings = Sources.main("SettingsActivity");
-        assertTrue(settings.contains("if (i == apart - 1) ((ViewGroup.MarginLayoutParams) item.getLayoutParams()).bottomMargin += Ui.dp(this, APART_DP);"));
+        assertTrue("a line under the last of them", settings.contains("nav = new SectionList(this, setApart(sections()) - 1);"));
         assertTrue(settings.contains("case ADD_CATEGORIES:") && settings.contains("case CATEGORIES:"));
         assertTrue(Sources.main("WebPage").contains("if (SettingsActivity.adds(sec[0]) != belowFollowing || !SettingsActivity.sectionOffered(sec[0], false)) continue;"));
         // A category's menu: its live streams, a tick for each group, unfollow.

@@ -143,7 +143,7 @@ public class SearchActivity extends Activity implements Screens.Told {
         field.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
         field.setCompoundDrawablesRelative(Icons.drawable(this, Icons.SEARCH, 18), null, null, null);
         field.setCompoundDrawablePadding(Ui.dp(this, 6));
-        Ui.onKeyboardAction(field, this::hideKeyboard, (v, id, e) -> {
+        Ui.onKeyboardAction(field, () -> keyboardOpen = false, (v, id, e) -> {
             if (id == EditorInfo.IME_ACTION_SEARCH || id == EditorInfo.IME_ACTION_DONE
                     || (e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER && e.getAction() == KeyEvent.ACTION_DOWN)) {
                 main.removeCallbacks(runSearch);

@@ -37,6 +37,8 @@ final class Ui {
     static final int PANEL = 0xFF0A0C0D;
     /** Settings' section list: a step lighter than the main menu (PANEL) beside it, so the two read apart. */
     static final int SECTION_PANEL = 0xFF171B1E;
+    /** A thin line between two parts of a list on that panel. */
+    static final int RULE = 0xFF3A4147;
     /** Text and icons on the accent (or another light fill). */
     static final int INK = 0xFF0B0D0E;
     /** A focused row's fill, under its accent ring. */
@@ -69,17 +71,31 @@ final class Ui {
     }
 
     /**
-     * A text box's keyboard action. Back on the Fire TV's keyboard closes it with "Previous", which Android would
-     * follow by moving focus backward out of the box (often into the side menu): instead the box keeps focus and
-     * {@code closedByBack} (may be null) runs.
+     * A text box's keyboard action. Back on the Fire TV's keyboard sends the box "Previous" and leaves the rest to it:
+     * Android would move focus backward out of the box (often into the side menu), which is what closed the keyboard.
+     * Instead the box keeps focus, the keyboard is closed here and {@code closedByBack} (may be null) runs.
      */
     static void onKeyboardAction(TextView field, Runnable closedByBack, TextView.OnEditorActionListener action) {
         field.setOnEditorActionListener((v, id, e) -> {
             if (closedByBack(id)) {
+                hideKeyboard(field);
                 if (closedByBack != null) closedByBack.run();
                 return true;
             }
             return action.onEditorAction(v, id, e);
+        });
+    }
+
+    /**
+     * A box for something to enter (a name) rather than look for: its keyboard's key closes the keyboard and runs
+     * {@code entered}, the highlight staying in the box.
+     */
+    static void onEntered(TextView field, Runnable entered) {
+        onKeyboardAction(field, null, (v, id, e) -> {
+            if (e != null && e.getAction() != android.view.KeyEvent.ACTION_DOWN) return true; // a real Enter key: once, as it goes down
+            hideKeyboard(v); // first: entered may draw the screen again, without this box
+            entered.run();
+            return true; // handled here, or Android would move the highlight on, onto the first name
         });
     }
 
@@ -1366,7 +1382,7 @@ final class Ui {
         String note = I18n.t(hidden ? "Hidden" : "Not shown in live lists, past streams or zapping · Settings ▶ Watching to show again");
         return new Sheet.Row(title, note, () -> {
             store.setHidden(c, !hidden);
-            notice(a, I18n.f(hidden ? "%s is shown again" : "%s is hidden", c.name == null || c.name.isEmpty() ? c.id : c.name));
+            saysHidden(a, c.name == null || c.name.isEmpty() ? c.id : c.name, !hidden);
             if (changed != null) changed.run();
         }, false);
     }
@@ -1585,10 +1601,10 @@ final class Ui {
                 rows.add(new Sheet.Row("Sort a group", null, () -> sortGroupSheet(a, store, onChange), false));
                 rows.add(new Sheet.Row("🗑  Delete a group", null, () -> deleteGroupSheet(a, store, onChange), false));
             }
-        }).search("New group name (or type from phone)", text -> {
+        }).entry("New group name (or type from phone)", text -> {
             typed[0] = text;
             if (ref[0] != null) ref[0].refresh();
-        });
+        }, null);
     }
 
     private static void sortGroupSheet(Activity a, Store store, Runnable onChange) {
@@ -1875,6 +1891,11 @@ final class Ui {
      */
     static void liveAgain(Context c) {
         notice(c, I18n.t("Watching live"));
+    }
+
+    /** The message after a channel or a chatter is hidden, or shown again. */
+    static void saysHidden(Context a, String name, boolean hidden) {
+        notice(a, I18n.f(hidden ? "%s is hidden" : "%s is shown again", name));
     }
 
     /**

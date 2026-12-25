@@ -46,10 +46,10 @@ public class FollowingScreenTest {
         assertTrue("the clean-up only where a service can say when a channel last streamed", following.contains("return offered(FOLLOWING, !store.categories().isEmpty());"));
         assertTrue(Sources.method(Sources.main("SettingsActivity"), "    static boolean sectionOffered(String id, boolean anyCategories) {").contains("if (CLEANUP.equals(id)) return SettingGates.offered(\"findInactive\");"));
         assertTrue("its keys choose a channel rather than change a setting", following.contains("return new String[]{Icons.STAR, \"Following\", \"OK  choose  ·  ◀ ▶  switch sides\"};"));
-        assertTrue(Sources.main("SettingsActivity").contains("TextView hint = Ui.keys(this, heading()[2], 13, Ui.MUTED, false);"));
+        assertTrue(Sources.main("SettingsActivity").contains("navHint = Ui.keys(this, heading()[2], 13, Ui.MUTED, false);"));
         String settings = Sources.main("SettingsActivity");
         assertTrue("each screen opens on its own first section, also for a saved one it doesn't have (any more)", settings.contains("section = sections()[0][0];\n        for (String[] sec : sections()) if (sec[0].equals(s)) section = s;"));
-        assertTrue(settings.contains("String[][] all = sections();") && settings.contains("View item = navItem(all[i][0], all[i][1], all[i][2]);"));
+        assertTrue(settings.contains("for (String[] sec : sections()) {") && settings.contains("View item = navItem(sec[0], sec[1], sec[2]);"));
         // Following's own sections have none that add: nothing is set apart there.
         assertEquals(0, SettingsActivity.setApart(SettingsActivity.FOLLOWING));
         assertTrue(settings.contains("gear.setImageDrawable(Icons.drawable(this, heading()[0], 28));"));

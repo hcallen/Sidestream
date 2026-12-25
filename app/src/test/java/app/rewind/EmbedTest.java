@@ -44,20 +44,31 @@ public class EmbedTest {
         runScript("/youtube-support-only.js", WebStream.YT_SUPPORT_ONLY);
     }
 
-    /** …and draws support with words like any other message, without its card or amount. */
+    /** …and draws support with words like any other message, without its card or amount; hidden chatters are found by name. */
     @Test
     public void youtubeReplayPlainSupport() throws Exception {
-        runScript("/youtube-plain-support.js", WebStream.YT_FILTER);
+        runScript("/youtube-plain-support.js", WebStream.YT_FILTER, LiveChat.YT_READ,
+                new org.json.JSONArray(Store.chatterNames("@TROLLName")).toString());
         assertTrue(WebStream.YT_PLAIN_CSS.contains("[data-rw-plain] #purchase-amount-column"));
         assertTrue(WebStream.YT_PLAIN_CSS.contains("[data-rw-plain] #header-primary-text"));
     }
 
-    /** Twitch's past-stream chat: cheers as Bits, support, emote-only and bots hidden when asked (the real script, run). */
+    /**
+     * Twitch's past-stream chat: cheers as Bits, support, emote-only, bots and hidden chatters hidden when asked, before
+     * the emote words are loaded too (the real script, run).
+     */
     @Test
     public void twitchReplayChat() throws Exception {
         // The sub pattern and labels as the app sends them (Support), so the page and the panel read sub lines alike.
         runScript("/twitch-replay-chat.js", WebStream.TWITCH_EMOTES_JS, org.json.JSONObject.quote(Support.PAGE_SUB),
-                new org.json.JSONObject(Support.pageSubLabels()).toString(), org.json.JSONObject.quote(Support.PAGE_NOTICE));
+                new org.json.JSONObject(Support.pageSubLabels()).toString(), org.json.JSONObject.quote(Support.PAGE_NOTICE),
+                new org.json.JSONArray(Store.chatterNames("@RiverAtlas, TROLLNAME")).toString());
+        // The app sends it as the chat is found, without waiting for the words (null until they're loaded).
+        String s = Sources.main("WebStream");
+        String send = Sources.method(s, "    private void sendTwitchEmotes() {");
+        assertTrue(send.contains("if (web == null || !twitchVodPage) return;"));
+        assertTrue(send.contains("twitchEmoteWords == NO_WORDS ? \"null\" : new JSONObject(twitchEmoteWords).toString()"));
+        assertTrue(s.contains("if (twitchEmoteWords != sentEmoteWords) sendTwitchEmotes();"));
     }
 
     /**

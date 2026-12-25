@@ -417,7 +417,7 @@ final class LiveChat {
 
     /** Every setting that changes how lines already on screen look. */
     static java.util.List<Object> styleKey(Store store, boolean clear) {
-        StringBuilder hidden = new StringBuilder(store.hiddenChattersText(null));
+        StringBuilder hidden = new StringBuilder();
         for (Service s : Service.values()) hidden.append('\n').append(s).append(' ').append(store.hiddenChattersText(s));
         return java.util.Arrays.asList(clear + " " + store.chatSize() + " " + store.hideEmoteOnly() + " " + store.hideBots() + " " + store.showSupport()
                 + " " + store.showRemoved() + " " + store.highlightRemoved() + " " + store.chatBadges() + " " + store.chatAvatars() + " " + store.streamerMentions(), hidden.toString());
@@ -952,7 +952,7 @@ final class LiveChat {
         return "window.__rwQ={join:" + joining + ",lines:" + shown + "};" + YT_READ;
     }
 
-    static final String YT_READ = "(function(){var d=document,out=[],Q=window.__rwQ||{},wait=0;"
+    static final String YT_READ = "(function(){var d=document,out=[],Q=window.__rwQ||{},wait=0;" + WebStream.YT_AUTHOR
             // Who and what a line answers: YouTube names the person on a button, and gives their message (a Super Chat:
             // only those can be answered) when asked for the thread. The line waits for it, the others go on.
             + "function answers(e,id){if(e.__rrId===id)return e.__rr;e.__rrId=id;e.__rr=null;"
@@ -973,19 +973,19 @@ final class LiveChat {
             + "if(Q.join&&wait)return JSON.stringify({o:[],w:wait,ok:true});" // on joining they all come together, in their order
             + "for(var i=0;i<els.length;i++){var e=els[i],id=e.id;if(e.__rw===(id||true)||(Q.lines&&!Q.join&&e.__wait))continue;e.__rw=id||true;"
             + "var re=e.__rrId===id?e.__rr:null;"
-            + "var an=e.querySelector('#author-name'),name='';if(an)for(var n=an.firstChild;n;n=n.nextSibling)if(n.nodeType==3)name+=n.nodeValue;"
+            + "var name=authorName(e);"
             + "var m=e.querySelector('#message'),p=[];if(m)for(var n=m.firstChild;n;n=n.nextSibling){"
             + "if(n.nodeType==3)p.push([n.nodeValue]);else if(n.tagName=='IMG'){var al=n.alt||'';"
             + "if(al&&/^[^a-z0-9:]*$/i.test(al))p.push([al]);else if(n.src&&n.src.indexOf('http')==0)p.push([n.getAttribute('shared-tooltip-text')||al,n.src]);}"
             + "else p.push([n.textContent||'']);}"
             + "var am=e.querySelector('#purchase-amount,#purchase-amount-chip'),ph=e.querySelector('#author-photo img');"
-            + "out.push({id:id,u:name.trim(),t:e.getAttribute('author-type')||'',p:p,paid:e.tagName.toLowerCase().indexOf('paid-message')>=0,a:am?am.textContent.trim():'',"
+            + "out.push({id:id,u:name,t:e.getAttribute('author-type')||'',p:p,paid:e.tagName.toLowerCase().indexOf('paid-message')>=0,a:am?am.textContent.trim():'',"
             + "ph:ph&&ph.src&&ph.src.indexOf('https://')==0?ph.src:'',r:re?{u:re.u,p:re.p}:null});}"
             // Support that isn't a chat line (for Chat stats): Super Stickers, memberships and gifted memberships.
             + "var xs=d.querySelectorAll('yt-live-chat-paid-sticker-renderer,yt-live-chat-membership-item-renderer,ytd-sponsorships-live-chat-gift-purchase-announcement-renderer');"
             + "for(var i=0;i<xs.length;i++){var e=xs[i];if(e.__rw===(e.id||true))continue;e.__rw=e.id||true;var tg=e.tagName.toLowerCase();"
             + "var an=e.querySelector('#author-name'),mm=e.querySelector('#message'),am=e.querySelector('#purchase-amount-chip,#purchase-amount'),gt=e.querySelector('#primary-text,#header-primary-text'),g=((gt||mm||e).textContent||'').replace(an?an.textContent:'','').match(/\\b(\\d+)\\b/);"
-            + "out.push({id:e.id,k:tg.indexOf('sticker')>=0?'sticker':tg.indexOf('gift')>=0?'gift':'member',u:an?an.textContent.trim():'',"
+            + "out.push({id:e.id,k:tg.indexOf('sticker')>=0?'sticker':tg.indexOf('gift')>=0?'gift':'member',u:authorName(e),"
             + "t:e.getAttribute('author-type')||'',x:mm?mm.textContent.trim():'',a:am?am.textContent.trim():'',g:g?+g[1]:1});}"
             + "return JSON.stringify({o:out,w:wait,ok:!!d.querySelector('yt-live-chat-item-list-renderer')});})()";
     private static final long YOUTUBE_POLL_MS = 500;
@@ -1244,6 +1244,8 @@ final class LiveChat {
             org.json.JSONObject user = users.get(m.optString("user_id"));
             org.json.JSONObject as = channels.get(m.optString("channel_id")); // written as one of their channels
             String name = J.first(as == null ? "" : J.str(as, "username"), user == null ? "" : J.str(user, "username"));
+            // Hidden under one of their names (the account's, a channel's), they stay hidden writing as another.
+            if (as != null && user != null) Store.alsoKnownAs(Service.RUMBLE, J.str(as, "username"), J.str(user, "username"));
             String text = oneSpaced(J.str(m, "text"));
             org.json.JSONObject rant = m.optJSONObject("rant");
             int cents = rant == null ? 0 : rant.optInt("price_cents");
@@ -1766,6 +1768,8 @@ final class LiveChat {
         ChatStats cs = stats;
         if (t.notice && cs != null && cs.on()) cs.notice(t.kind, (int) t.viewers, t.plan); // subs, gifted subs, raids
         if (!t.shown()) return;
+        // A name drawn in other letters than the login: hiding the login hides them too.
+        if (!t.login.isEmpty() && !t.login.equalsIgnoreCase(t.user)) Store.alsoKnownAs(Service.TWITCH, t.user, t.login);
         int color = parseColor(t.colorHex, t.user);
         if (cs != null && cs.on() && t.bits > 0) cs.bits((int) Math.min(Integer.MAX_VALUE, t.bits));
         // A cheer on its own is support, not chat (its bits count under Support); with words beside it, it's a message too.

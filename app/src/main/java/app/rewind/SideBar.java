@@ -164,11 +164,40 @@ final class SideBar {
     }
 
 
+    /**
+     * An entry's height (its 24 dp icon with 10 dp above and under it), the room under it, and the two together:
+     * menus that stand side by side (Home's rail and Settings' sections) keep their entries on the same rows by it.
+     */
+    static final int ENTRY_DP = 44, ENTRY_GAP_DP = 4, PITCH_DP = ENTRY_DP + ENTRY_GAP_DP;
+
+    /**
+     * Keeps a menu scrolled by whole rows, so its icons stay level with those of the menu beside it: call when
+     * {@code entry} takes the highlight (the panel scrolls to it by itself, to wherever it just shows).
+     */
+    static void snapToRows(ScrollView panel, View entry) {
+        panel.post(() -> {
+            int pitch = Ui.dp(panel.getContext(), PITCH_DP), y = panel.getScrollY();
+            if (y % pitch == 0 || panel.getChildCount() == 0) return;
+            int top = 0;
+            for (View v = entry; v != null && v.getParent() != panel; v = v.getParent() instanceof View ? (View) v.getParent() : null) top += v.getTop();
+            panel.scrollTo(0, rowScroll(y, top, pitch, Math.max(0, panel.getChildAt(0).getHeight() - panel.getHeight())));
+        });
+    }
+
+    /**
+     * Where a menu scrolled to {@code y} goes to stand on a whole row: on to the next one, or back to the one before
+     * when that would cut off the entry whose top is at {@code top}; never past {@code most}, the end of the list.
+     */
+    static int rowScroll(int y, int top, int pitch, int most) {
+        int on = (y / pitch + 1) * pitch;
+        return Math.min(top < on ? y / pitch * pitch : on, most);
+    }
+
     /** The column a menu's entries go in, padded like Home's menu. */
     static LinearLayout column(Activity a) {
         LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(Ui.dp(a, 12), Ui.dp(a, 18), Ui.dp(a, 12), Ui.dp(a, 24));
+        col.setPadding(Ui.dp(a, COLUMN_PAD_DP), Ui.dp(a, 18), Ui.dp(a, COLUMN_PAD_DP), Ui.dp(a, 24));
         return col;
     }
 
@@ -201,7 +230,7 @@ final class SideBar {
     static LinearLayout entry(Activity a, String icon, String label, int selectedFill) {
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(Ui.dp(a, 14), Ui.dp(a, 10), Ui.dp(a, 14), Ui.dp(a, 10));
+        row.setPadding(Ui.dp(a, ENTRY_PAD_DP), 0, Ui.dp(a, ENTRY_PAD_DP), 0);
         row.setFocusable(true);
         row.setClickable(true);
         row.setBackground(Ui.menuBg(a, selectedFill));
@@ -211,19 +240,29 @@ final class SideBar {
             iv.setImageDrawable(Icons.drawable(a, icon, 24));
             iv.setImageTintList(colors);
             iv.setDuplicateParentStateEnabled(true);
-            row.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 24)));
+            row.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, ICON_DP), Ui.dp(a, ICON_DP)));
         }
-        TextView t = Ui.text(a, label, 17, Ui.TEXT, true);
-        t.setMaxLines(2); // long translations ("Sauvegarde et synchronisation") wrap rather than being cut
+        TextView t = Ui.text(a, label, LABEL_SP, Ui.TEXT, true);
+        t.setMaxLines(2); // long translations ("Sauvegarde et synchronisation") wrap rather than being cut…
+        // …in smaller letters, so the two lines fit the row: every row is as tall as the next, whatever the language.
+        t.setTextSize(labelSp(t.getPaint().measureText(t.getText().toString()), Ui.dp(a, LABEL_DP)));
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        t.setPadding(Ui.dp(a, 16), 0, 0, 0);
+        t.setPadding(Ui.dp(a, LABEL_GAP_DP), 0, 0, 0);
         t.setTextColor(colors);
         t.setDuplicateParentStateEnabled(true);
         row.addView(t);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = Ui.dp(a, 4);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, ENTRY_DP));
+        lp.bottomMargin = Ui.dp(a, ENTRY_GAP_DP);
         row.setLayoutParams(lp);
         return row;
+    }
+
+    /** The room a label has on one line of an open menu, and its letters: smaller when it takes two lines. */
+    static final int COLUMN_PAD_DP = 12, ENTRY_PAD_DP = 14, ICON_DP = 24, LABEL_GAP_DP = 16, LABEL_SP = 17, LONG_LABEL_SP = 14,
+            LABEL_DP = OPEN_DP - 2 * (COLUMN_PAD_DP + ENTRY_PAD_DP) - ICON_DP - LABEL_GAP_DP;
+
+    static int labelSp(float oneLine, float room) {
+        return oneLine > room ? LONG_LABEL_SP : LABEL_SP;
     }
 
     boolean contains(View v) {
@@ -268,16 +307,41 @@ final class SideBar {
 
     private void setOpen(boolean on) {
         open = on;
-        for (TextView t : labels) t.setVisibility(on ? View.VISIBLE : View.GONE);
         jumpTitle.setVisibility(on && jump.getChildCount() > 0 ? View.VISIBLE : View.GONE);
         jump.setVisibility(on ? View.VISIBLE : View.GONE);
-        ViewGroup.LayoutParams lp = view.getLayoutParams();
+        open(a, view, labels, on);
+        view.setElevation(on ? Ui.dp(a, 12) : 0);
+        if (makesRoom && content != null) {
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) content.getLayoutParams();
+            int left = Ui.dp(a, contentLeftDp(on, true));
+            if (lp.leftMargin != left) {
+                lp.leftMargin = left;
+                content.setLayoutParams(lp);
+            }
+        }
+    }
+
+    /**
+     * A screen with a menu of its own at its left edge (Settings' and Following's sections) moves over while this menu
+     * is open, so the two stand side by side: lying over it, this one cut that menu's names in half (owner, 2026-12-25).
+     * The other screens stay where they are, under the open menu: nothing of theirs is laid out again for it.
+     */
+    boolean makesRoom;
+
+    /** Where a screen's left edge is: past the slim rail, or past the whole open menu on a screen that makes room for it. */
+    static int contentLeftDp(boolean open, boolean makesRoom) {
+        return open && makesRoom ? OPEN_DP : RAIL_DP;
+    }
+
+    /** A menu's panel opened out with its {@code labels}, or a slim rail of its icons: Home's menu and Settings' section list alike. */
+    static void open(Activity a, View panel, List<? extends View> labels, boolean on) {
+        for (View t : labels) t.setVisibility(on ? View.VISIBLE : View.GONE);
+        ViewGroup.LayoutParams lp = panel.getLayoutParams();
         int width = Ui.dp(a, on ? OPEN_DP : RAIL_DP);
         if (lp != null && lp.width != width) {
             lp.width = width;
-            view.setLayoutParams(lp);
+            panel.setLayoutParams(lp);
         }
-        view.setElevation(on ? Ui.dp(a, 12) : 0);
     }
 
     /** A read-only page keeps focus on its scroll area, including when the heading has scrolled away. */
@@ -383,7 +447,7 @@ final class SideBar {
     FrameLayout wrap(View content) {
         FrameLayout root = new FrameLayout(a);
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        clp.leftMargin = Ui.dp(a, RAIL_DP);
+        clp.leftMargin = Ui.dp(a, contentLeftDp(false, makesRoom));
         root.addView(content, clp);
         if (secondary) {
             this.content = content;

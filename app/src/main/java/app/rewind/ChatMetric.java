@@ -22,6 +22,55 @@ enum ChatMetric {
         this.label = label;
     }
 
+    /** What the switches are listed under in Settings, on the page and in the player's Chat stats menu. */
+    enum Group {
+        ACTIVITY("Activity"), MODERATION("Moderation"), SUBS("Subs & memberships"), PAID("Paid messages & tips");
+
+        final String title;
+
+        Group(String title) {
+            this.title = title;
+        }
+    }
+
+    Group group() {
+        switch (this) {
+            case BANS:
+            case TIMEOUTS:
+            case DELETED:
+            case CLEARED: return Group.MODERATION;
+            case TIERS:
+            case SUBS:
+            case GIFTS:
+            case MEMBERS:
+            case GIFTED_MEMBERS: return Group.SUBS;
+            case BITS:
+            case KICKS:
+            case SUPER_CHATS:
+            case STICKERS:
+            case SUPPORT:
+            case EARNINGS: return Group.PAID;
+            default: return Group.ACTIVITY; // who chats and how much, the tops, raids and hosts
+        }
+    }
+
+    /**
+     * Lists the switches among those {@code offered} by group: a group's title goes to {@code heading}, then its
+     * switches to {@code row} in the panel's order. A group with nothing offered isn't named.
+     */
+    static void grouped(java.util.function.Predicate<ChatMetric> offered, java.util.function.Consumer<String> heading,
+            java.util.function.Consumer<ChatMetric> row) {
+        for (Group group : Group.values()) {
+            boolean named = false;
+            for (ChatMetric metric : values()) {
+                if (metric.group() != group || !offered.test(metric)) continue;
+                if (!named) heading.accept(group.title);
+                named = true;
+                row.accept(metric);
+            }
+        }
+    }
+
     boolean supported(Service s) {
         if (s == null || !s.liveChat()) return false;
         switch (this) {

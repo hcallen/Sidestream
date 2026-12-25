@@ -102,12 +102,14 @@ public class ScreenFocusTest {
 
     // ---- Settings
 
-    /** Back from a text box goes to the section list as from every other row; with the keyboard up it closes that first. */
+    /** Back from a text box leaves the settings as from every other row; with the keyboard up it closes that first. */
     @Test public void backFromASettingsTextBoxGoesToTheSections() throws Exception {
         String keys = Sources.method(Sources.main("SettingsActivity"), "public boolean dispatchKeyEvent(");
         String back = keys.substring(keys.indexOf("KeyEvent.KEYCODE_BACK"));
         assertFalse("text boxes are no exception", back.contains("EditText"));
-        assertTrue(back.contains("if (Ui.keyboardShowing(this)) Ui.hideKeyboard(f);\n                    else focusNav();"));
+        assertTrue(back.contains("if (Ui.keyboardShowing(this)) Ui.hideKeyboard(f);\n                    else leavePane();"));
+        assertTrue("which goes to the sections, from a page to its section's list first",
+                Sources.method(Sources.main("SettingsActivity"), "    private void leavePane() {").contains("if (page != null) closePage();\n        else focusNav();"));
         assertTrue("Search asks the same way", Sources.method(Sources.main("SearchActivity"), "private boolean keyboardShowing()").contains("Ui.keyboardShowing(this)"));
     }
 

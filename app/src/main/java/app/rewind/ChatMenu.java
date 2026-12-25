@@ -7,7 +7,7 @@ import java.util.function.IntFunction;
 
 /**
  * The player's Chat menu, one for every player and service: Chat shown or hidden, then a "Chat options" sub-menu
- * (position, width, text size, filters), chat stats and chat on your phone. Back from each sub-menu returns to the
+ * (position, width, text size, filters), chat stats, hidden chatters and chat on your phone. Back from each sub-menu returns to the
  * menu it came from, on the row it came from. With chats merged in multi-view, the Chat options are the merged chat's,
  * for every stream at once ({@link #merged}): each stream's own Chat menu keeps only what is its own.
  */
@@ -102,6 +102,7 @@ final class ChatMenu {
         ChatStats stats = v.chatStatsView();
         if (lc != null && stats != null && c.live && c.service.liveChat())
             rows.add(stats.row(c.service, false, back(true, false, "📈"), () -> stats.live(c)));
+        if (c.live && c.service.liveChat()) rows.add(hiddenChattersRow(true));
         rows.add(new Sheet.Row("📱  Chat on your phone", "A QR code to open the channel and chat there",
                 () -> Sheet.qr(v.a, "Chat on your phone", c.name, SiteLinks.link(c), back(true, false, "📱")), false));
     }
@@ -114,6 +115,68 @@ final class ChatMenu {
         Video video = v.video();
         if (stats != null && video != null)
             rows.add(stats.row(video.service, true, back(false, false, "📈"), () -> stats.past(video, v.replayChatSource())));
+        rows.add(hiddenChattersRow(false));
+    }
+
+    /** "Hidden chatters": how many usernames are hidden in this stream's service, and the pop-up that hides one more. */
+    private Sheet.Row hiddenChattersRow(boolean live) {
+        int hidden = v.store.hiddenChatters(v.service()).size();
+        return new Sheet.Row("🙈  Hidden chatters", hidden == 0 ? I18n.t("Hide a username's messages") : I18n.f("%d hidden", hidden),
+                () -> hiddenChatters(live), false);
+    }
+
+    /**
+     * A box to type a username in and hide it in this stream's service (the keyboard's Done hides it, as OK on the
+     * row under the box does); under it every name hidden there, each shown again with OK. Lines already in chat
+     * follow at once ({@link MultiView#chatFilterKey}).
+     */
+    private void hiddenChatters(boolean live) {
+        Service service = v.service();
+        String[] typed = {""};
+        Sheet[] sheet = {null};
+        boolean[] clearing = {false};
+        java.util.function.BiConsumer<String, Boolean> changed = (name, hidden) -> {
+            Ui.saysHidden(v.a, name, hidden);
+            if (!hidden) return;
+            clearing[0] = true; // the rows are drawn again once, by whoever hid the name
+            sheet[0].searchBox().setText("");
+            clearing[0] = false;
+            sheet[0].focusSearch(); // ready for the next name, and off the names a second OK would show again
+        };
+        sheet[0] = Sheet.show(v.a, "Hidden chatters", rows -> hiddenChatterRows(rows, v.store, service, typed[0], changed)).entry("Username", text -> {
+            typed[0] = text;
+            if (!clearing[0] && sheet[0] != null) sheet[0].refresh();
+        }, () -> {
+            if (hideTyped(v.store, service, typed[0], changed)) sheet[0].refresh();
+        }).onBack(back(live, false, "🙈"));
+        sheet[0].focusSearch(); // it opens on the box: OK on a name underneath would show that chatter again
+    }
+
+    /** Hides the name {@code typed} in {@code service}'s chat and tells {@code changed} it, as saved; false: nothing typed, or hidden already. */
+    static boolean hideTyped(Store store, Service service, String typed, java.util.function.BiConsumer<String, Boolean> changed) {
+        String hidden = store.setChatterHidden(service, typed, true);
+        if (hidden != null) changed.accept(hidden, true);
+        return hidden != null;
+    }
+
+    /**
+     * The Hidden chatters pop-up's rows: the name {@code typed}, to hide in {@code service}'s chat, unless it is hidden
+     * there already; then every name hidden there, to show again. {@code changed} hears the name hidden (true) or
+     * shown again.
+     */
+    static void hiddenChatterRows(List<Sheet.Row> rows, Store store, Service service, String typed, java.util.function.BiConsumer<String, Boolean> changed) {
+        java.util.Set<String> listed = store.hiddenChatters(service);
+        String fresh = Store.chatterName(typed);
+        if (!fresh.isEmpty() && !listed.contains(fresh))
+            rows.add(new Sheet.Row(I18n.f("🙈  Hide \"%s\"", fresh), I18n.f("Their messages never show in %s chat", service.label),
+                    () -> hideTyped(store, service, typed, changed), true));
+        for (String hidden : listed)
+            rows.add(new Sheet.Row("👁  " + hidden, "Show again", () -> {
+                if (store.setChatterHidden(service, hidden, false) != null) changed.accept(hidden, false);
+            }, true));
+        if (rows.isEmpty())
+            rows.add(new Sheet.Row("🙈  No hidden chatters", "Type a username above to hide their messages", () -> {
+            }, true));
     }
 
     private Sheet.Row optionsRow(boolean live) {

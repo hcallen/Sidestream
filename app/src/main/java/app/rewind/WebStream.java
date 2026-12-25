@@ -178,6 +178,9 @@ final class WebStream extends StreamView {
                     // The whole chat is gone over once, as its watcher starts; after that only what's added (not every poll).
                     + "if(hasChat&&!c.__twObs){hideTs(c);if(w.MutationObserver){c.__twObs=new MutationObserver(function(ms){"
                     + "for(var j=0;j<ms.length;j++){var ns=ms[j].addedNodes;for(var q=0;q<ns.length;q++)hideTs(ns[q]);}"
+                    // A list Twitch built anew (after a seek) is filtered as it comes: until the next poll its hidden
+                    // chatters' lines would show. On the same list this finds nothing to do.
+                    + "if(w.__rwFix)w.__rwFix();"
                     + "if(c.scrollHeight>c.clientHeight)c.scrollTop=c.scrollHeight;});c.__twObs.observe(c,{childList:true,subtree:true});}}"
                     + "R.classList.toggle('__rw_nobadges',!badges);R.classList.toggle('__tw_on',on);R.classList.toggle('__tw_showchat',on&&hasChat);"
                     + "R.style.setProperty('--tw-vl',hasChat?vl:'0');R.style.setProperty('--tw-vw',hasChat?vw:'100vw');"
@@ -217,11 +220,13 @@ final class WebStream extends StreamView {
     private boolean twitchChatFound;
     /** A message has been in it at some point: still true while the page reloads. */
     private boolean twitchHadChat;
+    /** Not loaded yet (told apart from loaded and empty by being this very map): the page hides lines all the same. */
+    private static final java.util.Map<String, String> NO_WORDS = new java.util.HashMap<>();
     /** Twitch's chat replay page: emote words (Twitch / 7TV) sent to the page once loaded. */
-    private java.util.Map<String, String> twitchEmoteWords;
+    private java.util.Map<String, String> twitchEmoteWords = NO_WORDS;
     /** …and the names of its cheers, which the page writes as words. */
     private java.util.Set<String> twitchCheers;
-    /** The words the page has now (null after a reload). */
+    /** The words the page has now (null: not sent anything since it loaded). */
     private java.util.Map<String, String> sentEmoteWords;
     private boolean emotesRequested;
 
@@ -235,14 +240,23 @@ final class WebStream extends StreamView {
         return Math.abs(nowMs - startMs) < 15000 && readyState >= 3;
     }
 
+    /** In the pages' scripts: a name as {@link Store#chatterName} saves it, to look up among the hidden ones. */
+    static final String CHATTER_NAME_JS = "function chatterName(n){return n.replace(/\\s*,\\s*/g,' ').trim().replace(/^@/,'').trim().toLowerCase();}";
+
+    /** {@code words} is null until they're loaded: lines are hidden from the start, and get their emotes and cheers then. */
     static final String TWITCH_EMOTES_JS =
-            "(function(words,hide,bots,botNames,users,nosup,cheers,bitsOne,bitsMany,subRe,subs,noticeRe){var w=window,d=document;"
+            "(function(words,hide,bots,botNames,users,nosup,cheers,bitsOne,bitsMany,subRe,subs,noticeRe){var w=window,d=document;" + CHATTER_NAME_JS
                     // The words are looked up in a list with nothing of JavaScript's own in it: "constructor" is a word, not an emote.
-                    + "w.__rwE={words:Object.assign(Object.create(null),words||{}),hide:hide,bots:bots,names:botNames,users:users||[],nosup:nosup,cheers:cheers||[],one:bitsOne,many:bitsMany,"
+                    + "w.__rwE={words:Object.assign(Object.create(null),words||{}),got:words?2:1,hide:hide,bots:bots,names:botNames,users:users||[],nosup:nosup,cheers:cheers||[],one:bitsOne,many:bitsMany,"
                     + "subRe:new RegExp(subRe,'i'),subs:subs,noticeRe:new RegExp(noticeRe,'i')};"
                     + "var L=/[\\p{L}\\p{N}]/u;"
+                    // The login Twitch gives beside a name written in other letters: hiding it hides them too, as in live chat.
+                    + "function loginOf(li){var e=li.querySelector('.chat-author__display-name[data-a-user],[data-a-target=chat-message-username][data-a-user]'),"
+                    + "i=li.querySelector('.chat-author__intl-login');return chatterName(e?e.getAttribute('data-a-user')||'':i?i.textContent.replace(/[()]/g,''):'');}"
                     + "function fix(li){if(!li||li.nodeType!==1||li.tagName!=='LI')return;var E=w.__rwE;"
-                    + "if(!li.__rwe){li.__rwe=1;var fs=li.querySelectorAll('.text-fragment');"
+                    // Each line is worked through once, and once more when the words come after it (not one already said as a
+                    // sub: its words are Sidestream's by then).
+                    + "if((li.__rwe||0)<E.got&&!li.__rwSub){li.__rwe=E.got;var fs=li.querySelectorAll('.text-fragment');"
                     + "for(var i=0;i<fs.length;i++){var f=fs[i],t=f.textContent||'',ps=t.split(/(\\s+)/),hit=false;"
                     + "for(var k=0;k<ps.length;k++)if(E.words[ps[k]]){hit=true;break;}"
                     + "if(!hit)continue;var frag=d.createDocumentFragment();"
@@ -267,7 +281,7 @@ final class WebStream extends StreamView {
                     + "li.__rwSup=cheer&&!/\\p{L}/u.test(txt);"
                     // A sub, resub or gift: Twitch writes it as a line from the person, starting with their own name.
                     + "var who0=((li.querySelector('.chat-author__display-name,[data-a-target=chat-message-username]')||{}).textContent||'').trim().toLowerCase();"
-                    + "if(who0&&txt.trim().toLowerCase().indexOf(who0+' ')===0&&E.noticeRe.test(txt.trim().slice(who0.length).trim())){li.__rwSup=true;"
+                    + "if(who0&&txt.trim().toLowerCase().indexOf(who0+' ')===0&&E.noticeRe.test(txt.trim().slice(who0.length).trim())){li.__rwSup=li.__rwSub=true;"
                     // Said as live chat says it (Support.pageSub, from the same pattern and labels): the name once, Twitch's sentence gone.
                     + "var rest=txt.trim().slice(who0.length).trim(),x=E.subRe.exec(rest),lab=rest;"
                     + "if(x){var pl=x[1]||'Prime',n=+(x[2]||0);lab=!n?E.subs.sub[pl]:n>1?E.subs.resubN[pl].replace('%%s',n.toLocaleString('en-US')):E.subs.resub[pl];}"
@@ -276,10 +290,9 @@ final class WebStream extends StreamView {
                     // between the name and the label, never inside a word.
                     + "if(!li.__rwRaw)li.__rwRaw=m.cloneNode(true);"
                     + "var sf=m.querySelectorAll('.text-fragment,.mention-fragment,a');if(sf.length){sf[0].textContent='\\u200b'+lab;for(var j=1;j<sf.length;j++)sf[j].remove();}}"
-                    + "var au=li.querySelector('.chat-author__display-name,[data-a-target=chat-message-username]');var who=((au&&au.textContent)||'').trim().toLowerCase();"
-                    + "li.__rwWho=who;li.__rwBot=E.names.indexOf(who)>=0||/^![\\p{L}\\p{N}]/u.test(txt.trim());}"
+                    + "var who=chatterName(who0);li.__rwWho=who;li.__rwLogin=loginOf(li);li.__rwBot=E.names.indexOf(who)>=0||/^![\\p{L}\\p{N}]/u.test(txt.trim());}"
                     + "if(li.__rwBits)li.__rwBits.style.display=E.nosup?'none':'block';" // its own line: what they said starts under it
-                    + "li.style.display=E.users.indexOf(li.__rwWho)>=0||(E.hide&&li.__rwOnly)||(E.bots&&li.__rwBot)||(E.nosup&&li.__rwSup)?'none':'';}"
+                    + "li.style.display=E.users.indexOf(li.__rwWho)>=0||(li.__rwLogin&&E.users.indexOf(li.__rwLogin)>=0)||(E.hide&&li.__rwOnly)||(E.bots&&li.__rwBot)||(E.nosup&&li.__rwSup)?'none':'';}"
                     // Twitch rebuilds the list after a seek: __rwFix (run with each poll) finds the new one. Its lines are gone
                     // over once, as it's found (or, {@code all}, when these settings change); lines added later go through
                     // the list's watcher, so a poll on the same list does nothing.
@@ -377,6 +390,10 @@ final class WebStream extends StreamView {
             + "if(t.indexOf('sticker')>=0||t.indexOf('gift')>=0)return true;"
             + "if(t.indexOf('membership')<0&&t.indexOf('paid-message')<0)return false;var m=e.querySelector('#message');return !m||!m.textContent.trim();}";
 
+    /** The name on a YouTube chat row: its own text only, as a badge inside it can have words too. */
+    static final String YT_AUTHOR = "function authorName(e){var a=e.querySelector('#author-name'),s='';"
+            + "if(a)for(var n=a.firstChild;n;n=n.nextSibling)if(n.nodeType==3)s+=n.nodeValue;return s.trim();}";
+
     /**
      * The replay page's rows, checked as they come: hidden chatters and, while support isn't shown, support with nothing
      * said are hidden ({@code data-rw-hidden}); support with words looks like any other message ({@code data-rw-plain}).
@@ -387,10 +404,11 @@ final class WebStream extends StreamView {
             + "var selector='yt-live-chat-text-message-renderer,yt-live-chat-paid-message-renderer,yt-live-chat-paid-sticker-renderer,"
             + "yt-live-chat-membership-item-renderer,ytd-sponsorships-live-chat-gift-purchase-announcement-renderer,"
             + "ytd-sponsorships-live-chat-gift-redemption-announcement-renderer';"
-            + YT_SUPPORT_ONLY
-            + "function check(e){var a=e.querySelector('#author-name'),u=(a?a.textContent:'').trim().replace(/^@/,'').toLowerCase();"
-            + "if(names.indexOf(u)>=0||(nosup&&supportOnly(e)))e.setAttribute('data-rw-hidden','');else e.removeAttribute('data-rw-hidden');"
-            + "if(nosup&&e.tagName.toLowerCase()!=='yt-live-chat-text-message-renderer'&&!supportOnly(e))e.setAttribute('data-rw-plain','');else e.removeAttribute('data-rw-plain');}"
+            + YT_SUPPORT_ONLY + YT_AUTHOR + CHATTER_NAME_JS
+            // A hidden chatter's row is never a plain one: the plain look sets how it shows, and would show it.
+            + "function check(e){var gone=names.indexOf(chatterName(authorName(e)))>=0;"
+            + "if(gone||(nosup&&supportOnly(e)))e.setAttribute('data-rw-hidden','');else e.removeAttribute('data-rw-hidden');"
+            + "if(!gone&&nosup&&e.tagName.toLowerCase()!=='yt-live-chat-text-message-renderer'&&!supportOnly(e))e.setAttribute('data-rw-plain','');else e.removeAttribute('data-rw-plain');}"
             + "d.querySelectorAll(selector).forEach(check);"
             + "w.__rwHiddenObserver=new MutationObserver(function(ms){ms.forEach(function(m){"
             + "var e=m.target.nodeType===1?m.target:m.target.parentElement;if(e){var row=e.closest(selector);if(row)check(row);}"
@@ -420,11 +438,11 @@ final class WebStream extends StreamView {
             + "[data-rw-plain] #input-container,[data-rw-plain] #timestamp{display:none!important}";
 
 
-    /** Sends the emote words and the emote-only setting to Twitch's chat replay page. */
+    /** Sends what to hide, and the emote words once they're loaded, to Twitch's chat replay page. */
     private void sendTwitchEmotes() {
-        if (web == null || !twitchVodPage || twitchEmoteWords == null) return;
+        if (web == null || !twitchVodPage) return;
         String js = String.format(java.util.Locale.ROOT, TWITCH_EMOTES_JS,
-                new JSONObject(twitchEmoteWords).toString(), store.hideEmoteOnly() ? "true" : "false",
+                twitchEmoteWords == NO_WORDS ? "null" : new JSONObject(twitchEmoteWords).toString(), store.hideEmoteOnly() ? "true" : "false",
                 store.hideBots() ? "true" : "false", LiveChat.botNamesJson(), hiddenChattersJson(Service.TWITCH), store.showSupport() ? "false" : "true",
                 new org.json.JSONArray(twitchCheers == null ? java.util.Collections.emptySet() : twitchCheers).toString(),
                 JSONObject.quote(Support.keep(Support.bits(1))), JSONObject.quote(Support.keep(Support.BITS_ICON + " " + I18n.t("%s Bits"))),
@@ -1720,8 +1738,9 @@ final class WebStream extends StreamView {
                         });
                     });
                 }
-                if (twitchEmoteWords != null && twitchEmoteWords != sentEmoteWords) sendTwitchEmotes();
-                else if (sentEmoteWords != null) web.evaluateJavascript("window.__rwFix&&window.__rwFix()", null);
+                // Sent as the chat is found, and once more when the words are loaded: hiding doesn't wait for them.
+                if (twitchEmoteWords != sentEmoteWords) sendTwitchEmotes();
+                else web.evaluateJavascript("window.__rwFix&&window.__rwFix()", null);
             }
             // The page has a (blank) chat box even for streams without chat: it counts once a message has been in it.
             org.json.JSONArray lines = o.optJSONArray("ms");

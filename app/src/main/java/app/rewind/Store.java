@@ -38,6 +38,7 @@ final class Store {
                     keepEndedLive();
                     trimRecent(); // lists from before they were kept to their row's size
                     oneChatMetricSwitch();
+                    chattersByService();
                     migrated = true; // only now: a Store made meanwhile on another thread waits for the moves to finish
                 }
             }
@@ -489,23 +490,48 @@ final class Store {
         settings.edit().putBoolean("skipMuted", on).apply();
     }
 
-    private String commonNames, scopedNames;
-    private java.util.Set<String> chatters = Collections.emptySet();
+    /** Each service's hidden usernames as last read: the saved text, and the names in it (in the order they were hidden). */
+    private final String[] chattersText = new String[Service.values().length];
+    @SuppressWarnings("unchecked")
+    private final java.util.Set<String>[] chatters = new java.util.Set[Service.values().length];
 
+    /** Hidden chatters are kept by service (owner, 2026-12-25): a name is hidden in one service's chat. */
     static String hiddenChattersKey(Service service) {
-        return service == null ? "hiddenChatters" : "hiddenChatters_" + service.name();
+        return "hiddenChatters_" + service.name();
     }
 
     String hiddenChattersText(Service service) {
         return settings.getString(hiddenChattersKey(service), "");
     }
 
+    /**
+     * There used to be a list for all services too ("hiddenChatters"). Once, and again after an older backup or TV
+     * brings it back: its names go into every chat service's own list, so they stay hidden, and the old list goes.
+     */
+    private void chattersByService() {
+        if (!settings.contains(ALL_CHATTERS)) return;
+        java.util.Set<String> all = chatterNames(settings.getString(ALL_CHATTERS, ""));
+        SharedPreferences.Editor e = settings.edit().remove(ALL_CHATTERS);
+        if (!all.isEmpty()) for (Service s : Service.values()) {
+            java.util.Set<String> own = chatterNames(hiddenChattersText(s));
+            if (s.liveChat() && own.addAll(all)) e.putString(hiddenChattersKey(s), String.join(", ", own));
+        }
+        e.apply();
+    }
+
+    static final String ALL_CHATTERS = "hiddenChatters";
+
+    /**
+     * A chatter's name as it is saved and compared: no "@" in front, lower case, and a space where it had a comma
+     * (commas part the saved names; a channel's name on YouTube or Rumble can have one). The page scripts do the same
+     * ({@link WebStream#CHATTER_NAME_JS}).
+     */
     static String chatterName(String name) {
-        String n = name.trim();
+        String n = (name.indexOf(',') < 0 ? name : name.replaceAll("\\s*,\\s*", " ")).trim();
         return (n.startsWith("@") ? n.substring(1) : n).trim().toLowerCase(java.util.Locale.ROOT);
     }
 
-    /** Keep display names containing spaces. Existing lists already use comma separators. */
+    /** The names in a saved list, parted by commas (or lines); names keep their spaces. */
     static java.util.Set<String> chatterNames(String text) {
         java.util.Set<String> set = new java.util.LinkedHashSet<>();
         for (String name : text.split("[,\\r\\n]+")) {
@@ -515,29 +541,69 @@ final class Store {
         return set;
     }
 
-    void setHiddenChatters(Service service, String text) {
-        settings.edit().putString(hiddenChattersKey(service), String.join(", ", chatterNames(text))).apply();
+    /**
+     * Hides the username {@code typed} (one name, as chat shows it) in {@code service}'s chat, or shows it again. The
+     * name as saved; null when it was so already or nothing was typed, and then nothing is saved.
+     */
+    String setChatterHidden(Service service, String typed, boolean hidden) {
+        String name = chatterName(typed);
+        java.util.Set<String> names = chatterNames(hiddenChattersText(service));
+        if (name.isEmpty() || !(hidden ? names.add(name) : names.remove(name))) return null;
+        settings.edit().putString(hiddenChattersKey(service), String.join(", ", names)).apply();
+        return name;
     }
 
-    /** Cache the union by its input strings, so preference changes apply to already open streams. */
+    /** The usernames hidden in {@code service}'s chat, read again only when the saved text changed (asked for every chat line). */
     synchronized java.util.Set<String> hiddenChatters(Service service) {
-        String common = hiddenChattersText(null);
-        String scoped = service == null ? "" : hiddenChattersText(service);
-        if (!common.equals(commonNames) || !scoped.equals(scopedNames)) {
-            java.util.Set<String> set = chatterNames(common);
-            set.addAll(chatterNames(scoped));
-            chatters = Collections.unmodifiableSet(set);
-            commonNames = common;
-            scopedNames = scoped;
+        if (service == null) return Collections.emptySet();
+        String text = hiddenChattersText(service);
+        int i = service.ordinal();
+        if (!text.equals(chattersText[i])) {
+            chatters[i] = Collections.unmodifiableSet(chatterNames(text));
+            chattersText[i] = text;
         }
-        return chatters;
+        return chatters[i];
     }
 
     boolean chatterHidden(Service service, String user) {
         if (user == null || user.isEmpty()) return false;
         java.util.Set<String> hidden = hiddenChatters(service);
-        return !hidden.isEmpty() && hidden.contains(chatterName(user));
+        if (hidden.isEmpty()) return false;
+        String name = chatterName(user);
+        if (hidden.contains(name)) return true;
+        synchronized (OTHER_NAMES) {
+            java.util.Set<String> theirs = OTHER_NAMES.isEmpty() ? null : OTHER_NAMES.get(service.name() + ' ' + name);
+            if (theirs != null) for (String other : theirs) if (hidden.contains(other)) return true;
+        }
+        return false;
     }
+
+    /**
+     * The other names a chatter goes by, for the name chat draws: a Rumble account and every channel it writes as, a
+     * Twitch login under a name in other letters. Hiding any one of them hides them all, so writing under another is
+     * no way around it. Learned from chat as it comes, kept for this run, for the newest {@link #OTHER_NAMES_KEPT} names.
+     */
+    static void alsoKnownAs(Service service, String drawn, String other) {
+        String a = chatterName(drawn), b = chatterName(other);
+        if (a.isEmpty() || b.isEmpty() || a.equals(b)) return;
+        String of = service.name() + ' ';
+        synchronized (OTHER_NAMES) {
+            java.util.Set<String> names = OTHER_NAMES.get(of + a), more = OTHER_NAMES.get(of + b);
+            if (names != null && names == more) return; // known: nothing to do for the lines that follow
+            if (names == null) names = new java.util.HashSet<>();
+            names.add(a);
+            names.add(b);
+            if (more != null) names.addAll(more);
+            for (String n : names) OTHER_NAMES.put(of + n, names); // one set for all their names
+        }
+    }
+
+    static final int OTHER_NAMES_KEPT = 500;
+    private static final java.util.Map<String, java.util.Set<String>> OTHER_NAMES = new java.util.LinkedHashMap<String, java.util.Set<String>>(64, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(java.util.Map.Entry<String, java.util.Set<String>> eldest) {
+            return size() > OTHER_NAMES_KEPT;
+        }
+    };
 
     /** Twitch chat: keep messages a moderator removes, dimmed and labelled (off: they go, as on Twitch). */
     boolean showRemoved() {

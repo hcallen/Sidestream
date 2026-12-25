@@ -1991,10 +1991,10 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 store.saveLineup(lineupNow(name));
                 Ui.notice(this, I18n.f("Saved line-up \"%s\"", name));
             }, false));
-        }).search("Name (optional — or type from phone)", text -> {
+        }).entry("Name (optional — or type from phone)", text -> {
             saveName = text;
             if (saveSheet != null) saveSheet.refresh();
-        }).onClose(() -> saveSheet = null);
+        }, null).onClose(() -> saveSheet = null);
     }
 
     private void lineupsSheet() {

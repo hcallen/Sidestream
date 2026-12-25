@@ -26,9 +26,11 @@ import java.util.concurrent.Executors;
 /**
  * Settings in two panes: sections on the left, the chosen section's settings on the right.
  * ▲▼ choose · ▶ into the settings · OK change · ◀ back to the sections · Back closes.
+ * While the highlight is in the settings, the section list is a rail of icons, like the main menu beside it; a long
+ * section (Chat) lists pages, one per group of its settings (owner, 2026-12-25).
  */
 public class SettingsActivity extends Activity implements Screens.Told {
-    static final String EXTRA_SECTION = "section";
+    static final String EXTRA_SECTION = "section", EXTRA_PAGE = "page", EXTRA_PAGE_ROW = "pageRow";
 
     static final String LANGUAGE = "language", SERVICES = "services", HOME = "home", WATCHING = "watching", LIVE = "live", CHAT = "chat",
             CHANNELS = "channels", ADD_CATEGORIES = "addcategories", TWITCH = "twitch", BACKUP = "backup", HISTORY = "history", ABOUT = "about";
@@ -111,6 +113,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
     private SideBar side;
     private LinearLayout nav, pane;
     private ScrollView paneScroll, navScroll;
+    /** The section list's side of the screen: its heading, and under it the list ({@link #navScroll}). */
+    private View navPanel;
     private String section;
     /** Where focus goes after the next rebuild of the settings (-1: the first one). */
     private int focusAfter = -1;
@@ -133,6 +137,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
         String s = b != null ? b.getString(EXTRA_SECTION) : getIntent().getStringExtra(EXTRA_SECTION);
         section = sections()[0][0];
         for (String[] sec : sections()) if (sec[0].equals(s)) section = s; // one this screen doesn't have (any more) opens on its first
+        if (b != null) page = b.getString(EXTRA_PAGE); // one that isn't offered (any more) falls back to the section's list
+        if (b != null) pageRow = b.getInt(EXTRA_PAGE_ROW);
 
         LinearLayout root = new LinearLayout(this);
 
@@ -143,17 +149,40 @@ public class SettingsActivity extends Activity implements Screens.Told {
         gear.setImageTintList(ColorStateList.valueOf(Ui.ACCENT));
         gear.setScaleType(android.widget.ImageView.ScaleType.CENTER);
         LinearLayout head = SideBar.header(this, gear, heading()[1]);
-        head.setPadding(head.getPaddingLeft(), 0, 0, Ui.dp(this, 4));
         left.addView(head);
-        TextView hint = Ui.keys(this, heading()[2], 13, Ui.MUTED, false);
-        hint.setPadding(Ui.dp(this, 14), 0, 0, Ui.dp(this, 14));
-        left.addView(hint);
-        nav = new LinearLayout(this);
+        // The line about the keys takes one entry's row under the heading, so the sections stand on the same rows as
+        // the main menu's entries beside them (its icons and these line up).
+        navHint = Ui.keys(this, heading()[2], 13, Ui.MUTED, false);
+        navHint.setGravity(Gravity.CENTER_VERTICAL);
+        navHint.setPadding(Ui.dp(this, 14), 0, 0, 0);
+        LinearLayout.LayoutParams hintRow = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, SideBar.ENTRY_DP));
+        hintRow.bottomMargin = Ui.dp(this, SideBar.ENTRY_GAP_DP);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.addView(navHint, hintRow);
+        navLabels.add(head.getChildAt(1));
+        nav = new SectionList(this, setApart(sections()) - 1);
         nav.setOrientation(LinearLayout.VERTICAL);
-        left.addView(nav);
-        // A lighter panel than the main menu, so the section list stands apart from it.
-        navScroll = SideBar.panel(this, left, Ui.SECTION_PANEL);
-        root.addView(navScroll, new LinearLayout.LayoutParams(Ui.dp(this, SideBar.OPEN_DP), ViewGroup.LayoutParams.MATCH_PARENT));
+        list.addView(nav);
+        // A lighter panel than the main menu, so the section list stands apart from it. The heading stays where it is
+        // and the list scrolls under it, by whole rows (SideBar.snapToRows).
+        navScroll = SideBar.panel(this, list, Ui.SECTION_PANEL);
+        int pitch = Ui.dp(this, SideBar.PITCH_DP);
+        navScroll.addOnLayoutChangeListener((v, x0, y0, x1, y1, ox0, oy0, ox1, oy1) -> {
+            if (y1 - y0 == oy1 - oy0) return;
+            int under = (y1 - y0) % pitch; // room under the last section that puts the list's end on a whole row too
+            v.post(() -> {
+                if (list.getPaddingBottom() == under) return;
+                list.setPadding(0, 0, 0, under);
+                View open = nav.findViewWithTag(section); // scrolled to before the room was there: on its row now
+                if (open != null && nav.indexOfChild(open) > 0) SideBar.snapToRows(navScroll, open);
+            });
+        });
+        left.setPadding(left.getPaddingLeft(), left.getPaddingTop(), left.getPaddingRight(), 0);
+        left.setBackgroundColor(Ui.SECTION_PANEL);
+        left.addView(navScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        navPanel = left;
+        root.addView(left, new LinearLayout.LayoutParams(Ui.dp(this, SideBar.OPEN_DP), ViewGroup.LayoutParams.MATCH_PARENT));
 
         paneScroll = new ScrollView(this);
         paneScroll.setVerticalScrollBarEnabled(false);
@@ -167,25 +196,55 @@ public class SettingsActivity extends Activity implements Screens.Told {
         plp.rightMargin = Ui.dp(this, 40);
         root.addView(paneScroll, plp);
         side = SideBar.secondary(this, this::build);
+        side.makesRoom = true; // the sections stay whole beside the open main menu
         setContentView(side.wrap(root));
 
-        String[][] all = sections();
-        int apart = setApart(all);
-        for (int i = 0; i < all.length; i++) {
-            View item = navItem(all[i][0], all[i][1], all[i][2]);
+        for (String[] sec : sections()) {
+            View item = navItem(sec[0], sec[1], sec[2]);
             nav.addView(item);
-            // Room under the last of the ones set apart, not a view of its own: the list's places stay the sections'.
-            if (i == apart - 1) ((ViewGroup.MarginLayoutParams) item.getLayoutParams()).bottomMargin += Ui.dp(this, APART_DP);
+            navLabels.add(((ViewGroup) item).getChildAt(1));
         }
     }
 
-    /** The room between the sections that add and the settings. */
-    static final int APART_DP = 22;
+    /**
+     * The sections, one under the other. A thin line sets the ones that add apart from the settings (owner,
+     * 2026-12-25: no empty row there). It is drawn in the room every row has under it, not a view of its own: the
+     * list's places stay the sections', and every section stays on the main menu's rows.
+     */
+    private static final class SectionList extends LinearLayout {
+        private final int lineUnder; // the place of the section the line is under; none below 0
+        private final android.graphics.Paint line = new android.graphics.Paint();
+
+        SectionList(Context c, int lineUnder) {
+            super(c);
+            this.lineUnder = lineUnder;
+            line.setColor(Ui.RULE);
+        }
+
+        @Override protected void dispatchDraw(android.graphics.Canvas c) {
+            super.dispatchDraw(c);
+            View above = lineUnder < 0 ? null : getChildAt(lineUnder);
+            if (above == null) return;
+            int thick = Ui.dp(getContext(), RULE_DP), edge = Ui.dp(getContext(), SideBar.ENTRY_PAD_DP);
+            int top = ruleTop(above.getBottom(), Ui.dp(getContext(), SideBar.ENTRY_GAP_DP), thick);
+            // From the icons' left edge to the labels' end; on the rail, as wide as an icon.
+            c.drawRect(edge, top, getWidth() - edge, top + thick, line);
+        }
+    }
+
+    static final int RULE_DP = 1;
+
+    /** Where the line starts, under a row that ends at {@code bottom}: in the middle of the room under it. */
+    static int ruleTop(int bottom, int room, int thick) {
+        return bottom + (room - thick) / 2;
+    }
 
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putString(EXTRA_SECTION, section); // back on the same section after the TV recreates the screen
+        out.putString(EXTRA_PAGE, page);
+        out.putInt(EXTRA_PAGE_ROW, pageRow); // Back from it lands on its row
     }
 
     @Override
@@ -228,6 +287,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         t.setOnFocusChangeListener((v, has) -> {
             // The first section: back to the very top, so the heading shows again (as on Home's menu).
             if (has && nav.indexOfChild(v) == 0) SideBar.revealHeading(navScroll);
+            else if (has) SideBar.snapToRows(navScroll, v);
             if (building) return;
             if (has && !inNav && !side.isOpen()) {
                 // Focus fell onto the left list when a Sheet closed or a row rebuilt: stay in this section's right pane.
@@ -238,6 +298,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             }
             if (has && !id.equals(section)) {
                 section = id;
+                page = null;
                 focusAfter = -1;
                 lastPaneIdx = 0;
                 main.removeCallbacks(buildPane);
@@ -274,9 +335,10 @@ public class SettingsActivity extends Activity implements Screens.Told {
         buildPane.run(); // ▶ or OK before a held key's section was built
         inNav = false;
         int want = focusAfter >= 0 ? focusAfter : lastPaneIdx;
-        View v = pane.findViewWithTag(Math.max(0, want));
+        View v = pane.findViewWithTag(rowToFocus(want, idx));
         if (v == null) v = pane.findViewWithTag(0);
         focusAfter = -1;
+        navOpen(false); // before the highlight moves: the rows are laid out once, at the width they keep
         if (v != null) {
             lastPaneIdx = v.getTag() instanceof Integer ? (Integer) v.getTag() : 0;
             v.requestFocus();
@@ -284,11 +346,85 @@ public class SettingsActivity extends Activity implements Screens.Told {
         styleNav();
     }
 
+    /** The row to highlight: the one wanted, or the last there is when it has gone (the last name on a list shown again). */
+    static int rowToFocus(int want, int rows) {
+        return Math.max(0, Math.min(want, rows - 1));
+    }
+
     private void focusNav() {
         inNav = true;
+        navOpen(true);
         View n = nav.findViewWithTag(section);
         if (n != null) n.requestFocus();
         styleNav();
+    }
+
+    /** The section list's heading and names: what goes while it is a rail of icons. */
+    private final List<View> navLabels = new ArrayList<>();
+    /** Its line about the keys: hidden in the rail, but its row stays, so the icons stay where they were. */
+    private TextView navHint;
+    private boolean navOpened = true;
+
+    /**
+     * The section list opened out with its names, or a rail of icons while the highlight is in a section's settings,
+     * which get the room: as the main menu beside it does. Laid out again only when the side changes.
+     */
+    private void navOpen(boolean on) {
+        if (navOpened == on) return;
+        navOpened = on;
+        navHint.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
+        SideBar.open(this, navPanel, navLabels, on);
+    }
+
+    /**
+     * Chat's pages, {id, name, what is on it}: each group of its settings has a page of its own, listed by the
+     * section. OK opens one; Back (or ◀) returns to the list, on the row it was opened from.
+     */
+    static final String[][] CHAT_PAGES = {
+            {"show", "When to show", "Live chat and chat replay, on or off"},
+            {"place", "Position & size", "Where chat sits, how wide it is and its text size"},
+            {"look", "Appearance", "Badges, profile pictures, highlights and which messages show"},
+            {"stats", "Chat stats", "Collect them, show the panel and how long to keep them"},
+            {"statRows", "Stats to display", "Pick the rows the panel shows"},
+            {"hidden", "Hidden chatters", "Usernames whose messages never show, by service"},
+    };
+
+    /** Whether a Chat page has anything on it: the stats rows while stats are collected, and they and the hidden chatters where a service shown has chat. */
+    static boolean chatPageOffered(String id, boolean collectsStats, boolean chatServices) {
+        if ("statRows".equals(id)) return collectsStats && chatServices;
+        return !"hidden".equals(id) || chatServices;
+    }
+
+    /** {@code id}'s entry among {@code pages}; null: there's no such page. */
+    static String[] pageOf(String[][] pages, String id) {
+        for (String[] p : pages) if (p[0].equals(id)) return p;
+        return null;
+    }
+
+    /** The page of the section that is open (null: the section's own list), and the row it was opened from. */
+    private String page;
+    private int pageRow;
+
+    private void openPage(String id, int from) {
+        page = id;
+        pageRow = from;
+        focusAfter = 0;
+        build(true);
+        focusPane();
+    }
+
+    /** Back to the section's list of pages, on the page's row. */
+    private void closePage() {
+        page = null;
+        focusAfter = pageRow;
+        build(true);
+        focusPane();
+    }
+
+    /** Left (or Back) out of the settings: from a page to its section's list, from there to the sections. */
+    private void leavePane() {
+        if (page != null) closePage();
+        else focusNav();
     }
 
     /**
@@ -864,80 +1000,111 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     private void chat() {
-        title("Chat", "Configure live chat and past-stream chat replay. Hold OK while watching to change these for the stream you're on.");
-        group("When to show");
-        toggle(label("liveChat"), note("liveChat"), store.liveChat(), store::setLiveChat);
-        if (SettingGates.offered("chatReplay")) toggle(label("chatReplay"), note("chatReplay"), store.chatVisible(), store::setChatVisible);
-        group("Position & size");
-        choose(label("chatPosition"), note("chatPosition"), ChatLayout.label(ChatLayout.place(store)),
-                ChatLayout.labels(), ChatLayout.icons(ChatLayout.PLACES), ChatLayout.indexOf(ChatLayout.place(store)), i -> ChatLayout.setPlace(store, ChatLayout.PLACES[i]));
-        choose(label("chatWidth"), note("chatWidth"), ChatLayout.sizeLabel(store.chatArea()),
-                ChatLayout.sizeLabels(), ChatLayout.sizeIcons(), store.chatArea(), store::setChatArea);
-        int[] textSteps = Options.CHAT_SIZES;
-        choose(label("chatSize"), note("chatSize"), Options.chatSizeName(store.chatSize()),
-                names(textSteps, Options::chatSizeName), at(textSteps, store.chatSize()), i -> store.setChatSize(textSteps[i]));
-        group("Appearance");
-        if (ChatLayout.placedOver(store)) choose(label("chatBackground"), note("chatBackground"), Options.chatBackgroundName(store.chatBackground()),
-                names(Options.CHAT_BACKGROUNDS, Options::chatBackgroundName), at(Options.CHAT_BACKGROUNDS, store.chatBackground()),
-                i -> store.setChatBackground(Options.CHAT_BACKGROUNDS[i]));
-        toggle(label("chatBadges"), note("chatBadges"), store.chatBadges(), store::setChatBadges);
-        if (StreamView.avatarsShown())
-            toggle(label("chatAvatars"), note("chatAvatars"), store.chatAvatars(), store::setChatAvatars);
-        toggle(label("streamerMentions"), note("streamerMentions"), store.streamerMentions(), store::setStreamerMentions);
-        toggle(label("emoteOnly"), note("emoteOnly"), !store.hideEmoteOnly(), on -> store.setHideEmoteOnly(!on));
-        toggle(label("bots"), note("bots"), !store.hideBots(), on -> store.setHideBots(!on));
-        if (Support.anyShown()) toggle(label("showSupport"), note("showSupport"), store.showSupport(), store::setShowSupport);
-        if (SettingGates.offered("removedMessages")) choose(label("removedMessages"), note("removedMessages"), Options.removedName(store.removedMessages()),
-                names(Options.REMOVED, Options::removedName), at(Options.REMOVED, store.removedMessages()), i -> store.setRemovedMessages(Options.REMOVED[i]));
-        group("Chat stats");
-        toggle(label("chatStats"), note("chatStats"), store.chatStats(), store::setChatStats);
-        if (store.chatStats()) toggle(label("chatStatsShown"), note("chatStatsShown"), store.chatStatsShown(), store::setChatStatsShown);
-        if (store.chatStats() && store.chatStatsShown()) cornerRow("chatStatsPosition", store.chatStatsPosition(), store::setChatStatsPosition);
-        if (store.chatStats()) choose(label("chatStatsKeep"), note("chatStatsKeep"), ChatStatsHistory.keepLabel(store.chatStatsKeep()),
-                names(ChatStatsHistory.KEEP, ChatStatsHistory::keepLabel), at(ChatStatsHistory.KEEP, store.chatStatsKeep()), i -> store.setChatStatsKeep(ChatStatsHistory.KEEP[i]));
-        if (store.chatStats() && !ChatMetric.services().isEmpty()) {
-            group("Stats to display"); // one switch per row for every service: noted with the services that have it
-            for (ChatMetric metric : ChatMetric.values()) if (!metric.shownIn().isEmpty())
-                toggle(metric.settingLabel(), metric.servicesNote(), store.chatMetricShown(metric), on -> store.setChatMetricShown(metric, on));
+        boolean stats = store.chatStats(), chatServices = !ChatMetric.services().isEmpty();
+        String[] open = page == null ? null : pageOf(CHAT_PAGES, page);
+        if (open == null || !chatPageOffered(open[0], stats, chatServices)) { // the section's list of pages
+            page = null;
+            title("Chat", "Configure live chat and past-stream chat replay. Hold OK while watching to change these for the stream you're on.");
+            for (String[] p : CHAT_PAGES) if (chatPageOffered(p[0], stats, chatServices)) {
+                final int my = idx;
+                link(p[1], p[2], () -> openPage(p[0], my));
+            }
+            return;
         }
-        group("Hidden chatters");
-        hiddenChattersRow(null);
-        for (Service service : ChatMetric.services()) hiddenChattersRow(service);
+        title(I18n.t("Chat") + "  ▶  " + I18n.t(open[1]), null);
+        switch (page) {
+            case "show":
+                toggle(label("liveChat"), note("liveChat"), store.liveChat(), store::setLiveChat);
+                if (SettingGates.offered("chatReplay")) toggle(label("chatReplay"), note("chatReplay"), store.chatVisible(), store::setChatVisible);
+                break;
+            case "place":
+                choose(label("chatPosition"), note("chatPosition"), ChatLayout.label(ChatLayout.place(store)),
+                        ChatLayout.labels(), ChatLayout.icons(ChatLayout.PLACES), ChatLayout.indexOf(ChatLayout.place(store)), i -> ChatLayout.setPlace(store, ChatLayout.PLACES[i]));
+                choose(label("chatWidth"), note("chatWidth"), ChatLayout.sizeLabel(store.chatArea()),
+                        ChatLayout.sizeLabels(), ChatLayout.sizeIcons(), store.chatArea(), store::setChatArea);
+                int[] textSteps = Options.CHAT_SIZES;
+                choose(label("chatSize"), note("chatSize"), Options.chatSizeName(store.chatSize()),
+                        names(textSteps, Options::chatSizeName), at(textSteps, store.chatSize()), i -> store.setChatSize(textSteps[i]));
+                break;
+            case "look":
+                if (ChatLayout.placedOver(store)) choose(label("chatBackground"), note("chatBackground"), Options.chatBackgroundName(store.chatBackground()),
+                        names(Options.CHAT_BACKGROUNDS, Options::chatBackgroundName), at(Options.CHAT_BACKGROUNDS, store.chatBackground()),
+                        i -> store.setChatBackground(Options.CHAT_BACKGROUNDS[i]));
+                toggle(label("chatBadges"), note("chatBadges"), store.chatBadges(), store::setChatBadges);
+                if (StreamView.avatarsShown())
+                    toggle(label("chatAvatars"), note("chatAvatars"), store.chatAvatars(), store::setChatAvatars);
+                toggle(label("streamerMentions"), note("streamerMentions"), store.streamerMentions(), store::setStreamerMentions);
+                toggle(label("emoteOnly"), note("emoteOnly"), !store.hideEmoteOnly(), on -> store.setHideEmoteOnly(!on));
+                toggle(label("bots"), note("bots"), !store.hideBots(), on -> store.setHideBots(!on));
+                if (Support.anyShown()) toggle(label("showSupport"), note("showSupport"), store.showSupport(), store::setShowSupport);
+                if (SettingGates.offered("removedMessages")) choose(label("removedMessages"), note("removedMessages"), Options.removedName(store.removedMessages()),
+                        names(Options.REMOVED, Options::removedName), at(Options.REMOVED, store.removedMessages()), i -> store.setRemovedMessages(Options.REMOVED[i]));
+                break;
+            case "stats":
+                toggle(label("chatStats"), note("chatStats"), stats, store::setChatStats);
+                if (stats) toggle(label("chatStatsShown"), note("chatStatsShown"), store.chatStatsShown(), store::setChatStatsShown);
+                if (stats && store.chatStatsShown()) cornerRow("chatStatsPosition", store.chatStatsPosition(), store::setChatStatsPosition);
+                if (stats) choose(label("chatStatsKeep"), note("chatStatsKeep"), ChatStatsHistory.keepLabel(store.chatStatsKeep()),
+                        names(ChatStatsHistory.KEEP, ChatStatsHistory::keepLabel), at(ChatStatsHistory.KEEP, store.chatStatsKeep()), i -> store.setChatStatsKeep(ChatStatsHistory.KEEP[i]));
+                break;
+            case "statRows": // one switch per row for every service, noted with the services that have it; in groups
+                ChatMetric.grouped(metric -> !metric.shownIn().isEmpty(), this::group,
+                        metric -> toggle(metric.settingLabel(), metric.servicesNote(), store.chatMetricShown(metric), on -> store.setChatMetricShown(metric, on)));
+                break;
+            default: // "hidden"
+                TextView hiddenNote = Ui.text(this, HIDDEN_CHATTERS_NOTE, 13, Ui.MUTED, false);
+                hiddenNote.setPadding(Ui.dp(this, 4), 0, 0, Ui.dp(this, 6));
+                pane.addView(hiddenNote);
+                for (Service service : ChatMetric.services()) hiddenChattersRow(service);
+        }
     }
 
-    /** A box of chat usernames whose messages never show, with Save. */
+    /** Said once above the boxes, on the TV and on the page. */
+    static final String HIDDEN_CHATTERS_NOTE = "Messages from these usernames never show. Type a username, then Hide; Show again brings a name back.";
+
+    /**
+     * A box for a chat username and its Hide button, for one service; under it the names hidden there, each a row
+     * that shows it again (as the Chat menu's Hidden chatters lists them while watching).
+     */
     private void hiddenChattersRow(Service service) {
-        if (service == null) {
-            TextView note = Ui.text(this, "Messages from these usernames never show. Type names separated by commas, then Save.", 13, Ui.MUTED, false);
-            note.setPadding(Ui.dp(this, 4), 0, 0, Ui.dp(this, 6));
-            pane.addView(note);
-        }
-        TextView label = Ui.text(this, service == null ? "All services" : service.label, 14, Ui.TEXT, true);
+        TextView label = Ui.text(this, service.label, 14, Ui.TEXT, true);
         label.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), 0, 0);
         pane.addView(label);
         LinearLayout r = new LinearLayout(this);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
         String key = Store.hiddenChattersKey(service);
-        EditText field = textBox(key, "username, username", store.hiddenChattersText(service));
-        field.setTag(idx++);
+        EditText field = textBox(key, "Username", "");
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        final int box = idx++;
+        field.setTag(box);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
         flp.setMargins(0, 0, Ui.dp(this, 12), 0);
         r.addView(field, flp);
-        TextView save = Ui.button(this, "Save");
-        save.setOnClickListener(v -> {
-            store.setHiddenChatters(service, field.getText().toString());
+        TextView hide = Ui.button(this, "Hide");
+        hide.setOnClickListener(v -> {
+            String hidden = store.setChatterHidden(service, field.getText().toString(), true);
+            if (hidden == null) { // nothing typed, or a name that is hidden already
+                field.requestFocus();
+                return;
+            }
+            field.setText("");
             drafts.done(key);
-            field.setText(drafts.show(key, store.hiddenChattersText(service)));
-            Ui.notice(this, I18n.t(store.hiddenChattersText(service).isEmpty() ? "No hidden chatters" : "Saved"));
+            Ui.saysHidden(this, hidden, true);
+            rebuild(box); // back in the box, for the next name; the new one is listed under it
         });
-        Ui.onKeyboardAction(field, null, (v, id, e) -> {
-            save.requestFocus();
-            return false;
-        });
-        save.setTag(idx++);
-        r.addView(save);
+        Ui.onEntered(field, hide::performClick); // the keyboard's key hides the name, as in the Chat menu's box
+        hide.setTag(idx++);
+        r.addView(hide);
         pane.addView(r);
+        for (String name : store.hiddenChatters(service)) {
+            final int my = idx;
+            row(Ui.rawText(this, name, 17, Ui.TEXT, true), null, I18n.t("Show again") + " ›", () -> {
+                store.setChatterHidden(service, name, false);
+                Ui.saysHidden(this, name, false);
+                rebuild(my);
+            });
+        }
     }
 
     private void channels() {
@@ -1265,6 +1432,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             go = Ui.button(this, "Set up Twitch");
             go.setOnClickListener(v -> {
                 section = TWITCH;
+                page = null;
                 build(true);
                 focusNav();
             });
@@ -1654,7 +1822,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
             if (k == KeyEvent.KEYCODE_DPAD_LEFT && atStart) {
                 View next = android.view.FocusFinder.getInstance().findNextFocus((ViewGroup) f.getRootView(), f, View.FOCUS_LEFT);
                 if (next == null || !Ui.isInside(next, pane)) {
-                    if (down) focusNav();
+                    // One level for one press: held (to reach a name's first letter), it would leave the page and then the section.
+                    if (down && e.getRepeatCount() == 0) leavePane();
                     return true;
                 }
             }
@@ -1666,10 +1835,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 return true;
             }
             if (k == KeyEvent.KEYCODE_BACK) {
-                // Back from the settings goes to the section list first (a text box's keyboard closes before that).
+                // Back from the settings goes to the section list first, from a page to its section's list before
+                // that (a text box's keyboard closes first).
                 if (down && e.getRepeatCount() == 0) {
                     if (Ui.keyboardShowing(this)) Ui.hideKeyboard(f);
-                    else focusNav();
+                    else leavePane();
                 }
                 return true;
             }

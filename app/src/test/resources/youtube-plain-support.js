@@ -1,14 +1,22 @@
 // WebStream.YT_FILTER on a replay page's rows: with support hidden, support with words is drawn plain, without it hidden.
 const assert = require('node:assert/strict');
+/** An element with these children, linked as a page's are: text, or another element. */
+function holding(...kids) {
+    const nodes = kids.map(k => (typeof k === 'string' ? {nodeType: 3, nodeValue: k, textContent: k} : k));
+    nodes.forEach((n, i) => { n.nextSibling = nodes[i + 1] || null; });
+    return {nodeType: 1, tagName: 'SPAN', firstChild: nodes[0] || null, textContent: nodes.map(n => n.textContent).join('')};
+}
+/** {@code user}: what's in its #author-name. */
 function row(tag, user, message) {
     const attrs = {};
     return {
         tagName: tag.toUpperCase(), nodeType: 1, attrs,
         querySelector(s) {
-            if (s === '#author-name') return {textContent: user};
-            if (s === '#message') return message === undefined ? null : {textContent: message};
+            if (s === '#author-name') return holding(...[].concat(user));
+            if (s === '#message') return message === undefined ? null : holding(message);
             return null;
         },
+        getAttribute() { return ''; },
         setAttribute(k) { attrs[k] = true; },
         removeAttribute(k) { delete attrs[k]; },
     };
@@ -35,3 +43,15 @@ run([], false); // support shown: every row as YouTube draws it
 assert.equal(state(), 'as is,as is,as is,as is,as is,as is,as is');
 run(['b'], false);
 assert.equal(state(), 'as is,hidden,as is,as is,as is,as is,as is');
+
+// Hidden chatters are found by the name alone: not its "@" or capitals, nor the words of a badge beside it.
+rows.length = 0;
+rows.push(row('yt-live-chat-text-message-renderer', ['\n  @TrollName ', holding('Moderator')], 'hi'),
+    row('yt-live-chat-text-message-renderer', ['Comet Kid', holding('TrollName')], 'hi'));
+run(JSON.parse(process.argv[4]), false); // typed "@TROLLName", as the app saves it
+assert.equal(state(), 'hidden,as is');
+// The line reader (LiveChat.YT_READ, argv[3]) says the same names.
+doc.querySelector = () => ({});
+doc.querySelectorAll = s => (s.includes('text-message') ? rows : []);
+const read = JSON.parse(require('node:vm').runInNewContext(process.argv[3], ctx)).o;
+assert.deepEqual(read.map(l => l.u), ['@TrollName', 'Comet Kid']);

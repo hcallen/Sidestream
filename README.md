@@ -72,11 +72,11 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 <td valign="top"><b>Companion page:</b> Type or send links to the TV, save to Watch later and use a remote</td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/screenshots/settings.jpg" alt="Chat settings: Chat stats, their history and which stats to show"></td>
+<td width="50%"><img src="docs/screenshots/settings.jpg" alt="Settings with Chat open: A page each for when chat shows, its position and size, appearance, chat stats, stats to display and hidden chatters"></td>
 <td width="50%"><img src="docs/screenshots/stats.jpg" alt="Your stats: Watch time, sessions, streaks and the last two weeks by service"></td>
 </tr>
 <tr>
-<td valign="top"><b>Chat stats settings:</b> Collect chat stats, keep their history and pick which to show</td>
+<td valign="top"><b>Chat settings:</b> Set when chat shows, where it sits and how it looks, pick the chat stats to collect and hide chatters by name</td>
 <td valign="top"><b>Stats:</b> Watch time, sessions, streaks and the last two weeks by service</td>
 </tr>
 </table>
@@ -135,7 +135,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **Actions:** Twitch /me messages show in italics.
 - **Support:** Subs, gifts, raids, Bits, Kicks, Super Chats, rants and tips.
 - **Profile pictures:** In YouTube and Rumble chat.
-- **Filters:** Hide bots, commands, emote-only lines, support or chatters you name.
+- **Filters:** Hide bots, commands, emote-only lines, support or chatters you name, in Settings or while you watch.
 - **Removed messages:** In Twitch chat, keep the messages moderators remove in view, with a red box around them if you like.
 - **Chat from your phone:** Hold OK while you watch, choose **Chat on your phone** and scan the QR code.
 

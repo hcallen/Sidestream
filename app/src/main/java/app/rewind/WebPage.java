@@ -380,7 +380,9 @@ button:hover,.b:hover{border-color:var(--acc)}
 .go{background:var(--acc);color:var(--accd)}.go.tw{background:var(--tw);color:#fff}.go.tw:hover{border-color:#c9b0ff}
 .ghost{background:transparent;border-color:var(--line)}
 button:disabled{opacity:.4;cursor:default;border-color:transparent}
-.btns{display:flex;flex-wrap:wrap}
+.btns{display:flex;flex-wrap:wrap}.glbl{text-transform:uppercase;letter-spacing:.08em;font-size:12px;margin:18px 0 10px;padding-top:14px;border-top:1px solid var(--line)}.glbl:first-child{margin-top:0;padding-top:0;border-top:0}
+.addn{display:flex;gap:10px;align-items:stretch}.addn+.addn{margin-top:6px}.addn input,.addn .nm{flex:1;min-width:0}.addn button{margin:0;flex:none;width:132px;padding-left:0;padding-right:0}
+.nm{padding:12px 14px;border-radius:10px;border:1px solid var(--line);font-size:17px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 details{margin-top:10px;background:#15191c;border-radius:10px;padding:12px 14px}
 summary{cursor:pointer;font-weight:700;color:var(--acc)}
 .steps{padding-left:20px;color:#cfd6da;font-size:15px}.steps li{margin:10px 0}
@@ -563,14 +565,15 @@ function $(i){return document.getElementById(i)}
 function loadS(){fetch(K+'/settings',{cache:'no-store'}).then(function(r){return r.json()}).then(renderS).catch(lost)}
 function itemS(it){var id=esc(it.id),note=it.note?"<small class=snote>"+esc(it.note)+"</small>":"";
  if(it.type=='heading')return "<div class=shead>"+esc(it.label)+"</div>";
+ if(it.type=='sub')return "<div class='lbl glbl'>"+esc(it.label)+"</div>";
  if(it.type=='hidden'){var l=JSON.parse(it.value||'[]');return "<div class=sitem><label class=lbl>"+esc(it.label)+" ("+l.length+")</label>"+note+l.map(function(c){return "<div class=hrow><div><b>"+svIcon(c.service)+esc(c.name)+"</b><p class=sub>"+esc(c.service)+"</p></div><button class=ghost data-k='"+esc(c.key)+"' onclick='unhideS(this)'>Show again</button></div>"}).join('')+"</div>"}
  if(it.type=='bool'){var ic=it.id.indexOf('svc_')==0?svIcon(it.id.slice(4)):'';return "<label class='check sitem'><input type=checkbox data-id='"+id+"'"+(it.value=='true'?' checked':'')+" onchange='setB(this)'><span><div>"+ic+esc(it.label)+"</div>"+note+"</span></label>"}
  if(it.type=='choice')return "<div class=sitem><label class=lbl>"+esc(it.label)+"</label>"+note+(it.options.some(function(o){return o[2]})?"<div class=pick><i class=ic id='pi_"+id+"'>"+((it.options.filter(function(o){return o[0]==it.value})[0]||it.options[0])[2]||'')+"</i>":"<div>")+"<select data-id='"+id+"' onchange='setC(this)'>"+it.options.map(function(o){return "<option value='"+esc(o[0])+"'"+(o[2]?" data-ic='"+esc(o[2])+"'":'')+(o[0]==it.value?' selected':'')+">"+esc(o[1])+"</option>"}).join('')+"</select></div></div>";
- return "<div class=sitem><label class=lbl>"+esc(it.label)+"</label>"+note+"<textarea id='si_"+id+"' rows=3 autocomplete=off autocapitalize=none spellcheck=false placeholder='username, username'>"+esc(it.value)+"</textarea><div class=btns><button class=go data-id='"+id+"' onclick='setT(this)'>Save</button></div></div>"}
+ var l=JSON.parse(it.value||'[]');return "<div class=sitem><label class=lbl>"+svIcon(it.label)+esc(it.label)+"</label><div class=addn><input type=text id='si_"+id+"' autocomplete=off autocapitalize=none spellcheck=false placeholder='username' onkeydown='enterN(event,this)'><button class=go data-id='"+id+"' onclick='hideN(this)'>Hide</button></div>"+l.map(function(n){return "<div class=addn><div class=nm>"+esc(n)+"</div><button class=ghost data-id='"+id+"' data-n='"+esc(n)+"' onclick='showN(this)'>Show again</button></div>"}).join('')+"</div>"}
 /* A section's settings in boxes: each sub-heading (like the TV's) starts a new box under it. */
 function cardsS(items,desc){var h='',cur=desc?"<p class=sub>"+esc(desc)+"</p>":'';
  function flush(){if(cur)h+="<div class=card>"+cur+"</div>";cur=''}
- items.forEach(function(it){if(it.type=='heading'){flush();h+=itemS(it)}else cur+=itemS(it)});flush();return h}
+ items.forEach(function(it){if(it.type=='heading'){flush();h+=itemS(it);if(it.note)cur="<p class=sub>"+esc(it.note)+"</p>"}else cur+=itemS(it)});flush();return h}
 function renderS(o){var h='',n='';o.groups.forEach(function(g){
  if(g.id=='about'){if($('sAbout'))$('sAbout').innerHTML=g.items.map(itemS).join('');return}
  if(g.id=='channels'){var add=g.items.filter(function(i){return i.id=='streamersOnly'||i.id=='importDays'}),cl=g.items.filter(function(i){return i.id=='inactiveDays'||i.id=='inactiveVideos'});
@@ -579,12 +582,14 @@ function renderS(o){var h='',n='';o.groups.forEach(function(g){
  if(sGroup){$('sTitle').textContent=g.title;$('sDesc').textContent=g.desc||'';h+=cardsS(g.items);return}
  n+="<button class=chip data-g='"+esc(g.id)+"' onclick='goS(this)'>"+esc(g.title)+"</button>";
  h+="<div class=grp id='sg_"+esc(g.id)+"'>"+esc(g.title)+"</div>"+cardsS(g.items,g.desc)});
- var a=document.activeElement;if(a&&a.tagName=='TEXTAREA'&&$('sAll').contains(a))return;$('sNav').innerHTML=n;$('sAll').innerHTML=h}
+ var a=document.activeElement;if(a&&a.tagName=='INPUT'&&a.type=='text'&&$('sAll').contains(a))return;$('sNav').innerHTML=n;$('sAll').innerHTML=h}
 function unhideS(el){saveS({unhide:el.getAttribute('data-k')})}
 function goS(el){var g=$('sg_'+el.getAttribute('data-g'));if(g)g.scrollIntoView({behavior:'smooth'})}
 function setB(el){var o={};o[el.getAttribute('data-id')]=el.checked;saveS(o)}
 function setC(el){var o={};o[el.getAttribute('data-id')]=el.value;var p=document.getElementById('pi_'+el.getAttribute('data-id')),op=el.options[el.selectedIndex];if(p&&op)p.innerHTML=op.getAttribute('data-ic')||'';saveS(o)}
-function setT(el){var id=el.getAttribute('data-id'),o={};o[id]=$('si_'+id).value;el.focus();saveS(o)}
+function hideN(el){var id=el.getAttribute('data-id'),b=$('si_'+id),o={};if(!b.value.trim()){b.focus();return}o[id]='+'+b.value;el.focus();saveS(o)}
+function showN(el){var o={};o[el.getAttribute('data-id')]='-'+el.getAttribute('data-n');saveS(o)}
+function enterN(e,el){if(e.key=='Enter')el.nextSibling.click()}
 function saveS(b){return fetch(K+'/settings',{method:'POST',body:JSON.stringify(b)}).then(function(r){return r.text().then(function(t){
  if(!r.ok){say(t||'Not saved');loadS();return}renderS(JSON.parse(t));say('Saved on the TV')})}).catch(lost)}
 function say(s,undo){var t=$('toast'),u=$('tu');$('tt').textContent=s;u.hidden=!undo;u.onclick=function(){t.classList.remove('show');undo()};t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show')},undo?9000:4500)}

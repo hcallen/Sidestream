@@ -251,13 +251,12 @@ final class ChatStats implements Support.Counter {
                         i -> store.setChatStatsKeep(options[i]),
                         () -> menu(source, past, back, startCounting).focusRow("Keep chat stats history"));
             }, false));
-            rows.add(Sheet.Row.heading("Stats to display")); // one switch per row for every service, as in Settings
-            for (ChatMetric metric : ChatMetric.values()) {
-                if (!metric.availableDuring(source, past)) continue;
+            // The stats to display: one switch per row for every service, in Settings' groups.
+            ChatMetric.grouped(metric -> metric.availableDuring(source, past), title -> rows.add(Sheet.Row.heading(title)), metric -> {
                 boolean enabled = store.chatMetricShown(source, metric);
                 rows.add(new Sheet.Row(metric.settingLabel(source), enabled ? "Shown" : "Hidden",
                         () -> store.setChatMetricShown(metric, !enabled), true));
-            }
+            });
         }).onBack(back);
     }
 

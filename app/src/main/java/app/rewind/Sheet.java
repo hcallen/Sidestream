@@ -429,6 +429,18 @@ final class Sheet extends FrameLayout {
         return this;
     }
 
+    /**
+     * The same box for something to enter (a name) rather than look for: the keyboard's key is Done, not Search, and
+     * pressing it runs {@code entered} and closes the keyboard, the highlight staying in the box (null: the highlight
+     * goes to the first row, as after a search).
+     */
+    Sheet entry(String hint, java.util.function.Consumer<String> onChange, Runnable entered) {
+        search(hint, onChange);
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        if (entered != null) Ui.onEntered(search, entered);
+        return this;
+    }
+
     /** Adds selectable filter chips (e.g. service filter) under the search box. */
     Sheet chips(List<String> labels, int[] colors, int selected, java.util.function.IntConsumer onSelect) {
         onChipSelect = onSelect;

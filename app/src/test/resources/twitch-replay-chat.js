@@ -83,8 +83,9 @@ const ctx = {window: {}, document, MutationObserver: class { observe() {} }};
 
 // The script is a format string: fill its twelve %s as WebStream.sendTwitchEmotes does.
 function run(o) {
-    const args = [JSON.stringify({Kappa: 'https://e/kappa'}), o.hide, o.bots, JSON.stringify(['nightbot']), JSON.stringify([]),
-        o.nosup, JSON.stringify(['Cheer']), JSON.stringify('💎 1 Bit'), JSON.stringify('💎 %s Bits'), process.argv[3], process.argv[4], process.argv[5]];
+    // Until the words are loaded it sends null for them, and no cheer names.
+    const args = [o.early ? 'null' : JSON.stringify({Kappa: 'https://e/kappa', ...o.words}), o.hide, o.bots, JSON.stringify(['nightbot']),
+        JSON.stringify(o.users || []), o.nosup, JSON.stringify(o.early ? [] : ['Cheer']), JSON.stringify('💎 1 Bit'), JSON.stringify('💎 %s Bits'), process.argv[3], process.argv[4], process.argv[5]];
     let js = process.argv[2], i = 0;
     js = js.replace(/%%|%s/g, m => (m === '%%' ? '%' : args[i++])); // as Java's String.format reads it
     assert.equal(i, 12, 'twelve values');
@@ -139,3 +140,39 @@ assert.ok(shown(lines.plain) && shown(lines.otherName) && shown(lines.ownName));
 run({hide: false, bots: false, nosup: false}); // switched back: everything again, labels too, still on their own line
 assert.ok(Object.values(lines).every(shown));
 assert.equal(lines.cheerWithWords.__rwBits.style.display, 'block');
+
+// Hidden chatters: typed "@RiverAtlas, TROLLNAME", sent as the app saves them (argv[6]).
+const typed = JSON.parse(process.argv[6]);
+run({hide: false, bots: false, nosup: false, users: typed});
+assert.deepEqual(Object.keys(lines).filter(k => !shown(lines[k])), ['plain'], 'only the hidden chatter goes');
+run({hide: false, bots: false, nosup: false});
+assert.ok(shown(lines.plain), 'and is back when shown again');
+
+// The page before the emote words are loaded: chatters, bots and subs are hidden all the same.
+ul.childNodes = [];
+const early = {
+    troll: line(' @TrollName ', 'Kappa hello'),
+    emote: line('OakAndEmber', 'Kappa'),
+    bot: line('Nightbot', 'hello there'),
+    sub: line('AmberCanoe', 'AmberCanoe subscribed at Tier 2.'),
+    cheer: line('StillHarvest', 'Cheer100 take it'),
+};
+Object.values(early).forEach(l => ul.appendChild(l));
+const hiddenEarly = () => Object.keys(early).filter(k => !shown(early[k]));
+run({early: true, hide: true, bots: true, nosup: true, users: typed});
+assert.deepEqual(hiddenEarly(), ['troll', 'bot', 'sub']);
+assert.equal(early.emote.querySelectorAll('img').length, 0, 'no words yet');
+// The words come: the lines already there get their emotes and cheers, and what depends on those is hidden too.
+run({hide: true, bots: true, nosup: true, users: typed, words: {Tier: 'https://e/tier'}});
+assert.deepEqual(hiddenEarly(), ['troll', 'emote', 'bot', 'sub']);
+assert.equal(early.emote.querySelectorAll('img').length, 1);
+assert.equal(early.troll.querySelectorAll('img').length, 1);
+assert.equal(early.cheer.__rwBits.textContent, '💎 100 Bits');
+assert.equal(said(early.sub), '\u200b⭐\u00a0Subscribed · 🥈\u00a0Tier\u00a02', "a sub line keeps Sidestream's words: no emote put in them");
+assert.ok(early.sub.__rwSup);
+// Sent again later (settings changed): a line that has had the words isn't worked through again, even for another word.
+run({hide: false, bots: false, nosup: false, words: {hello: 'https://e/hello'}});
+assert.deepEqual(hiddenEarly(), []);
+assert.deepEqual(early.troll.querySelectorAll('img').map(i => i.alt), ['Kappa']);
+assert.equal(early.emote.querySelectorAll('img').length, 1);
+assert.equal(early.cheer.querySelector('.video-chat__message').childNodes.length, 2, 'one Bits label');

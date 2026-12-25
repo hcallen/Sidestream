@@ -75,7 +75,18 @@ final class WebSettings {
 
         /** A sub-heading inside the section, like the TV's (e.g. "Position & size"). */
         Group heading(String title) {
-            items.add(new Item("h_" + items.size(), title, null, "heading", () -> "", null, null));
+            return heading(title, null);
+        }
+
+        /** {@code note}: said at the top of the box under the heading, for all that's in it. */
+        Group heading(String title, String note) {
+            items.add(new Item("h_" + items.size(), title, note, "heading", () -> "", null, null));
+            return this;
+        }
+
+        /** A small title inside the box, over the settings that follow it (a group among Stats to display). */
+        Group sub(String title) {
+            items.add(new Item("g_" + items.size(), title, null, "sub", () -> "", null, null));
             return this;
         }
 
@@ -99,10 +110,20 @@ final class WebSettings {
             return this;
         }
 
-        Group text(String id, String label, String note, Supplier<String> get, Consumer<String> set) {
-            items.add(new Item(id, label, note, "text", get, set, null));
+        /**
+         * The usernames hidden in one service's chat, like the TV's: the page lists them, each with Show again, under a
+         * box that hides one more. It sends "+name" to hide and "-name" to show again.
+         */
+        Group names(Store s, Service service) {
+            items.add(new Item(Store.hiddenChattersKey(service), service.label, null, "names",
+                    () -> new JSONArray(s.hiddenChatters(service)).toString(), v -> hideOrShow(s, service, v), null));
             return this;
         }
+    }
+
+    /** What the page sends for a service's hidden chatters: "+name" hides it, "-name" shows it again; anything else is left alone. */
+    static void hideOrShow(Store s, Service service, String sent) {
+        if (sent.startsWith("+") || sent.startsWith("-")) s.setChatterHidden(service, sent.substring(1), sent.charAt(0) == '+');
     }
 
     /** The corners Stream health and Chat stats can sit in. */
@@ -253,16 +274,12 @@ final class WebSettings {
         if (s.chatStats()) chat.ints("chatStatsKeep", SettingsActivity.label("chatStatsKeep"), SettingsActivity.note("chatStatsKeep"), ChatStatsHistory.KEEP,
                 ChatStatsHistory::keepLabel, s::chatStatsKeep, s::setChatStatsKeep);
         if (s.chatStats() && !ChatMetric.services().isEmpty()) {
-            chat.heading("Stats to display"); // one switch per row for every service, as on the TV
-            for (ChatMetric metric : ChatMetric.values()) if (!metric.shownIn().isEmpty())
-                chat.bool(metric.key(), metric.settingLabel(), metric.servicesNote(), () -> s.chatMetricShown(metric), on -> s.setChatMetricShown(metric, on));
+            chat.heading("Stats to display"); // one switch per row for every service, in the TV's groups
+            ChatMetric.grouped(metric -> !metric.shownIn().isEmpty(), chat::sub,
+                    metric -> chat.bool(metric.key(), metric.settingLabel(), metric.servicesNote(), () -> s.chatMetricShown(metric), on -> s.setChatMetricShown(metric, on)));
         }
-        chat.heading("Hidden chatters")
-                .text(Store.hiddenChattersKey(null), "All services", "Messages from these usernames never show. Type names separated by commas, then Save.",
-                        () -> s.hiddenChattersText(null), v -> s.setHiddenChatters(null, v));
-        for (Service service : ChatMetric.services())
-            chat.text(Store.hiddenChattersKey(service), service.label, null,
-                    () -> s.hiddenChattersText(service), v -> s.setHiddenChatters(service, v));
+        chat.heading("Hidden chatters", SettingsActivity.HIDDEN_CHATTERS_NOTE); // said once, above the services' boxes
+        for (Service service : ChatMetric.services()) chat.names(s, service);
         out.add(chat);
 
         // Shown in the About tab, like About & updates on the TV.
