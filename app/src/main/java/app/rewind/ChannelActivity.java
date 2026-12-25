@@ -71,7 +71,7 @@ public class ChannelActivity extends Activity implements Screens.Told {
             return;
         }
 
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = new TileScroll(this);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setFillViewport(true);
         scroll.setFocusable(false);

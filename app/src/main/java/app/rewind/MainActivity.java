@@ -9,7 +9,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -192,7 +191,7 @@ public class MainActivity extends Activity implements Screens.Told {
     /** Latest live status of followed channels, by Channel.key(). */
     private Map<String, Channel> fresh;
     private SideBar side;
-    private ScrollView scroll;
+    private TileScroll scroll;
     private View lastContent;
     private long lastRowStepAt;
 
@@ -206,7 +205,8 @@ public class MainActivity extends Activity implements Screens.Told {
         images = new ImageLoader();
         store = new Store(this);
 
-        ScrollView scroll = new ScrollView(this);
+        TileScroll scroll = new TileScroll(this);
+        scroll.keepsWhen(() -> touched);
         scroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                 v.removeOnLayoutChangeListener(this);
@@ -707,21 +707,10 @@ public class MainActivity extends Activity implements Screens.Told {
                 scroll.getViewTreeObserver().removeOnPreDrawListener(this);
                 int dy = yOnScreen(keep) - before;
                 if (dy != 0) scroll.scrollBy(0, dy); // before the frame is drawn: no visible jump
-                // It was still scrolling into view when the refresh stopped that: bring it in after all.
-                if (scrollToShow(yOnScreen(keep) - yOnScreen(scroll), keep.getHeight(), scroll.getHeight()) != 0) {
-                    scroll.post(() -> {
-                        if (keep.hasFocus()) scroll.smoothScrollBy(0, scrollToShow(yOnScreen(keep) - yOnScreen(scroll), keep.getHeight(), scroll.getHeight()));
-                    });
-                }
+                scroll.settle(); // it was still scrolling into view when the refresh stopped that: it's brought in after all
                 return true;
             }
         });
-    }
-
-    /** How far to scroll so something {@code height} tall at {@code top} of a window is in view; 0 when it is. */
-    static int scrollToShow(int top, int height, int window) {
-        if (top < 0 || height >= window) return top;
-        return Math.max(0, top + height - window);
     }
 
     private static int yOnScreen(View v) {

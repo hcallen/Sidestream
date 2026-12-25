@@ -77,17 +77,23 @@ final class RumbleProvider extends Provider {
         return out;
     }
 
-    private static final Pattern CATEGORY = Pattern.compile("class=\"category__link[^\"]*\"\\s*href=\"/category/([^\"?]+)\"(.*?)</a>", Pattern.DOTALL);
+    /** Where a category's card begins; it runs to its link's end, which is looked for once from there. */
+    private static final Pattern CATEGORY = Pattern.compile("class=\"category__link[^\"]*\"\\s*href=\"/category/([^\"?]+)\"");
     private static final Pattern CATEGORY_IMAGE = Pattern.compile("class=\"category__image\"\\s*src=\"([^\"]+)\"");
-    private static final Pattern CATEGORY_TITLE = Pattern.compile("class=\"category__title[^\"]*\">\\s*([^<]*?)\\s*<");
+    /** A card's name, spaces and all (trimmed after); no longer than a name is, so nothing is read over and over. */
+    private static final Pattern CATEGORY_TITLE = Pattern.compile("class=\"category__title[^\"]{0,100}\">([^<]{0,300})<");
 
     /** The categories in Rumble's Browse page as {name, address name, picture}, in its order (the most watched first). */
     static List<String[]> categoriesIn(String html) {
         List<String[]> out = new ArrayList<>();
         Matcher m = CATEGORY.matcher(html);
-        while (m.find()) {
-            String name = J.html(find(CATEGORY_TITLE, m.group(2))).trim();
-            if (!name.isEmpty()) out.add(new String[]{name, m.group(1), find(CATEGORY_IMAGE, m.group(2))});
+        for (int at = 0; m.find(at); ) {
+            int end = html.indexOf("</a>", m.end());
+            if (end < 0) break; // the page was cut off: no card after this one is whole either
+            String card = html.substring(m.end(), end);
+            String name = J.html(find(CATEGORY_TITLE, card)).trim();
+            if (!name.isEmpty()) out.add(new String[]{name, m.group(1), find(CATEGORY_IMAGE, card)});
+            at = end;
         }
         return out;
     }

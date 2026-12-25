@@ -219,7 +219,7 @@ final class Ui {
             if (v.isFocused() && v.isShown()) scrollLines(v, true);
         };
         v.setOnFocusChangeListener((view, has) -> {
-            view.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f).setDuration(120).start();
+            view.animate().scaleX(has ? FOCUS_SCALE : 1f).scaleY(has ? FOCUS_SCALE : 1f).setDuration(120).start();
             view.removeCallbacks(marquee);
             if (has) view.postDelayed(marquee, 500);
             else scrollLines(view, false);
@@ -324,6 +324,14 @@ final class Ui {
         items.setClipChildren(false);
         hs.addView(items);
         return items;
+    }
+
+    /** How much larger a highlighted tile is drawn. */
+    static final float FOCUS_SCALE = 1.06f;
+
+    /** How far a highlighted tile {@code height} tall reaches past its resting edge, above and below (px). */
+    static int focusGrowth(int height) {
+        return (int) Math.ceil(height * (FOCUS_SCALE - 1) / 2);
     }
 
     /** Is {@code v} this view or somewhere inside it? */

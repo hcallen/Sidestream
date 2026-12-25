@@ -42,10 +42,12 @@ final class Categories {
 
     /** A followed category's card on twitch.tv/directory/following/games; the side menu's category links are suggestions, and aren't cards. */
     private static final Pattern TWITCH_CARD = Pattern.compile("\\bgame-card__link\\b");
-    private static final Pattern TWITCH_NAME = Pattern.compile("<h2\\b[^>]*\\stitle=\"([^\"]+)\"");
+    // Inside the one tag only ("<" ends it too): a page cut off in a tag can't be read over and over from each "<h2".
+    private static final Pattern TWITCH_NAME = Pattern.compile("<h2\\b[^<>]*\\stitle=\"([^\"]+)\"");
     /** The part of kick.com/following that lists the categories followed; the page's other category links are streams' and a list to browse. */
     private static final Pattern KICK_FOLLOWED = Pattern.compile("\\bdata-testid=[\"']following-categories[\"']");
-    private static final Pattern KICK_CARD = Pattern.compile("<a\\b[^>]*\\bdata-testid=[\"']category-card-link-[\\w-]+[\"'][^>]*>([^<]+)</a>");
+    /** What marks a link as a category's card; the link's tag is found whole first ({@link Importer#LINK_TAG}). */
+    private static final Pattern KICK_CARD = Pattern.compile("\\bdata-testid=[\"']category-card-link-[\\w-]+[\"']");
 
     /** The categories followed in a page saved from Twitch (Following ▶ Categories) or Kick (Following), {@link Category#ref} each, once each; none in any other page. */
     static List<String> inPage(String html) {
@@ -61,8 +63,13 @@ final class Categories {
         }
         int[] section = J.section(html, KICK_FOLLOWED);
         if (section != null) {
-            Matcher k = KICK_CARD.matcher(html).region(section[0], section[1]);
-            while (k.find()) add(out, Service.KICK, k.group(1));
+            // A card is a link marked as one, with nothing but its name inside.
+            link.reset().region(section[0], section[1]);
+            while (link.find()) {
+                if (!KICK_CARD.matcher(link.group()).find()) continue;
+                int end = html.indexOf('<', link.end());
+                if (end > link.end() && end < section[1] && html.startsWith("</a>", end)) add(out, Service.KICK, html.substring(link.end(), end));
+            }
         }
         return out;
     }

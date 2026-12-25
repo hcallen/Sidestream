@@ -150,13 +150,6 @@ public class EfficiencyTest {
         assertFalse(ImageLoader.belongs(null, "https://example.com/a.jpg"));
     }
 
-    @Test public void theHighlightIsScrolledBackIntoView() {
-        assertEquals(0, MainActivity.scrollToShow(100, 300, 1080));
-        assertEquals(0, MainActivity.scrollToShow(780, 300, 1080));
-        assertEquals(20, MainActivity.scrollToShow(800, 300, 1080)); // cut off at the bottom
-        assertEquals(420, MainActivity.scrollToShow(1200, 300, 1080)); // below
-        assertEquals(-50, MainActivity.scrollToShow(-50, 300, 1080)); // above
-    }
 
     @Test public void aGroupIsFilteredOnlyWhenItHasPills() {
         Map<Service, Integer> one = Collections.singletonMap(Service.KICK, 3), two = new HashMap<>(one);

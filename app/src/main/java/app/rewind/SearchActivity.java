@@ -116,7 +116,7 @@ public class SearchActivity extends Activity implements Screens.Told {
         cats.mine = store.categories();
         if (cat != null && !cat.trim().isEmpty()) cats.choose(Category.name(cat));
 
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = new TileScroll(this);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         LinearLayout col = new LinearLayout(this);

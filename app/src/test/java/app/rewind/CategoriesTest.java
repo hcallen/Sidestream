@@ -122,6 +122,42 @@ public class CategoriesTest {
 
     // ---------------- the saved pages ----------------
 
+    private static String times(String piece, int n) {
+        StringBuilder b = new StringBuilder(piece.length() * n);
+        for (int i = 0; i < n; i++) b.append(piece);
+        return b.toString();
+    }
+
+    /**
+     * A page that is cut off, or isn't what it seems (thousands of tags that never close), is read once through: each
+     * of these took the readers many seconds, going over the rest of the page again from every tag (the repository's
+     * code scanning alerts 15 and 30 to 32, 2026-12-24).
+     */
+    @Test(timeout = 4000) public void aTwitchPageOfUnclosedHeadingsIsReadOnce() throws Exception {
+        String card = "<a class=\"game-card__link\" href=\"/directory/category/star-garden\"></a>";
+        assertTrue(Categories.inPage(card + times("<h2 ", 60_000)).isEmpty());
+        assertEquals("a whole one after them is still read", T("Star Garden"), Categories.inPage(card + times("<h2 x", 50) + "<h2 dir=\"auto\" title=\"Star Garden\">Star Garden</h2>"));
+    }
+
+    @Test(timeout = 4000) public void aKickPageOfUnclosedLinksIsReadOnce() throws Exception {
+        String open = "<section data-testid=\"following-categories\">";
+        assertTrue(Categories.inPage(open + times("<a ", 60_000)).isEmpty());
+        assertTrue(Categories.inPage(open + times("<a data-testid=\"category-card-link-x\" ", 30_000)).isEmpty());
+        assertEquals("a card needs its name and its end", Arrays.asList(k("Pond Life")), Categories.inPage(open
+                + "<a data-testid=\"category-card-link-no-name\"></a><a data-testid=\"category-card-link-sky\">Sky <b>Atlas</b></a>"
+                + "<a data-testid='category-card-link-pond-life' href=\"/category/pond-life\">Pond Life</a></section>"));
+    }
+
+    @Test(timeout = 4000) public void aRumbleListOfUnclosedCardsIsReadOnce() throws Exception {
+        assertTrue(RumbleProvider.categoriesIn(times("class=\"category__link\"href=\"/category/x\"", 20_000)).isEmpty());
+        // A card whose name is followed by nothing but spaces.
+        assertTrue(RumbleProvider.categoriesIn("class=\"category__link\" href=\"/category/x\"><h3 class=\"category__title\">" + times(" ", 5_000) + "</a>").isEmpty());
+        assertTrue(RumbleProvider.categoriesIn("class=\"category__link\" href=\"/category/x\">" + times("class=\"category__title\">", 40_000) + "</a>").isEmpty());
+        List<String[]> spaced = RumbleProvider.categoriesIn("<a class=\"category__link x\" href=\"/category/sky-atlas\"><img class=\"category__image\" src=\"https://example.com/s.jpg\"><h3 class=\"category__title\">\n   Sky Atlas \n </h3></a>");
+        assertEquals(1, spaced.size());
+        assertArrayEquals("the spaces around a name aren't part of it", new String[]{"Sky Atlas", "sky-atlas", "https://example.com/s.jpg"}, spaced.get(0));
+    }
+
     /** Twitch's Following ▶ Categories page: the cards are the ones followed; the side menu's category links are suggestions. */
     @Test public void aSavedTwitchPageGivesTheCardsOnly() throws Exception {
         String page = "<nav><a class=\"side-nav-card__link\" href=\"/directory/category/chess\"><p title=\"Chess\">Chess</p></a>"
