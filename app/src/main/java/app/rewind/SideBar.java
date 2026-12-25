@@ -64,7 +64,7 @@ final class SideBar {
         destination(Icons.SEARCH, "Search & browse", SearchActivity.class);
         destination(Icons.STAR, "Following", FollowingActivity.class);
         destination(Icons.PEOPLE, "Groups", GroupsActivity.class);
-        destination(Icons.GUIDE, "Guide", GuideActivity.class);
+        destination(Icons.GUIDE, "Schedule", GuideActivity.class);
         destination(Icons.STATS, "Stats", StatsActivity.class);
         destination(Icons.PHONE, "Phone & computer", PhoneActivity.class);
         destination(Icons.SETTINGS, "Settings", SettingsActivity.class);

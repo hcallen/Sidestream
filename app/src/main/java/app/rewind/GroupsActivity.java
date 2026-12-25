@@ -62,14 +62,21 @@ public final class GroupsActivity extends Activity implements Screens.Told {
         count = page.count;
         list = page.list;
         list.setAdapter(new Rows());
-        list.setOnItemClickListener((parent, row, position, id) -> openStream(channels.get(position)));
+        // A category's row (sorted among the channels): OK lists who's live in it, holding OK its groups or unfollow, as its tile on Home.
+        list.setOnItemClickListener((parent, row, position, id) -> {
+            String cat = GroupSort.category(channels.get(position));
+            if (cat != null) SearchActivity.browse(this, cat);
+            else openStream(channels.get(position));
+        });
         list.setOnItemLongClickListener((parent, row, position, id) -> {
-            channelMenu(position);
+            String cat = position >= 0 && position < channels.size() ? GroupSort.category(channels.get(position)) : null;
+            if (cat != null) Ui.categorySheet(this, store, cat, () -> reload(false));
+            else channelMenu(position);
             return true;
         });
         list.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View row, int position, long id) {
-                if (position >= 0 && position < channels.size()) showInfo(channels.get(position));
+                showInfoAt(position);
             }
             @Override public void onNothingSelected(AdapterView<?> parent) {
             }
@@ -96,6 +103,8 @@ public final class GroupsActivity extends Activity implements Screens.Told {
     @Override protected void onResume() {
         super.onResume();
         if (!readFrom.equals(shownFrom()) || LiveState.newerThan(readAt) != null) reload(false);
+        else if (catsDue) catsDraw.run(); // counted while behind another screen (a reload reads the counts itself)
+        catsDue = false;
     }
 
     @Override public void savedChanged() {
@@ -141,11 +150,25 @@ public final class GroupsActivity extends Activity implements Screens.Told {
                 + "|" + g.sort + "|" + (memberCount > 1) + "|" + GroupCard.multi(liveCount) + "|" + (choiceCount > 1);
     }
 
-    static boolean updateChannels(List<Channel> shown, List<Channel> next) {
-        if (shown.equals(next)) return false;
+    /** What a new reading of the list means for the rows: nothing, the same channels in the same places (read again: only what a row shows differently is drawn), or others. */
+    static final int SAME = 0, REBIND = 1, CHANGED = 2;
+
+    static int updateChannels(List<Channel> shown, List<Channel> next) {
+        boolean same = shown.size() == next.size();
+        for (int i = 0; same && i < next.size(); i++) same = sameRow(shown.get(i), next.get(i));
+        if (same) return SAME;
+        boolean places = shown.size() == next.size();
+        for (int i = 0; places && i < next.size(); i++) places = LiveState.key(shown.get(i)).equals(LiveState.key(next.get(i)));
         shown.clear();
         shown.addAll(next);
-        return true;
+        return places ? REBIND : CHANGED;
+    }
+
+    /** The same row as it was: the channel itself, or a category's row (made anew each time) saying the same. */
+    private static boolean sameRow(Channel was, Channel now) {
+        if (was == now) return true;
+        String cat = GroupSort.category(was);
+        return cat != null && cat.equals(GroupSort.category(now)) && was.live == now.live && was.viewers == now.viewers;
     }
 
     private void select(String name) {
@@ -160,11 +183,19 @@ public final class GroupsActivity extends Activity implements Screens.Told {
         boolean sameGroup = prevName != null && group != null && prevName.equalsIgnoreCase(group.name);
         if (!sameGroup) serviceFilter = null;
 
+        if (!sameGroup) CategoryLive.forget(catsIn); // another group's categories aren't waited for any more
         groupServices.clear();
         List<Channel> full = Collections.emptyList();
+        // The group's categories: one row each (owner, 2026-12-24), not everyone live in them, sorted among its channels.
+        List<Channel> rowsNow = full;
         if (group != null) {
             full = ordered();
-            for (Channel c : full) if (!groupServices.contains(c.service)) groupServices.add(c.service);
+            List<Category> its = Categories.pictured(store, Store.shownCats(group, store.categories()));
+            List<String> refs = Category.refs(its), asked = CategoryLive.first(refs);
+            art.clear();
+            for (Category c : its) art.put(c.ref(), c.image);
+            rowsNow = GroupSort.withCategories(store, full, refs, group.sort, MainActivity.groupVideos, ref -> CategoryLive.counts(ref, asked, catsIn));
+            for (Channel c : rowsNow) if (!groupServices.contains(c.service)) groupServices.add(c.service);
             groupServices.sort((a, b) -> a.label.compareToIgnoreCase(b.label));
             if (serviceFilter != null && !groupServices.contains(serviceFilter)) serviceFilter = null;
         }
@@ -173,21 +204,23 @@ public final class GroupsActivity extends Activity implements Screens.Told {
         Channel highlighted = inList && pos >= 0 && pos < channels.size() ? channels.get(pos) : null;
         // While a channel is being moved, the list is the order being made: a refresh mustn't reset it.
         if (moving != null) refreshSkipped = true;
-        else if (updateChannels(channels, filterService(full, serviceFilter))) {
-            // An empty list can't keep the highlight: the pills take it first, so it isn't lost.
-            if (channels.isEmpty() && list.hasFocus() && bar.getChildCount() > 0) bar.getChildAt(0).requestFocus();
-            ((Rows) list.getAdapter()).notifyDataSetChanged();
-            // Recordings arriving can re-sort the rows: keep the highlight on the same channel, not the same slot.
-            int moved = movedTo(highlighted, channels);
-            if (!inList) list.setSelection(0);
-            else if (moved >= 0 && moved != pos) page.selectInPlace(moved, 0);
+        else {
+            int rows = updateChannels(channels, filterService(rowsNow, serviceFilter));
+            if (rows == CHANGED) {
+                // An empty list can't keep the highlight: the pills take it first, so it isn't lost.
+                if (channels.isEmpty() && list.hasFocus() && bar.getChildCount() > 0) bar.getChildAt(0).requestFocus();
+                ((Rows) list.getAdapter()).notifyDataSetChanged();
+                // Recordings arriving can re-sort the rows: keep the highlight on the same channel or category, not the same slot.
+                int moved = movedTo(highlighted, channels);
+                if (!inList) list.setSelection(0);
+                else if (moved >= 0 && moved != pos) page.selectInPlace(moved, 0);
+            } else if (rows == REBIND) rebindShown(); // the same rows: nothing is laid out again
         }
-        int at = list.getSelectedItemPosition();
-        showInfo(at >= 0 && at < channels.size() ? channels.get(at) : channels.isEmpty() ? null : channels.get(0));
+        showInfoAt(list.getSelectedItemPosition());
         updateHints();
         boolean showEmpty = group != null && channels.isEmpty();
         page.empty(showEmpty ? I18n.t(followed.isEmpty() ? "Follow channels to see them here" : "No streams in this group yet") : null);
-        actions(focusBar, full, channels);
+        actions(focusBar, full, GroupSort.channels(channels));
         Sheet.returnTo(this, bar, bar.getChildAt(0));
         fetchMissingData(full);
     }
@@ -222,7 +255,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
                 if (GroupSort.DEFAULT.equals(group.sort) || GroupSort.RECENT.equals(group.sort)) select(name, false);
                 else {
                     List<Channel> full = ordered();
-                    actions(false, full, channels);
+                    actions(false, full, GroupSort.channels(channels));
                     fetchMissingData(full);
                 }
                 // A row's line says its channel's last stream, which just came in: in the same order the list isn't
@@ -246,6 +279,50 @@ public final class GroupsActivity extends Activity implements Screens.Told {
         GroupSort.order(store, list, group.sort, MainActivity.groupVideos);
         return list;
     }
+
+    /** The pictures of the group's categories, by {@link Category#ref}: their rows and the panel show them. */
+    private final Map<String, String> art = new java.util.HashMap<>();
+
+    /** A category's row ({@link GroupSort#face}) with its picture, for the row and the panel to draw; a channel as it is. */
+    private Channel drawn(Channel c) {
+        String cat = GroupSort.category(c);
+        if (cat != null && c.avatar.isEmpty() && art.get(cat) != null) c.avatar = art.get(cat);
+        return c;
+    }
+
+    /** What a category's row says: that it is one, and how many watch. */
+    private static String categoryLine(String ref) {
+        return MultiView.categoryValue(CategoryLive.known(ref));
+    }
+
+    /** The panel for the row highlighted: its channel or its category; the first row's while none is. */
+    private void showInfoAt(int position) {
+        Channel c = position >= 0 && position < channels.size() ? channels.get(position) : channels.isEmpty() ? null : channels.get(0);
+        String cat = c == null ? null : GroupSort.category(c);
+        if (cat != null) page.info(drawn(c), c.avatar, categoryLine(cat), color(c), "", "");
+        else showInfo(c);
+    }
+
+    private boolean stopped, catsDue;
+    /** A category of the group has been counted again: the list is read again, since its place may be another (only what changed is drawn). */
+    private final Runnable catsDraw = () -> {
+        // Behind another screen nothing is drawn: coming back does.
+        if (stopped) catsDue = true;
+        else if (!isFinishing() && !isDestroyed()) select(group == null ? "" : group.name, false);
+    };
+    /** What hears of a count: once for the answers that come together. */
+    private final Runnable catsIn = CategoryLive.gathered(catsDraw);
+
+    @Override protected void onStart() {
+        super.onStart();
+        stopped = false;
+    }
+
+    @Override protected void onStop() {
+        stopped = true;
+        super.onStop();
+    }
+
 
     private void serviceSheet(View anchor) {
         Ui.serviceSheet(this, anchor, groupServices, serviceFilter, service -> {
@@ -280,7 +357,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
         barLive.clear();
         barChoices.clear();
         if (group != null) {
-            String nextCount = I18n.channels(shown.size());
+            String nextCount = Store.holds(shown.size(), channels.size() - shown.size()); // the rows there are (one service's while filtered to it): channels, and categories
             if (!nextCount.contentEquals(count.getText())) count.setText(nextCount);
             List<Channel> playable = Store.dropHidden(shown);
             for (Channel c : playable) if (c.live) barLive.add(c);
@@ -329,6 +406,11 @@ public final class GroupsActivity extends Activity implements Screens.Told {
         public View getView(int i, View recycled, ViewGroup parent) {
             ChannelPage.Row row = recycled == null ? page.new Row(36) : (ChannelPage.Row) recycled;
             Channel c = getItem(i);
+            String cat = GroupSort.category(c);
+            if (cat != null) { // a row among the channels', in the group's order: live while someone is live in it
+                row.bind(drawn(c), String.valueOf(i + 1), c.name, categoryLine(cat), c.live, color(c));
+                return row;
+            }
             row.bind(c, String.valueOf(i + 1), (c == moving ? Icons.MOVE_HERE + "  " : "") + c.name, rowLine(c, MainActivity.groupVideos), c.live, color(c));
             return row;
         }
@@ -382,7 +464,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
     }
 
     private void updateHints() {
-        page.hints(hintLines(moving != null, moveRow(group == null ? null : group.sort, channels.size(), null) != null,
+        page.hints(hintLines(moving != null, moveRow(group == null ? null : group.sort, GroupSort.channels(channels).size(), null) != null,
                 !channels.isEmpty()));
     }
 
@@ -413,7 +495,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
         if (position < 0 || position >= channels.size()) return;
         Channel c = channels.get(position);
         Ui.channelSheet(this, store, c, () -> reload(false),
-                moveRow(group == null ? null : group.sort, channels.size(), () -> startMove(c)), new Sheet.Row[0]);
+                group != null ? moveRow(group.sort, GroupSort.channels(channels).size(), () -> startMove(c)) : null, new Sheet.Row[0]);
     }
 
     private void startMove(Channel c) {
@@ -458,7 +540,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
 
     private void step(int direction) {
         int at = channels.indexOf(moving);
-        int to = stepTo(at, direction, channels.size());
+        int to = stepTo(at, direction, GroupSort.channels(channels).size()); // among the channels: in a Custom order the categories' rows come after them
         if (to == at) return;
         Store.moveItem(channels, at, to);
         ((Rows) list.getAdapter()).notifyDataSetChanged();
@@ -513,6 +595,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
     }
 
     @Override protected void onDestroy() {
+        CategoryLive.forget(catsIn);
         io.shutdownNow();
         images.shutdown();
         super.onDestroy();

@@ -89,7 +89,7 @@ public class GroupMoveTest {
         String keys = Sources.method(src, "public boolean dispatchKeyEvent(");
         int move = keys.indexOf("moving != null && moveKey(event)");
         assertTrue(move > 0 && move < keys.indexOf("side.secondaryKey(event)"));
-        assertTrue(src.contains("if (moving != null) refreshSkipped = true;\n        else if (updateChannels(channels, filterService(full, serviceFilter)))"));
+        assertTrue(src.contains("if (moving != null) refreshSkipped = true;\n        else {\n            int rows = updateChannels(channels, filterService(rowsNow, serviceFilter));"));
         String moveKey = Sources.method(src, "private boolean moveKey(");
         assertTrue("OK places on its own release", moveKey.contains("if (ok.released(e)) finishMove(true);"));
         assertTrue("BACK puts it back", moveKey.contains("if (back.released(e)) finishMove(false);"));

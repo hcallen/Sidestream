@@ -164,18 +164,21 @@ class ChatLines extends LinearLayout {
         line.setPadding(side, ends, side, ends);
     }
 
-    /** A green box around a line, or none; a line that's already so is left alone. */
-    static void box(View line, boolean on) {
-        if (on == (line.getBackground() != null)) return;
+    /** A box of this colour around a line, or none (0); a line that's already so is left alone. */
+    static void box(View line, int color) {
+        Object has = line.getTag(R.id.chat_box);
+        if (color == (has instanceof Integer ? (Integer) has : 0)) return;
+        boolean on = color != 0, was = has != null;
+        line.setTag(R.id.chat_box, on ? (Integer) color : null);
         Context c = line.getContext();
         android.graphics.drawable.GradientDrawable d = null;
         if (on) {
             d = Ui.rounded(0, Ui.dp(c, 8));
-            d.setStroke(Ui.dp(c, 2), Ui.ACCENT);
+            d.setStroke(Ui.dp(c, 2), color);
         }
         // Boxes one after the other don't touch
         line.setBackground(on ? new android.graphics.drawable.InsetDrawable(d, 0, Ui.dp(c, 2), 0, Ui.dp(c, 2)) : null);
-        pad(line, on ? 8 : 0, on ? 8 : 3);
+        if (on != was) pad(line, on ? 8 : 0, on ? 8 : 3); // another colour: the same room
     }
 
     /** With the video showing behind it (a clear background) text gets a shadow to stay readable; on the solid panel, none. */

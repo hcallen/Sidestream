@@ -119,6 +119,11 @@ final class YouTubeProvider extends Provider {
     }
 
     @Override
+    String categoryOf(Video v) {
+        return YouTubeWeb.category(v.id);
+    }
+
+    @Override
     List<Channel> liveNow() throws IOException {
         return new ArrayList<>(liveList.get(YouTubeWeb::liveNow));
     }

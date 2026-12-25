@@ -2034,7 +2034,8 @@ final class WebStream extends StreamView {
     }
 
     /** How far the live stream has got, measured from when it started. */
-    private long liveEdgeMs() {
+    @Override
+    long liveEdgeMs() {
         return liveEdge(video.startedAt, System.currentTimeMillis(), durMs);
     }
 

@@ -22,9 +22,6 @@ final class SettingGates {
             return s != null && shown.test(s);
         }
         switch (id) {
-            case "streamLang": // only these say what language a stream is in
-                for (Service s : Service.values()) if (s.languages() && shown.test(s)) return true;
-                return false;
             case "captions":
             case "replaysShown":
                 return shown.test(Service.YOUTUBE);
@@ -42,11 +39,20 @@ final class SettingGates {
             case "importDays":
             case "findInactive":
                 return shown.test(Service.KICK) || shown.test(Service.ODYSEE) || shown.test(Service.RUMBLE) || shown.test(Service.TWITCH) || shown.test(Service.YOUTUBE);
+            case "addCategories": // where a category can be followed ({@link Service#hasCategories})
+                for (Service s : Service.values()) if (s.hasCategories() && shown.test(s)) return true;
+                return false;
             case "skipMuted": // only Twitch mutes parts of past streams, and says where
             case "showRemoved": // only Twitch says when a moderator removes a message
+            case "highlightRemoved":
                 return shown.test(Service.TWITCH);
             default:
                 return true;
         }
+    }
+
+    /** "Highlight messages moderators remove" is offered where they are, and only while they're shown: there's nothing to highlight otherwise. */
+    static boolean highlightRemoved(Store store) {
+        return offered("highlightRemoved") && store.showRemoved();
     }
 }

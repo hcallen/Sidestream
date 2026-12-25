@@ -548,6 +548,15 @@ final class Store {
         settings.edit().putBoolean("showRemoved", on).apply();
     }
 
+    /** Twitch chat: a red box around the messages a moderator removes, which then aren't dimmed (only while they're shown). */
+    boolean highlightRemoved() {
+        return settings.getBoolean("highlightRemoved", false);
+    }
+
+    void setHighlightRemoved(boolean on) {
+        settings.edit().putBoolean("highlightRemoved", on).apply();
+    }
+
     /** Count chat in the background while it runs, for Chat stats (off: no counting, and no Chat stats options). */
     boolean chatStats() {
         return settings.getBoolean("chatStats", true);
@@ -1317,6 +1326,102 @@ final class Store {
         }
     }
 
+    // ---------------- followed categories (games) ----------------
+
+    /** Where {@code name} is in a list of names, whatever its capitals; -1 when it isn't. */
+    static int nameAt(List<String> names, String name) {
+        for (int i = 0; i < names.size(); i++) if (names.get(i).equalsIgnoreCase(name)) return i;
+        return -1;
+    }
+
+    /** A saved list of names, once each (whatever its capitals), blanks left out. */
+    private static List<String> names(JSONArray a) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; a != null && i < a.length(); i++) {
+            String n = a.optString(i, "").trim();
+            if (!n.isEmpty() && nameAt(out, n) < 0) out.add(n);
+        }
+        return out;
+    }
+
+    /** Saved categories as {@link Category#ref}s, once each: one saved by name alone (by a build before a category had a service) is Twitch's. */
+    private static List<String> categoryRefs(JSONArray a) {
+        List<String> out = new ArrayList<>();
+        for (String n : names(a)) {
+            String ref = Category.ref(n);
+            if (!ref.isEmpty() && nameAt(out, ref) < 0) out.add(ref);
+        }
+        return out;
+    }
+
+    /** Every category followed ({@link Category#ref} each: its service and its name), in the order they were followed. */
+    List<String> allCategories() {
+        try {
+            return categoryRefs(new JSONArray(follows.getString(CATEGORIES, "[]")));
+        } catch (JSONException e) {
+            return new ArrayList<>();
+        }
+    }
+
+    /** The categories followed on the services shown: what the screens list (a hidden service's stay followed, as its channels do). */
+    List<String> categories() {
+        List<String> out = allCategories();
+        out.removeIf(c -> !Provider.shown(Category.service(c)));
+        return out;
+    }
+
+    /** Follows these categories (one, or an import's): read and saved once. Says how many were new. */
+    int followCategories(java.util.Collection<String> names) {
+        synchronized (WRITE_LOCK) {
+            List<String> list = allCategories();
+            int before = list.size();
+            for (String n : names) {
+                String ref = n == null ? "" : Category.ref(n); // a name alone: Twitch's, as it would be read back
+                if (!ref.isEmpty() && nameAt(list, ref) < 0) list.add(ref);
+            }
+            if (list.size() > before) follows.edit().putString(CATEGORIES, new JSONArray(list).toString()).apply();
+            return list.size() - before;
+        }
+    }
+
+    /** Where the categories followed, and their pictures ({@link Category#key} each, as its service gave it), are saved (in the follows file). */
+    private static final String CATEGORIES = "categories", CATEGORY_ART = "categoryArt";
+
+    java.util.Map<String, String> categoryArt() {
+        return J.stringMap(follows.getString(CATEGORY_ART, "{}"));
+    }
+
+    /** Keeps these categories' pictures: only of ones followed, and only when one is new or different. Says whether any was. */
+    boolean keepCategoryArt(java.util.Collection<Category> found) {
+        synchronized (WRITE_LOCK) {
+            List<String> followed = allCategories();
+            java.util.Map<String, String> art = categoryArt();
+            boolean changed = art.keySet().removeIf(k -> nameAt(followed, k) < 0); // an unfollowed one's goes
+            for (Category c : found) {
+                if (c.image.isEmpty() || nameAt(followed, c.ref()) < 0) continue;
+                changed |= !c.image.equals(art.put(Category.key(c.ref()), c.image));
+            }
+            if (changed) follows.edit().putString(CATEGORY_ART, new JSONObject(art).toString()).apply();
+            return changed;
+        }
+    }
+
+    /** Unfollows it; a group it was in remembers it, as it does a channel, and shows it again once followed again. False when it wasn't followed. */
+    boolean unfollowCategory(String category) {
+        String name = Category.ref(category); // as it's saved, however it was sent in
+        synchronized (WRITE_LOCK) {
+            List<String> list = allCategories();
+            int at = nameAt(list, name);
+            if (at < 0) return false;
+            list.remove(at);
+            android.content.SharedPreferences.Editor e = follows.edit().putString(CATEGORIES, new JSONArray(list).toString());
+            java.util.Map<String, String> art = categoryArt(); // its picture goes with it
+            if (art.remove(Category.key(name)) != null) e.putString(CATEGORY_ART, new JSONObject(art).toString());
+            e.apply();
+            return true;
+        }
+    }
+
     /** Channels a signed-in account followed (before 0.5); only read to keep them. */
     private List<Followed> accountFollowed(Service s) {
         return readList(follows.getString("acct_" + s.name(), "[]"));
@@ -1569,6 +1674,8 @@ final class Store {
         String sort = GroupSort.DEFAULT;
         String name = "";
         List<String> keys = new ArrayList<>();
+        /** Categories in the group ({@link Category#ref} each): everyone live in one is in the group's row, after its channels. */
+        List<String> cats = new ArrayList<>();
     }
 
     List<Group> groups() {
@@ -1586,6 +1693,7 @@ final class Store {
                     String k = ks.optString(j, "").toLowerCase(java.util.Locale.ROOT);
                     if (!k.isEmpty() && !g.keys.contains(k)) g.keys.add(k);
                 }
+                g.cats = categoryRefs(o.optJSONArray("cats"));
                 if (!g.name.isEmpty()) out.add(g);
             }
         } catch (JSONException ignored) {
@@ -1707,6 +1815,43 @@ final class Store {
         }
     }
 
+    /** Puts a category in a group or takes it out; one put in is followed too, as a channel is. False when nothing changed. */
+    boolean setCategoryInGroup(String groupName, String named, boolean in) {
+        String category = named == null ? "" : Category.ref(named); // as it's saved, however it was sent in
+        if (category.isEmpty() || group(groupName) == null) return false; // no such group: nothing is followed for it either
+        boolean changed = updateGroup(groupName, g -> {
+            int at = nameAt(g.cats, category);
+            if (in == (at >= 0)) return false;
+            if (in) g.cats.add(category);
+            else g.cats.remove(at);
+            return true;
+        });
+        return in && followCategories(Collections.singletonList(category)) > 0 || changed;
+    }
+
+    /** The group of this name (whatever its capitals), or null. */
+    Group group(String name) {
+        for (Group g : groups()) if (g.name.equalsIgnoreCase(name)) return g;
+        return null;
+    }
+
+    /** "3 channels", "3 channels · 2 categories": what a group holds, the same wherever a group is listed. */
+    static String holds(int channels, int categories) {
+        return Categories.and(I18n.channels(channels), categories);
+    }
+
+    /** {@link #holds(int, int)} for a group: its channels still followed, and its categories still followed. */
+    static String holds(Group g, List<Followed> followed, List<String> categories) {
+        return holds(countIn(g, followed), shownCats(g, categories).size());
+    }
+
+    /** A group's categories that are followed (an unfollowed one is remembered, but not shown), in the group's order. */
+    static List<String> shownCats(Group g, List<String> followed) {
+        List<String> out = new ArrayList<>();
+        for (String c : g.cats) if (nameAt(followed, c) >= 0) out.add(c);
+        return out;
+    }
+
     List<String> groupsOf(Channel c) {
         String k = c.key().toLowerCase(java.util.Locale.ROOT);
         List<String> out = new ArrayList<>();
@@ -1724,6 +1869,7 @@ final class Store {
                 JSONArray ks = new JSONArray();
                 for (String k : g.keys) ks.put(k);
                 o.put("keys", ks);
+                if (!g.cats.isEmpty()) o.put("cats", new JSONArray(g.cats));
                 a.put(o);
             }
         } catch (JSONException ignored) {
@@ -1733,14 +1879,15 @@ final class Store {
 
     // ---------------- home screen rows: order and which are shown ----------------
 
-    static final String[] HOME_ROWS = {"live", "continue", "groups", "watchlater", "guide", "past", "following", "recent", "lineups"};
+    static final String[] HOME_ROWS = {"live", "continue", "groups", "categories", "watchlater", "guide", "past", "following", "recent", "lineups"};
 
     static String homeRowLabel(String id) {
         switch (id) {
             case "continue": return "Continue watching";
             case "watchlater": return "Watch later";
             case "live": return "Live now";
-            case "guide": return "Guide";
+            case "guide": return "Schedule";
+            case "categories": return "Categories";
             case "past": return "Past streams";
             case "following": return "Following";
             case "groups": return "Your groups";
@@ -1877,7 +2024,7 @@ final class Store {
         return pastCount() + "/" + pastDays() + "/" + pastPerService();
     }
 
-    /** Whether the Guide, and its row on Home, leave out planned streams that are on. */
+    /** Whether the Guide, and its row on Home, leave out planned streams that are on: switched by the pill above the Guide's list. */
     boolean guideHideLive() {
         return settings.getBoolean("guideHideLive", true);
     }

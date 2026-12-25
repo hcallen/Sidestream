@@ -118,6 +118,31 @@ public class EfficiencyTest {
         assertFalse(ImageLoader.deferRetry(false, null, 2000L));
     }
 
+    /**
+     * Owner, 2026-12-24: Kick's category pictures "don't seem to be loading reliably". A picture that fails once (a
+     * dropped connection) is tried again by itself within seconds, not left blank for the minute; and pictures of
+     * tiles a redrawn list removed aren't fetched ahead of the ones that replaced them.
+     */
+    @Test public void aPictureThatFailedOnceIsTriedAgainSoon() throws Exception {
+        long soon = ImageLoader.retryIn(1);
+        assertTrue("within a few seconds: " + soon, soon > 0 && soon <= 5000);
+        assertTrue("a second failure in a row waits for whoever still wants it", ImageLoader.retryIn(2) < 0);
+        assertTrue(ImageLoader.retryIn(3) < 0);
+        assertTrue("that try isn't the one a minute's wait puts off", ImageLoader.deferRetry(false, 1000L, 1000L + soon));
+        String src = Sources.main("ImageLoader");
+        ScreensTest.inOrder(src, "if (result == null) {", "int now1 = before == null ? 1 : before + 1;", "failures.put(url, now1);", "long again = retryIn(now1);",
+                "if (again >= 0) main.postDelayed(() -> {", "failed.remove(url);", "if (key.equals(v.getTag()) && v.isAttachedToWindow()) load(url, v, requested, true);", "}, again);",
+                "failures.remove(url);");
+        // Tiles that go: taken out of what's waited for (the worker skips a download nobody waits for).
+        String forget = Sources.method(src, "    void forget(android.view.View root) {");
+        ScreensTest.inOrder(forget, "Map<ImageView, Boolean> waiting = loading.get(tag);", "if (waiting != null) waiting.remove(root);", "root.setTag(null);", "missing.remove(root);",
+                "for (int i = 0; i < group.getChildCount(); i++) forget(group.getChildAt(i));");
+        assertTrue(src.contains("if (waiting.isEmpty()) {"));
+        ScreensTest.inOrder(Sources.method(Sources.main("CategoryRow"), "    boolean show(List<Category> found, Runnable lost) {"), "images.forget(row);", "row.removeAllViews();");
+        ScreensTest.inOrder(Sources.method(Sources.main("SearchActivity"), "    private void empty(GridLayout grid) {"), "images.forget(grid);", "grid.removeAllViews();");
+        assertTrue("tiles kept while another screen was in front", Sources.method(Sources.main("SearchActivity"), "    protected void onResume() {").contains("images.retryMissing();"));
+    }
+
     @Test public void picturesThatFailedAreRetriedOnlyWhereStillWanted() {
         assertTrue(ImageLoader.belongs("https://example.com/a.jpg@240", "https://example.com/a.jpg"));
         assertTrue(ImageLoader.belongs("https://example.com/a.jpg@240s", "https://example.com/a.jpg")); // low memory

@@ -51,15 +51,52 @@ public class PhoneNowTest {
         assertEquals(0, o.getJSONArray("streams").length());
     }
 
+    /**
+     * A recording's link names the moment it plays at when it's asked for, not the one it was at when the list was
+     * last told (owner, 2026-12-24: reopened after an install, a past stream came back far from where it was left).
+     */
+    @Test
+    public void aRecordingsLinkNamesTheMomentItIsAtNow() throws Exception {
+        android.app.Activity screen = new android.app.Activity();
+        int[] told = {0};
+        long[] at = {60};
+        Runnable[] tell = {null};
+        tell[0] = () -> {
+            told[0]++;
+            NowOnTv.Now n = new NowOnTv.Now("Rain sounds", "CalmRain", "Rumble", false, "https://example.com/v1?start=" + at[0]);
+            n.moves = true;
+            NowOnTv.setNow(screen, Collections.singletonList(n), tell[0]);
+        };
+        tell[0].run();
+        at[0] = 3725; // an hour on, nothing about the streams changed, so nothing was told
+        assertEquals("https://example.com/v1?start=3725", NowOnTv.json(Runnable::run).getString("url"));
+        assertEquals("asked of its screen once", 2, told[0]);
+        // Live streams' links name no moment: nothing is asked of the screen for them.
+        NowOnTv.setNow(screen, Collections.singletonList(now("Lofi beats", "LofiRoom", "Kick", true, true)), tell[0]);
+        assertEquals("https://example.com/LofiRoom", NowOnTv.json(Runnable::run).getString("url"));
+        assertEquals(2, told[0]);
+        // The player closed: nothing is on, and its screen isn't asked.
+        tell[0].run();
+        NowOnTv.clearNow(screen);
+        assertFalse(NowOnTv.json(Runnable::run).getBoolean("watching"));
+        assertEquals(3, told[0]);
+        // A recording is the kind that moves, and the phone page's request asks on the main thread.
+        assertTrue(Sources.method(Sources.main("StreamView"), "    final NowOnTv.Now now() {").contains("n.moves = true;"));
+        assertTrue(Sources.main("PhoneLink").contains("JSONObject o = NowOnTv.json(again -> onMainWait(again, 1));"));
+    }
+
     /** The page draws a row per stream from the list (redrawn only when it changes), and multi-view reports them all. */
     @Test
     public void pageAndScreenUseTheList() throws Exception {
         String page = WebPage.PAGE;
-        assertTrue(page.contains("var list=o.streams&&o.streams.length?o.streams:[o],k=JSON.stringify(list);"));
+        assertTrue(page.contains("var list=o.streams&&o.streams.length?o.streams:[o],rows=$('nowRows'),k=JSON.stringify(list.map(function(s){return[s.title,s.channel,s.service,s.live,s.active,(s.url||'').split('?')[0]]}));"));
         assertTrue(page.contains("if(k!=nowKey){nowKey=k;"));
+        // A recording's moment in its link is new at each asking: the row stays, only its link is set (and only when it changed).
+        assertTrue(page.contains("else list.forEach(function(s,i){var a=rows.children[i]&&rows.children[i].querySelector('a[data-u]');if(a&&s.url&&a.dataset.u!=s.url){a.dataset.u=s.url;a.href=s.url}})}"));
+        assertTrue(page.contains("op.dataset.u=u;"));
         assertTrue(page.contains("list.forEach(function(s){rows.appendChild(nowRow(s,list.length>1))})"));
         String mv = DriftTest.src("MultiView.java");
         assertTrue(mv.contains("for (Pane p : panes) {\n            if (p.s == null || p.s.released) continue;\n            NowOnTv.Now n = p.s.now();"));
-        assertTrue(mv.contains("NowOnTv.setNow(this, now);"));
+        assertTrue(mv.contains("NowOnTv.setNow(this, now, tellNow);"));
     }
 }

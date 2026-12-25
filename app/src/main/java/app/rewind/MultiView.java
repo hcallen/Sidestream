@@ -62,6 +62,8 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     private TextView hint;
 
     /** Recent past streams from followed channels for add/change and channel switcher. */
+    /** Everyone's live streams as the picker last listed them, for five minutes: Add stream, then Change stream, asks once. Emptied with the other caches. */
+    private static final Recent<Browse.LiveList> browseSeen = new Recent<>(3, 5 * 60_000);
     private static List<Video> followedPastCache;
     private static long followedPastCachedAt;
     private static String followedPastKey = "";
@@ -75,6 +77,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         followedPastCache = null;
         followedPastCachedAt = 0;
         followedPastKey = "";
+        browseSeen.clear();
     }
 
     /** Called by Home once past streams finish loading so the stream switcher has them instantly. */
@@ -113,23 +116,39 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
 
     /**
      * The picker's rows for who you follow, the same with and without a search: live channels first, then their
-     * recent past streams ({@code past} null: none are offered). Answers how many rows it added.
+     * recent past streams ({@code past} null: none are offered), or the one kind {@code kind} says. Answers how many
+     * rows it added.
      */
-    private static int followedRows(Activity a, List<Sheet.Row> rows, Store store, String q, Service f, Store.Group group,
-            Set<String> added, Set<String> excludeKeys, List<Channel> followed, List<Video> past,
+    private static int followedRows(Activity a, List<Sheet.Row> rows, Store store, String q, Service f, Store.Group group, String cat, Browse.Streams kind,
+            Set<String> added, Set<String> excludeKeys, List<Channel> followed, List<Video> past, List<String> groupCats, java.util.function.Function<String, Sheet.Row> categoryRow,
             java.util.function.Consumer<Channel> onPickLive, java.util.function.Consumer<Video> onPickVideo) {
         int shown = 0;
-        for (Channel c : followed) {
+        List<Channel> live = followed;
+        // A group's own come in its order, as in its row on Home: its channels and its categories ({@code groupCats},
+        // one row each from {@code categoryRow}) together, all before the past streams.
+        if (group != null && kind.live()) {
+            live = new ArrayList<>();
+            for (Channel c : followed) if (inGroup(group, c)) live.add(c);
+            GroupSort.order(store, live, group.sort, MainActivity.groupVideos);
+            live = GroupSort.withCategories(store, live, groupCats, group.sort, MainActivity.groupVideos, CategoryLive::known);
+        }
+        if (kind.live()) for (Channel c : live) {
             if (f != null && c.service != f) continue;
-            if (!inGroup(group, c)) continue;
+            String ref = GroupSort.category(c);
+            if (ref != null) {
+                shown++;
+                rows.add(categoryRow.apply(ref));
+                continue;
+            }
+            if (cat != null && !Browse.matches(c.liveCategory, cat)) continue;
             if (!pickerMatch(q, c.name, c.login)) continue;
-            if (!added.add(c.key().toLowerCase(java.util.Locale.ROOT))) continue;
+            if (!added.add(LiveState.key(c))) continue;
             shown++;
             String rowTitle = "★  " + c.name;
-            String value = c.live ? Ui.join(c.viewers > 0 ? I18n.f("%s watching", Ui.count(c.viewers)) : "Live", c.liveTitle) : "Following";
+            String value = c.live ? liveValue(c) : "Following";
             rows.add(new Sheet.Row(rowTitle, value, () -> onPickLive.accept(c), false).badge(c.service, c.live));
         }
-        if (past == null) return shown;
+        if (past == null || cat != null || !kind.past()) return shown; // a past stream isn't in a category
         List<Video> pool = past;
         if (group != null) {
             List<Video> merged = new ArrayList<>();
@@ -171,24 +190,87 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     /** Dedicated background pool for live-stream picker fetches so single-thread player executors never block. */
     private static final ExecutorService pickerPool = Executors.newCachedThreadPool();
 
-    /** Collapsible Service + Group filter pills for Add stream and Change stream. */
+    /** What the picker is narrowed to: Search &amp; browse's filters (service, category, Following only; the language is the app's), and a group. */
+    static final class PickerFilters {
+        final Service[] service = {null};
+        final Store.Group[] group = {null};
+        final Browse.Cats cats = new Browse.Cats();
+        boolean mine;
+        /** Live streams, past ones or both (the pill is there where past streams are offered). */
+        Browse.Streams streams = Browse.Streams.BOTH;
+        String q = "";
+
+        /** Channels of any streamer are searched for: something is typed, and neither a group, Following only nor Past streams keeps it to your own. */
+        boolean searches() {
+            return !q.isEmpty() && group[0] == null && !mine && streams.live();
+        }
+
+        /** The category live streams are listed of: none while something is typed (its pill is hidden) or only past streams show (a past stream isn't in one). */
+        String category() {
+            return q.isEmpty() && streams.live() ? cats.selected : null;
+        }
+
+        /** What a search of any streamer is for (the name and the service), or null when none is made. */
+        String searchKey() {
+            return searches() ? q + "|" + service[0] : null;
+        }
+
+        /** Live streams of any streamer are listed under yours (popular ones, or the category's): nothing is typed, and neither a group, Following only nor Past streams keeps it to your own. */
+        boolean browses() {
+            return q.isEmpty() && group[0] == null && !mine && streams.live();
+        }
+    }
+
+    /** At most this many of everyone's live streams under your own: the list stays quick to draw and to scroll. */
+    static final int BROWSE_MOST = 30;
+
+    /**
+     * The picker's pills, the same as Search &amp; browse's and in its order (service, category, Following only,
+     * language), then live or past streams ({@code past}: where past ones are offered) and the group. Clear resets
+     * them all, as there.
+     */
     private static List<Sheet.Filter> pickerFilters(List<Service> services, List<Store.Group> groups,
-                                                    List<Store.Followed> followed, Service[] filterRef,
-                                                    Store.Group[] groupRef, Runnable onChanged) {
+                                                    List<Store.Followed> followed, PickerFilters at, boolean past, Runnable onChanged) {
         List<Sheet.Filter> out = new ArrayList<>();
+        Service[] filterRef = at.service;
+        Store.Group[] groupRef = at.group;
         if (services.size() > 1) out.add(Ui.serviceFilter(services, filterRef, onChanged));
+        out.add(new Sheet.Filter(Icons.GRID, () -> Browse.categoryLabel(at.cats.selected), () -> at.cats.selected != null,
+                rows -> at.cats.rows(rows, onChanged),
+                () -> {
+                    at.cats.pick(null);
+                    onChanged.run();
+                }).when(() -> at.streams.live() && Browse.categoryVisible(at.q, at.cats)));
+        Runnable followingOnly = () -> {
+            at.mine = !at.mine;
+            onChanged.run();
+        };
+        out.add(Sheet.Filter.toggle(Icons.PEOPLE, () -> Browse.followLabel(at.mine), () -> at.mine, followingOnly, followingOnly));
+        out.add(new Sheet.Filter(Icons.LANGUAGE, Browse::languageLabel, () -> !Provider.language().isEmpty(),
+                rows -> Browse.languageRows(rows, onChanged),
+                () -> {
+                    if (Browse.anyLanguage()) onChanged.run();
+                }).when(() -> Browse.languagesAmong(filterRef[0], services)));
+        if (past) {
+            java.util.function.Consumer<Browse.Streams> show = s -> {
+                at.streams = s;
+                onChanged.run();
+            };
+            out.add(new Sheet.Filter(Icons.FILM, () -> I18n.t(at.streams.label) + " ▾", () -> at.streams != Browse.Streams.BOTH,
+                    rows -> Browse.Streams.rows(rows, at.streams, show), () -> show.accept(Browse.Streams.BOTH)));
+        }
         if (!groups.isEmpty()) {
             out.add(new Sheet.Filter(Icons.FOLDER,
                     () -> (groupRef[0] == null ? I18n.t("All groups") : groupRef[0].name) + " ▾",
                     () -> groupRef[0] != null,
                     rows -> {
-                        rows.add(new Sheet.Row((groupRef[0] == null ? "✓  " : "     ") + I18n.t("All groups"), null, () -> {
+                        rows.add(new Sheet.Row(Sheet.tick(groupRef[0] == null) + I18n.t("All groups"), null, () -> {
                             if (groupRef[0] != null) {
                                 groupRef[0] = null;
                                 onChanged.run();
                             }
                         }, false));
-                        Ui.groupChoices(rows, groups, followed, groupRef[0], g -> {
+                        Ui.groupChoices(rows, groups, followed, at.cats.mine, groupRef[0], g -> {
                             groupRef[0] = g;
                             onChanged.run();
                         });
@@ -199,6 +281,46 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                     }));
         }
         return out;
+    }
+
+    /** A category found by name: choosing it lists who's live in it (the pop-up stays open). */
+    static Sheet.Row categoryRow(String ref, Runnable choose) {
+        return categoryRow(ref, CategoryLive.known(ref), choose);
+    }
+
+    private static Sheet.Row categoryRow(String ref, CategoryLive.Counts counts, Runnable choose) {
+        return new Sheet.Row(Category.name(ref), categoryValue(counts), choose, true).iconFirst(Category.service(ref));
+    }
+
+    /** What a category's row says: that it is one, and how many watch it when that's known (found ones are listed the most watched first). */
+    static String categoryValue(CategoryLive.Counts n) {
+        return Ui.join("Category", n == null || n.channels == 0 ? null : Ui.categoryCounts(n));
+    }
+
+    /** What a live channel's row says beside its name: how many watch (or that it's live), and its title. */
+    private static String liveValue(Channel c) {
+        return Ui.join(c.viewers > 0 ? I18n.f("%s watching", Ui.count(c.viewers)) : "Live", c.liveTitle);
+    }
+
+    /** A live (or searched-for) channel of any streamer as a row of the picker. */
+    private static Sheet.Row channelRow(Activity a, Channel c, java.util.function.Consumer<Channel> onPickLive) {
+        // YouTube's search doesn't say who is live: plays the live stream if there is one.
+        boolean liveKnown = c.service != Service.YOUTUBE;
+        String value = c.live ? liveValue(c) : liveKnown ? "Offline" : "Plays its live stream if it has one";
+        return new Sheet.Row(c.name, value, () -> {
+            if (!c.live && liveKnown) {
+                Ui.notice(a, I18n.f("%s doesn't seem to be live; trying anyway…", c.name));
+            }
+            onPickLive.accept(c);
+        }, false).badge(c.service, c.live);
+    }
+
+    /** What the picker says when it has nothing to list (nothing typed, or a group chosen). {@code unreachable}: everyone's live streams were asked for and no service answered. */
+    static String pickerNone(Store.Group g, String cat, boolean mine, Service f, boolean unreachable) {
+        if (unreachable) return Ui.unreachable(f);
+        if (g != null && cat == null) return I18n.t("No streams in this group yet");
+        if (cat != null || !mine) return Browse.none(cat, mine || g != null, f); // live streams were looked for (a group's are your own)
+        return f == null ? I18n.t("No followed streams available") : I18n.f("No followed %s streams available", f.label);
     }
 
     /**
@@ -222,22 +344,40 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         final boolean[] loadingPast = {cachedPast == null && onPickVideo != null};
         final List<Channel>[] followedRef = new List[]{cached != null ? cached : new ArrayList<>()};
         final List<Video>[] pastRef = new List[]{cachedPast != null ? cachedPast : new ArrayList<>()};
-        final String[] qRef = {""};
-        final Service[] filterRef = {null};
-        final Store.Group[] groupRef = {null};
+        final PickerFilters at = new PickerFilters();
+        at.cats.mine = store.categories();
+        final Service[] filterRef = at.service;
+        final Store.Group[] groupRef = at.group;
         final List<Channel>[] foundRef = new List[]{new ArrayList<>()};
+        // The categories named like what's typed (a Category.ref each): listed above the channels, as in Search & browse.
+        final List<String>[] catsFound = new List[]{new ArrayList<>()};
         final boolean[] searching = {false};
+        // What the search under way (or answered) is for: the name and the service. Another pill doesn't ask again.
+        final String[] searchFor = {null};
         final int[] genRef = {0};
+        // Everyone's live streams, under your own: popular ones, or the category's (as Search & browse lists them).
+        final List<Channel>[] browseRef = new List[]{new ArrayList<>()};
+        final boolean[] browsing = {false}, unreachable = {false};
+        // What browseRef holds (or is being asked for): the same filters again ask nothing.
+        final String[] browseFor = {null};
+        final int[] browseGen = {0}, catGen = {0};
+        final Service[] catsFor = {null};
         final Sheet[] sheetRef = {null};
+        // A category of the group picked has been counted again: its row is drawn with the count.
+        final Runnable[] groupCats = {null};
+        groupCats[0] = CategoryLive.gathered(() -> { // once for the answers that come together
+            if (sheetRef[0] != null && sheetRef[0].getParent() != null && !a.isFinishing()) sheetRef[0].refresh();
+        });
 
         final List<Service> services = new ArrayList<>();
         for (Provider p : Provider.readyOnes()) services.add(p.service());
         final List<Store.Group> groups = store.groups();
         final List<Store.Followed> allFollowed = Ui.shownFollowed(store);
+        final java.util.function.BooleanSupplier open = () -> !a.isFinishing() && sheetRef[0] != null && sheetRef[0].getParent() != null;
 
         final Runnable runSearch = () -> {
-            final String q = qRef[0];
-            if (q.isEmpty() || groupRef[0] != null) {
+            final String q = at.q;
+            if (!at.searches()) {
                 searching[0] = false;
                 foundRef[0] = new ArrayList<>();
                 if (sheetRef[0] != null) sheetRef[0].refresh();
@@ -247,8 +387,15 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             final int gen = ++genRef[0];
             searching[0] = true;
             if (sheetRef[0] != null) sheetRef[0].refresh();
-            List<Provider> ps = new ArrayList<>();
-            for (Provider p : Provider.readyOnes()) if (f == null || p.service() == f) ps.add(p);
+            List<Provider> ps = Browse.providers(f);
+            pickerPool.execute(() -> {
+                List<String> named = Category.refs(Browse.categoriesByViewers(q, ps));
+                main.post(() -> {
+                    if (gen != genRef[0] || sheetRef[0] == null || a.isFinishing() || named.equals(catsFound[0])) return;
+                    catsFound[0] = named;
+                    sheetRef[0].refresh();
+                });
+            });
             pickerPool.execute(() -> {
                 List<java.util.concurrent.Callable<List<Channel>>> asks = new ArrayList<>();
                 for (Provider p : ps) asks.add(() -> p.search(q));
@@ -256,16 +403,10 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 Workers.asTheyFinish(asks, (lists, failures, last) -> {
                     if (gen != genRef[0]) return false;
                     List<Channel> live = new ArrayList<>(), off = new ArrayList<>();
-                    for (int i = 0; ; i++) {
-                        boolean any = false;
-                        for (List<Channel> l : lists) if (l != null && i < l.size()) {
-                            any = true;
-                            Channel c = l.get(i);
-                            c.bio = "";
-                            (c.live ? live : off).add(c);
-                        }
-                        if (!any) break;
-                    }
+                    Browse.inTurn(lists, c -> {
+                        c.bio = "";
+                        (c.live ? live : off).add(c);
+                    });
                     live.addAll(off);
                     main.post(() -> {
                         if (gen != genRef[0] || sheetRef[0] == null || a.isFinishing()) return;
@@ -278,69 +419,200 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             });
         };
 
+        // Everyone's live streams for the filters as they are now: kept ones at once, else asked for. Nothing is asked
+        // while the list is kept to your own (Following only, a group) or a name is typed, and what's here stays for
+        // when it isn't any more; the same filters again ask nothing.
+        final Runnable runBrowse = () -> {
+            if (!at.browses()) return;
+            final String topic = at.cats.selected;
+            final Service only = filterRef[0];
+            final String key = Browse.seenKey(topic, false, only);
+            if (key.equals(browseFor[0])) return;
+            final int gen = ++browseGen[0];
+            browseFor[0] = key;
+            unreachable[0] = false;
+            Browse.LiveList seen = browseSeen.get(key, System.currentTimeMillis());
+            browsing[0] = seen == null;
+            browseRef[0] = seen == null ? new ArrayList<>() : Store.dropHidden(seen.channels); // hidden since: still left out
+            if (seen != null) return;
+            List<Provider> ps = Browse.providers(only);
+            pickerPool.execute(() -> Workers.asTheyFinish(Browse.asks(ps, topic), (sofar, failures, last) -> {
+                if (gen != browseGen[0]) return false;
+                Browse.LiveList got = Browse.listed("", topic, false, null, Browse.answered(sofar), null);
+                main.post(() -> {
+                    if (gen != browseGen[0] || !open.getAsBoolean()) return;
+                    if (last && failures == 0) browseSeen.put(key, got, System.currentTimeMillis()); // a list missing a service isn't kept
+                    if (last && failures > 0) browseFor[0] = null; // nor counted as loaded: the next change asks again
+                    boolean more = got.channels.size() != browseRef[0].size();
+                    browsing[0] = !last;
+                    unreachable[0] = last && failures >= ps.size();
+                    browseRef[0] = got.channels;
+                    if (more || last) sheetRef[0].refresh(); // an answer that adds nothing draws nothing
+                });
+                return true;
+            }));
+        };
+
+        // The categories of the service chosen, where it has a menu of them: its starting ones at once, its popular ones once they're in.
+        final Runnable loadCats = () -> {
+            final int gen = ++catGen[0];
+            catsFor[0] = filterRef[0];
+            at.cats.forService(Browse.categoryService(filterRef[0]));
+            if (!at.cats.menu()) return;
+            List<Provider> ps = Browse.providers(filterRef[0]);
+            pickerPool.execute(() -> {
+                Set<String> extra = Browse.topCategories(ps);
+                main.post(() -> {
+                    if (gen != catGen[0] || !open.getAsBoolean()) return;
+                    int change = at.cats.loaded(extra);
+                    if (change == Browse.Cats.DROPPED) runBrowse.run(); // the category picked isn't one of this service's
+                    if (change == Browse.Cats.DROPPED) sheetRef[0].refresh();
+                    else if (change == Browse.Cats.MORE) sheetRef[0].pills(); // the menu has more in it: the rows are the same
+                });
+            });
+        };
+
+        // A category was chosen, or Back returned from one: the list for these words (typed in the box, which lists; the same words: listed here).
+        final Browse.Trail trail = new Browse.Trail();
+        final java.util.function.Consumer<String> listAgain = words -> {
+            Sheet s = sheetRef[0];
+            if (s == null) return;
+            if (!words.contentEquals(s.searchBox().getText())) {
+                s.searchBox().setText(words);
+                return;
+            }
+            runBrowse.run();
+            s.refresh();
+        };
+        // A category's row was chosen: who's live in it is listed (everyone's: no group keeps the list to your own), and Back returns.
+        final java.util.function.Consumer<String> enterCategory = ref -> {
+            Service its = Category.service(ref);
+            trail.chose(at.q, filterRef[0], at.cats.selected, groupRef[0], ref);
+            groupRef[0] = null;
+            if (Browse.categoryService(filterRef[0]) != its) { // its service's streams: the service pill goes to it
+                filterRef[0] = its;
+                loadCats.run();
+            }
+            at.cats.choose(Category.name(ref));
+            listAgain.accept(""); // its live streams, with nothing typed any more
+        };
+        // The categories for what's typed as rows (Following only: the ones you follow, typed or not); says how many.
+        final java.util.function.ToIntFunction<List<Sheet.Row>> yourCategories = rows -> {
+            int n = 0;
+            if (!at.streams.live()) return n; // past streams only: a category lists who's live in it
+            for (String ref : at.mine ? at.cats.mineNamed(at.q) : catsFound[0]) {
+                if (!at.cats.offers(ref)) continue;
+                n++;
+                rows.add(categoryRow(ref, () -> enterCategory.accept(ref)));
+            }
+            return n;
+        };
+
+        // Before the first rows are drawn: kept lists are in them at once, and the pill says what's still on its way.
+        loadCats.run();
+        runBrowse.run();
         sheetRef[0] = Sheet.show(a, title, rows -> {
-            String q = qRef[0].toLowerCase(java.util.Locale.ROOT);
+            String q = at.q.toLowerCase(java.util.Locale.ROOT);
             Service f = filterRef[0];
             Store.Group g = groupRef[0];
+            String cat = at.category();
+            Browse.Streams kind = at.streams;
+            // A category chosen from its row has no pill: the list says whose streams these are, as Search's heading does.
+            if (cat != null && !at.cats.menu()) rows.add(Sheet.Row.heading(I18n.f("%s on %s", I18n.t(cat), Browse.categoryService(f).label)));
             // What's still on its way: the screen's pill says so, while the rows already here stay put.
             pickerWait(a, searching[0] ? (f == null ? I18n.t("Searching channels…") : I18n.f("Searching %s…", f.label))
-                    : q.isEmpty() && loading[0] ? I18n.t("Checking who's live…")
-                    : q.isEmpty() && loadingPast[0] && onPickVideo != null ? I18n.t("Loading followed past streams…") : null);
+                    : q.isEmpty() && loading[0] && kind.live() ? I18n.t("Checking who's live…")
+                    : q.isEmpty() && loadingPast[0] && onPickVideo != null && cat == null && kind.past() ? I18n.t("Loading followed past streams…")
+                    : browsing[0] && at.browses() ? I18n.t("Loading live streams…") : null);
             Set<String> added = new HashSet<>(excludeKeys);
-            int shown = followedRows(a, rows, store, q, f, g, added, excludeKeys, followedRef[0], onPickVideo == null ? null : pastRef[0], onPickLive, onPickVideo);
+            // A group's categories: one row each among its own channels, in its order, saying how many watch; choosing
+            // one lists who's live in it to pick from (owner, 2026-12-24), and Back returns to the group.
+            List<String> itsCats = new ArrayList<>();
+            if (g != null && q.isEmpty() && kind.live() && cat == null) {
+                for (String ref : CategoryLive.first(Store.shownCats(g, at.cats.mine))) if (at.cats.offers(ref)) itsCats.add(ref);
+            }
+            int shown = followedRows(a, rows, store, q, f, g, cat, kind, added, excludeKeys, followedRef[0], onPickVideo == null ? null : pastRef[0],
+                    itsCats, ref -> categoryRow(ref, CategoryLive.counts(ref, groupCats[0]), () -> enterCategory.accept(ref)), onPickLive, onPickVideo);
             if (q.isEmpty() || g != null) {
-                if (!loading[0] && !loadingPast[0] && shown == 0) {
-                    String msg = g != null ? "No streams in this group yet"
-                            : f == null ? "No followed streams available" : I18n.f("No followed %s streams available", f.label);
-                    rows.add(new Sheet.Row(msg, "Press OK or ▲ to search any streamer", () -> {
+                // 2. Everyone's live streams, under your own
+                int listed = 0;
+                if (at.browses()) for (Channel c : browseRef[0]) {
+                    if (listed >= BROWSE_MOST) break;
+                    if (f != null && c.service != f) continue;
+                    if (!added.add(LiveState.key(c))) continue;
+                    listed++;
+                    rows.add(channelRow(a, c, onPickLive));
+                }
+                // Following only: the categories you follow too, as in Search (one chosen lists who's live in it).
+                if (at.mine && g == null && cat == null) listed += yourCategories.applyAsInt(rows);
+                boolean waiting = loading[0] && kind.live() || loadingPast[0] && cat == null && kind.past() || browsing[0] && at.browses();
+                if (!waiting && shown + listed == 0) {
+                    rows.add(new Sheet.Row(kind.live() ? pickerNone(g, cat, at.mine, f, unreachable[0] && at.browses()) : I18n.t("No past streams yet."), "Press OK or ▲ to search streamers or categories", () -> {
                         if (sheetRef[0] != null) sheetRef[0].focusSearch();
                     }, true));
                 }
                 return;
             }
-            // 3. Search results from any streamer (including unfollowed)
-            for (Channel c : foundRef[0]) {
+            // 3. The categories named like it (Following only: yours), then search results from any streamer
+            shown += yourCategories.applyAsInt(rows);
+            if (at.searches()) for (Channel c : foundRef[0]) {
                 if (f != null && c.service != f) continue;
-                if (!added.add(c.key().toLowerCase(java.util.Locale.ROOT))) continue;
+                if (!added.add(LiveState.key(c))) continue;
                 shown++;
-                String rowTitle = c.name;
-                // YouTube's search doesn't say who is live: plays the live stream if there is one.
-                boolean liveKnown = c.service != Service.YOUTUBE;
-                String value = c.live ? Ui.join(c.viewers > 0 ? I18n.f("%s watching", Ui.count(c.viewers)) : "Live", c.liveTitle)
-                        : liveKnown ? "Offline" : "Plays its live stream if it has one";
-                rows.add(new Sheet.Row(rowTitle, value, () -> {
-                    if (!c.live && liveKnown) {
-                        Ui.notice(a, I18n.f("%s doesn't seem to be live; trying anyway…", c.name));
-                    }
-                    onPickLive.accept(c);
-                }, false).badge(c.service, c.live));
+                rows.add(channelRow(a, c, onPickLive));
             }
             if (!searching[0] && shown == 0) {
-                rows.add(new Sheet.Row("No channels found", "Press OK to try another name or service", () -> {
+                rows.add(new Sheet.Row(at.mine || !kind.live() ? I18n.f("None of the channels you follow match \"%s\".", at.q) : I18n.t("No channels found"),
+                        "Press OK to try another name or service", () -> {
                     if (sheetRef[0] != null) sheetRef[0].focusSearch();
                 }, true));
             }
-        }).search("Search any streamer…", text -> {
-            qRef[0] = text;
+        }).search("Search streamers or categories…", text -> {
+            at.q = text;
             main.removeCallbacks(runSearch);
-            if (text.isEmpty() || groupRef[0] != null) {
+            searchFor[0] = at.searchKey();
+            if (!at.searches()) {
                 genRef[0]++;
                 searching[0] = false;
                 foundRef[0] = new ArrayList<>();
+                catsFound[0] = new ArrayList<>();
+                runBrowse.run(); // the name is gone: everyone's live streams for the filters as they are now
                 if (sheetRef[0] != null) sheetRef[0].refresh();
             } else {
                 searching[0] = true;
                 if (sheetRef[0] != null) sheetRef[0].refresh();
-                main.postDelayed(runSearch, 350);
+                main.postDelayed(runSearch, Ui.TYPING_MS);
             }
-        }).filters(pickerFilters(services, groups, allFollowed, filterRef, groupRef, () -> {
-            main.removeCallbacks(runSearch);
+        }).filters(pickerFilters(services, groups, allFollowed, at, onPickVideo != null, () -> {
+            if (filterRef[0] != catsFor[0]) loadCats.run(); // another service: its categories
+            if (at.mine) at.cats.front(Browse.categoriesOf(Browse.on(followedRef[0], filterRef[0]))); // the ones your channels are live in come first
+            String want = at.searchKey();
+            if (!java.util.Objects.equals(want, searchFor[0])) { // not the language or a category: the same channels have that name
+                main.removeCallbacks(runSearch);
+                genRef[0]++;
+                searchFor[0] = want;
+                searching[0] = want != null;
+                foundRef[0] = java.util.Collections.emptyList();
+                catsFound[0] = new ArrayList<>();
+                if (want != null) main.post(runSearch);
+            }
+            runBrowse.run();
+        })).backFirst(() -> {
+            // A category chosen from a search: Back is that search again, and only the next Back closes the menu.
+            Browse.Chosen from = trail.back(at.q, Browse.categoryService(filterRef[0]), at.cats.selected);
+            if (from == null) return false;
+            filterRef[0] = from.filter;
+            groupRef[0] = from.group;
+            loadCats.run();
+            if (from.category != null) at.cats.choose(from.category);
+            listAgain.accept(from.query);
+            sheetRef[0].focusSearch();
+            return true;
+        }).onClose(() -> {
+            CategoryLive.forget(groupCats[0]);
             genRef[0]++;
-            searching[0] = groupRef[0] == null && !qRef[0].isEmpty();
-            foundRef[0] = java.util.Collections.emptyList();
-            if (searching[0]) main.post(runSearch);
-        })).onClose(() -> {
-            genRef[0]++;
+            browseGen[0]++;
+            catGen[0]++;
             main.removeCallbacks(runSearch);
             pickerWait(a, null);
         });
@@ -450,7 +722,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         fl = Store.dropHidden(fl);
         List<Channel> out = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        for (Channel c : fl) if (seen.add(c.key().toLowerCase(java.util.Locale.ROOT))) {
+        for (Channel c : fl) if (seen.add(LiveState.key(c))) {
             c.bio = "following";
             out.add(c);
         }
@@ -535,7 +807,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         int idx = -1;
         for (Channel c : live) {
             if (c.key().equalsIgnoreCase(current.key())) idx = open.size();
-            else if (showing.contains(c.key().toLowerCase(java.util.Locale.ROOT))) continue;
+            else if (showing.contains(LiveState.key(c))) continue;
             open.add(c);
         }
         if (open.size() < 2) return null;
@@ -697,7 +969,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     static boolean chatFilterKey(String key) {
         if (key == null) return false;
         switch (key) {
-            case "chatBadges": case "chatAvatars": case "streamerMentions": case "hideEmoteOnly": case "hideBots": case "showSupport": case "showRemoved":
+            case "chatBadges": case "chatAvatars": case "streamerMentions": case "hideEmoteOnly": case "hideBots": case "showSupport": case "showRemoved": case "highlightRemoved":
                 return true;
             default:
                 return key.startsWith("hiddenChatters");
@@ -1089,7 +1361,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         // With several streams the menu has three parts: the streams on screen, this stream, all streams.
         if (n > 1) rows.add(Sheet.Row.heading(I18n.t("Streams")));
         if (n < MAX) rows.add(new Sheet.Row("➕  Add stream", n <= 1 ? "Watch up to 4 streams at once" : I18n.f("%d of %d streams", n, MAX), () -> pick(true), false));
-        rows.add(new Sheet.Row("📺  Change stream", "Followed live & past streams, or search any streamer", () -> pick(false), false));
+        rows.add(new Sheet.Row("📺  Change stream", "Followed live & past streams, or search streamers and categories", () -> pick(false), false));
         if (n > 1) {
             Pane p = paneOf(s);
             if (focusLayout && p != null && panes.indexOf(p) != mainPane) {
@@ -1367,7 +1639,8 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         updates.report();
     }
 
-    private final PaneUpdates updates = new PaneUpdates(this::publishNow);
+    private final Runnable tellNow = this::publishNow;
+    private final PaneUpdates updates = new PaneUpdates(tellNow);
 
     private void publishNow() {
         if (panes.isEmpty()) return;
@@ -1380,7 +1653,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             n.active = p == on;
             now.add(n);
         }
-        NowOnTv.setNow(this, now);
+        NowOnTv.setNow(this, now, tellNow);
     }
 
     @Override
@@ -1808,7 +2081,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     /** A followed channel just went live: a card you can act on (OK watch, hold OK add beside, BACK dismiss). */
     void liveAlert(Channel c) {
         if (isFinishing() || isDestroyed() || c == null) return;
-        for (Pane p : panes) if (p.s.key().equals(c.key().toLowerCase(java.util.Locale.ROOT))) return; // already on screen
+        for (Pane p : panes) if (p.s.key().equals(LiveState.key(c))) return; // already on screen
         dismissAlert();
         LinearLayout box = Alerts.card(this, c);
         TextView how = Ui.keys(this, panes.size() < MAX ? "OK  watch  ·  Hold OK  add beside  ·  BACK  dismiss" : "OK  watch  ·  BACK  dismiss",

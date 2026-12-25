@@ -27,16 +27,8 @@ final class WebHistory {
         }
         if (b.startsWith("do=")) {
             String id = b.substring(3);
-            CountDownLatch done = new CountDownLatch(1);
             HistoryActions.Item it = HistoryActions.find(new Store(Provider.app), id);
-            PhoneLink.onMain(() -> {
-                try {
-                    clear(it, () -> Screens.tell(App.current()));
-                } finally {
-                    done.countDown();
-                }
-            });
-            await(done, 5);
+            PhoneLink.onMainWait(() -> clear(it, () -> Screens.tell(App.current())), 5);
             return null;
         }
         return "Bad request";

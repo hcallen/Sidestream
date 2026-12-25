@@ -10,12 +10,16 @@ import java.util.Collections;
 final class NowOnTv {
     private static volatile java.lang.ref.WeakReference<Activity> nowOwner = new java.lang.ref.WeakReference<>(null);
     private static volatile java.util.List<Now> nowStreams = Collections.emptyList();
+    /** The screen's own telling of the list, on the main thread: {@link #json}. */
+    private static volatile Runnable teller;
 
     /** A stream on the TV, for the phone page: one, or each of several in multi-view ({@code active}: the highlighted one). */
     static final class Now {
         final String title, channel, service, url;
         final boolean live;
         boolean active;
+        /** A recording, whose link names the moment it plays at: it is told again when it's asked for. */
+        boolean moves;
 
         Now(String title, String channel, String service, boolean live, String url) {
             this.title = title == null ? "" : title;
@@ -26,8 +30,9 @@ final class NowOnTv {
         }
     }
 
-    /** What's on now: every stream on the screen. */
-    static void setNow(Activity owner, java.util.List<Now> streams) {
+    /** What's on now: every stream on the screen. {@code again} tells it once more (on the main thread). */
+    static void setNow(Activity owner, java.util.List<Now> streams, Runnable again) {
+        teller = again;
         nowOwner = new java.lang.ref.WeakReference<>(owner);
         nowStreams = Collections.unmodifiableList(new java.util.ArrayList<>(streams));
         changed();
@@ -35,6 +40,7 @@ final class NowOnTv {
 
     static void clearNow(Activity owner) {
         if (nowOwner.get() == owner) {
+            teller = null;
             nowOwner = new java.lang.ref.WeakReference<>(null);
             nowStreams = Collections.emptyList();
             changed();
@@ -81,9 +87,20 @@ final class NowOnTv {
         return o;
     }
 
-    /** What's on now, as the phone page reads it. */
-    static JSONObject json() throws org.json.JSONException {
+    /**
+     * What's on now, as the phone page reads it. The list is told when the streams change, so a recording's link
+     * would keep naming the moment it was at then: with one playing, its screen tells the list again first
+     * ({@code onMain} runs that on the main thread and waits for it), and the link names the moment it's at now.
+     */
+    static JSONObject json(java.util.function.Consumer<Runnable> onMain) throws org.json.JSONException {
+        Runnable again = teller;
+        if (again != null && nowOwner.get() != null && moving(nowStreams)) onMain.accept(again);
         return nowJson(nowOwner.get() != null ? nowStreams : Collections.<Now>emptyList());
+    }
+
+    private static boolean moving(java.util.List<Now> streams) {
+        for (Now n : streams) if (n.moves) return true;
+        return false;
     }
 
     private NowOnTv() {

@@ -68,12 +68,79 @@ public class GroupCardsTest {
 
     @Test public void listOnlyRebindsForChangedOrderOrMembership() {
         Channel first = new Channel(), second = new Channel();
+        first.id = "a";
+        second.id = "b";
         List<Channel> shown = new ArrayList<>(Arrays.asList(first, second));
-        assertFalse(GroupsActivity.updateChannels(shown, Arrays.asList(first, second)));
-        assertTrue(GroupsActivity.updateChannels(shown, Arrays.asList(second, first)));
+        assertEquals(GroupsActivity.SAME, GroupsActivity.updateChannels(shown, Arrays.asList(first, second)));
+        assertEquals(GroupsActivity.CHANGED, GroupsActivity.updateChannels(shown, Arrays.asList(second, first)));
         assertSame(second, shown.get(0));
-        assertTrue(GroupsActivity.updateChannels(shown, Collections.emptyList()));
+        // The list read again (coming back, a check of who's live): the same channels in the same places are other
+        // objects. The rows are told, each drawing only what it shows differently; the list isn't laid out again.
+        Channel secondAgain = new Channel(), firstAgain = new Channel();
+        secondAgain.id = "b";
+        firstAgain.id = "a";
+        firstAgain.live = true;
+        assertEquals(GroupsActivity.REBIND, GroupsActivity.updateChannels(shown, Arrays.asList(secondAgain, firstAgain)));
+        assertSame("the new reading is what the rows show", firstAgain, shown.get(1));
+        assertEquals("one more", GroupsActivity.CHANGED, GroupsActivity.updateChannels(shown, Arrays.asList(secondAgain, firstAgain, new Channel())));
+        assertEquals(GroupsActivity.CHANGED, GroupsActivity.updateChannels(shown, Collections.emptyList()));
         assertTrue(shown.isEmpty());
+        // A category's row is made anew at each reading: saying the same, it's the same row, and nothing is told.
+        String chess = Category.ref(Service.KICK, "Chess");
+        shown.add(GroupSort.face(chess, new CategoryLive.Counts(3, 100, false)));
+        assertEquals(GroupsActivity.SAME, GroupsActivity.updateChannels(shown, Arrays.asList(GroupSort.face(chess, new CategoryLive.Counts(3, 100, false)))));
+        assertEquals("more watching", GroupsActivity.REBIND, GroupsActivity.updateChannels(shown, Arrays.asList(GroupSort.face(chess, new CategoryLive.Counts(3, 250, false)))));
+        assertEquals(250, shown.get(0).viewers);
+        assertEquals("nobody live in it any more", GroupsActivity.REBIND, GroupsActivity.updateChannels(shown, Arrays.asList(GroupSort.face(chess, new CategoryLive.Counts(0, 0, false)))));
+    }
+
+    /**
+     * Owner, 2026-12-24: "I would think that categories that have active live streamers would show up before past
+     * streams when sorting by live first". A group's category is one tile in its row: among the live ones while
+     * someone is live in it, after the past streams when nobody is; it has no past streams and none are waited for.
+     */
+    @Test public void aCategoryWithSomeoneLiveComesBeforePastStreams() {
+        Channel on = new Channel(), off = new Channel();
+        on.id = "on";
+        on.live = true;
+        on.viewers = 50;
+        off.id = "off";
+        Video past = new Video();
+        past.startedAt = 100;
+        Map<String, List<Video>> cache = new HashMap<>();
+        cache.put(LiveState.key(on), Collections.emptyList());
+        cache.put(LiveState.key(off), Collections.singletonList(past));
+        Channel busy = GroupSort.face(Category.ref(Service.KICK, "Chess"), new CategoryLive.Counts(3, 900, false));
+        Channel quiet = GroupSort.face(Category.ref(Service.TWITCH, "Music"), new CategoryLive.Counts(0, 0, false));
+        List<GroupCard> cards = GroupCard.row(Arrays.asList(on, off, quiet, busy), cache, "default", 0, 0);
+        assertEquals(4, cards.size());
+        assertSame(on, cards.get(0).channel);
+        assertSame("live: before the past stream", busy, cards.get(1).channel);
+        assertSame(past, cards.get(2).video);
+        assertSame("nobody live in it: after them", quiet, cards.get(3).channel);
+        assertNull(cards.get(1).video);
+        // The row's most tiles is about channels' tiles: a category's own tile is always in its group's row.
+        cards = GroupCard.row(Arrays.asList(on, off, quiet, busy), cache, "default", 1, 0);
+        assertEquals(3, cards.size());
+        assertSame(on, cards.get(0).channel);
+        assertSame(busy, cards.get(1).channel);
+        assertSame(quiet, cards.get(2).channel);
+        // In a Custom order the categories come last: still there once the channels' tiles have filled the row.
+        cards = GroupCard.row(Arrays.asList(on, off, quiet, busy), cache, "own", 1, 0);
+        assertEquals(3, cards.size());
+        assertSame(on, cards.get(0).channel);
+        assertSame(quiet, cards.get(1).channel);
+        assertSame(busy, cards.get(2).channel);
+        assertEquals("without a limit: everything", 4, GroupCard.row(Arrays.asList(on, off, quiet, busy), cache, "own", 0, 0).size());
+        // Only categories, one not counted yet: their tiles, with nothing waited for.
+        Channel unknown = GroupSort.face(Category.ref(Service.KICK, "Art"), null);
+        cards = GroupCard.row(Arrays.asList(unknown, busy), new HashMap<>(), "default", 0, 0);
+        assertEquals(2, cards.size());
+        assertSame(busy, cards.get(0).channel);
+        assertSame(unknown, cards.get(1).channel);
+        // A live order ("Most viewers"): live ones first there too.
+        cards = GroupCard.row(Arrays.asList(off, quiet, busy), cache, "viewers", 0, 0);
+        assertSame(busy, cards.get(0).channel);
     }
 
     @Test public void orderedChannelsKeepTheirStreamsTogetherWithinBothLimits() {

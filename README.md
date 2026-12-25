@@ -54,9 +54,10 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 
 ### Finding things
 - **Home:** Live now, past streams, groups and more, in any order.
-- **Search:** channels on all seven services, and live streams by category or language.
-- **Groups:** sort channels into your own groups, in any order. Pick a random stream or watch several together.
-- **Guide:** planned streams day by day (Kick, Odysee, Rumble, Twitch and YouTube), with reminders and who's running late. Also a row on Home.
+- **Search:** channels on all seven services, and live streams by category or language. Kick, Rumble and Twitch games and categories are found by name.
+- **Categories:** follow games and categories on Kick, Rumble and Twitch. Each is a tile with its service's icon, showing how many are live and watching, in Search and in a row on Home.
+- **Groups:** sort channels into your own groups, in any order. Pick a random stream or watch several together. Add a category and it joins the group as one tile, sorted with its channels.
+- **Schedule:** planned streams day by day (Kick, Odysee, Rumble, Twitch and YouTube), with reminders and who's running late. Also a row on Home.
 - **Filters:** show one service at a time.
 - **Hide channels:** hold OK on a tile.
 
@@ -68,6 +69,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **Support:** subs, gifts, raids, Bits, Kicks, Super Chats, rants and tips.
 - **Profile pictures:** in YouTube and Rumble chat.
 - **Filters:** hide bots, commands, emote-only lines, support or chatters you name.
+- **Removed messages:** keep the messages moderators remove in view, with a red box around them if you like.
 - **Chat from your phone:** scan the QR code on the TV.
 
 ### Chat stats
@@ -88,6 +90,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **13 menu languages.**
 - **Companion page:** a remote, links, settings, backups and follow imports from your phone or computer. Open **Phone & computer** in the side menu and scan the QR code, or visit `http://<tv-ip>:13390/sidestream`.
 - **Following:** everyone you follow in one list, showing who's live now and when each channel was last live. Open a channel or unfollow it from there. Pills filter the list by service and by who's live now, never streamed live, hasn't streamed in 30 days to a year, or is possibly banned or deleted, and sort it by name, last live or how much you watch; the phone & computer page has the same choices.
+- **Category import:** add categories by name for each service, or bring over the ones you follow on Twitch or Kick from a saved page. They're listed under Following, where each can go in a group or be unfollowed.
 - **Streamers only:** adding and importing skip YouTube, Rumble and Odysee channels that have never streamed live, or any channel that hasn't streamed in the time you pick, so checking who's live stays quick. The summary counts what was imported and left out; the phone page names them too.
 - **Find inactive channels:** in Following, lists the channels that haven't streamed for a while (30 days to a year) so you can unfollow them. Posted videos can count as activity too.
 - **History & storage:** see and clear what's saved.

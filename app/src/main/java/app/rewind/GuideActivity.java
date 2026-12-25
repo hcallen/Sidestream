@@ -21,7 +21,8 @@ import java.util.concurrent.Executors;
 
 /**
  * The Guide: every stream the channels you follow have planned, by day and soonest first; channels with nothing planned
- * aren't listed. OK watches the one that's on, or sets a reminder for one to come.
+ * aren't listed. OK watches the one that's on, or sets a reminder for one to come. A pill above the list says whether
+ * streams that are on are listed, and switches that.
  */
 public final class GuideActivity extends Activity implements Screens.Told {
     private static final int HEADING_DP = 30, TIME_DP = 84;
@@ -38,6 +39,8 @@ public final class GuideActivity extends Activity implements Screens.Told {
     private List<Item> items = new ArrayList<>();
     private Service serviceFilter;
     private String barSig = "";
+    /** Says whether streams that are on are listed; OK on it switches that. Null while no channel is followed. */
+    private TextView livePill;
     private boolean checking;
     /** The last check got an answer: "nothing planned" can be believed. */
     private boolean reached;
@@ -86,7 +89,7 @@ public final class GuideActivity extends Activity implements Screens.Told {
         Provider.init(this);
         Ui.fullScreenBg(this);
         store = new Store(this);
-        page = new ChannelPage(this, "Guide", "Loading the guide…", images);
+        page = new ChannelPage(this, "Schedule", "Loading the schedule…", images);
         list = page.list;
         bar = page.bar;
         page.empty.setFocusable(true); // with nothing listed, ◀ and Back still work from somewhere
@@ -197,7 +200,7 @@ public final class GuideActivity extends Activity implements Screens.Told {
 
     /** Your choices the list is made from. */
     private String readFrom() {
-        return store.guideHideLive() + "\n" + Screens.follows(store);
+        return store.guideHideLive() + "\n" + Screens.channels(store);
     }
 
     private void reload() {
@@ -218,7 +221,7 @@ public final class GuideActivity extends Activity implements Screens.Told {
         List<Channel> shown = GroupsActivity.filterService(new ArrayList<>(planned.keySet()), serviceFilter);
         List<Item> next = items(shown, planned, last, now);
         String none = !next.isEmpty() ? null : I18n.t(!followsAny ? "Follow channels to see them here"
-                : checking ? "Loading the guide…"
+                : checking ? "Loading the schedule…"
                 : schedule.hidLive ? "Every stream planned is on now" : "None of the channels you follow has a stream planned");
         if (none != null && followsAny && !checking && !reached) none = Ui.couldntReach(null);
         if (none != null) page.empty(none); // the highlight moves to the message before the list lets go of it
@@ -226,7 +229,7 @@ public final class GuideActivity extends Activity implements Screens.Told {
         if (none == null) page.empty(null);
         changesAt = changesAt(items, now, Ui.nextDay(now));
         Ui.setText(page.count, shown.isEmpty() ? "" : I18n.channels(shown.size()));
-        pills(services);
+        pills(services, followsAny, hideLive);
         if (getCurrentFocus() == null) focusPage();
         showInfo();
     }
@@ -267,12 +270,29 @@ public final class GuideActivity extends Activity implements Screens.Told {
         return i == null || i.c == null ? null : i;
     }
 
-    private void pills(List<Service> services) {
-        String sig = services.size() < 2 ? "" : services + "|" + serviceFilter;
-        if (sig.equals(barSig)) return;
+    /** The live pill's tag: the highlight goes back to it when the bar is built again around it. */
+    private static final String LIVE_PILL = "live";
+
+    /** What the live pill says: how it is now. OK gives the other. */
+    static String liveLabel(boolean hidden) {
+        return hidden ? "Live streams: hidden" : "Live streams: shown";
+    }
+
+    /** Which pills the bar holds: built again only when this changes. What the live pill says isn't in it: that's set in place. */
+    static String barSig(List<Service> services, Service filter, boolean follows) {
+        return (services.size() < 2 ? "" : services + "|" + filter) + (follows ? "|live" : "");
+    }
+
+    private void pills(List<Service> services, boolean follows, boolean hideLive) {
+        String sig = barSig(services, serviceFilter, follows);
+        if (sig.equals(barSig)) {
+            liveLook(hideLive);
+            return;
+        }
         barSig = sig;
         FocusHold.take(bar); // the highlight on the pill waits on the bar, not on the menu
         bar.removeAllViews();
+        livePill = null;
         if (services.size() > 1) {
             TextView pill = GroupBar.servicePill(this, serviceFilter, null);
             pill.setOnClickListener(v -> Ui.serviceSheet(this, v, services, serviceFilter, s -> {
@@ -280,10 +300,23 @@ public final class GuideActivity extends Activity implements Screens.Told {
                 reload();
             }));
             bar.addView(pill);
-            FocusHold.give(bar);
         }
+        if (follows) {
+            livePill = GroupBar.action(this, Icons.LIVE, I18n.t(liveLabel(hideLive)), !hideLive, v -> {
+                store.setGuideHideLive(!store.guideHideLive());
+                reload();
+            });
+            livePill.setTag(LIVE_PILL);
+            bar.addView(livePill);
+        }
+        FocusHold.give(bar);
         FocusHold.release(bar, this::focusPage); // no pill now
         Sheet.returnTo(this, bar, bar.getChildAt(0));
+    }
+
+    /** The live pill as the choice is now: lit while live streams are listed. Nothing is set when it already says so. */
+    private void liveLook(boolean hideLive) {
+        if (livePill != null) CompactChip.action(livePill, I18n.t(liveLabel(hideLive)), !hideLive);
     }
 
     private void focusPage() {

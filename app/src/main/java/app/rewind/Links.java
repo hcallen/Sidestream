@@ -62,7 +62,7 @@ final class Links {
         // YouTube videos and live streams
         if ((m = YT_VIDEO.matcher(u)).find()) {
             Video v = YouTubeWeb.video(m.group(1));
-            if (v.live) {
+            if (v.live && startOf(v, u) == 0) {
                 Channel c = Ui.channelOf(v);
                 c.live = true;
                 c.liveVideoId = v.id;
@@ -109,7 +109,8 @@ final class Links {
                 Channel ch = Provider.of(Service.RUMBLE).channel(channel);
                 // A video plays; one that isn't among the channel's recent videos opens the channel instead.
                 if ((m = RUMBLE_VIDEO.matcher(u)).find()) {
-                    if (RumbleProvider.isOn(ch, m.group(1))) { // live, with its chat
+                    // Live, with its chat; a link that names a moment of it plays its recording from there (below).
+                    if (RumbleProvider.isOn(ch, m.group(1)) && SiteLinks.startMs(u) == 0) {
                         openLive(ch);
                         return;
                     }
@@ -278,8 +279,17 @@ final class Links {
      * Sidestream screen in front (it's in the background, or another app is), its channel's page opens first, as for
      * a live stream, and the stream on it.
      */
+    /**
+     * The moment a link names for this stream, in ms (0: none). For one still live it counts only where its recording
+     * plays from a spot (not Kick's or Twitch's, nor a YouTube stream without a rewind window): that's where someone
+     * watching its past was, so the link the TV gives for it opens there again and not at its live end.
+     */
+    static long startOf(Video v, String link) {
+        return v.live && Ui.openAsLiveChannel(v) ? 0 : SiteLinks.startMs(link);
+    }
+
     private static void openVideo(Video v, String link) {
-        long at = v.live ? 0 : SiteLinks.startMs(link);
+        long at = startOf(v, link);
         App.MAIN.post(() -> {
             Activity a = activity();
             if (a != null) play(a, v, at);

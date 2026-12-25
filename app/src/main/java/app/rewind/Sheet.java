@@ -38,6 +38,8 @@ final class Sheet extends FrameLayout {
         String icon;
         /** A small line under the row's name saying what it is (Diagnostics: what an entry measures); null: none. */
         String about;
+        /** In a pill's menu: choosing it while it's ticked changes something too (a category picked again is dropped). */
+        boolean again;
 
         Row(String title, String value, Runnable action, boolean keepOpen) {
             this.title = title;
@@ -74,6 +76,11 @@ final class Sheet extends FrameLayout {
             return this;
         }
 
+        Row again() {
+            again = true;
+            return this;
+        }
+
         Row hold(Runnable r) {
             hold = r;
             return this;
@@ -100,7 +107,11 @@ final class Sheet extends FrameLayout {
         void fill(List<Row> rows);
     }
 
-    /** A collapsible dropdown filter pill in a sheet's top strip (expands only while highlighted). */
+    /**
+     * A collapsible filter pill in a sheet's top strip (expands only while highlighted): OK opens its choices, or
+     * switches it ({@link #toggle}). Clear resets it, unless it has no {@code reset} (it then doesn't make Clear show
+     * either).
+     */
     static final class Filter {
         final String icon;
         final java.util.function.Supplier<String> label;
@@ -108,6 +119,31 @@ final class Sheet extends FrameLayout {
         final Rows choices;
         final Runnable reset;
         final java.util.function.Supplier<Service> serviceIcon;
+        /** OK switches it instead of opening choices (Following only); null: a dropdown. */
+        Runnable toggle;
+        /** Whether the pill shows now (the category, only while nothing is typed); null: always. */
+        java.util.function.BooleanSupplier shown;
+
+        /** A pill that OK switches on and off: no choices. */
+        static Filter toggle(String icon, java.util.function.Supplier<String> label, java.util.function.BooleanSupplier active, Runnable toggle, Runnable reset) {
+            Filter f = new Filter(icon, label, active, null, reset);
+            f.toggle = toggle;
+            return f;
+        }
+
+        Filter when(java.util.function.BooleanSupplier shown) {
+            this.shown = shown;
+            return this;
+        }
+
+        boolean shownNow() {
+            return shown == null || shown.getAsBoolean();
+        }
+
+        /** Whether Clear has something to reset here. */
+        boolean clears() {
+            return reset != null && active.getAsBoolean();
+        }
 
         Filter(String icon, java.util.function.Supplier<String> label,
                java.util.function.BooleanSupplier active, Rows choices, Runnable reset) {
@@ -348,8 +384,17 @@ final class Sheet extends FrameLayout {
         return this;
     }
 
+    /** Something of the menu's own that Back undoes before it closes (a category chosen from its search); true: it did, and the menu stays. */
+    private java.util.function.BooleanSupplier backFirst;
+
+    Sheet backFirst(java.util.function.BooleanSupplier undo) {
+        backFirst = undo;
+        return this;
+    }
+
     /** Back: returns to the previous menu or closes. */
     private void back() {
+        if (backFirst != null && backFirst.getAsBoolean()) return;
         dismiss();
         if (onBack != null) onBack.run();
     }
@@ -486,17 +531,39 @@ final class Sheet extends FrameLayout {
             String label = f.label.get();
             CompactChip.action(tv, label, active);
             if (f.serviceIcon != null) ServiceIcons.applyFilterIcon(tv, f.serviceIcon.get(), 16);
+            int visible = f.shownNow() ? VISIBLE : GONE;
+            if (tv.getVisibility() == visible) continue;
+            // Out of a pill before it goes: hidden with the highlight on it, it would hand the highlight to the screen underneath.
+            if (visible == GONE && tv.hasFocus() && search != null) search.requestFocus();
+            tv.setVisibility(visible);
         }
     }
 
+    /** The pills as the filters are now, without drawing the rows again (a pill's choices came in). */
+    void pills() {
+        if (filterList.isEmpty() || getParent() == null) return;
+        syncFilters();
+        clearShown();
+    }
+
     private boolean anyFilterActive() {
-        for (Filter f : filterList) if (f.active.getAsBoolean()) return true;
+        for (Filter f : filterList) if (f.clears()) return true;
         return false;
     }
 
     private void openPicker(int idx) {
         if (idx < 0 || idx >= filterList.size()) return;
-        dropdown(a, chipViews.get(idx), filterList.get(idx).choices, () -> {
+        Filter filter = filterList.get(idx);
+        if (filter.toggle != null) { // switched where it is: the highlight stays on it
+            filter.toggle.run();
+            if (getParent() == null) return;
+            syncFilters();
+            clearShown();
+            refill(0, false, false);
+            focusChip(idx);
+            return;
+        }
+        dropdown(a, chipViews.get(idx), filter.choices, () -> {
             if (getParent() == null) return;
             syncFilters();
             clearShown();
@@ -554,7 +621,7 @@ final class Sheet extends FrameLayout {
             item.setOnClickListener(v -> {
                 popup.dismiss();
                 r.action.run();
-                if (!current && changed != null) changed.run();
+                if (changed != null && (!current || r.again)) changed.run();
             });
             item.setOnKeyListener((v, key, event) -> {
                 if (key != KeyEvent.KEYCODE_DPAD_LEFT) return false;
@@ -630,7 +697,7 @@ final class Sheet extends FrameLayout {
         if (search != null) search.requestFocus();
         if (search != null) search.setText("");
         if (!filterList.isEmpty()) {
-            for (Filter f : filterList) if (f.active.getAsBoolean()) f.reset.run();
+            for (Filter f : filterList) if (f.clears()) f.reset.run();
             syncFilters();
         }
         if (chipSelected != 0) {
@@ -645,20 +712,40 @@ final class Sheet extends FrameLayout {
 
     private int defaultChip() {
         if (!filterList.isEmpty()) {
-            for (int i = 0; i < filterList.size(); i++) if (filterList.get(i).active.getAsBoolean()) return i;
-            return 0;
+            for (int i = 0; i < filterList.size(); i++) if (filterList.get(i).shownNow() && filterList.get(i).active.getAsBoolean()) return i;
+            return 0; // or the first that shows ({@link #focusChip})
         }
         return chipSelected;
     }
 
+    /** The nearest chip that is shown, going {@code dir} (1: right, -1: left) from this one; -1: none. */
+    static int chipToward(boolean[] visible, int idx, int dir) {
+        for (int i = idx + dir; i >= 0 && i < visible.length; i += dir) if (visible[i]) return i;
+        return -1;
+    }
+
+    /** This chip if it shows, else the next one that does, else the one before; -1: none shows. */
+    static int chipShown(boolean[] visible, int idx) {
+        if (idx >= 0 && idx < visible.length && visible[idx]) return idx;
+        int next = chipToward(visible, idx, 1);
+        return next >= 0 ? next : chipToward(visible, idx, -1);
+    }
+
+    private boolean[] chipsVisible() {
+        boolean[] out = new boolean[chipViews.size()];
+        for (int i = 0; i < out.length; i++) out[i] = chipViews.get(i).getVisibility() == VISIBLE;
+        return out;
+    }
+
     /** The chip after this one that is shown (-1: none). */
     private int nextChip(int idx) {
-        for (int i = idx + 1; i < chipViews.size(); i++) if (chipViews.get(i).getVisibility() == VISIBLE) return i;
-        return -1;
+        return chipToward(chipsVisible(), idx, 1);
     }
 
     private void focusChip(int idx) {
         if (idx < 0 || idx >= chipViews.size()) return;
+        idx = chipShown(chipsVisible(), idx); // a pill that's hidden now (the category, while something is typed) can't take the highlight
+        if (idx < 0) return;
         chipFocus = idx;
         View v = chipViews.get(idx);
         v.requestFocus();
@@ -689,6 +776,7 @@ final class Sheet extends FrameLayout {
         if (getParent() == null) return;
         boolean inSearch = search != null && search.hasFocus();
         boolean inChips = hasChipFocus();
+        pills(); // one may show or hide with what's typed or loaded
         refill(focus, false, !(inSearch || inChips));
         if (inSearch) search.requestFocus();
         else if (inChips && chipFocus < chipViews.size()) focusChip(chipFocus);
@@ -1005,7 +1093,8 @@ final class Sheet extends FrameLayout {
                     return true;
                 case KeyEvent.KEYCODE_DPAD_LEFT:
                     if (down) {
-                        if (s.chipFocus > 0) s.focusChip(s.chipFocus - 1);
+                        int before = chipToward(s.chipsVisible(), s.chipFocus, -1);
+                        if (before >= 0) s.focusChip(before);
                         else if (e.getRepeatCount() == 0) s.back();
                     }
                     return true;
@@ -1064,6 +1153,16 @@ final class Sheet extends FrameLayout {
 
     /** OK chooses on its release, and only for a press that began in this panel. */
     private final Press ok = new Press();
+
+    /** What goes before a choice's words: a tick on the one picked now, the same room on the others. */
+    static String tick(boolean picked) {
+        return picked ? "✓  " : "     ";
+    }
+
+    /** What goes before the words of something that can be in or out (a group's channel, its category): a ticked box or an empty one. */
+    static String box(boolean in) {
+        return in ? "☑  " : "☐  ";
+    }
 
     /** Whether a choice is the one picked now. */
     static boolean ticked(String title) {

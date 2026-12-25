@@ -81,6 +81,28 @@ final class YouTubeWeb {
     private static final Pattern CLIENT_VERSION = Pattern.compile("\"INNERTUBE_CLIENT_VERSION\":\"([0-9.]{6,40})\"");
     private static final Pattern HEAT = Pattern.compile("\"intensityScoreNormalized\":([0-9.eE+-]{1,30})");
 
+    /** The game a video's description links ("Game" row), and YouTube's own category for the video ("Gaming", "Music"). */
+    private static final Pattern GAME = Pattern.compile("\"title\":\\{\"content\":\"Game\"\\}.{0,400}?\"trailingLabel\":\\{\"content\":\"((?:[^\"\\\\]|\\\\.){1,120})\"");
+    private static final Pattern CATEGORY = Pattern.compile("\"category\":\"((?:[^\"\\\\]|\\\\.){1,80})\"");
+    /** What each video's page said it's in: the list of a channel's past streams doesn't, so one opened before says it there too. */
+    private static final Recent<String> CATEGORIES = new Recent<>(200);
+
+    /** What a video's page says it's in: the game it links, else YouTube's category; "" when it names neither. */
+    static String categoryIn(String html) {
+        Matcher m = GAME.matcher(html);
+        if (!m.find()) {
+            m = CATEGORY.matcher(html);
+            if (!m.find()) return "";
+        }
+        return unescape(m.group(1)).trim();
+    }
+
+    /** The category a video's page gave, when it was read lately; "" otherwise. */
+    static String category(String videoId) {
+        String c = CATEGORIES.get(videoId, 0);
+        return c == null ? "" : c;
+    }
+
     /** One read at a time: the chat replay, seek previews and seek bar maps all ask as a video opens. */
     static synchronized Replay replay(String videoId) throws IOException {
         Replay kept = PAGES.get(videoId, System.currentTimeMillis());
@@ -97,6 +119,8 @@ final class YouTubeWeb {
         Matcher started = STARTED.matcher(html);
         long time = started.find() ? J.utc(started.group(1)) : 0;
         if (dvr != null || time > 0) LIVE_INFO.put(videoId, new Object[]{System.currentTimeMillis(), dvr, time});
+        String category = categoryIn(html);
+        if (!category.isEmpty()) CATEGORIES.put(videoId, category, 0);
         return html;
     }
 
@@ -457,6 +481,7 @@ final class YouTubeWeb {
             x.thumb = picture(vid, "hqdefault");
             x.durationMs = J.clock(text(v.optJSONObject("lengthText")));
             if (x.durationMs > 0 && x.durationMs < 61_000) continue; // Shorts
+            x.category = category(vid); // only one whose page was read: the list doesn't say
             x.startedAt = ago(text(v.optJSONObject("publishedTimeText")));
             p.videos.add(x);
         }
@@ -528,6 +553,7 @@ final class YouTubeWeb {
         Matcher pic = OWNER_PICTURE.matcher(h);
         if (pic.find()) v.avatar = pic.group(1).replaceFirst("=s\\d+-", "=s176-");
         v.live = d.optBoolean("isLive");
+        v.category = categoryIn(h);
         v.durationMs = J.parseLong(d.opt("lengthSeconds")) * 1000;
         Matcher m = STARTED.matcher(h);
         if (m.find()) v.startedAt = J.utc(m.group(1));

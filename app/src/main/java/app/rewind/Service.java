@@ -36,6 +36,15 @@ enum Service {
         return this == KICK || this == ODYSEE || this == TWITCH;
     }
 
+    /**
+     * Whether a category here can be followed: streams are sorted into categories of the service's own (a game, a
+     * section) that are found by name, searched or among the ones it lists, and everyone live in one can be listed.
+     * The others only search titles for the words, or (Odysee) go by tags that can't be looked up.
+     */
+    boolean hasCategories() {
+        return this == KICK || this == RUMBLE || this == TWITCH;
+    }
+
     /** Whether a live stream here can be watched from its start (or rewound) while it's on. */
     boolean liveRecordings() {
         return this == KICK || this == RUMBLE || this == TWITCH || this == YOUTUBE;

@@ -2,6 +2,7 @@ package app.rewind;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -154,13 +155,59 @@ public class GuideTest {
         assertEquals(java.time.Instant.parse("2027-11-08T05:00:00Z").toEpochMilli(), Ui.nextDay(november7));
     }
 
+    private static long at(String utc) {
+        return java.time.Instant.parse(utc).toEpochMilli();
+    }
+
+    /**
+     * Owner, 2026-12-24: the Schedule keeps to the clock where the TV is across both clock changes, north and south
+     * of the equator: a day with 23 or 25 hours is one day, and a weekly stream stays a week of days away.
+     */
+    @Test
+    public void daysFollowTheClockThroughBothChanges() throws Exception {
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+        // 14 March 2027 has 23 hours there: 01:30 before the change, and 23:30 after it.
+        long springEarly = at("2027-03-14T06:30:00Z"), springLate = at("2027-03-15T03:30:00Z");
+        assertEquals("the short day is one day", 0, Ui.days(springEarly, springLate));
+        assertEquals("Today", Ui.dayName(springLate, Ui.days(springEarly, springLate)));
+        assertEquals("an hour on it's the 15th", 1, Ui.days(springEarly, springLate + H));
+        assertEquals("Tomorrow", Ui.dayName(springLate + H, Ui.days(springEarly, springLate + H)));
+        assertEquals("Saturday 20:00 to the next Saturday 20:00: 167 hours, a week of days", 7, Ui.days(at("2027-03-14T01:00:00Z"), at("2027-03-21T00:00:00Z")));
+        // 7 November 2027 has 25: 00:30 and 23:30 are 24 hours apart, on the same day.
+        long fallEarly = at("2027-11-07T04:30:00Z"), fallLate = at("2027-11-08T04:30:00Z");
+        assertEquals("the long day is one day", 0, Ui.days(fallEarly, fallLate));
+        assertEquals(1, Ui.days(fallEarly, fallLate + H));
+        assertEquals("169 hours, a week of days", 7, Ui.days(at("2027-11-07T00:00:00Z"), at("2027-11-14T01:00:00Z")));
+        assertEquals(-7, Ui.days(at("2027-11-14T01:00:00Z"), at("2027-11-07T00:00:00Z")));
+        // Sydney's go the other way round: back on 4 April 2027 (25 hours), forward on 3 October (23).
+        TimeZone.setDefault(TimeZone.getTimeZone("Australia/Sydney"));
+        assertEquals(0, Ui.days(at("2027-04-03T13:30:00Z"), at("2027-04-04T13:30:00Z")));
+        assertEquals("the day after begins 25 hours after this one did", at("2027-04-04T14:00:00Z"), Ui.nextDay(at("2027-04-03T13:30:00Z")));
+        assertEquals("and 23 hours after, in October", at("2027-10-03T13:00:00Z"), Ui.nextDay(at("2027-10-02T15:00:00Z")));
+        assertEquals(1, Ui.days(at("2027-10-02T15:00:00Z"), at("2027-10-03T13:00:00Z")));
+        assertEquals(0, Ui.days(at("2027-10-02T15:00:00Z"), at("2027-10-03T12:59:00Z")));
+        // Times are written for where the TV is now, and nothing counts with an offset of its own.
+        assertTrue(Sources.main("Ui").contains("f.setTimeZone(java.util.TimeZone.getDefault());"));
+        for (String name : new String[]{"GuideActivity", "Planned", "Ui"}) {
+            String src = Sources.main(name);
+            assertEquals(name, 0, Sources.count(src, "getRawOffset") + Sources.count(src, "ZoneOffset") + Sources.count(src, "getDSTSavings"));
+        }
+    }
+
     @Test
     public void itIsBelowGroupsInTheMenu() throws Exception {
         String menu = Sources.method(Sources.main("SideBar"), "private void entries(");
-        int groups = menu.indexOf("GroupsActivity.class"), guide = menu.indexOf("destination(Icons.GUIDE, \"Guide\", GuideActivity.class);");
+        int groups = menu.indexOf("GroupsActivity.class"), guide = menu.indexOf("destination(Icons.GUIDE, \"Schedule\", GuideActivity.class);");
         assertTrue(groups > 0 && guide > groups);
         assertEquals("right below", 1, menu.substring(groups, guide).split("destination\\(", -1).length);
         assertTrue(Sources.manifest().contains("android:name=\".GuideActivity\""));
+        // Owner, 2026-12-24: it's called Schedule, in the menu, on its own screen, on Home and in Home's settings.
+        assertTrue(Sources.main("GuideActivity").contains("new ChannelPage(this, \"Schedule\", \"Loading the schedule…\", images);"));
+        assertTrue(Sources.main("MainActivity").contains("guideRow = Ui.row(this, section(\"guide\"), \"Schedule\");"));
+        assertEquals("Schedule", Store.homeRowLabel("guide"));
+        assertTrue(Sources.i18n().contains("\nSchedule\tProgramación\t"));
+        assertFalse(Sources.i18n().contains("\nGuide\t"));
+        assertFalse(Sources.i18n().contains("Loading the guide…"));
     }
 
     @Test
@@ -359,7 +406,7 @@ public class GuideTest {
                 home.substring(home.indexOf("Runnable clockTick"), home.indexOf("boolean manualRefresh;")).contains("if (System.currentTimeMillis() >= guideChangesAt) steady(() -> fillGuide("));
     }
 
-    /** "Hide live streams from the guide" (on at first): only the stream that's on goes, from the Guide and Home's row alike. */
+    /** Streams that are on are left out at first: only the stream that's on goes, from the Guide and Home's row alike. */
     @Test
     public void liveStreamersCanBeLeftOut() throws Exception {
         Channel ann = channel("ann", true, NOW, NOW + 5 * H), bob = channel("bob", false, NOW, NOW + 2 * H);
@@ -375,10 +422,46 @@ public class GuideTest {
         assertFalse(FakePrefs.store(app).guideHideLive());
         String guide = Sources.main("GuideActivity");
         assertTrue(Sources.method(guide, "planned(List<Store.Followed> follows").contains("hideLive ? Planned.on(c) : 0"));
-        assertTrue("changed on the phone page while the Guide shows", Sources.method(guide, "private String readFrom()").contains("store.guideHideLive()"));
-        // Owner, 2026-12-23: it hides streams, so it says streams, not streamers; the TV and the page take the one name.
-        assertEquals("Hide live streams from the guide", SettingsActivity.label("guideHideLive"));
-        assertEquals(0, Sources.count(Sources.main("SettingsActivity") + Sources.main("WebSettings") + Sources.main("WebPage"), "live streamers from the guide"));
+        assertTrue("changed by a restored backup while the Guide shows", Sources.method(guide, "private String readFrom()").contains("store.guideHideLive()"));
+    }
+
+    /**
+     * Owner, 2026-12-24: the choice is a pill above the Guide's list, not a row in Settings. It says how it is now,
+     * is there whenever a channel is followed, and switching it builds nothing again.
+     */
+    @Test
+    public void liveStreamsAreSwitchedInTheGuide() throws Exception {
+        assertEquals("Live streams: hidden", GuideActivity.liveLabel(true));
+        assertEquals("Live streams: shown", GuideActivity.liveLabel(false));
+        java.util.List<Service> one = Arrays.asList(Service.TWITCH), two = Arrays.asList(Service.KICK, Service.TWITCH);
+        assertEquals("no channel followed: no pill at all", "", GuideActivity.barSig(new java.util.ArrayList<>(), null, false));
+        assertNotEquals("the first follow brings the pill", GuideActivity.barSig(one, null, false), GuideActivity.barSig(one, null, true));
+        assertEquals("one service: only the live pill, whichever it is", GuideActivity.barSig(new java.util.ArrayList<>(), null, true), GuideActivity.barSig(one, null, true));
+        assertNotEquals("a second service brings its pill", GuideActivity.barSig(one, null, true), GuideActivity.barSig(two, null, true));
+        assertNotEquals("the service pill names the one picked", GuideActivity.barSig(two, null, true), GuideActivity.barSig(two, Service.KICK, true));
+
+        String guide = Sources.main("GuideActivity"), pills = Sources.method(guide, "private void pills(List<Service> services, boolean follows, boolean hideLive)");
+        assertTrue("the same pills: only what the live one says is set, in place",
+                pills.contains("if (sig.equals(barSig)) {\n            liveLook(hideLive);\n            return;"));
+        assertTrue("lit while they're listed", pills.contains("GroupBar.action(this, Icons.LIVE, I18n.t(liveLabel(hideLive)), !hideLive, v -> {"));
+        assertTrue("OK gives the other, and the list follows", pills.contains("store.setGuideHideLive(!store.guideHideLive());\n                reload();"));
+        assertTrue("built again around it (a service's pill comes or goes), the highlight stays on it", pills.contains("livePill.setTag(LIVE_PILL);"));
+        assertEquals(1, FocusHold.target(Arrays.asList((Object) null, "live"), "live"));
+        assertTrue(Sources.method(guide, "private void liveLook(boolean hideLive)").contains("CompactChip.action(livePill, I18n.t(liveLabel(hideLive)), !hideLive)"));
+        assertTrue(Sources.method(guide, "private void reload()").contains("pills(services, followsAny, hideLive);"));
+
+        String settings = Sources.main("SettingsActivity") + Sources.main("WebSettings") + Sources.main("WebPage");
+        assertEquals("no row in Settings, on the TV or the page", 0, Sources.count(settings, "guideHideLive"));
+        assertEquals(0, Sources.count(settings, "live streams from the guide"));
+        assertEquals(0, Sources.count(settings, "group(\"Guide\")") + Sources.count(settings, "heading(\"Guide\")"));
+        assertTrue("a backup still carries the choice", Sources.main("Backup").contains("|guideHideLive|"));
+        I18n.use(I18n.parse(Sources.i18n().getBytes(java.nio.charset.StandardCharsets.UTF_8), 0), "es");
+        try {
+            assertEquals("Directos: ocultos", I18n.t(GuideActivity.liveLabel(true)));
+            assertEquals("Directos: visibles", I18n.t(GuideActivity.liveLabel(false)));
+        } finally {
+            I18n.use(java.util.Collections.emptyMap(), "en");
+        }
     }
 
     @Test

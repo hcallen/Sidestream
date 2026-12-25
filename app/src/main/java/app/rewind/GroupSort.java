@@ -92,7 +92,7 @@ final class GroupSort {
     private static java.util.Comparator<Channel> liveOrder(Store store) {
         switch (store.liveSort()) {
             case "newest": return (a, b) -> Long.compare(b.liveStartedAt, a.liveStartedAt);
-            case "name": return (a, b) -> a.name.compareToIgnoreCase(b.name);
+            case "name": return GroupSort::byName;
             default: return (a, b) -> Long.compare(b.viewers, a.viewers);
         }
     }
@@ -134,7 +134,58 @@ final class GroupSort {
                 if (cmp == 0) cmp = Long.compare(y[1], x[1]);
                 if (cmp != 0) return cmp;
             }
-            return a.name.compareToIgnoreCase(b.name);
+            return byName(a, b);
         });
+    }
+
+    /** A to Z, whatever the capitals; one followed without a name (only its address is known) goes by that, not first. */
+    static int byName(Channel a, Channel b) {
+        return J.first(a.name, a.login).compareToIgnoreCase(J.first(b.name, b.login));
+    }
+
+    /** What marks a category among a group's channels ({@link #face}): its id begins with this, then its {@link Category#ref}. */
+    private static final String CATEGORY = "category:";
+
+    /**
+     * A group's category as one of its rows, to sort with its channels (owner, 2026-12-24: "figure out a way to
+     * incorporate categories in groups into sorting"): live while someone is live in it, watched by everyone watching
+     * them, and called by its name. It has no start time, past streams or watching of yours: where an order goes by
+     * those it comes after the channels that have them. Only for ordering and drawing; never played or saved.
+     */
+    static Channel face(String ref, CategoryLive.Counts n) {
+        Channel c = new Channel();
+        c.service = Category.service(ref);
+        c.id = CATEGORY + ref;
+        c.name = Category.name(ref);
+        c.login = c.name;
+        c.live = n != null && n.channels > 0;
+        c.viewers = n == null ? 0 : n.viewers;
+        return c;
+    }
+
+    /** The category this row stands for ({@link Category#ref}); null for a channel. */
+    static String category(Channel c) {
+        return c.id.startsWith(CATEGORY) ? c.id.substring(CATEGORY.length()) : null;
+    }
+
+    /** The channels among a group's rows: without its categories. */
+    static List<Channel> channels(List<Channel> rows) {
+        List<Channel> out = new ArrayList<>();
+        for (Channel c : rows) if (category(c) == null) out.add(c);
+        return out;
+    }
+
+    /**
+     * A group's rows in its order: its channels (already in it) and its categories together. {@code counts}: how many
+     * are live in a category and watching, null while that isn't known. A Custom order is the channels' own: the
+     * categories come after them, as they were added.
+     */
+    static List<Channel> withCategories(Store store, List<Channel> channels, List<String> refs, String sort, Map<String, List<Video>> videos,
+                                        java.util.function.Function<String, CategoryLive.Counts> counts) {
+        if (refs.isEmpty()) return channels;
+        List<Channel> rows = new ArrayList<>(channels);
+        for (String ref : refs) rows.add(face(ref, counts.apply(ref)));
+        order(store, rows, sort, videos);
+        return rows;
     }
 }

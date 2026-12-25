@@ -8,8 +8,8 @@ package app.rewind;
 public final class FollowingActivity extends SettingsActivity {
     @Override
     String[][] sections() {
-        // The clean-up only where a service shown can say when a channel last streamed.
-        return SettingGates.offered("findInactive") ? FOLLOWING : new String[][]{FOLLOWING[0]};
+        // Categories and the clean-up only where the services shown have them ({@link SettingsActivity#sectionOffered}).
+        return offered(FOLLOWING, !store.categories().isEmpty());
     }
 
     @Override

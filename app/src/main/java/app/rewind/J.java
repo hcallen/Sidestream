@@ -179,6 +179,31 @@ final class J {
         return out;
     }
 
+    /**
+     * The {@code <section>} tagged with p in a saved page: {where its tag says so, where the section ends} (its
+     * closing tag, or the text's end when the page was cut off); null when there's no such section.
+     */
+    static int[] section(String s, Pattern p) {
+        Matcher m = inTag(s, "<section", p);
+        if (m == null) return null;
+        int end = s.indexOf("</section>", m.end());
+        return new int[]{m.start(), end < 0 ? s.length() : end};
+    }
+
+    /** A saved JSON object of texts as a map, in its order; empty for a text that isn't one. */
+    static java.util.LinkedHashMap<String, String> stringMap(String saved) {
+        java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<>();
+        try {
+            JSONObject o = new JSONObject(saved);
+            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) {
+                String k = it.next();
+                out.put(k, o.optString(k, ""));
+            }
+        } catch (org.json.JSONException ignored) {
+        }
+        return out;
+    }
+
     /** Finds p inside a tag, between the marker and the tag's ">"; null when no such tag has it. */
     static Matcher inTag(String s, String marker, Pattern p) {
         Matcher m = p.matcher(s);

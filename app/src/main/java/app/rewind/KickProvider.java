@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.TimeZone;
 
 /** Kick, through the same public JSON the kick.com pages read. Channel id = slug. */
-final class KickProvider extends Provider {
+class KickProvider extends Provider { // not final: a test answers its searches itself
     static final String SITE = "https://kick.com";
 
     @Override
@@ -69,11 +69,10 @@ final class KickProvider extends Provider {
 
     private final Map<String, String> catSlugs = new HashMap<>();
     private final Map<String, String> parentCats = new HashMap<>();
-    private final List<String> topCats = new ArrayList<>();
     private long catsLoadedAt;
 
     private synchronized void loadCategories() throws IOException {
-        if (!topCats.isEmpty() && System.currentTimeMillis() - catsLoadedAt < 5 * 60_000) return;
+        if (!catSlugs.isEmpty() && System.currentTimeMillis() - catsLoadedAt < 5 * 60_000) return;
         try {
             Object raw = Http.getJson(SITE + "/api/v1/categories");
             if (raw instanceof JSONArray) {
@@ -92,25 +91,33 @@ final class KickProvider extends Provider {
         JSONObject o = Http.getJsonObject(SITE + "/api/v1/subcategories?limit=60&page=1");
         JSONArray data = o.optJSONArray("data");
         if (data == null) return;
-        topCats.clear();
         catSlugs.clear();
         for (int i = 0; i < data.length(); i++) {
             JSONObject sc = data.optJSONObject(i);
             if (sc == null) continue;
             String name = J.str(sc, "name"), slug = J.str(sc, "slug");
             if (name.isEmpty() || slug.isEmpty()) continue;
-            topCats.add(name);
             catSlugs.put(name.toLowerCase(Locale.ROOT), slug);
         }
         catsLoadedAt = System.currentTimeMillis();
     }
 
-    @Override
-    List<String> topCategories() throws IOException {
-        loadCategories();
-        synchronized (this) {
-            return new ArrayList<>(topCats);
+    /**
+     * Kick's own address name for a category that isn't among the popular ones it lists: the one a search found it
+     * with, or (followed before this start, or typed) the one a search for its name finds now, asked for once. ""
+     * when Kick has none called that; no answer isn't remembered.
+     */
+    String foundSlug(String category, String key) {
+        String slug = foundSlugs.get(key, 0);
+        if (slug != null) return slug;
+        try {
+            searchCategories(category);
+        } catch (IOException e) {
+            return "";
         }
+        slug = foundSlugs.get(key, 0);
+        if (slug == null) foundSlugs.put(key, slug = "", 0);
+        return slug;
     }
 
     @Override
@@ -127,10 +134,11 @@ final class KickProvider extends Provider {
             slug = catSlugs.get(key);
         }
         if (parent != null) {
-            return live(20, "&category=" + Http.enc(parent));
+            return live(PAGE, "&category=" + Http.enc(parent));
         }
-        if (slug != null) {
-            return live(20, "&subcategory=" + Http.enc(slug));
+        if (slug == null) slug = foundSlug(category, key);
+        if (!slug.isEmpty()) {
+            return live(PAGE, "&subcategory=" + Http.enc(slug));
         }
         // Custom topic: try subcategory slug, but verify results match so Kick's fallback doesn't dump unrelated streams.
         String guess = J.slug(key);
@@ -291,9 +299,57 @@ final class KickProvider extends Provider {
         return v;
     }
 
+    /**
+     * Kick answers a search with channels and categories together: asked once for both lists (each is wanted for the
+     * same words at the same moment), and kept a minute.
+     */
+    private final Recent<JSONObject> searched = new Recent<>(4, 60_000);
+    /** The address names of categories a search found: the popular ones' are in {@link #catSlugs}. */
+    private final Recent<String> foundSlugs = new Recent<>(64);
+
+    JSONObject searched(String q) throws IOException {
+        String words = q.trim();
+        return searched.fetch(words.toLowerCase(Locale.ROOT), System::currentTimeMillis, () -> Http.getJsonObject(SITE + "/api/search?searched_word=" + Http.enc(words)));
+    }
+
+    @Override
+    List<Category> searchCategories(String q) throws IOException {
+        if (q == null || q.trim().isEmpty()) return new ArrayList<>();
+        List<String[]> found = categoriesIn(searched(q));
+        List<Category> out = new ArrayList<>();
+        for (String[] c : found) {
+            foundSlugs.put(c[0].toLowerCase(Locale.ROOT), c[1], 0); // every one's, the ones past those listed too
+            if (out.size() < TwitchProvider.CATEGORIES) out.add(new Category(Service.KICK, c[0], c[2]));
+        }
+        return out;
+    }
+
+    /** A category's picture at the smallest size Kick lists (about 200 dots wide: a tile's), or the only one it gives. */
+    static String banner(JSONObject category) {
+        JSONObject b = category.optJSONObject("banner");
+        if (b == null) return "";
+        String[] sizes = J.str(b, "srcset").split(",");
+        String smallest = sizes[sizes.length - 1].trim().split("\\s+")[0];
+        return smallest.startsWith("http") ? smallest : J.str(b, "src");
+    }
+
+    /** A search answer's categories as {name, address name, picture}, the most watched first (Kick lists them in no such order). */
+    static List<String[]> categoriesIn(JSONObject answer) {
+        JSONArray a = answer.optJSONArray("categories");
+        List<JSONObject> all = new ArrayList<>();
+        for (int i = 0; a != null && i < a.length(); i++) {
+            JSONObject c = a.optJSONObject(i);
+            if (c != null && !J.str(c, "name").isEmpty() && !J.str(c, "slug").isEmpty() && c.isNull("deleted_at")) all.add(c);
+        }
+        all.sort((x, y) -> Long.compare(J.parseLong(y.opt("viewers")), J.parseLong(x.opt("viewers")))); // stable: Kick's order among equals
+        List<String[]> out = new ArrayList<>();
+        for (JSONObject c : all) out.add(new String[]{J.str(c, "name"), J.str(c, "slug"), banner(c)});
+        return out;
+    }
+
     @Override
     List<Channel> search(String q) throws IOException {
-        JSONObject o = Http.getJsonObject(SITE + "/api/search?searched_word=" + Http.enc(q));
+        JSONObject o = searched(q);
         List<Channel> out = new ArrayList<>();
         JSONArray a = o.optJSONArray("channels");
         if (a == null) return out;

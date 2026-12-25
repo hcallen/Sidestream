@@ -435,6 +435,102 @@ final class LiveState {
     }
 
     /**
+     * The line with the categories checked alongside, counted the same way ("38 of 207 channels · 2 of 3 categories"):
+     * {@code channels} as {done, total}, null when no channels are counted (the categories alone); no categories asked
+     * about ({@code catsTotal} 0): the channels alone; neither: null.
+     */
+    static String count(int[] channels, int catsDone, int catsTotal) {
+        String cats = catsTotal > 0 ? I18n.f("%d of %d categories", Math.min(catsDone, catsTotal), catsTotal) : null;
+        if (channels == null) return cats;
+        String line = count(channels[0], channels[1]);
+        return cats == null ? line : line + " · " + cats;
+    }
+
+    /**
+     * What the line under "Checking who's live…" says as a check's channels and its categories are counted. Whichever
+     * finish first stay in the line as last counted, until the others are done too.
+     */
+    static final class Counted {
+        /** The channels as last counted ({done, total}), kept while the categories still answer; null: none are counted. */
+        private int[] channels;
+        private boolean channelsOver = true;
+        /** A check that counts channels has begun and hasn't counted any yet: {@link #channelsComing}. */
+        private boolean coming;
+        /** The categories as last counted in this check ({done, total}), kept beside the channels until their count is over too; null: none were. */
+        private int[] cats;
+        /** After {@link #categories}: everything the line counted is over (it stays only while the pills still show). */
+        boolean ended;
+
+        /**
+         * The channels were counted ({@code at}: {done, total}), or their count is over (null); {@code cats}: how far
+         * the categories are ({@link CategoryLive#progress}). The line to say; null once the channels' count is over.
+         */
+        String channels(int[] at, int[] cats) {
+            if (at != null) coming = false; // that check is counting now
+            channelsOver = at == null && !coming; // an earlier check's end isn't the end of the one about to count
+            if (cats[1] > 0) this.cats = cats; // still answering; all answered: as they were last counted, to the end
+            if (at != null) {
+                channels = at;
+                return count(at, this.cats == null ? 0 : this.cats[0], this.cats == null ? 0 : this.cats[1]);
+            }
+            if (coming) { // an earlier check's end: its count goes, and this check's is still to come
+                channels = null;
+                return null;
+            }
+            if (cats[1] == 0) { // no categories still to answer: nothing more is said
+                channels = null;
+                this.cats = null;
+            }
+            return null;
+        }
+
+        /**
+         * A check has begun that counts channels too, though none is counted yet: the categories' count isn't over
+         * before theirs, even when every category answers first (the first check after opening: owner, 2026-12-24).
+         */
+        void channelsComing() {
+            coming = true;
+            channelsOver = false;
+        }
+
+        /** {@code done} of {@code total} categories have answered (as their part begins: none): the line to say. */
+        String categories(int done, int total) {
+            cats = total > 0 ? new int[]{done, total} : null;
+            String line = count(channels, done, total);
+            ended = done >= total && channelsOver;
+            if (ended) {
+                channels = null;
+                cats = null;
+            }
+            return line;
+        }
+    }
+
+    private static final Counted COUNTED = new Counted();
+
+    /** A check counted its channels ({done, total}), or their count is over (null). Main thread. */
+    private static void channelsCounted(int[] at) {
+        String line = COUNTED.channels(at, CategoryLive.progress());
+        if (line == null) ProgressPill.detailOver(I18n.t("Checking who's live…"));
+        else ProgressPill.detail(I18n.t("Checking who's live…"), line);
+    }
+
+    /**
+     * The categories' part of a check: {@code done} of {@code total} have answered (as it begins: none). The line
+     * says so after the channels, or alone when none are counted; once the last has answered and the channels' count
+     * is over, the line goes with the pills. Main thread.
+     */
+    /** A check that counts channels as well as categories has begun: {@link Counted#channelsComing}. Main thread. */
+    static void channelsComing() {
+        COUNTED.channelsComing();
+    }
+
+    static void categoriesCounted(int done, int total) {
+        ProgressPill.detail(I18n.t("Checking who's live…"), COUNTED.categories(done, total));
+        if (COUNTED.ended) ProgressPill.detailOver(I18n.t("Checking who's live…"));
+    }
+
+    /**
      * Which of the checks running at once says how far it is: the newest. When it ends while an older one is still
      * running, that one carries on saying (the count mustn't stop, or end, in the middle of a check).
      */
@@ -469,11 +565,8 @@ final class LiveState {
         Object mine = VOICES.begin();
         return (done, total) -> {
             if (total <= 0 ? !VOICES.end(mine) : !VOICES.speaks(mine)) return;
-            String line = total <= 0 ? null : count(Math.min(done, total), total);
-            App.MAIN.post(() -> {
-                if (line == null) ProgressPill.detailOver(I18n.t("Checking who's live…"));
-                else ProgressPill.detail(I18n.t("Checking who's live…"), line);
-            });
+            int[] at = total <= 0 ? null : new int[]{Math.min(done, total), total};
+            App.MAIN.post(() -> channelsCounted(at));
         };
     }
 

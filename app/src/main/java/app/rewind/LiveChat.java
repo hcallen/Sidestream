@@ -323,11 +323,30 @@ final class LiveChat {
         tag(line, user, emoteOnly, bot, support ? SUPPORT_ONLY : NO_SUPPORT, store, service);
     }
 
-    /** A message that @mentions the streamer has a box around it while the setting is on. */
-    private static void boxMention(TextView line, Store store) {
+    /** The red of a removed message: its "Deleted" label, and the box around it while those are highlighted. */
+    static final int REMOVED_BOX = 0xFFE57373;
+    /** A removed message is dimmed; highlighted, it's as bright as the rest so the box stands out. */
+    static final float REMOVED_DIM = 0.55f;
+
+    /** The colour of a line's box (0: none): red for one a moderator removed, before green for one that @mentions the streamer; each while its setting is on. */
+    static int boxColor(boolean removed, boolean highlightRemoved, boolean mentions, boolean highlightMentions) {
+        return removed && highlightRemoved ? REMOVED_BOX : mentions && highlightMentions ? Ui.ACCENT : 0;
+    }
+
+    /**
+     * A message that @mentions the streamer has a green box around it while that setting is on; one a moderator
+     * removed a red one, and isn't dimmed, while "Highlight messages moderators remove" is.
+     */
+    private static void boxLine(TextView line, Store store) {
         CharSequence s = line.getText();
         boolean mentions = s instanceof android.text.Spanned && ((android.text.Spanned) s).getSpans(0, s.length(), Emotes.StreamerMark.class).length > 0;
-        ChatLines.box(line, mentions && store.streamerMentions());
+        boolean removed = line.getTag() instanceof Integer && ((Integer) line.getTag() & REMOVED) != 0;
+        boolean highlight = store.highlightRemoved();
+        if (removed) {
+            float alpha = highlight ? 1f : REMOVED_DIM;
+            if (line.getAlpha() != alpha) line.setAlpha(alpha);
+        }
+        ChatLines.box(line, boxColor(removed, highlight, mentions, store.streamerMentions()));
     }
 
     /** A line's support: none, shown beside what was said, or nothing else (hidden while support isn't shown). */
@@ -337,7 +356,7 @@ final class LiveChat {
         line.setTag(R.id.chat_sender, user);
         if (line instanceof TextView) {
             ChatReply.dropHidden((TextView) line, store, service);
-            boxMention((TextView) line, store);
+            boxLine((TextView) line, store);
         }
         line.setTag(R.id.chat_service, service); // in the merged chat, lines of several services sit together
         int f = flags(emoteOnly, bot, support, store.chatterHidden(service, user));
@@ -378,7 +397,7 @@ final class LiveChat {
             Service service = v.getTag(R.id.chat_service) instanceof Service ? (Service) v.getTag(R.id.chat_service) : defaultService;
             if (v instanceof TextView) {
                 ChatReply.dropHidden((TextView) v, store, service);
-                boxMention((TextView) v, store);
+                boxLine((TextView) v, store);
             }
             int flags = v.getTag() instanceof Integer ? (Integer) v.getTag() : 0;
             flags &= ~HIDDEN_USER;
@@ -401,7 +420,7 @@ final class LiveChat {
         StringBuilder hidden = new StringBuilder(store.hiddenChattersText(null));
         for (Service s : Service.values()) hidden.append('\n').append(s).append(' ').append(store.hiddenChattersText(s));
         return java.util.Arrays.asList(clear + " " + store.chatSize() + " " + store.hideEmoteOnly() + " " + store.hideBots() + " " + store.showSupport()
-                + " " + store.showRemoved() + " " + store.chatBadges() + " " + store.chatAvatars() + " " + store.streamerMentions(), hidden.toString());
+                + " " + store.showRemoved() + " " + store.highlightRemoved() + " " + store.chatBadges() + " " + store.chatAvatars() + " " + store.streamerMentions(), hidden.toString());
     }
 
     /** Lines on screen take on the settings as they are now; those that have them already are left alone. */
@@ -1890,13 +1909,13 @@ final class LiveChat {
         SpannableStringBuilder b = new SpannableStringBuilder(t.getText());
         int start = b.length();
         b.append("  ").append(I18n.t(label));
-        b.setSpan(new ForegroundColorSpan(0xFFE57373), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new ForegroundColorSpan(REMOVED_BOX), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         b.setSpan(new StyleSpan(Typeface.ITALIC), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         b.setSpan(new android.text.style.RelativeSizeSpan(0.8f), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         t.setText(b);
-        t.setAlpha(0.55f);
         int f = (t.getTag() instanceof Integer ? (Integer) t.getTag() : 0) | REMOVED;
         t.setTag(f);
+        boxLine(t, store); // dimmed, or boxed in red while those are highlighted
         if (hidden(f, store)) t.setVisibility(View.GONE);
     }
 

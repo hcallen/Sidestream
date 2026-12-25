@@ -36,9 +36,9 @@ public class LiveLengthTest {
         // A TV clock behind the stream's start: at its start, not before it.
         assertEquals(0, StreamView.liveEdge(began, began - 30_000, COPY));
         // Both players and the bar that goes back from live ask the one rule.
-        assertTrue(Sources.method(Sources.main("NativeStream"), "    private long liveEdgeMs() {")
+        assertTrue(Sources.method(Sources.main("NativeStream"), "    long liveEdgeMs() {")
                 .contains("return liveEdge(video.startedAt, System.currentTimeMillis(), d == C.TIME_UNSET ? video.durationMs : d);"));
-        assertTrue(Sources.method(Sources.main("WebStream"), "    private long liveEdgeMs() {")
+        assertTrue(Sources.method(Sources.main("WebStream"), "    long liveEdgeMs() {")
                 .contains("return liveEdge(video.startedAt, System.currentTimeMillis(), durMs);"));
         assertTrue(Sources.method(Sources.main("LiveScrub"), "    private long liveEdge() {")
                 .contains("return StreamView.liveEdge(channel.liveStartedAt, System.currentTimeMillis(), 0);"));

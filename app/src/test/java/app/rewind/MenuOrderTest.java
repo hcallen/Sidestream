@@ -64,11 +64,11 @@ public class MenuOrderTest {
 
     /**
      * Returning to where a live stream is now says so in one message, the same from every player and from the seek
-     * bar, worded as what happened ("Watching live again"), not as a label that reads like a button ("Back to live").
+     * bar, worded as what's on ("Watching live"; owner, 2026-12-24: without "again"), not as a label that reads like a button ("Back to live").
      */
     @Test
     public void theReturnToLiveMessageIsSharedAndReadsAsAStatement() throws Exception {
-        assertTrue(Sources.method(DriftTest.src("Ui.java"), "    static void liveAgain(Context c) {").contains("notice(c, I18n.t(\"Watching live again\"));"));
+        assertTrue(Sources.method(DriftTest.src("Ui.java"), "    static void liveAgain(Context c) {").contains("notice(c, I18n.t(\"Watching live\"));"));
         assertEquals(2, Sources.count(DriftTest.src("LiveScrub.java"), "Ui.liveAgain(a);"));
         for (String player : new String[]{"NativeStream.java", "WebStream.java"})
             assertTrue(player, Sources.method(DriftTest.src(player), "    void playAtLive() {").contains("Ui.liveAgain(a);"));
@@ -76,7 +76,8 @@ public class MenuOrderTest {
             assertFalse(f, DriftTest.src(f).contains("I18n.t(\"Back to live\")"));
         String rows = "\n" + Sources.asset("i18n.tsv");
         assertFalse(rows.contains("\nBack to live\t"));
-        assertTrue(rows.contains("\nWatching live again\tViendo el directo de nuevo\t"));
+        assertFalse(rows.contains("\nWatching live again\t"));
+        assertTrue(rows.contains("\nWatching live\tViendo el directo\t"));
     }
 
     /**

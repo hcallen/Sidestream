@@ -228,6 +228,23 @@ final class PhoneLink {
     static void onMain(Runnable r) {
         main.post(r);
     }
+
+    /** Runs it on the main thread and waits for it, for at most {@code seconds}: a request's answer needs what it does. */
+    static void onMainWait(Runnable r, int seconds) {
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        main.post(() -> {
+            try {
+                r.run();
+            } finally {
+                done.countDown();
+            }
+        });
+        try {
+            done.await(seconds, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
     /** Twelve requests at once and a short queue; more than that are turned away rather than piling up. Gone after 30 s idle. */
     private static final ExecutorService POOL = PhoneGuard.pool(12, 24, 30, "phone-page");
 
@@ -259,7 +276,7 @@ final class PhoneLink {
                 send(out, "200 OK", "application/json; charset=utf-8", TvSync.discoverJson(post && query.contains("force=1")).toString());
                 return;
             case "/now": {
-                JSONObject o = NowOnTv.json();
+                JSONObject o = NowOnTv.json(again -> onMainWait(again, 1));
                 o.put("sleep", SleepTimer.label());
                 o.put("twitchPlayer", TwitchPlayerLogin.signedIn());
                 o.put("twitchLoginOpen", App.current() instanceof TwitchPlayerLogin);
@@ -402,15 +419,12 @@ final class PhoneLink {
                 reply = Links.saveWatchLater(text.trim());
                 break;
             case "/sleep": {
-                java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
                 String[] lbl = {""};
-                main.post(() -> {
+                onMainWait(() -> {
                     SleepTimer.next();
                     lbl[0] = SleepTimer.label();
                     toast(I18n.f("Sleep timer: %s", I18n.t(lbl[0])));
-                    latch.countDown();
-                });
-                latch.await(2, java.util.concurrent.TimeUnit.SECONDS);
+                }, 2);
                 reply = "Sleep timer: " + lbl[0];
                 break;
             }
@@ -422,13 +436,16 @@ final class PhoneLink {
                 for (String part : query.split("&")) {
                     if (part.startsWith("service=")) svc = URLDecoder.decode(part.substring(8), "UTF-8");
                 }
+                final String source = svc;
                 Outcome imported = Importer.run(text, svc);
                 reply = imported.json(); // the page lays the summary out; the TV says it in a sentence
                 final String toastMsg = imported.text;
                 main.post(() -> {
                     toast(toastMsg);
                     Activity a = App.current();
-                    if (a instanceof MainActivity) a.recreate();
+                    // Categories: the screen in front shows what's saved now. Channels: Home starts over, to check who's live.
+                    if (Categories.sourced(source)) Screens.tell(a);
+                    else if (a instanceof MainActivity) a.recreate();
                 });
                 break;
             }

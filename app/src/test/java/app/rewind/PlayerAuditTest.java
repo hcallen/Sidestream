@@ -241,7 +241,8 @@ public class PlayerAuditTest {
     @Test
     public void theServiceIconIsLeftOfTheChannelName() throws Exception {
         String past = Sources.main("SeekBar");
-        assertInOrder(past, "addView(title)", "Ui.join(v.channelName,", "who.addView(sub)", "addView(who)");
+        assertInOrder(past, "addView(title)", "sub = Ui.text(c, described(c, v),", "who.addView(sub)", "addView(who)");
+        assertTrue("whose it is first", Sources.method(past, "    private static String described(Context c, Video v) {").contains("return Ui.join(v.channelName, Ui.when(c, v.startedAt), v.category);"));
         // Put first in that row where the bar is sized for its window (BarSizeTest), so it's as tall as the text beside it.
         assertInOrder(Sources.method(past, "void size(float k)"), "icon = ServiceIcons.badge(c, video.service,", "who.addView(icon, 0);");
         assertEquals("one icon", 1, past.split("serviceIcon\\(|ServiceIcons\\.badge\\(", -1).length - 1);

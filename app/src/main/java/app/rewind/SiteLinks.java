@@ -18,7 +18,7 @@ final class SiteLinks {
             case RUMBLE:
                 return v.id.startsWith("v") ? RumbleProvider.SITE + "/" + v.id + (s > 0 ? "?start=" + s : "") : RumbleProvider.SITE + "/" + v.channelLogin;
             case BITCHUTE:
-                return BitChuteProvider.videoLink(v.id);
+                return BitChuteProvider.videoLink(v.id) + (s > 0 ? "?t=" + s : ""); // the moment is for Sidestream opening it again
             case ODYSEE:
                 return OdyseeProvider.SITE + "/" + (v.channelLogin.startsWith("@") ? v.channelLogin + "/" : "") + v.id + (s > 0 ? "?t=" + s : "");
             default:

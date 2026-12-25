@@ -210,7 +210,7 @@ public class ScreensToldTest {
         assertFalse(Sources.main("WebFollows").contains("recreate()"));
         assertFalse(Sources.main("WebHistory").contains("recreate()"));
         assertFalse(Sources.main("Links").contains("recreate()"));
-        assertTrue(Sources.method(Sources.main("WebHistory"), "static String apply(").contains("clear(it, () -> Screens.tell(App.current()));"));
+        assertTrue(Sources.method(Sources.main("WebHistory"), "static String apply(").contains("PhoneLink.onMainWait(() -> clear(it, () -> Screens.tell(App.current())), 5);"));
         assertTrue(Sources.method(Sources.main("Links"), "static String saveWatchLater(").contains("Screens.tell(activity());"));
     }
 

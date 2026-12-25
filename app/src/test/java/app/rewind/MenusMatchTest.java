@@ -45,7 +45,7 @@ public class MenusMatchTest {
         java.util.List<String> shown = new java.util.ArrayList<>();
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("<a href='#([a-z]+)'><i>.*?</i>([^<]+)</a>|<span class=navsep>([^<]+)</span>").matcher(WebPage.nav());
         while (m.find()) shown.add(m.group(3) != null ? "-- " + m.group(3) : m.group(1) + ": " + m.group(2));
-        assertEquals(java.util.Arrays.asList("home: Home &amp; remote", "following: Following", "channels: Add channels", "stats: Stats", "-- Settings",
+        assertEquals(java.util.Arrays.asList("home: Home &amp; remote", "following: Following", "channels: Add channels", "addcategories: Add categories", "stats: Stats", "-- Settings",
                 "language: Language", "services: Services", "homescreen: Home screen", "watching: Watching", "live: Live streams", "chat: Chat",
                 "twitch: Twitch", "backup: Backup &amp; sync", "history: History &amp; storage", "about: About &amp; updates"), shown);
     }
@@ -114,10 +114,37 @@ public class MenusMatchTest {
         assertTrue(method(sheet, "private static void showDropdown(").contains("anchor.getLocationInWindow(pos)"));
     }
 
+    private static int px(String css, String rule, String property) {
+        int at = css.indexOf(rule);
+        assertTrue(rule, at >= 0);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("[{;]" + property + ":(?:\\d+(?:px)? )?(\\d+)px").matcher(css.substring(at, css.indexOf('}', at)));
+        assertTrue(rule + " " + property, m.find());
+        return Integer.parseInt(m.group(1));
+    }
+
+    /**
+     * The page's "Connected" line sits under the menu: its dot under the middle of the menu's icons, its word under the
+     * menu's words (owner, 2026-12-24), on a computer and on a phone, where the menu is smaller.
+     */
+    @Test public void thePagesConnectedLineLinesUpWithItsMenu() throws Exception {
+        String page = Sources.main("WebPage"), phone = page.substring(page.indexOf("@media(max-width:820px)"));
+        String[][] both = {{page, "\nnav a{", "nav a i{", "\n.hint{", "\n.dot{"}, {phone, "nav a{", "nav a i{", ".hint{", ".dot{"}};
+        for (String[] w : both) {
+            int edge = px(w[0], w[1], "padding") + px(page, "\nnav a{", "border"); // where a menu row's icon starts
+            int icon = px(w[0], w[2], "width"), dot = px(page, "\n.dot{", "width");
+            int words = edge + icon + px(w[0], w[1], "gap");
+            int dotAt = px(w[0], w[3], "padding-left") + px(w[0], w[4], "margin");
+            assertEquals("the dot's middle is the icons' middle", edge + icon / 2, dotAt + dot / 2);
+            assertEquals("the word starts where the menu's words do", words, dotAt + dot + px(w[0], w[4], "margin") + px(w[0], w[3], "gap"));
+        }
+    }
+
     @Test public void groupFilterCancelsPendingRemoteSearchBeforeRefilling() throws Exception {
         String picker = Sources.main("MultiView").split("filters\\(pickerFilters")[1].split("onClose")[0];
         assertTrue(picker.contains("genRef[0]++"));
-        assertTrue(picker.contains("groupRef[0] == null"));
+        assertTrue("searched again only when no group (or Following only) keeps the list to your own", picker.contains("String want = at.searchKey();"));
+        assertTrue(Sources.method(Sources.main("MultiView"), "        String searchKey() {").contains("return searches() ? q + \"|\" + service[0] : null;"));
+        assertTrue(Sources.method(Sources.main("MultiView"), "        boolean searches() {").contains("return !q.isEmpty() && group[0] == null && !mine && streams.live();"));
     }
 
     @Test public void unchangedPlayerBadgesSkipLayerMovesAndDrawableCreation() throws Exception {

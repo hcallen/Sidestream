@@ -17,12 +17,19 @@ assert.equal(ctx.none, '');
 const nodes = {};
 let writes = 0;
 function element(id) {
-    if (!nodes[id]) nodes[id] = new Proxy({hidden:true, appendChild(){writes++}}, {
-        set(target,key,value){writes++;target[key]=value;return true}
+    if (!nodes[id]) nodes[id] = new Proxy({hidden:true, children:[], appendChild(row){writes++;this.children.push(row)}}, {
+        set(target,key,value){writes++;if(key=='textContent')target.children.length=0;target[key]=value;return true}
     });
     return nodes[id];
 }
-const page = {$:element,nowRow:s=>s};
+// A row as the page makes it: its "Open here" link is found again by its mark.
+let built = 0;
+function row(s) {
+    built++;
+    const link = new Proxy({dataset:{u:s.url}, href:s.url}, {set(target,key,value){writes++;target[key]=value;return true}});
+    return {s, link, querySelector:q => q == 'a[data-u]' && s.url ? link : null};
+}
+const page = {$:element,nowRow:row};
 vm.runInNewContext(src.slice(src.indexOf('var nowKey='),src.indexOf("$('v').addEventListener('keydown'")),page);
 const state = {watching:true,streams:[{title:'Demo'}],twitchPlayer:false,twitchLoginOpen:false};
 page.showNow(state);
@@ -32,6 +39,20 @@ assert.equal(element('twTurboDone').hidden,true);
 writes=0;
 page.showNow(state);
 assert.equal(writes,0);
+// A recording's link names the moment it plays at, new at each asking: the row stays, only its link is set.
+const rec = at => ({...state,streams:[{title:'Rain sounds',channel:'CalmRain',service:'Rumble',live:false,active:true,url:'https://example.com/v1?start='+at}]});
+page.showNow(rec(60));
+const rows = element('nowRows'), was = rows.children[0];
+built = 0; writes = 0;
+page.showNow(rec(60));
+assert.equal(writes,0,'nothing set for the same moment');
+page.showNow(rec(95));
+assert.equal(built,0,'the row is not made again for a later moment');
+assert.equal(rows.children[0],was);
+assert.equal(was.link.href,'https://example.com/v1?start=95');
+assert.equal(writes,1,'only the link is set');
+page.showNow({...state,streams:[{...rec(95).streams[0],url:'https://example.com/v2?start=5'}]});
+assert.equal(built,1,'another stream: its row is made');
 page.showNow({...state,watching:false,twitchPlayer:true});
 assert.equal(element('nowBox').hidden,true);
 assert.equal(element('twTurboDone').hidden,false);

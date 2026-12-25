@@ -12,8 +12,9 @@ public class HomeRedrawsKeptTest {
     @Test public void refreshWaitsForTheCheckOnItsWay() throws Exception {
         String home = Sources.main("MainActivity");
         assertTrue(home.contains("side = SideBar.home(this, this::toTop, this::refresh);"));
-        ScreensTest.inOrder(Sources.method(home, "    private void refresh()"), "pastAll.nextLoad = 0;", "if (!followLoading) loadFollowing();",
-                "manualRefresh = true;", "showLiveClock();");
+        ScreensTest.inOrder(Sources.method(home, "    private void refresh()"), "pastAll.nextLoad = 0;",
+                // Asked for is said before the check starts: its categories are all asked about then, not only those due.
+                "manualRefresh = true;", "if (!followLoading) loadFollowing();", "showLiveClock();");
         // That check's answer loads the past streams again (nextLoad 0 lets it).
         ScreensTest.inOrder(Sources.method(home, "    private void loadFollowing()"), "fresh = out;", "fillFollowing();", "loadPast(false);");
     }

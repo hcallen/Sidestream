@@ -3,6 +3,8 @@
     <!-- A Twitch chat line's message id, sender and send time (LiveChat), to mark it when a moderator removes it. -->
     <item name="chat_msg" type="id" />
     <item name="chat_sender" type="id" />
+    <!-- The colour of the box around a chat line (a mention of the streamer, a message a moderator removed). -->
+    <item name="chat_box" type="id" />
     <!-- Multi-view with chats merged: the chat a line came from, and its service (for hidden chatters). -->
     <item name="chat_owner" type="id" />
     <item name="chat_service" type="id" />

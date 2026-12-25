@@ -36,8 +36,10 @@ final class GroupCard {
         List<GroupCard> cards = new ArrayList<>();
         boolean waiting = false;
         for (Channel c : members) {
+            boolean cat = GroupSort.category(c) != null;
             if (c.live) cards.add(new GroupCard(c, null));
-            List<Video> videos = cache.get(LiveState.key(c));
+            // A category among them has no past streams to wait for: its one tile, live or not.
+            List<Video> videos = cat ? java.util.Collections.<Video>emptyList() : cache.get(LiveState.key(c));
             if (videos == null) waiting |= !c.live;
             if (!c.live && (videos == null ? !liveFirst : videos.isEmpty())) cards.add(new GroupCard(c, null));
             int used = c.live ? 1 : 0;
@@ -46,7 +48,6 @@ final class GroupCard {
                 cards.add(new GroupCard(c, v));
                 used++;
             }
-            if (!liveFirst && !byLive && total > 0 && cards.size() >= total) break;
         }
         if (liveFirst && waiting && cards.stream().allMatch(card -> card.kind() == 2)) {
             cards.clear();
@@ -58,7 +59,11 @@ final class GroupCard {
             });
         }
         if (byLive) cards.sort((a, b) -> Boolean.compare(b.kind() == 0, a.kind() == 0));
-        if (total > 0 && cards.size() > total) cards.subList(total, cards.size()).clear();
+        // The row's most is about channels' tiles: a category's one tile doesn't count, so its group always shows it.
+        if (total > 0) {
+            int[] kept = {0};
+            cards.removeIf(card -> GroupSort.category(card.channel) == null && ++kept[0] > total);
+        }
         return cards;
     }
 

@@ -26,8 +26,16 @@ final class Screens {
         if (a instanceof Told && !a.isFinishing() && !a.isDestroyed()) ((Told) a).savedChanged();
     }
 
-    /** Every follow, hidden channel and group as saved now: the same text means nothing changed. */
+    /** Every followed channel and category, hidden channel and group as saved now: the same text means nothing changed. */
     static String follows(Store s) {
+        StringBuilder b = new StringBuilder(channels(s));
+        for (Store.Group g : s.groups()) b.append("cats\t").append(g.name).append('\t').append(g.cats).append('\n');
+        b.append("categories\t").append(s.categories()).append('\n');
+        return b.toString();
+    }
+
+    /** {@link #follows} without the categories: for a screen they change nothing on (the Schedule lists channels' plans). */
+    static String channels(Store s) {
         StringBuilder b = new StringBuilder();
         for (Store.Followed f : s.allFollowed())
             b.append(LiveState.key(f)).append('\t').append(f.name).append('\t').append(Provider.shown(f.service)).append('\n');

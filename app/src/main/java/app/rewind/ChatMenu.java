@@ -140,16 +140,18 @@ final class ChatMenu {
      * Text size and what chat leaves out, for the app's own chat panels: each row where any of {@code all} can use it,
      * changing it for all of them.
      */
+    /** A switch's row: its state in the words given, and OK turns it the other way for every chat shown (the menu stays). */
+    private Sheet.Row switchRow(String title, boolean on, String onWord, String offWord, java.util.function.Consumer<Boolean> set, List<StreamView> all) {
+        return new Sheet.Row(title, on ? onWord : offWord, () -> {
+            set.accept(!on);
+            refresh(all);
+        }, true);
+    }
+
     private void lookRows(List<Sheet.Row> rows, List<StreamView> all, Runnable again) {
         rows.add(textSizeRow(again));
-        rows.add(new Sheet.Row("😀  Emote-only messages", v.store.hideEmoteOnly() ? "Hidden" : "Shown", () -> {
-            v.store.setHideEmoteOnly(!v.store.hideEmoteOnly());
-            refresh(all);
-        }, true));
-        rows.add(new Sheet.Row("🤖  Bots & !commands", v.store.hideBots() ? "Hidden" : "Shown", () -> {
-            v.store.setHideBots(!v.store.hideBots());
-            refresh(all);
-        }, true));
+        rows.add(switchRow("😀  Emote-only messages", !v.store.hideEmoteOnly(), "Shown", "Hidden", on -> v.store.setHideEmoteOnly(!on), all));
+        rows.add(switchRow("🤖  Bots & !commands", !v.store.hideBots(), "Shown", "Hidden", on -> v.store.setHideBots(!on), all));
         supportRow(rows, all);
         boolean removals = false, avatars = false;
         for (StreamView s : all) {
@@ -157,17 +159,12 @@ final class ChatMenu {
             removals |= s.video() == null && s.liveChatView() != null && c != null && c.service == Service.TWITCH;
             avatars |= s.hasAvatars();
         }
-        if (removals)
-            rows.add(new Sheet.Row("🛡  Messages moderators remove", v.store.showRemoved() ? "Shown" : "Hidden", () -> {
-                v.store.setShowRemoved(!v.store.showRemoved());
-                refresh(all);
-            }, true));
+        if (removals) rows.add(switchRow("🛡  Messages moderators remove", v.store.showRemoved(), "Shown", "Hidden", v.store::setShowRemoved, all));
+        if (removals && v.store.showRemoved()) // only while they're shown
+            rows.add(switchRow("🛡  Highlight messages moderators remove", v.store.highlightRemoved(), "On", "Off", v.store::setHighlightRemoved, all));
         if (hasBadges(all)) rows.add(badgesRow(all));
         if (avatars) rows.add(avatarsRow(all));
-        rows.add(new Sheet.Row("📣  Highlight streamer mentions", v.store.streamerMentions() ? "On" : "Off", () -> {
-            v.store.setStreamerMentions(!v.store.streamerMentions());
-            refresh(all);
-        }, true));
+        rows.add(switchRow("📣  Highlight streamer mentions", v.store.streamerMentions(), "On", "Off", v.store::setStreamerMentions, all));
     }
 
     /** Support in chat, where any of {@code all} shows it. */

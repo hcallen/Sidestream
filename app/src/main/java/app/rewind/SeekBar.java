@@ -65,9 +65,10 @@ final class SeekBar extends LinearLayout {
         addView(title);
         who = new LinearLayout(c);
         who.setGravity(Gravity.CENTER_VERTICAL);
-        sub = Ui.text(c, Ui.join(v.channelName, Ui.when(c, v.startedAt), v.category), TEXT_SP, Ui.MUTED, false);
+        sub = Ui.text(c, described(c, v), TEXT_SP, Ui.MUTED, false);
         who.addView(sub);
         video = v;
+        categoryKnown = false;
         countdown = Ui.rawText(c, "", TEXT_SP, Ui.MUTED, false);
         countdown.setVisibility(GONE);
         who.addView(countdown);
@@ -387,8 +388,28 @@ final class SeekBar extends LinearLayout {
         return (pending > pos ? "▶▶ " : "◀◀ ") + Ui.clock(Math.abs(pending - pos));
     }
 
+    /** Whose stream it is, when it was and what it was in. */
+    private static String described(Context c, Video v) {
+        return Ui.join(v.channelName, Ui.when(c, v.startedAt), v.category);
+    }
+
+    /** A category learned since the stream opened (YouTube's comes with its page): kept on the stream, and shown. */
+    private void learnCategory() {
+        if (categoryKnown) return;
+        String c = video.category.isEmpty() ? Provider.of(video.service).categoryOf(video) : null;
+        categoryKnown = c == null; // it has one, or its service never tells one later: not asked every second
+        if (c == null || c.isEmpty()) return;
+        categoryKnown = true;
+        video.category = c;
+        Ui.setText(sub, described(getContext(), video));
+    }
+
+    /** Nothing more to learn about the stream's category ({@link #learnCategory}). */
+    private boolean categoryKnown;
+
     /** pending < 0: no seek in progress. */
     void update(long pos, long pending, long total, String stateText, String rightText) {
+        learnCategory();
         // Asked every second, also while paused: only what changed is set (a set lays the bar out again).
         Ui.setText(left, Ui.clock(pending >= 0 ? pending : pos));
         Ui.setText(right, rightText);

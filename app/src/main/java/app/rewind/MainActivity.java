@@ -31,7 +31,9 @@ public class MainActivity extends Activity implements Screens.Told {
     private ImageLoader images;
     private Store store;
 
-    private LinearLayout continueRow, watchLaterRow, liveRow, guideRow, pastRow, followRow, groupsCol, recentRow, lineupsRow;
+    private LinearLayout continueRow, watchLaterRow, liveRow, guideRow, pastRow, followRow, groupsCol, recentRow, lineupsRow, catsRow;
+    /** Home's Categories row: a tile for each category followed. */
+    private CategoryRow catTiles;
     private LinearLayout continueFilterBar, liveFilterBar, pastFilterBar, followFilterBar, watchLaterFilterBar, recentFilterBar;
     private Service continueFilter, liveFilter, pastFilter, followFilter, watchLaterFilter, recentFilter;
     /** One block per home row, so rows can be put in the order chosen in Settings. */
@@ -99,6 +101,67 @@ public class MainActivity extends Activity implements Screens.Told {
 
     /** Refresh chosen in the side menu: Home's pill shows while it runs, like an automatic check with the note on. */
     private boolean manualRefresh;
+    /** The groups' categories are being asked who's live in them: part of the check, so the pill stays for it. */
+    private boolean catsChecking;
+
+    /**
+     * The categories Home asks about: every one followed while its Categories row is on ({@code row}), and the ones
+     * in groups while the group rows are ({@code groupRows}); once each, the row's first, at most as many as are kept.
+     */
+    static List<String> homeCategories(List<Store.Group> groups, List<String> followed, boolean row, boolean groupRows) {
+        List<String> out = new ArrayList<>();
+        if (row) out.addAll(CategoryLive.first(followed));
+        if (groupRows) for (String c : groupCategories(groups, followed)) if (Store.nameAt(out, c) < 0) out.add(c);
+        return out;
+    }
+
+    /** The categories the group rows list everyone live in: the groups' own that are followed, once each, the first {@link CategoryLive#MOST}. */
+    static List<String> groupCategories(List<Store.Group> groups, List<String> followed) {
+        List<String> out = new ArrayList<>();
+        for (Store.Group g : groups) for (String c : Store.shownCats(g, followed)) if (Store.nameAt(out, c) < 0) out.add(c);
+        return CategoryLive.first(out);
+    }
+
+    /** The tiles of the categories followed (the first {@link CategoryLive#MOST}); drawn only when they or their pictures change. */
+    private void fillCategories() {
+        if (!store.homeRowShown("categories")) return;
+        List<Category> own = Categories.pictured(store, CategoryLive.first(store.categories()));
+        if (catTiles.show(own, () -> restoreFocus(catsRow, null))) Ui.setRowVisible(catsRow, !own.isEmpty());
+        CategoryRow.pictures(store, own, io, main, () -> {
+            if (!gone()) fillCategories();
+        });
+    }
+
+    /** A category was unfollowed or put in a group from its menu: its tile and the group rows say so. */
+    private void categoriesChanged() {
+        fillCategories();
+        fillGroups(Ui.shownFollowed(store));
+    }
+
+    /**
+     * The categories' part of a check of who's live: the ones due are asked about (all of them when the refresh was
+     * asked for), the pill stays until they've answered, and counts them as it counts channels.
+     */
+    private void checkCategories(boolean channelsToo) {
+        final int gen = followGen;
+        List<String> ask = homeCategories(store.groups(), store.categories(), store.homeRowShown("categories"), store.homeRowShown("groups"));
+        int n = CategoryLive.refresh(ask, manualRefresh, () -> {
+            if (gen != followGen || gone()) return;
+            catsChecking = false;
+            showLiveClock();
+            // A refresh asked for counts the ones that weren't due too: no tile was waiting for those, so they're told.
+            catTiles.count();
+            drawGroupsAgain.run();
+        });
+        catsChecking = n > 0;
+        // The channels are counted next: the categories' count waits for theirs, however soon the categories answer.
+        if (n > 0 && channelsToo) LiveState.channelsComing();
+        // Nobody followed, only categories: the pill's line is theirs alone, from none of them answered.
+        if (n > 0 && !channelsToo) {
+            int[] at = CategoryLive.progress();
+            LiveState.categoriesCounted(at[0], at[1]);
+        }
+    }
 
     /**
      * Whether Home's pill says it's checking who's live: while a check runs, not over the loading screen (that says so
@@ -112,8 +175,8 @@ public class MainActivity extends Activity implements Screens.Told {
     private void showLiveClock() {
         if (liveClock == null) return;
         boolean on = Store.liveRefreshInfo();
-        if (!followLoading) manualRefresh = false;
-        if (livePill(on, manualRefresh, followLoading, holdKeys, liveRefreshedAt != 0)) livePopup.begin("live", I18n.t("Checking who's live…"));
+        if (!followLoading && !catsChecking) manualRefresh = false;
+        if (livePill(on, manualRefresh, followLoading || catsChecking, holdKeys, liveRefreshedAt != 0)) livePopup.begin("live", I18n.t("Checking who's live…"));
         else livePopup.end("live");
         if (!on || liveRefreshedAt == 0) {
             liveClock.setVisibility(View.GONE);
@@ -189,7 +252,7 @@ public class MainActivity extends Activity implements Screens.Told {
         liveStatus.setPadding(Ui.dp(this, 22), Ui.dp(this, 8), Ui.dp(this, 22), Ui.dp(this, 8));
         liveStatus.setVisibility(View.GONE);
         section("live").addView(liveStatus);
-        guideRow = Ui.row(this, section("guide"), "Guide");
+        guideRow = Ui.row(this, section("guide"), "Schedule");
         guideFilterBar = addFilterBar(section("guide"));
         Ui.setRowVisible(guideRow, false);
         pastRow = Ui.row(this, section("past"), "Past streams");
@@ -199,6 +262,9 @@ public class MainActivity extends Activity implements Screens.Told {
         followRow = Ui.row(this, section("following"), "Following");
         followFilterBar = addFilterBar(section("following"));
         groupsCol = section("groups");
+        catsRow = Ui.row(this, section("categories"), "Categories");
+        Ui.setRowVisible(catsRow, false);
+        catTiles = new CategoryRow(this, catsRow, images, openCategory, categoryMenu);
         recentRow = Ui.row(this, section("recent"), "Recently watched");
         recentFilterBar = addFilterBar(section("recent"));
         Ui.setRowVisible(recentRow, false);
@@ -239,8 +305,10 @@ public class MainActivity extends Activity implements Screens.Told {
      */
     private void refresh() {
         pastAll.nextLoad = 0; // loaded again when the check is in, whichever it is
+        // Before the check starts: it asks about every category then, not only the ones due, and the pill says so
+        // even with the top-right note off.
+        manualRefresh = true;
         if (!followLoading) loadFollowing();
-        manualRefresh = true; // the pill says so even with the top-right note off
         showLiveClock();
     }
 
@@ -449,11 +517,16 @@ public class MainActivity extends Activity implements Screens.Told {
     protected void onStart() {
         super.onStart();
         stopped = false;
+        if (groupsDue) {
+            groupsDue = false;
+            fillGroups(Ui.shownFollowed(store));
+        }
     }
 
     @Override
     protected void onStop() {
         stopped = true;
+        catTiles.close(); // behind another screen the tiles' counts aren't asked for: onResume draws them
         main.removeCallbacks(partialLive);
         super.onStop();
     }
@@ -485,6 +558,7 @@ public class MainActivity extends Activity implements Screens.Told {
             fillWatchLater();
             fillPast();
             fillLineups();
+            fillCategories();
             loadFollowing();
             return;
         }
@@ -493,6 +567,7 @@ public class MainActivity extends Activity implements Screens.Told {
         fillWatchLater();
         fillPast();
         fillLineups();
+        fillCategories();
         Importer.repairNames();
         // Opening Sidestream: check who's live, holding the remote until that's in (every row is still arriving).
         // Back from Settings, Stats or a stream: only when the last check is older than "Check who's live" says,
@@ -718,6 +793,8 @@ public class MainActivity extends Activity implements Screens.Told {
 
     @Override
     protected void onDestroy() {
+        CategoryLive.forget(groupsAgain);
+        catTiles.close();
         main.removeCallbacksAndMessages(null);
         io.shutdownNow();
         images.shutdown();
@@ -1213,6 +1290,19 @@ public class MainActivity extends Activity implements Screens.Told {
                 () -> tagged(liveTile(c), "c:" + c.key()), Ui.WIDE_W);
     }
 
+    /** A category's tile, here and in a group's row: OK lists who's live in it (Search &amp; browse); holding OK: its groups, or unfollow. */
+    private final CategoryRow.Chosen openCategory = ref -> SearchActivity.browse(this, ref),
+            categoryMenu = ref -> Ui.categorySheet(this, store, ref, this::categoriesChanged);
+
+    /**
+     * A group's category as a tile among its channels' ones and of their size, pressed as the Categories row's is,
+     * saying how many watch.
+     */
+    private Tile categoryTileOf(Category c, CategoryLive.Counts counts) {
+        return new Tile(java.util.Arrays.<Object>asList("cat:" + c.ref(), c.image, Ui.categoryCounts(counts)),
+                () -> CategoryRow.tile(this, images, c, openCategory, categoryMenu), Ui.CHANNEL_W);
+    }
+
     /** A channel's round tile, saying {@code status} under it; {@code hold}: what Hold OK offers (null: the followed channel's menu). */
     private Tile channelTileOf(Channel c, String status, Runnable hold) {
         return new Tile(RowKeys.channelLook(c, status, Ui.planned(c), Ui.liveStarted(store, c)), () -> {
@@ -1313,6 +1403,7 @@ public class MainActivity extends Activity implements Screens.Told {
         steadyOrTop(() -> {
             fillContinue();
             fillWatchLater();
+            fillCategories();
             if (followsAdded(lastFollowKeys, followKeys())) loadFollowing(); // not known yet whether they're live
             else {
                 fillFollowing();
@@ -1357,6 +1448,17 @@ public class MainActivity extends Activity implements Screens.Told {
         });
     }
 
+    /** The group rows drawn for their categories' new counts (only the tile that changed is, unless its place did). */
+    private final Runnable drawGroupsAgain = () -> {
+        // Behind another screen nothing is drawn: coming back draws the rows from what's kept.
+        if (stopped) groupsDue = true;
+        else if (!isFinishing() && !isDestroyed()) fillGroups(Ui.shownFollowed(store));
+    };
+    /** A group's category has been counted again: once for the answers that come together. */
+    private final Runnable groupsAgain = CategoryLive.gathered(drawGroupsAgain);
+    /** A category's list came in while Home was behind another screen: the group rows are drawn on coming back. */
+    private boolean groupsDue;
+
     private void fillGroups(List<Store.Followed> allFollowed) {
         View focused = getCurrentFocus();
         boolean hadFocus = holdFocus(focused, groupsCol);
@@ -1368,6 +1470,8 @@ public class MainActivity extends Activity implements Screens.Told {
         Map<String, Store.Followed> byKey = new HashMap<>();
         for (Store.Followed f : allFollowed) byKey.put(f.key().toLowerCase(java.util.Locale.ROOT), f);
         List<Store.Group> groups = store.groups();
+        List<String> followedCats = store.categories();
+        List<String> inGroups = groupCategories(groups, followedCats);
         List<Channel> missingStarts = new ArrayList<>();
         int total = store.groupTotal(), per = store.groupPerStreamer();
         for (Store.Group g : groups) {
@@ -1380,7 +1484,11 @@ public class MainActivity extends Activity implements Screens.Told {
                 members.add(c == null ? f.channel() : c);
                 counts.merge(f.service, 1, Integer::sum);
             }
-            if (members.isEmpty()) continue;
+            // The group's categories are one tile each (owner, 2026-12-24: the category, "not all the streamers in that
+            // category"; its tile lists them), sorted with its channels. Only the ones a check asks about are counted (inGroups).
+            List<Category> cats = Categories.pictured(store, Store.shownCats(g, followedCats));
+            for (Category c : cats) counts.merge(c.service, 1, Integer::sum);
+            if (members.isEmpty() && cats.isEmpty()) continue;
             String fk = Store.groupFilterKey(g.name);
             Service sel = groupFilter(counts, store.homeFilter(fk));
             // Keep other groups and their horizontal scroll positions when just one row changes.
@@ -1395,7 +1503,10 @@ public class MainActivity extends Activity implements Screens.Told {
             if (!(section.getTag() instanceof GroupRow)) section.setTag(new GroupRow());
             GroupRow shown = (GroupRow) section.getTag();
             boolean several = members.size() > 1;
-            if (sel != null) members.removeIf(c -> c.service != sel);
+            if (sel != null) {
+                members.removeIf(c -> c.service != sel);
+                cats.removeIf(c -> c.service != sel);
+            }
             if (members.size() > 1) for (Channel c : members) {
                 GroupSort.fillStartedAt(c);
                 if (GroupSort.needsStart(c, g.sort) && requestedStarts.add(c)) missingStarts.add(c);
@@ -1415,9 +1526,14 @@ public class MainActivity extends Activity implements Screens.Told {
             Collections.addAll(head, g.name, counts + " " + sel, g.sort, several + " " + GroupCard.multi(together.size()) + " " + (choices.size() > 1),
                     togetherLook(together));
             List<Tile> tiles = new ArrayList<>();
-            for (GroupCard card : GroupCard.row(members, groupVideos, g.sort, total, per)) {
+            Map<String, CategoryLive.Counts> counted = new HashMap<>();
+            for (Category c : cats) counted.put(c.ref(), CategoryLive.counts(c.ref(), inGroups, groupsAgain)); // the group rows are drawn again with the answer
+            List<Channel> rowOf = GroupSort.withCategories(store, members, Category.refs(cats), g.sort, groupVideos, counted::get);
+            for (GroupCard card : GroupCard.row(rowOf, groupVideos, g.sort, total, per)) {
                 Channel c = card.channel;
-                if (card.video != null) tiles.add(videoTileOf(card.video, store.getFor(card.video), true));
+                String cat = GroupSort.category(c);
+                if (cat != null) tiles.add(categoryTileOf(cats.get(Category.at(cats, cat)), counted.get(cat)));
+                else if (card.video != null) tiles.add(videoTileOf(card.video, store.getFor(card.video), true));
                 else if (c.live) tiles.add(liveTileOf(c));
                 else tiles.add(channelTileOf(c, channelStatus(c), null));
             }
@@ -1808,8 +1924,10 @@ public class MainActivity extends Activity implements Screens.Told {
                 if (Provider.shown(rc.service) && have.add(rc.key().toLowerCase(java.util.Locale.ROOT))) extra.add(Store.Followed.of(rc));
             }
         }
+        checkCategories(!list.isEmpty() || !extra.isEmpty());
         if (list.isEmpty() && extra.isEmpty()) {
             followLoading = false;
+            showLiveClock();
             startup.checked();
             pastAll.videos.clear();
             pastAll.lastKeys = "";

@@ -185,7 +185,9 @@ public class RegressionTest {
         String mv = DriftTest.src("MultiView.java");
         assertTrue(mv.contains("final boolean[] loadingPast = {cachedPast == null && onPickVideo != null};"));
         assertTrue(mv.contains("if (onPickVideo != null && cachedPast == null) {")); // the only place that clears it
-        assertTrue(mv.contains("if (!loading[0] && !loadingPast[0] && shown == 0) {"));
+        // Nor in a category, where past streams aren't listed at all.
+        assertTrue(mv.contains("boolean waiting = loading[0] && kind.live() || loadingPast[0] && cat == null && kind.past() || browsing[0] && at.browses();"));
+        assertTrue(mv.contains("if (!waiting && shown + listed == 0) {"));
     }
 
     /** Twitch's sign-in page shows the shared loading pop-up while each of its pages loads, and hides it when done. */

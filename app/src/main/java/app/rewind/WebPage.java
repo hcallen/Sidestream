@@ -68,7 +68,8 @@ final class WebPage {
 
     /**
      * The page's sections: its own first, then the TV's Settings list in the same order, names and icons. Add channels
-     * sits right below Following, whose list it fills, and so not among the settings (owner, 2026-12-23).
+     * and Add categories sit right below Following, whose lists they fill, and so not among the settings (owner,
+     * 2026-12-23 and 2026-12-24).
      */
     static String nav() {
         // Icons from the same table as the TV's menus (Icons), so the TV and this page show the same pictures.
@@ -82,10 +83,19 @@ final class WebPage {
         return nav.toString();
     }
 
+    /**
+     * "12 channels", "12 channels · 3 categories": what Home's Following line and each group's line count, in English
+     * as the page is written ({@link Store#holds} is the TV's, in its language).
+     */
+    static String followsLine(int channels, int categories) {
+        String line = channels + (channels == 1 ? " channel" : " channels");
+        return categories == 0 ? line : line + " · " + categories + (categories == 1 ? " category" : " categories");
+    }
+
     /** The TV's Settings sections that go below Following ({@code belowFollowing}), or all the others. */
     private static void navSections(StringBuilder nav, boolean belowFollowing) {
         for (String[] sec : SettingsActivity.SECTIONS) {
-            if (SettingsActivity.CHANNELS.equals(sec[0]) != belowFollowing) continue;
+            if (SettingsActivity.adds(sec[0]) != belowFollowing || !SettingsActivity.sectionOffered(sec[0], false)) continue;
             navLink(nav, SettingsActivity.HOME.equals(sec[0]) ? "homescreen" : sec[0], sec[1], sec[2]); // #home is Home & remote
         }
     }
@@ -123,6 +133,7 @@ final class WebPage {
         vars.put("NAV", nav());
         vars.put("I_TV", inline(Icons.TV));
         vars.put("I_FOLDER", inline(Icons.FOLDER));
+        vars.put("I_GRID", inline(Icons.GRID));
         vars.put("I_SOUND", inline(Icons.SOUND));
         vars.put("I_MOON", inline(Icons.MOON));
         vars.put("I_SEARCH", inline(Icons.SEARCH));
@@ -130,11 +141,17 @@ final class WebPage {
         vars.put("I_PLAY", inline(Icons.PLAY_PAUSE));
         vars.put("I_MENU", inline(Icons.MENU));
         vars.put("PRIVACY", priv.toString());
-        vars.put("FOLLOWS", follows + (follows == 1 ? " channel" : " channels"));
+        int categories = new Store(Provider.app).categories().size();
+        vars.put("FOLLOWS", followsLine(follows, categories));
+        // Following's Categories card, as on the TV: where one can be found by name, or while any is followed.
+        boolean cats = SettingsActivity.sectionOffered(SettingsActivity.CATEGORIES, categories > 0);
+        vars.put("CATS", cats ? "" : " hidden");
+        vars.put("F_SEARCH", cats ? "Search your channels and categories…" : "Search your channels…"); // the box filters both lists
         vars.put("TODAY", J.escHtml(Stats.time(Stats.today())));
         vars.put("TW_STATE", J.escHtml(twState));
         vars.put("TW_CLASS", signed || secret ? "ok" : "warn");
         vars.put("NAMES", names());
+        vars.put("CAT_NAMES", categoryNames());
         vars.put("CLEAN_NOTE", J.escHtml(SettingsActivity.CLEANUP_NOTE));
         vars.put("IMPORT_OPTIONS", importOptions());
         vars.put("TWITCH", twitch(hasId, signed, secret, user));
@@ -187,11 +204,28 @@ final class WebPage {
                     : svc == Service.BITCHUTE || svc == Service.RUMBLE ? "ChannelName, AnotherChannel" : "channelname, anotherchannel";
             if (!SettingGates.offered("add:" + key)) continue; // as on the TV: only services shown
             boolean off = svc == Service.TWITCH && setup != null;
-            b.append("<label class=lbl for=n_").append(id).append(">").append(serviceName(svc)).append("</label><div class=row>")
-                    .append("<input type=text id=n_").append(id).append(off ? " disabled placeholder='Set up Twitch first'" : " placeholder='" + example + "'")
-                    .append(" autocapitalize=none autocorrect=off>")
-                    .append("<button ").append(off ? "disabled" : "onclick=\"addNames('" + id + "')\"").append(">Add</button></div>");
+            nameBox(b, svc, id, example, "", off);
             if (off) b.append("<p class=warn>" + inline(Icons.WARNING) + " Twitch needs setting up before you can add Twitch channels. <a href='#twitch'>Set up Twitch</a></p>");
+        }
+        return b.toString();
+    }
+
+    /**
+     * A service's box for names and its Add button: {@code id} is what {@code addNames} sends them as, {@code said}
+     * (",catSaid": may be "") where the page says how it went; {@code off}: Twitch isn't set up yet.
+     */
+    private static void nameBox(StringBuilder b, Service svc, String id, String example, String said, boolean off) {
+        b.append("<label class=lbl for='n_").append(id).append("'>").append(serviceName(svc)).append("</label><div class=row>")
+                .append("<input type=text id='n_").append(id).append("'").append(off ? " disabled placeholder='Set up Twitch first'" : " placeholder='" + example + "'")
+                .append(" autocapitalize=none autocorrect=off>")
+                .append("<button ").append(off ? "disabled" : "onclick=\"addNames('" + id + "'" + said + ")\"").append(">Add</button></div>");
+    }
+
+    /** Add categories' boxes: one for each service whose categories can be followed, as Add channels has one a service. */
+    static String categoryNames() {
+        StringBuilder b = new StringBuilder();
+        for (Service svc : Categories.services()) {
+            nameBox(b, svc, Categories.source(svc), "Game or category, another one", ",catSaid", svc == Service.TWITCH && Importer.twitchSetupNeeded() != null);
         }
         return b.toString();
     }
@@ -307,8 +341,8 @@ a{color:var(--acc)}
 aside{position:sticky;top:0;align-self:start;height:100vh;overflow:hidden auto;scrollbar-width:thin;padding:26px 18px 20px 26px}
 .brand{display:flex;align-items:center;gap:12px}.brand>div{min-width:0}.brand b{font-size:24px}.brand small{display:block;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}.brand .mi{display:flex;gap:4px}.mi span{overflow:hidden;text-overflow:ellipsis}.mi i{flex:none;font-style:normal}
 .logo{width:44px;height:44px;border-radius:12px;flex:none;display:block}
-.hint{color:var(--muted);font-size:13px;margin:8px 0 16px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--acc);display:inline-block}
+.hint{color:var(--muted);font-size:13px;margin:8px 0 16px;padding-left:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.dot{width:8px;height:8px;margin:0 8px;border-radius:50%;background:var(--acc);display:inline-block}
 nav{display:flex;flex-direction:column;gap:4px}
 nav a{display:flex;align-items:center;gap:12px;padding:9px 14px;border-radius:12px;border:2px solid transparent;color:var(--text);text-decoration:none;font-weight:700;font-size:17px}
 .ic{display:inline-block;width:1.2em;height:1.2em;vertical-align:-.25em}.pick{display:flex;align-items:center;gap:.6em}.pick select{flex:1}.pick .ic{width:1.8em;height:1.8em;flex:none}.ic svg{width:100%;height:100%;display:block}
@@ -386,13 +420,13 @@ body.off #off{display:flex}body.off .dot{background:var(--bad)}
 .gp{width:100%;border-top:1px solid var(--line);padding-top:8px}.gp .chips{margin-top:0}.gp .row{margin-top:10px}
 .bulk{position:sticky;bottom:12px;z-index:4;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--card2);border:2px solid var(--acc);border-radius:14px;padding:10px 14px;margin-top:12px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
 .bulk b{margin-right:auto}.bulk button{margin:0;padding:8px 12px;font-size:14px}.bulk select{width:auto;font-size:14px;padding:8px 10px}
-.gl{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.gl:first-child{border-top:0}.gl span{flex:1}.gl small{color:var(--muted)}.gl button{margin:0;padding:6px 12px;font-size:14px}
+.gl{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}.gl:first-child{border-top:0}.gl span{flex:1}.gl small{color:var(--muted)}.gl button{margin:0;padding:6px 12px;font-size:14px}.gl.cat{flex-wrap:wrap}.gl.cat span{min-width:9em}
 #toast{display:flex;align-items:center;gap:12px}#toast button{margin:0;padding:6px 12px;font-size:14px}
 .pad{display:grid;grid-template-columns:repeat(3,72px);grid-template-rows:repeat(3,64px);gap:8px;justify-content:center;margin:4px 0 4px}.pad button{margin:0;font-size:20px;border-radius:14px}
 code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:14px;word-break:break-all}
 .tri{display:inline-block;position:relative}
 @media(max-width:820px){body{background:var(--bg)}.app{display:block}aside{position:sticky;height:auto;z-index:5;background:rgba(14,16,18,.94);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:14px 16px 10px;border-bottom:1px solid var(--line)}
-.brand b{font-size:20px}.hint{margin:4px 0 8px}nav{flex-direction:row;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+.brand b{font-size:20px}.hint{margin:4px 0 8px;padding-left:14px;gap:6px}.dot{margin:0 6px}nav{flex-direction:row;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
 nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;height:20px}main{padding:12px 16px 70px}h1{font-size:26px}}
 </style></head><body>
 <div class=app><aside>
@@ -429,12 +463,15 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 </section>
 
 <section class=tab id=t_following><h1>Following</h1><p class=desc>Everyone you follow on this TV. Organise channels into groups that each show as a row on the home screen; tick channels to change several at once.</p>
-<div class=card><input id=fq type=search placeholder='Search your channels…' oninput='renderF()' autocomplete=off autocapitalize=none><div class=chips id=fchips></div><div class=chips id=fgchips></div><div class=fsel><select id=fshow title='Show' aria-label='Show' onchange='renderF()'></select><select id=fsort title='Sort' aria-label='Sort' onchange='renderF()'></select></div></div>
+<div class=card><input id=fq type=search placeholder='{{F_SEARCH}}' oninput='renderF()' autocomplete=off autocapitalize=none><div class=chips id=fchips></div><div class=chips id=fgchips></div><div class=fsel><select id=fshow title='Show' aria-label='Show' onchange='renderF()'></select><select id=fsort title='Sort' aria-label='Sort' onchange='renderF()'></select></div></div>
 <div class=card id=fclean hidden><h2>Clean up</h2><p class=sub>{{CLEAN_NOTE}}</p><div id=sClean></div>
 <div class=btns><button class=go onclick='findInactive(this)'>Find inactive channels</button></div><div class=out id=cleanOut hidden></div></div>
 <div class=grp id=fcount>Loading…</div>
 <div id=flist></div>
 <div id=fbulk class=bulk hidden><b id=fbn></b><button class=ghost onclick='selAll()'>Select all shown</button><select id=fbgrp onchange='addSelToGroup(this)'></select><span id=fbnew class=row hidden style='max-width:260px'><input type=text id=fbnewIn placeholder='Group name…' onkeydown='if(event.key=="Enter")saveBulkNewG()'><button class=go onclick='saveBulkNewG()'>Add</button></span><button onclick='hideSel()'>Hide</button><button onclick="unF(Object.keys(fsel))">Unfollow</button><button class=ghost onclick='fsel={};ftop=false;renderF()'>Clear</button></div>
+<div{{CATS}}><div class=grp>Categories</div>
+<div class=card><h2>Categories you follow</h2><p class=sub>Everyone live in one is listed in Search &amp; browse on the TV. Put one in a group and they're in that group's row too.</p>
+<div id=fcats></div></div></div>
 <div class=grp>Your groups</div>
 <div class=card><h2>Home screen groups</h2><p class=sub>Each group shows as its own row on the TV's home screen.</p>
 <div class=row><input type=text id=newGrp placeholder='New group name (e.g. Gaming, News)' autocomplete=off><button class=go onclick='createGrp()'>Create</button></div>
@@ -457,6 +494,20 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <label class=lbl>Paste links or names</label><textarea id=imp rows=4 placeholder='One per line…'></textarea>
 <label class=lbl>Or choose a file</label><input type=file id=impFile accept='.csv,.json,.db,.html,.htm,.txt'>
 <div class=btns><button class=go onclick='runImport()'>Import follows</button></div><div class=out id=impOut hidden></div></div>
+</section>
+
+<section class=tab id=t_addcategories><h1>Add categories</h1><p class=desc>Follow games and categories on the TV: everyone live in one is listed in Search &amp; browse, and in the groups you put it in.</p>
+<div class=grp>Add by name</div>
+<div class=card><h2>Add categories by name</h2><p class=sub>A category is one service's: type its name beside the service it's on. Separate names with commas. They're followed on the TV.</p>
+{{CAT_NAMES}}<div class=out id=catOut hidden></div></div>
+<div class=grp>Import</div>
+<div class=card><h2>Import the categories you follow</h2><p class=sub>Bring over the categories you follow elsewhere. Pick a source for the steps:</p>
+<div class=svc>
+<details><summary>Kick</summary><p>On a computer, open <a href='https://kick.com/following' target=_blank rel=noopener>kick.com/following</a> while signed in, save the page (Ctrl+S) and choose the .html file below.</p></details>
+<details><summary>Twitch</summary><p>On a computer, open <a href='https://www.twitch.tv/directory/following/games' target=_blank rel=noopener>twitch.tv/directory/following/games</a> while signed in. Scroll to the bottom until every category has loaded, save the page (Ctrl+S) and choose the .html file below.</p></details>
+</div>
+<label class=lbl>Choose the saved page</label><input type=file id=catFile accept='.html,.htm,.txt'>
+<div class=btns><button class=go onclick='runCatImport()'>Import categories</button></div><div class=out id=catImpOut hidden></div></div>
 </section>
 
 <section class=tab id=t_twitch><h1>Twitch</h1><p class=desc>A one-time setup, about 5 minutes: add your Twitch client ID, then sign in with a short code at twitch.tv/activate. Your client ID stays on this TV.</p>
@@ -568,15 +619,17 @@ function nowRow(s,several){var d=document.createElement('div'),top=document.crea
  if(s.live){var bg=document.createElement('span');bg.className='sv';bg.textContent='LIVE';bg.style.background='#e03e3e';bg.style.color='#fff';top.appendChild(bg)}
  var t=document.createElement('b');t.style.cssText='flex:1;min-width:140px';t.textContent=s.title;if(several&&s.active)t.insertAdjacentHTML('afterbegin',"{{I_SOUND}} ");top.appendChild(t);
  var u=s.url&&/^https?:\\/\\//i.test(s.url)?s.url:'';
- if(u){var op=document.createElement('a');op.className='b ghost';op.target='_blank';op.rel='noopener';op.style.cssText='margin:0;padding:7px 12px;font-size:14px';op.textContent='Open here ↗';op.href=u;top.appendChild(op)}
+ if(u){var op=document.createElement('a');op.dataset.u=u;op.className='b ghost';op.target='_blank';op.rel='noopener';op.style.cssText='margin:0;padding:7px 12px;font-size:14px';op.textContent='Open here ↗';op.href=u;top.appendChild(op)}
  var sub=document.createElement('p');sub.className='muted';sub.style.margin='4px 0 0';sub.textContent=(s.channel&&s.channel!=s.title?s.channel+' · ':'')+s.service+(s.live?' · LIVE':'');
  d.appendChild(top);d.appendChild(sub);return d}
 var nowKey='';
 function setVisible(id,on){var el=$(id);if(el&&el.hidden!==!on)el.hidden=!on}
 function showNow(o){
  setVisible('nowBox',o.watching);
- if(o.watching){var list=o.streams&&o.streams.length?o.streams:[o],k=JSON.stringify(list);
-  if(k!=nowKey){nowKey=k;var rows=$('nowRows');rows.textContent='';list.forEach(function(s){rows.appendChild(nowRow(s,list.length>1))})}}
+ // A recording's link names the moment it plays at, new at each asking: only the link is set then, the rows stay.
+ if(o.watching){var list=o.streams&&o.streams.length?o.streams:[o],rows=$('nowRows'),k=JSON.stringify(list.map(function(s){return[s.title,s.channel,s.service,s.live,s.active,(s.url||'').split('?')[0]]}));
+  if(k!=nowKey){nowKey=k;rows.textContent='';list.forEach(function(s){rows.appendChild(nowRow(s,list.length>1))})}
+  else list.forEach(function(s,i){var a=rows.children[i]&&rows.children[i].querySelector('a[data-u]');if(a&&s.url&&a.dataset.u!=s.url){a.dataset.u=s.url;a.href=s.url}})}
  else nowKey='';
  var sb=$('sleepBtn').lastElementChild,label='Sleep: '+(o.sleep||'Off');if(sb&&sb.textContent!=label)sb.textContent=label;
  if(typeof o.twitchPlayer=='boolean'){setVisible('twTurboWrap',!o.twitchPlayer);setVisible('twTurboDone',o.twitchPlayer)}
@@ -589,6 +642,7 @@ function saveKeys(){var p=[],els=document.querySelectorAll('#kf input[data-key]'
  if(!p.length){say('Nothing changed');return false}
  fetch(K+'/keys',{method:'POST',body:p.join('&')}).then(function(){say('Keys saved on the TV');setTimeout(function(){location.reload()},900)}).catch(lost);return false}
 var F={follows:[],groups:[]},fsel={},fsvc='',fgrp='',fopen='',NOGRP=' none',ftop=false; // ftop: the ticked ones first (after Find inactive channels)
+function of(n,all,one,many){return(n==all?all:n+' of '+all)+' '+(all==1?one:many)}
 function inGrp(f){var g=f.groups||[];return !fgrp||(fgrp==NOGRP?!g.length:g.indexOf(fgrp)>=0)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function kOf(el){return el.closest('[data-k]').dataset.k}
@@ -612,6 +666,7 @@ function pickF(id,opts,first){var e=$(id),m=opts.map(function(x){return "<option
  if(e._m!==m){var v=e._m==null?first:e.value;e.innerHTML=m;e._m=m;e.value=v;if(e.value!==v)e.value=first}return e.value}
 function renderF(){var q=($('fq').value||'').trim().toLowerCase(),n=Object.create(null);
  F.follows.forEach(function(f){if(!n[f.service])n[f.service]=[f.service,f.label,0];n[f.service][2]++});
+ (F.categories||[]).forEach(function(c){if(!n[c.service])n[c.service]=[c.service,c.label,0]}); // a service only categories are followed on has its chip too
  var ch=[['','All',F.follows.length]];Object.keys(n).sort().forEach(function(s){ch.push(n[s])});
  var chips=ch.map(function(c){return "<button class='chip"+(fsvc==c[0]?" on":"")+"' data-s='"+esc(c[0])+"' onclick='fsvc=this.dataset.s;renderF()'>"+svIcon(c[0])+esc(c[1])+" <small>"+c[2]+"</small></button>"}).join('');
  var fc=$('fchips');if(fc._markup!==chips){fc.innerHTML=chips;fc._markup=chips}
@@ -625,7 +680,10 @@ function renderF(){var q=($('fq').value||'').trim().toLowerCase(),n=Object.creat
  var list=F.follows.filter(function(f){return(!fsvc||f.service==fsvc)&&inGrp(f)&&(show=='all'||(f.in||[]).indexOf(show)>=0)&&(!q||f.name.toLowerCase().indexOf(q)>=0||f.id.toLowerCase().indexOf(q)>=0)})
   .sort(function(a,b){var x=ftop?!fsel[a.key]-!fsel[b.key]:0;return x||(si>=0&&a.rank&&b.rank?a.rank[si]-b.rank[si]:(a.name.toLowerCase()<b.name.toLowerCase()?-1:1))});
  F.shown=list;
- $('fcount').textContent=list.length==F.follows.length?F.follows.length+(F.follows.length==1?' channel':' channels'):list.length+' of '+F.follows.length+' channels';
+ // The categories followed answer to the same box and chips (owner, 2026-12-24): a name typed, a service, a group.
+ // "Show" picks channels by what they do (live, hidden, inactive): with one of those chosen, no category is listed.
+ var C=F.categories||[],cats=C.filter(function(c){return show=='all'&&(!fsvc||c.service==fsvc)&&inGrp(c)&&(!q||c.name.toLowerCase().indexOf(q)>=0)});
+ $('fcount').textContent=of(list.length,F.follows.length,'channel','channels')+(C.length?' \u00b7 '+of(cats.length,C.length,'category','categories'):'');
  var emptyMsg=!F.follows.length?"You're not following anyone yet. <a href='#channels'>Add channels</a>"
   :fgrp==NOGRP&&!q&&!fsvc?"Everyone you follow is in a group."
   :fgrp&&fgrp!=NOGRP&&!q&&!fsvc?"No channels in &ldquo;"+esc(fgrp)+"&rdquo; yet. <button class=ghost style='margin:0 0 0 8px;padding:6px 12px;font-size:14px' onclick='setGrp(this.dataset.g)' data-g=''>Show all channels</button>"
@@ -633,7 +691,13 @@ function renderF(){var q=($('fq').value||'').trim().toLowerCase(),n=Object.creat
  $('flist').innerHTML=list.map(rowF).join('')||"<div class=card><p class=sub style='margin:0'>"+emptyMsg+"</p></div>";
  var sel=Object.keys(fsel).length;$('fbulk').hidden=!sel;$('fbn').textContent=sel+' selected';
  var bs=$('fbgrp');if(bs){bs.innerHTML="<option value=''>Add to group…</option>"+F.groups.map(function(g){return "<option value=\\""+esc(g.name)+"\\">"+esc(g.name)+"</option>"}).join('')+"<option value='__new__'>＋ New group…</option>"}
- var gl=$('fglist');if(gl){gl.innerHTML=F.groups.length?F.groups.map(function(g){return "<div class=gl><span><b>{{I_FOLDER}} "+esc(g.name)+"</b> <small>"+g.count+(g.count==1?" channel":" channels")+"</small></span><button class=ghost data-g=\\""+esc(g.name)+"\\" onclick='delGrp(this.dataset.g)'>Delete</button></div>"}).join(''):"<p class=muted>No groups yet. Create one above to add a custom row to the TV home screen.</p>"}
+ var gl=$('fglist');if(gl){gl.innerHTML=F.groups.length?F.groups.map(function(g){return "<div class=gl><span><b>{{I_FOLDER}} "+esc(g.name)+"</b> <small>"+esc(g.holds)+"</small></span><button class=ghost data-g=\\""+esc(g.name)+"\\" onclick='delGrp(this.dataset.g)'>Delete</button></div>"}).join(''):"<p class=muted>No groups yet. Create one above to add a custom row to the TV home screen.</p>"}
+ // The categories followed, the ones the filters leave: a chip for each group (lit: it's in it), and Unfollow.
+ // Drawn only when they or the groups changed: not for each letter typed that leaves the same ones.
+ var cl=$('fcats'),cs=JSON.stringify([cats,F.groups.map(function(g){return g.name}),C.length]);if(cl&&cl.sig!==cs){cl.sig=cs;cl.innerHTML=cats.length?cats.map(function(c){return "<div class='gl cat'><span><b>"+svIcon(c.service)+esc(c.name)+"</b></span>"
+  +F.groups.map(function(g){var has=(c.groups||[]).indexOf(g.name)>=0;return "<button class='chip"+(has?" on":"")+"' data-c=\\""+esc(c.ref)+"\\" data-g=\\""+esc(g.name)+"\\" onclick=\\"editF({action:'category_group',category:this.dataset.c,group:this.dataset.g,in:"+(!has)+"})\\">{{I_FOLDER}} "+esc(g.name)+"</button>"}).join('')
+  +"<button class=ghost data-c=\\""+esc(c.ref)+"\\" onclick=\\"editF({action:'category_unfollow',category:this.dataset.c})\\">Unfollow</button></div>"}).join('')
+  :C.length?"<p class=muted>No categories match.</p>":"<p class=muted>You don't follow any categories yet. <a href='#addcategories'>Add categories</a></p>"}
 }
 function avErr(img){var d=document.createElement('div');d.className='av';d.textContent=img.dataset.ch||'?';img.replaceWith(d)}
 function rowF(f){var on=!!fsel[f.key],open=fopen==f.key,gs=f.groups||[],ch=(f.name||'?').charAt(0).toUpperCase();
@@ -688,25 +752,30 @@ function syncTv(btn,push){var ip=btn.dataset.ip,port=+btn.dataset.p||13390,name=
  say(push?'Sent to '+name+' — confirm on that TV screen…':'Copying from '+name+'…');
  fetch(K+'/sync',{method:'POST',body:JSON.stringify({dir:push?'push':'pull',ip:ip,port:port,keys:keys})}).then(function(r){return r.text().then(function(t){
   say(t);if(!push&&r.ok)setTimeout(function(){location.reload()},1200)})}).catch(lost)}
-function addNames(svc){var e=$('n_'+svc),t=e.value.trim();if(!t){say('Type some names first');return}addSaid('Adding…');importing(svc,t,addSaid).then(function(){e.value=''})}
+function addNames(svc,out){out=out||addSaid;var e=$('n_'+svc),t=e.value.trim();if(!t){say('Type some names first');return}out('Adding…');importing(svc,t,out).then(function(){e.value='';if(isCats(svc))loadF()})}
+// An import's source is categories: a saved page's ('categories'), or names for one service ('categories:twitch').
+function isCats(svc){return svc.indexOf('categories')==0}
 // What an import or a clean-up said stays under its button after the toast has gone.
 function keeps(id){return function(t,html){var o=$(id);o[html?'innerHTML':'textContent']=t||'';o.hidden=!t}}
-var impSaid=keeps('impOut'),addSaid=keeps('addOut'),twSaid=keeps('twOut'),cleanSaid=keeps('cleanOut');
+var impSaid=keeps('impOut'),addSaid=keeps('addOut'),twSaid=keeps('twOut'),cleanSaid=keeps('cleanOut'),catSaid=keeps('catOut'),catImpSaid=keeps('catImpOut');
 /* Adding channels, by name or from an import: how far it is shows under its button (out); at the end a short pop-up, and under the
    button the counts as rows with the names they stand for. */
-function importing(svc,body,out){watchCheck(out);return fetch(K+'/import?service='+encodeURIComponent(svc),{method:'POST',body:body}).then(function(r){return r.text()}).then(function(t){
- endCheck();var o;try{o=JSON.parse(t)}catch(e){o={text:t,brief:t,parts:[]}}
+function importing(svc,body,out){var chk=!isCats(svc);if(chk)watchCheck(out);return fetch(K+'/import?service='+encodeURIComponent(svc),{method:'POST',body:body}).then(function(r){return r.text()}).then(function(t){
+ if(chk)endCheck();var o;try{o=JSON.parse(t)}catch(e){o={text:t,brief:t,parts:[]}}
  say(o.brief);if(!o.parts.length){out(o.text);return}
  out(o.parts.map(function(p){return "<div class=hrow><div><b>"+esc(p.label)+"</b>"+(p.note?"<p class=sub>"+esc(p.note)+"</p>":'')+"</div><span>"+p.count+"</span></div>"
-  +(p.names.length?"<ul class=names>"+p.names.map(function(n){return "<li>"+esc(n)+"</li>"}).join('')+"</ul>":'')}).join(''),true)}).catch(function(){endCheck();out('');lost()})}
+  +(p.names.length?"<ul class=names>"+p.names.map(function(n){return "<li>"+esc(n)+"</li>"}).join('')+"</ul>":'')}).join(''),true)}).catch(function(){if(chk)endCheck();out('');lost()})}
 // While the TV checks who has streamed live (an import, or the clean-up), it's asked each second how far it is; `to` shows it.
 var chkT;function watchCheck(to){clearInterval(chkT);chkT=setInterval(function(){if(document.hidden)return;fetch(K+'/follows/checking',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){if(t&&chkT)to(t)}).catch(function(){})},1000)}
 function endCheck(){clearInterval(chkT);chkT=0}
 // A saved YouTube page is over 10 MB, more than the TV takes: only its links are sent, with the parts of the page they're in.
 function slim(t){return t.indexOf('<ytd-app')<0?t:(t.match(/<\\/?ytd-(?:app|guide-section-renderer|expanded-shelf-contents-renderer|channel-renderer)\\b[^>]*>|<a\\b(?:[^<>"']|"[^"]*"|'[^']*')*>/g)||[]).join('\\n')}
-function runImport(){var svc=$('impSvc').value,txt=$('imp').value.trim(),file=$('impFile').files[0];
- function send(d){impSaid('Importing…');importing(svc,slim(d),impSaid).then(function(){$('imp').value='';$('impFile').value=''})}
- if(file){var r=new FileReader();r.onload=function(){send(r.result)};r.readAsText(file)}else if(txt)send(txt);else say('Paste channels or choose a file first')}
+/* A file chosen (or a text pasted) goes to the TV as `svc`; what it said stays under the button (out). */
+function sendImport(svc,file,txt,out,none,done){
+ function send(d){out('Importing…');importing(svc,slim(d),out).then(done)}
+ if(file){var r=new FileReader();r.onload=function(){send(r.result)};r.readAsText(file)}else if(txt)send(txt);else say(none)}
+function runImport(){sendImport($('impSvc').value,$('impFile').files[0],$('imp').value.trim(),impSaid,'Paste channels or choose a file first',function(){$('imp').value='';$('impFile').value=''})}
+function runCatImport(){sendImport('categories',$('catFile').files[0],'',catImpSaid,'Choose a saved page first',function(){$('catFile').value='';loadF()})}
 // twOn: a code is waiting, so the TV is asked whether it was entered; not while this page is hidden, and one question at a time.
 var twT,twOn=false,twAsking=false;
 function twShow(o){$('twbox').hidden=false;$('twcode').textContent=o.code;var lnk=o.link&&/^https?:\\/\\//i.test(o.link)?o.link:'https://www.twitch.tv/activate';$('twopen').href=lnk;$('twbtn').textContent='Get a new code';

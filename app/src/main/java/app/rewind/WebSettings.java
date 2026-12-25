@@ -118,18 +118,11 @@ final class WebSettings {
 
         String[][] menuLangs = new String[I18n.CODES.length][];
         for (int i = 0; i < I18n.CODES.length; i++) menuLangs[i] = new String[]{I18n.CODES[i], I18n.name(I18n.CODES[i])};
-        String[][] streamLangs = new String[Provider.LANGUAGES.length + 1][];
-        streamLangs[0] = new String[]{"", "Any language"};
-        for (int i = 0; i < Provider.LANGUAGES.length; i++) streamLangs[i + 1] = new String[]{Provider.LANGUAGES[i], Provider.languageName(Provider.LANGUAGES[i])};
-        // Like the TV: the stream language only while a service that says its streams' language is shown.
-        boolean streamLang = SettingGates.offered("streamLang");
-        Group language = new Group("language", "Language", streamLang ? "The language of Sidestream's menus, and of the live streams in your lists." : "The language of Sidestream's menus")
+        Group language = new Group("language", "Language", "The language of Sidestream's menus")
                 .choice("lang", "Menu language", "The language of Sidestream's menus on the TV", menuLangs, s::language, v -> {
                     s.setLanguage(v);
                     I18n.set(Provider.app, v);
                 });
-        if (streamLang) language.choice("streamLang", SettingsActivity.label("streamLang"), SettingsActivity.note("streamLang"),
-                streamLangs, Provider::language, Provider::setLanguage);
         out.add(language);
 
         Group services = new Group("services", "Services", "Choose whose streams appear in Continue watching, Following, Live now, Search and multi-view.");
@@ -157,8 +150,6 @@ final class WebSettings {
                 .choice("liveSort", SettingsActivity.label("liveSort"), SettingsActivity.note("liveSort"), sortOpts, s::liveSort, s::setLiveSort)
                 .ints("liveCheck", SettingsActivity.label("liveCheck"), SettingsActivity.note("liveCheck"), Store.LIVE_CHECK_SECS, Store::liveCheckLabel, Store::liveCheckSec, s::setLiveCheckSec)
                 .bool("liveRefreshInfo", SettingsActivity.label("liveRefreshInfo"), SettingsActivity.note("liveRefreshInfo"), Store::liveRefreshInfo, s::setLiveRefreshInfo)
-                .heading("Guide")
-                .bool("guideHideLive", SettingsActivity.label("guideHideLive"), SettingsActivity.note("guideHideLive"), s::guideHideLive, s::setGuideHideLive)
                 .heading("Past streams row")
                 .ints("pastCount", "How many", "Newest first, from every service together", Store.PAST_COUNTS, I18n::streams, s::pastCount, s::setPastCount)
                 .ints("pastDays", "How far back", "Leave out older streams", Store.PAST_DAYS, SettingsActivity::pastDaysLabel, s::pastDays, s::setPastDays)
@@ -252,6 +243,8 @@ final class WebSettings {
         if (Support.anyShown()) chat.bool("showSupport", SettingsActivity.label("showSupport"), SettingsActivity.note("showSupport"), s::showSupport, s::setShowSupport);
         // Only Twitch says when a moderator removes a message.
         if (SettingGates.offered("showRemoved")) chat.bool("showRemoved", SettingsActivity.label("showRemoved"), SettingsActivity.note("showRemoved"), s::showRemoved, s::setShowRemoved);
+        // Like the TV: its other option only while they're shown.
+        if (SettingGates.highlightRemoved(s)) chat.bool("highlightRemoved", SettingsActivity.label("highlightRemoved"), SettingsActivity.note("highlightRemoved"), s::highlightRemoved, s::setHighlightRemoved);
         chat.heading("Chat stats")
                 .bool("chatStats", SettingsActivity.label("chatStats"), SettingsActivity.note("chatStats"), s::chatStats, s::setChatStats);
         // Like the TV: its other option only while collecting is on.

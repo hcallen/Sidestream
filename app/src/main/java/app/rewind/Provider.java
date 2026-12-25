@@ -25,12 +25,31 @@ abstract class Provider {
 
     abstract List<Channel> liveNow() throws IOException;
 
+    /** A category's live streams are listed this many at most by a service: one that gave this many has more ({@link CategoryLive.Counts#more}). */
+    static final int PAGE = 20;
+
     /** Live streams in a category or topic across this service; empty if none. */
     List<Channel> liveInCategory(String category) throws IOException {
         return Collections.emptyList();
     }
 
-    /** Popular categories on this service, for the Categories screen. */
+    /**
+     * A past stream's category learned since it was listed ("": not yet): YouTube's comes with the video's page, read
+     * as it opens. Null where none ever is: the seek bar stops asking.
+     */
+    String categoryOf(Video v) {
+        return null;
+    }
+
+    /**
+     * This service's categories (games) named like {@code q}, best first; none where it has none to follow
+     * ({@link Service#hasCategories}).
+     */
+    List<Category> searchCategories(String q) throws IOException {
+        return Collections.emptyList();
+    }
+
+    /** Popular categories on this service, for its menu of them ({@link Browse.Cats#menu}). */
     List<String> topCategories() throws IOException {
         return Collections.emptyList();
     }
@@ -303,6 +322,14 @@ abstract class Provider {
 
     static void setLanguage(String code) {
         app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("streamLanguage", code == null ? "" : code).apply();
+    }
+
+    /** What the language menu offers, in its order: any ("") first, then each language. */
+    static List<String> languageChoices() {
+        List<String> out = new ArrayList<>();
+        out.add("");
+        out.addAll(java.util.Arrays.asList(LANGUAGES));
+        return out;
     }
 
     static String languageName(String code) {

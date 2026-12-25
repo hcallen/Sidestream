@@ -192,4 +192,74 @@ public class GroupSortTest {
         c.liveStartedAt = 100;
         assertFalse(GroupSort.needsStart(c, "recent"));
     }
+
+    /**
+     * Owner, 2026-12-24: "the sorting doesn't work properly when you have a category in a group", "double check all the
+     * sorting for the groups", "figure out a way to incorporate categories in groups into sorting". A group's
+     * categories are rows among its channels, sorted with them: live while someone is live in one, watched by everyone
+     * watching them, called by its name.
+     */
+    @Test public void aGroupsCategoriesAreSortedWithItsChannels() throws Exception {
+        Store store = FakePrefs.store(new FakePrefs.App());
+        Channel bravo = channel("Bravo"), alpha = channel("alpha"), delta = channel("Delta");
+        bravo.live = alpha.live = true;
+        bravo.viewers = 500;
+        alpha.viewers = 20;
+        List<Channel> channels = Arrays.asList(delta, alpha, bravo);
+        String chess = Category.ref(Service.KICK, "Chess"), music = Category.ref(Service.TWITCH, "music"), slots = Category.ref(Service.KICK, "Slots");
+        java.util.Map<String, CategoryLive.Counts> counts = new java.util.HashMap<>();
+        counts.put(chess, new CategoryLive.Counts(3, 100, false));
+        counts.put(music, new CategoryLive.Counts(0, 0, false)); // slots: not counted yet
+        List<String> refs = Arrays.asList(slots, music, chess);
+        java.util.Map<String, List<Video>> none = new java.util.HashMap<>();
+        java.util.function.Function<String, List<String>> names = sort -> {
+            List<String> out = new java.util.ArrayList<>();
+            for (Channel c : GroupSort.withCategories(store, channels, refs, sort, none, counts::get)) out.add(c.name);
+            return out;
+        };
+        assertEquals("live first, the most watched before the less, then the rest as they were",
+                Arrays.asList("Bravo", "Chess", "alpha", "Delta", "Slots", "music"), names.apply(GroupSort.DEFAULT));
+        assertEquals("Most viewers: the same among the live, the others by name",
+                Arrays.asList("Bravo", "Chess", "alpha", "Delta", "music", "Slots"), names.apply(GroupSort.VIEWERS));
+        assertEquals(Arrays.asList("alpha", "Bravo", "Chess", "Delta", "music", "Slots"), names.apply(GroupSort.A_TO_Z));
+        assertEquals("Custom is the channels' own order: the categories after them, as they were added",
+                Arrays.asList("Delta", "alpha", "Bravo", "Slots", "music", "Chess"), names.apply(GroupSort.OWN));
+        store.setLiveSort("name");
+        assertEquals("Home's own live order", Arrays.asList("alpha", "Bravo", "Chess", "Delta", "Slots", "music"), names.apply(GroupSort.DEFAULT));
+        // A category's row: told apart from a channel's, on its own service, live only while someone is live in it.
+        Channel face = GroupSort.face(chess, counts.get(chess));
+        assertEquals(chess, GroupSort.category(face));
+        assertNull(GroupSort.category(bravo));
+        assertEquals(Service.KICK, face.service);
+        assertTrue(face.live);
+        assertEquals(100, face.viewers);
+        assertFalse(GroupSort.face(music, counts.get(music)).live);
+        assertFalse("not counted yet", GroupSort.face(slots, null).live);
+        assertNotEquals("its own row, never a channel's", LiveState.key(face), LiveState.key(GroupSort.face(music, null)));
+        List<Channel> rows = GroupSort.withCategories(store, channels, refs, GroupSort.A_TO_Z, none, counts::get);
+        assertEquals("what's played, moved and counted", Arrays.asList(alpha, bravo, delta), GroupSort.channels(rows));
+        assertSame("a group without categories: its channels as they are", channels, GroupSort.withCategories(store, channels, java.util.Collections.emptyList(), GroupSort.A_TO_Z, none, counts::get));
+        assertEquals("the group's own list isn't touched", Arrays.asList(delta, alpha, bravo), channels);
+        // One piece orders them wherever a group is listed: Home's row, the Groups screen and the stream pop-up.
+        for (String screen : Arrays.asList("MainActivity", "GroupsActivity", "MultiView"))
+            assertEquals(screen, 1, Sources.count(Sources.main(screen), "GroupSort.withCategories(store, "));
+        // The pop-up lists a group's own in the group's order, as its row on Home does.
+        ScreensTest.inOrder(Sources.method(Sources.main("MultiView"), "    private static int followedRows("), "if (group != null && kind.live()) {",
+                "for (Channel c : followed) if (inGroup(group, c)) live.add(c);", "GroupSort.order(store, live, group.sort, MainActivity.groupVideos);", "if (kind.live()) for (Channel c : live) {");
+    }
+
+    /** A to Z: a channel followed without a name (only its address is known) goes by its address, not before everyone. */
+    @Test public void aToZGoesByTheAddressWhereThereIsNoName() {
+        Channel named = new Channel(), unnamed = new Channel(), last = new Channel();
+        named.name = "Bravo";
+        named.login = "bravo";
+        unnamed.name = "";
+        unnamed.login = "delta";
+        last.name = "echo";
+        last.login = "echo";
+        List<Channel> members = new java.util.ArrayList<>(Arrays.asList(last, unnamed, named));
+        GroupSort.sort(members, GroupSort.A_TO_Z, new java.util.HashMap<>());
+        assertEquals(Arrays.asList(named, unnamed, last), members);
+        assertTrue(GroupSort.byName(unnamed, last) < 0 && GroupSort.byName(last, unnamed) > 0 && GroupSort.byName(named, named) == 0);
+    }
 }

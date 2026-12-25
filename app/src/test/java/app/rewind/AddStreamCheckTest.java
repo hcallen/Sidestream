@@ -40,7 +40,7 @@ public class AddStreamCheckTest {
                 "followedRef[0] = fresh;", "sheetRef[0].refresh();");
         // The same words as Home's pill while who's live is checked.
         assertTrue(Sources.main("MainActivity").contains("I18n.t(\"Checking who's live…\")"));
-        assertTrue(mv.contains("q.isEmpty() && loading[0] ? I18n.t(\"Checking who's live…\")"));
+        assertTrue(mv.contains("q.isEmpty() && loading[0] && kind.live() ? I18n.t(\"Checking who's live…\")"));
         // The check is the shared one, with the same "due" as Home's (LiveState.freshMs).
         assertTrue(mv.contains("LiveState.check(store.allFollowed(), null, LiveState.freshMs(), 6000, null)"));
     }

@@ -124,7 +124,8 @@ public class PressTest {
         // Whatever holds a hold menu is on one of those screens: nothing is left to Android's own long click.
         for (java.io.File f : Sources.mainFiles()) {
             String name = f.getName().replace(".java", ""), src = Sources.main(name);
-            boolean listed = name.equals("Sheet"); // its rows: by its own keys, below
+            // Sheet's rows: by its own keys, below. CategoryRow's tiles are Home's and Search's, whose tileKeys hold them.
+            boolean listed = name.equals("Sheet") || name.equals("CategoryRow");
             for (String[] screen : screens) listed |= screen[0].equals(name);
             if (!listed) assertEquals(name, 0, Sources.count(src, "setOnLongClickListener(") + Sources.count(src, "setOnItemLongClickListener("));
         }

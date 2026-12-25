@@ -1057,7 +1057,8 @@ final class NativeStream extends StreamView {
         return winDur == C.TIME_UNSET ? 0 : Math.max(0, liveEdgeMs() - winDur);
     }
 
-    private long liveEdgeMs() {
+    @Override
+    long liveEdgeMs() {
         long d = player.getDuration();
         return liveEdge(video.startedAt, System.currentTimeMillis(), d == C.TIME_UNSET ? video.durationMs : d);
     }

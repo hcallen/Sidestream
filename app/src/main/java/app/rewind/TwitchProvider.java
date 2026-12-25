@@ -367,31 +367,68 @@ final class TwitchProvider extends Provider {
         return out;
     }
 
+    /** How many categories one search asks a service for: a row of them on the screen. */
+    static final int CATEGORIES = 10;
+
     @Override
-    List<String> topCategories() throws IOException {
-        if (!ready()) return new ArrayList<>();
-        JSONArray a = helix("games/top?first=20").optJSONArray("data");
-        List<String> out = new ArrayList<>();
+    List<Category> searchCategories(String q) throws IOException {
+        if (!ready() || q == null || q.trim().isEmpty()) return new ArrayList<>();
+        String words = q.trim();
+        return new ArrayList<>(categorySearches.fetch(words.toLowerCase(java.util.Locale.ROOT), System::currentTimeMillis,
+                () -> categories(categoriesFound(words, CATEGORIES))));
+    }
+
+    /** The last few category searches' answers, kept a minute: a filter changed asks for the same words again. */
+    private final Recent<List<Category>> categorySearches = new Recent<>(4, 60_000);
+
+    /** Twitch's answer to a search for categories: the first {@code most} it finds. */
+    private JSONArray categoriesFound(String q, int most) throws IOException {
+        return helix("search/categories?first=" + most + "&query=" + Http.enc(q)).optJSONArray("data");
+    }
+
+    /** A search's categories with their box art, in its order. */
+    static List<Category> categories(JSONArray a) {
+        List<Category> out = new ArrayList<>();
         if (a != null) for (int i = 0; i < a.length(); i++) {
-            String n = J.str(a.optJSONObject(i), "name");
-            if (!n.isEmpty()) out.add(n);
+            JSONObject o = a.optJSONObject(i);
+            String n = J.str(o, "name");
+            if (!n.isEmpty()) out.add(new Category(Service.TWITCH, n, boxArt(J.str(o, "box_art_url"))));
         }
         return out;
     }
 
+    /** Twitch gives a search's box art 52 dots wide: the same picture at the size a tile shows it. */
+    static String boxArt(String url) {
+        return size(url.replaceFirst("-\\d+x\\d+\\.(\\w+)$", "-" + ART_W + "x" + ART_H + ".$1"), ART_W, ART_H);
+    }
+
+    static final int ART_W = 198, ART_H = 264;
+
     @Override
     List<Channel> liveInCategory(String category) throws IOException {
         if (!ready() || category == null || category.trim().isEmpty()) return new ArrayList<>();
-        JSONArray g = helix("games?name=" + Http.enc(category.trim())).optJSONArray("data");
-        String gid = g != null && g.length() > 0 ? J.str(g.optJSONObject(0), "id") : "";
-        if (gid.isEmpty()) {
-            JSONArray sc = helix("search/categories?first=1&query=" + Http.enc(category.trim())).optJSONArray("data");
-            if (sc != null && sc.length() > 0) gid = J.str(sc.optJSONObject(0), "id");
-        }
+        String gid = gameId(category.trim());
         if (gid.isEmpty()) return new ArrayList<>();
-        List<Channel> out = streams(helix("streams?first=20&game_id=" + Http.enc(gid) + lang()));
+        List<Channel> out = streams(helix("streams?first=" + PAGE + "&game_id=" + Http.enc(gid) + lang()));
         addUsers(out);
         return out;
+    }
+
+    /** A game's id by its name, kept once found: a followed category is listed at every check of who's live, and its id never changes. */
+    private final Recent<String> gameIds = new Recent<>(200);
+
+    /** The id of the game (category) of this name, or of the first one found for the words; "" when there's none. */
+    private String gameId(String name) throws IOException {
+        String key = name.toLowerCase(java.util.Locale.ROOT), kept = gameIds.get(key, 0);
+        if (kept != null) return kept;
+        JSONArray g = helix("games?name=" + Http.enc(name)).optJSONArray("data");
+        String gid = g != null && g.length() > 0 ? J.str(g.optJSONObject(0), "id") : "";
+        if (gid.isEmpty()) {
+            JSONArray sc = categoriesFound(name, 1);
+            if (sc != null && sc.length() > 0) gid = J.str(sc.optJSONObject(0), "id");
+        }
+        if (!gid.isEmpty()) gameIds.put(key, gid, 0);
+        return gid;
     }
 
     /** Resolve a live phone link in one request. Fetch profile artwork after playback starts. */
@@ -492,6 +529,8 @@ final class TwitchProvider extends Provider {
         if (v.live) {
             v.durationMs = Math.max(v.durationMs, System.currentTimeMillis() - v.startedAt);
             v.category = ch.liveCategory;
+        } else {
+            v.category = StreamCategories.of(J.str(o, "stream_id")); // Twitch's list doesn't say: what it was seen live in
         }
         return v.by(ch);
     }
@@ -615,6 +654,7 @@ final class TwitchProvider extends Provider {
             }
             out.add(c);
         }
+        StreamCategories.seen(out); // their recordings say what they were in (videoOf)
         try {
             addUsers(known.fill(out, System.currentTimeMillis()), true); // only the ones not asked about lately
         } catch (IOException namesOnly) {

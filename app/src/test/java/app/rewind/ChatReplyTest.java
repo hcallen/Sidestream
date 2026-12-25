@@ -195,12 +195,53 @@ public class ChatReplyTest {
     /** A message that @mentions the streamer has a green box around it, new or already shown, while the setting is on. */
     @Test
     public void aMentionOfTheStreamerIsBoxed() throws Exception {
-        String live = Sources.main("LiveChat"), box = Sources.method(live, "private static void boxMention(");
+        String live = Sources.main("LiveChat"), box = Sources.method(live, "private static void boxLine(");
         assertTrue("told by the mark on the name, which a quote never has", box.contains("Emotes.StreamerMark.class).length > 0;"));
-        assertTrue(box.contains("ChatLines.box(line, mentions && store.streamerMentions());"));
-        assertTrue("a new line", Sources.method(live, "static void tag(View line, String user, boolean emoteOnly, boolean bot, int support").contains("boxMention((TextView) line, store);"));
-        assertTrue("switched while it's shown", Sources.method(live, "static void applyFilters(").contains("boxMention((TextView) v, store);"));
-        assertTrue("a line that's already so isn't laid out again", Sources.method(Sources.main("ChatLines"), "static void box(").contains("if (on == (line.getBackground() != null)) return;"));
+        assertTrue(box.contains("ChatLines.box(line, boxColor(removed, highlight, mentions, store.streamerMentions()));"));
+        assertEquals("green while the setting is on", Ui.ACCENT, LiveChat.boxColor(false, false, true, true));
+        assertEquals("none while it's off", 0, LiveChat.boxColor(false, true, true, false));
+        assertEquals("none without a mention", 0, LiveChat.boxColor(false, true, false, true));
+        assertTrue("a new line", Sources.method(live, "static void tag(View line, String user, boolean emoteOnly, boolean bot, int support").contains("boxLine((TextView) line, store);"));
+        assertTrue("switched while it's shown", Sources.method(live, "static void applyFilters(").contains("boxLine((TextView) v, store);"));
+        assertTrue("a line that's already so isn't laid out again", Sources.method(Sources.main("ChatLines"), "static void box(").contains("if (color == (has instanceof Integer ? (Integer) has : 0)) return;"));
+    }
+
+    /**
+     * Owner, 2026-12-24: messages moderators remove can be highlighted, with a red box around each (as a mention of
+     * the streamer has a green one); then they aren't dimmed. Offered only where they're shown at all.
+     */
+    @Test
+    public void removedMessagesCanBeBoxedInRed() throws Exception {
+        assertEquals(LiveChat.REMOVED_BOX, LiveChat.boxColor(true, true, false, false));
+        assertEquals("red wins over a mention's green", LiveChat.REMOVED_BOX, LiveChat.boxColor(true, true, true, true));
+        assertEquals("not highlighted: a mention in it keeps its green", Ui.ACCENT, LiveChat.boxColor(true, false, true, true));
+        assertEquals(0, LiveChat.boxColor(true, false, false, true));
+        assertEquals("a red, not the mentions' green", 0xFFE57373, LiveChat.REMOVED_BOX);
+        assertTrue(LiveChat.REMOVED_BOX != Ui.ACCENT);
+        String live = Sources.main("LiveChat");
+        ScreensTest.inOrder(Sources.method(live, "private static void boxLine("), "boolean removed = line.getTag() instanceof Integer && ((Integer) line.getTag() & REMOVED) != 0;",
+                "float alpha = highlight ? 1f : REMOVED_DIM;", "if (line.getAlpha() != alpha) line.setAlpha(alpha);");
+        ScreensTest.inOrder(Sources.method(live, "    private void markRemoved(TextView t, String label) {"), "t.setTag(f);", "boxLine(t, store);", "if (hidden(f, store)) t.setVisibility(View.GONE);");
+        FakePrefs.App app = new FakePrefs.App();
+        Store store = FakePrefs.store(app);
+        assertFalse("off until chosen", store.highlightRemoved());
+        store.setHighlightRemoved(true);
+        assertTrue(new Store(app).highlightRemoved());
+        assertTrue("lines already shown change with it", MultiView.chatFilterKey("highlightRemoved"));
+        assertTrue("the chat's look includes it", live.contains("store.showRemoved() + \" \" + store.highlightRemoved() + \" \""));
+        assertFalse("only Twitch says when a moderator removes a message", SettingGates.offered("highlightRemoved", s -> s == Service.KICK));
+        assertTrue(SettingGates.offered("highlightRemoved", s -> s == Service.TWITCH));
+        assertEquals("Highlight messages moderators remove", SettingsActivity.label("highlightRemoved"));
+        assertTrue("on the TV, only while they're shown", Sources.main("SettingsActivity").contains("if (SettingGates.highlightRemoved(store)) toggle(label(\"highlightRemoved\"),"));
+        assertTrue("on the page too", Sources.main("WebSettings").contains("if (SettingGates.highlightRemoved(s)) chat.bool(\"highlightRemoved\","));
+        assertTrue(Sources.method(Sources.main("SettingGates"), "    static boolean highlightRemoved(Store store) {").contains("return offered(\"highlightRemoved\") && store.showRemoved();"));
+        store.setShowRemoved(false);
+        assertFalse("hidden: nothing to highlight", SettingGates.highlightRemoved(store));
+        store.setShowRemoved(true);
+        ScreensTest.inOrder(Sources.main("ChatMenu"), "\"🛡  Messages moderators remove\"", "if (removals && v.store.showRemoved()) // only while they're shown",
+                "switchRow(\"🛡  Highlight messages moderators remove\", v.store.highlightRemoved(), \"On\", \"Off\", v.store::setHighlightRemoved, all)");
+        ScreensTest.inOrder(Sources.method(Sources.main("ChatMenu"), "    private Sheet.Row switchRow("), "return new Sheet.Row(title, on ? onWord : offWord, () -> {", "set.accept(!on);", "refresh(all);");
+        assertTrue("a backup keeps it", Sources.main("Backup").contains("|showRemoved|highlightRemoved|") || Sources.main("Backup").contains("showRemoved|highlightRemoved"));
     }
 
     /** The streamer's @name looks like any other @name, in every chat: only the box tells, and only it follows the switch (owner, 2026-12-20). */
@@ -224,7 +265,7 @@ public class ChatReplyTest {
         // Its switch: the TV's settings, the website and the stream's chat options
         assertTrue(Sources.main("SettingsActivity").contains("store.streamerMentions(), store::setStreamerMentions);"));
         assertTrue(Sources.main("WebSettings").contains("s::streamerMentions, s::setStreamerMentions);"));
-        assertTrue(Sources.method(Sources.main("ChatMenu"), "private void lookRows(").contains("v.store.setStreamerMentions(!v.store.streamerMentions());"));
+        assertTrue(Sources.method(Sources.main("ChatMenu"), "private void lookRows(").contains("switchRow(\"📣  Highlight streamer mentions\", v.store.streamerMentions(), \"On\", \"Off\", v.store::setStreamerMentions, all)"));
         assertTrue(Backup.valid("settings", "streamerMentions", "b", false));
         assertFalse(Backup.valid("settings", "streamerMentions", "s", "false"));
     }

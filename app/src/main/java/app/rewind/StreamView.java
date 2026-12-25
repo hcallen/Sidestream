@@ -806,10 +806,29 @@ abstract class StreamView {
     /** Where a past stream plays now (ms), for its link on the phone page. */
     abstract long playedMs();
 
+    /** Where a stream still going is now, by the clock (ms from its start). */
+    abstract long liveEdgeMs();
+
+    /** How near its live end a stream still going counts as watched live. */
+    static final long AT_LIVE_MS = 3 * 60_000;
+
+    /**
+     * The moment a stream's link names (ms; 0: none). One still going, watched at its live end, names none, so the
+     * link opens it live again; watched further back, it names where that is.
+     */
+    static long linkMoment(boolean live, long playedMs, long liveEdgeMs) {
+        return live && liveEdgeMs - playedMs < AT_LIVE_MS ? 0 : playedMs;
+    }
+
     /** This stream for the phone page; null before it's known. */
     final NowOnTv.Now now() {
         Video v = video();
-        if (v != null) return new NowOnTv.Now(J.first(v.title, v.channelName), v.channelName, v.service.label, v.live, SiteLinks.link(v, playedMs()));
+        if (v != null) {
+            NowOnTv.Now n = new NowOnTv.Now(J.first(v.title, v.channelName), v.channelName, v.service.label, v.live,
+                    SiteLinks.link(v, linkMoment(v.live, playedMs(), v.live ? liveEdgeMs() : 0)));
+            n.moves = true;
+            return n;
+        }
         Channel c = channel();
         return c == null ? null : new NowOnTv.Now(J.first(c.liveTitle, c.name), c.name, c.service.label, c.live, SiteLinks.link(c));
     }
@@ -1414,6 +1433,7 @@ abstract class StreamView {
         g.iconFirst = r.iconFirst;
         g.icon = r.icon;
         g.about = r.about;
+        g.again = r.again;
         return g;
     }
 

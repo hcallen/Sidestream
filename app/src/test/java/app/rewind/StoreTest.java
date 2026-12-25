@@ -80,7 +80,7 @@ public class StoreTest {
         String edit = Sources.method(ui, "static void editGroup(");
         assertFalse(edit.contains("\"Order\"") || edit.contains("reorder") || edit.contains("Move"));
         assertTrue(Sources.method(Sources.main("GroupsActivity"), "private void channelMenu(")
-                .contains("moveRow(group == null ? null : group.sort, channels.size(), () -> startMove(c))"));
+                .contains("group != null ? moveRow(group.sort, GroupSort.channels(channels).size(), () -> startMove(c)) : null"));
     }
 
     /** A Kick channel whose name is its id ("chess") keeps the service's spelling, so Home and Groups agree on it. */
@@ -422,8 +422,8 @@ public class StoreTest {
     public void homeStartsInTheDefaultOrder() {
         FakePrefs.App app = new FakePrefs.App();
         Store store = FakePrefs.store(app);
-        assertEquals(Arrays.asList("live", "continue", "groups", "watchlater", "guide", "past", "following", "recent", "lineups"), store.homeRows());
-        List<String> own = Arrays.asList("past", "live", "continue", "groups", "watchlater", "guide", "following", "recent", "lineups");
+        assertEquals(Arrays.asList("live", "continue", "groups", "categories", "watchlater", "guide", "past", "following", "recent", "lineups"), store.homeRows());
+        List<String> own = Arrays.asList("past", "live", "continue", "groups", "categories", "watchlater", "guide", "following", "recent", "lineups");
         app.file("settings").edit().putString("homeRows", String.join(",", own)).apply();
         assertEquals(own, store.homeRows());
     }
@@ -434,7 +434,8 @@ public class StoreTest {
         FakePrefs.App app = new FakePrefs.App();
         Store store = FakePrefs.store(app);
         app.file("settings").edit().putString("homeRows", "following,live,past,continue,watchlater,groups,recent,lineups").apply();
-        assertEquals(Arrays.asList("following", "live", "past", "continue", "watchlater", "guide", "groups", "recent", "lineups"), store.homeRows());
+        // Schedule after Watch later, and the followed categories' row (2026.12.13) after the groups.
+        assertEquals(Arrays.asList("following", "live", "past", "continue", "watchlater", "guide", "groups", "categories", "recent", "lineups"), store.homeRows());
     }
 
     @Test

@@ -44,7 +44,7 @@ final class Importer {
     /** Kick's Following page: every followed channel's card carries its name. */
     private static final Pattern KICK_CARD = Pattern.compile("data-testid=[\"']channel-card-([\\w-]+)[\"']");
     /** A whole link tag (its classes may contain ">"), and the channel it goes to. */
-    private static final Pattern LINK_TAG = Pattern.compile("<a\\b(?:[^<>\"']|\"[^\"]*\"|'[^']*')*+>");
+    static final Pattern LINK_TAG = Pattern.compile("<a\\b(?:[^<>\"']|\"[^\"]*\"|'[^']*')*+>");
     private static final Pattern KICK_HREF = Pattern.compile("\\shref=[\"'](?:https?://(?:www\\.)?kick\\.com)?/([\\w-]{2,})/?[\"']");
 
     private static final String[] KICK_IGNORE = {
@@ -58,6 +58,7 @@ final class Importer {
     /** Parses text/JSON/HTML and follows every valid channel found. Returns a human summary. */
     static Outcome run(String raw, String defaultService) {
         if ("twitch-account".equalsIgnoreCase(defaultService)) return importTwitchAccount();
+        if (Categories.sourced(defaultService)) return Categories.add(new Store(Provider.app), Categories.service(defaultService), raw);
         if (raw == null || raw.trim().isEmpty()) return Outcome.failed(I18n.t("Nothing to import — paste links, usernames, JSON or HTML first."));
         String text = raw.trim();
 
@@ -514,9 +515,8 @@ final class Importer {
         if (!text.contains("<") || !text.contains("kick.com")) return new ArrayList<>();
         Matcher m = KICK_CARD.matcher(text);
         while (m.find()) out.add(m.group(1).toLowerCase(Locale.ROOT));
-        Matcher sec = J.inTag(text, "<section", KICK_CHANNELS_ID);
-        int from = sec != null ? sec.start() : -1, to = from < 0 ? -1 : text.indexOf("</section>", from);
-        if (from >= 0 && to < 0) to = text.length();
+        int[] sec = J.section(text, KICK_CHANNELS_ID);
+        int from = sec == null ? -1 : sec[0], to = sec == null ? -1 : sec[1];
         Matcher a = LINK_TAG.matcher(text);
         while (a.find()) {
             String tag = a.group();
@@ -732,6 +732,11 @@ final class Importer {
      * skipped is in {@link Outcome#parts} (the page lists them, so one that was wanted can be added by name with the
      * switch off), not in the words the TV's toast shows.
      */
+    /** A summary's row for the ones that were followed before (channels, categories): counted, not named. */
+    static Outcome.Part alreadyFollowed(int n) {
+        return new Outcome.Part(I18n.t("Already followed"), null, n, Collections.emptyList());
+    }
+
     static Outcome result(int added, int existing, List<String> skipped, int days, Map<Service, List<String>> missing) {
         StringBuilder notFound = new StringBuilder();
         boolean nothing = added == 0 && existing == 0 && skipped.isEmpty();
@@ -750,7 +755,7 @@ final class Importer {
         // For the phone & computer page: the counts as rows with the names they stand for, and a short pop-up beside them.
         List<Outcome.Part> parts = new ArrayList<>();
         parts.add(new Outcome.Part(I18n.t("Imported"), null, added, Collections.emptyList()));
-        if (existing > 0) parts.add(new Outcome.Part(I18n.t("Already followed"), null, existing, Collections.emptyList()));
+        if (existing > 0) parts.add(alreadyFollowed(existing));
         if (!skipped.isEmpty()) parts.add(new Outcome.Part(I18n.t("Skipped"),
                 days == Inactive.NEVER ? Inactive.label(days) : I18n.f("No live stream in %s", Inactive.label(days)), skipped.size(), skipped));
         for (Map.Entry<Service, List<String>> e : missing.entrySet())

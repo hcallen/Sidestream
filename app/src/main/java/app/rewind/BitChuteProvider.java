@@ -240,6 +240,12 @@ final class BitChuteProvider extends Provider {
         return out;
     }
 
+    /** A video's category as BitChute names it; "None" (its word for a video put in no category) is none. */
+    static String category(String name) {
+        String n = J.html(name).trim();
+        return "None".equalsIgnoreCase(n) ? "" : n;
+    }
+
     /** The live stream's HLS playlist, from its public embed page (the same one BitChute's player plays). */
     static String liveUrl(String videoId) throws IOException {
         if (!ID.matcher(videoId).matches()) throw new IOException("Not a BitChute video");
@@ -398,6 +404,7 @@ final class BitChuteProvider extends Provider {
             v.startedAt = J.utc(J.str(o, "date_published"));
             v.durationMs = J.clock(J.str(o, "duration"));
             v.thumb = J.str(o, "thumbnail_url");
+            v.category = category(J.str(o, "category_name"));
             v.by(ch).channelLogin = J.first(ch.login, ch.id);
             out.add(v);
         }

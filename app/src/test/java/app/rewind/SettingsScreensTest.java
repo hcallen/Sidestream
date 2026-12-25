@@ -65,13 +65,6 @@ public class SettingsScreensTest {
         return SettingGates.offered(id, on::contains);
     }
 
-    @Test public void streamLanguageOnlyWithAServiceThatSaysIt() {
-        assertTrue(offered("streamLang", Service.KICK));
-        assertTrue(offered("streamLang", Service.ODYSEE, Service.YOUTUBE));
-        assertTrue(offered("streamLang", Service.TWITCH));
-        assertFalse(offered("streamLang", Service.YOUTUBE, Service.RUMBLE, Service.BITCHUTE, Service.VAUGHN));
-    }
-
     @Test public void captionsOnlyWithYouTube() {
         assertTrue(offered("captions", Service.YOUTUBE));
         assertFalse(offered("captions", Service.KICK, Service.TWITCH, Service.RUMBLE, Service.ODYSEE, Service.BITCHUTE, Service.VAUGHN));
@@ -104,7 +97,7 @@ public class SettingsScreensTest {
     /** The TV's Settings and the page's ask the same question, so neither lists a row the other leaves out. */
     @Test public void tvAndPageGateTheSameSettings() throws Exception {
         String tv = Sources.main("SettingsActivity"), page = Sources.main("WebSettings");
-        for (String id : new String[]{"streamLang", "captions", "chatReplay", "hypeMap", "clipsShown", "replaysShown", "skipMuted", "showRemoved", "seekBar"}) {
+        for (String id : new String[]{"captions", "chatReplay", "hypeMap", "clipsShown", "replaysShown", "skipMuted", "showRemoved", "seekBar"}) {
             assertTrue("TV " + id, tv.contains("SettingGates.offered(\"" + id + "\")"));
             assertTrue("page " + id, page.contains("SettingGates.offered(\"" + id + "\")"));
         }

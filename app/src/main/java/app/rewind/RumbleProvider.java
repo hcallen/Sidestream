@@ -77,20 +77,76 @@ final class RumbleProvider extends Provider {
         return out;
     }
 
+    private static final Pattern CATEGORY = Pattern.compile("class=\"category__link[^\"]*\"\\s*href=\"/category/([^\"?]+)\"(.*?)</a>", Pattern.DOTALL);
+    private static final Pattern CATEGORY_IMAGE = Pattern.compile("class=\"category__image\"\\s*src=\"([^\"]+)\"");
+    private static final Pattern CATEGORY_TITLE = Pattern.compile("class=\"category__title[^\"]*\">\\s*([^<]*?)\\s*<");
+
+    /** The categories in Rumble's Browse page as {name, address name, picture}, in its order (the most watched first). */
+    static List<String[]> categoriesIn(String html) {
+        List<String[]> out = new ArrayList<>();
+        Matcher m = CATEGORY.matcher(html);
+        while (m.find()) {
+            String name = J.html(find(CATEGORY_TITLE, m.group(2))).trim();
+            if (!name.isEmpty()) out.add(new String[]{name, m.group(1), find(CATEGORY_IMAGE, m.group(2))});
+        }
+        return out;
+    }
+
+    /** Every category Rumble has: one page lists them all, so it's asked for once an hour at most (and only when a category is looked for). */
+    private final Recent<List<String[]>> listed = new Recent<>(1, 60 * 60_000);
+
+    private List<String[]> categories() throws IOException {
+        return listed.fetch("", System::currentTimeMillis, () -> {
+            List<String[]> all = categoriesIn(page("browse"));
+            return all.isEmpty() ? null : all;
+        });
+    }
+
+    /** Rumble has no search of its categories: the ones in its list named like {@code q}, the one called exactly that first, then the most watched. */
+    @Override
+    List<Category> searchCategories(String q) throws IOException {
+        String words = q == null ? "" : q.trim().toLowerCase(java.util.Locale.ROOT);
+        List<Category> out = new ArrayList<>();
+        if (words.isEmpty()) return out;
+        for (String[] c : categories()) {
+            String name = c[0].toLowerCase(java.util.Locale.ROOT);
+            if (!name.contains(words)) continue;
+            Category found = new Category(Service.RUMBLE, c[0], c[2]);
+            if (name.equals(words)) out.add(0, found);
+            else if (out.size() < TwitchProvider.CATEGORIES) out.add(found);
+        }
+        return out.size() > TwitchProvider.CATEGORIES ? new ArrayList<>(out.subList(0, TwitchProvider.CATEGORIES)) : out;
+    }
+
+    /** A category's address name as Rumble lists it: from its list when that's here (or, {@code ask}, fetched); null when it isn't in it. */
+    private String listedSlug(String category, boolean ask) throws IOException {
+        List<String[]> all = ask ? categories() : listed.get("", System.currentTimeMillis());
+        if (all != null) for (String[] c : all) if (c[0].equalsIgnoreCase(category.trim())) return c[1];
+        return null;
+    }
+
     @Override
     List<Channel> liveInCategory(String category) throws IOException {
         if (category == null || category.trim().isEmpty()) return new ArrayList<>();
-        String slug = J.slug(category);
+        String known = listedSlug(category, false), slug = known != null ? known : J.slug(category);
         if (slug.isEmpty()) return new ArrayList<>();
         JSONArray a;
         try {
             a = items("category/" + slug);
         } catch (IOException e) {
-            if (missing(e)) return new ArrayList<>(); // Rumble has no such category
-            throw e;
+            if (!missing(e)) throw e;
+            // Not where its name says ("Finance & Crypto" is at finance): where Rumble's list has it, if it does.
+            try {
+                String real = known != null ? null : listedSlug(category, true);
+                if (real == null || real.equals(slug)) return new ArrayList<>(); // Rumble has no such category
+                a = items("category/" + real);
+            } catch (IOException again) {
+                if (missing(again)) return new ArrayList<>();
+                throw again;
+            }
         }
         List<Channel> out = new ArrayList<>();
-        for (int i = 0; i < a.length() && out.size() < 20; i++) {
+        for (int i = 0; i < a.length() && out.size() < PAGE; i++) {
             JSONObject it = a.optJSONObject(i);
             if (it == null || !it.optBoolean("live")) continue;
             JSONObject by = it.optJSONObject("by");

@@ -8,14 +8,50 @@ import org.junit.Test;
 
 /** Search and the menus with a search box offer Clear: shown only when there's something to clear, and it clears it all. */
 public class ClearSearchTest {
-    /** Search: a search term, a service, a category or Following only each make Clear show; a fresh Search hides it. */
+    /** Search: a search term, a service, a category, Following only or a language each make Clear show; a fresh Search hides it. */
     @Test
     public void searchClearShowsOnlyWithSomethingToClear() {
-        assertFalse(SearchActivity.clearable("", null, null, false));
-        assertTrue(SearchActivity.clearable("chess", null, null, false));
-        assertTrue(SearchActivity.clearable("", Service.KICK, null, false));
-        assertTrue(SearchActivity.clearable("", null, "Chess", false));
-        assertTrue(SearchActivity.clearable("", null, null, true));
+        assertFalse(SearchActivity.clearable("", null, null, false, false));
+        assertTrue(SearchActivity.clearable("chess", null, null, false, false));
+        assertTrue(SearchActivity.clearable("", Service.KICK, null, false, false));
+        assertTrue(SearchActivity.clearable("", null, "Chess", false, false));
+        assertTrue(SearchActivity.clearable("", null, null, true, false));
+        assertTrue("a language chosen", SearchActivity.clearable("", null, null, false, true));
+    }
+
+    /** Owner, 2026-12-24: "clear doesn't clear the language filter". Clear puts it back to any language, in Search and in the stream pop-up. */
+    @Test
+    public void clearPutsTheLanguageBackToAny() throws Exception {
+        Provider.app = new FakePrefs.App();
+        try {
+            assertFalse("any already: nothing written, nothing loaded again", Browse.anyLanguage());
+            Provider.setLanguage("de");
+            assertEquals("de", Provider.language());
+            assertTrue(Browse.anyLanguage());
+            assertEquals("", Provider.language());
+            assertFalse(Browse.anyLanguage());
+            // The pop-up's pill, as it's built there: lit while a language is chosen, and Clear resets it.
+            Provider.setLanguage("es");
+            int[] drawn = {0};
+            Sheet.Filter language = new Sheet.Filter(Icons.LANGUAGE, Browse::languageLabel, () -> !Provider.language().isEmpty(), rows -> { },
+                    () -> {
+                        if (Browse.anyLanguage()) drawn[0]++;
+                    });
+            assertTrue(language.clears());
+            language.reset.run();
+            assertEquals("", Provider.language());
+            assertEquals(1, drawn[0]);
+            assertFalse("any language: nothing for Clear", language.clears());
+        } finally {
+            Provider.app = null;
+        }
+        String s = Sources.main("SearchActivity");
+        // Search: its Clear shows for a language whose pill shows, and resets it before the list is loaded again.
+        ScreensTest.inOrder(Sources.method(s, "    private void clearShown() {"), "boolean language = langBtn.getVisibility() == View.VISIBLE && !Provider.language().isEmpty();",
+                "clearable(query(), filter, cats.selected, followingOnly, language)");
+        ScreensTest.inOrder(Sources.method(s, "    private void clearAll() {"), "Browse.anyLanguage();", "setFilter(null);");
+        ScreensTest.inOrder(Sources.method(s, "    private void setFilter(Service svc) {"), "labels();", "refreshAll();");
+        assertTrue("the pill is drawn with what's chosen", Sources.method(s, "    private void labels() {").contains("CompactChip.action(langBtn, Browse.languageLabel(), !Provider.language().isEmpty());"));
     }
 
     /** Search's Clear empties the box and resets every filter it shows (service, category, Following only). */
@@ -26,22 +62,13 @@ public class ClearSearchTest {
         assertTrue(at > 0);
         String body = s.substring(at, s.indexOf("\n    }\n", at));
         for (String step : new String[]{"field.setText(\"\")", "followingOnly = false", "store.setCategoryFollowingOnly(false)",
-                "selectedCat = null", "setFilter(null)"})
+                "Browse.anyLanguage()", "cats.selected = null", "setFilter(null)"})
             assertTrue(step, body.contains(step));
         assertTrue(s.contains("clearBtn = button(Icons.CLEAR)"));
         // The search box shows when it has focus (it had no outline), drawn like every other text box.
         assertTrue(s.contains("field.setBackground(Ui.fieldBg(this, Ui.CARD, 2))"));
         for (String f : new String[]{"SettingsActivity.java", "Sheet.java", "SearchActivity.java"})
             assertTrue(f, !DriftTest.src(f).contains("bg.addState(new int[]{android.R.attr.state_focused}, f);"));
-    }
-
-    @Test public void categoryPillHidesForTypedQueriesAndUnavailableCategories() {
-        java.util.List<String> none = java.util.Collections.emptyList();
-        java.util.List<String> music = java.util.Collections.singletonList("Music");
-        assertFalse(SearchActivity.categoryVisible("", none, null));
-        assertTrue(SearchActivity.categoryVisible("", none, "Music"));
-        assertTrue(SearchActivity.categoryVisible("", music, null));
-        assertFalse(SearchActivity.categoryVisible("jazz", music, "Music"));
     }
 
     @Test public void steppingUpFromResultsFocusesFirstVisibleActiveFilterOrSearch() {

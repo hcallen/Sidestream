@@ -84,7 +84,8 @@ public class ProgressPillTest {
         assertTrue(MainActivity.livePill(false, true, true, false, true)); // Refresh from the menu
         assertFalse(MainActivity.livePill(true, true, false, false, false)); // nothing being checked
         String home = src("MainActivity");
-        assertTrue(home.contains("if (livePill(on, manualRefresh, followLoading, holdKeys, liveRefreshedAt != 0)) livePopup.begin(\"live\", "));
+        // The groups' and the Categories row's categories are part of the check: the pill stays until they've answered too.
+        assertTrue(home.contains("if (livePill(on, manualRefresh, followLoading || catsChecking, holdKeys, liveRefreshedAt != 0)) livePopup.begin(\"live\", "));
         assertTrue(home.matches("(?s).*holdKeys = false;\\s*showLiveClock\\(\\);.*")); // taken over as the loading screen goes
     }
 
@@ -182,7 +183,7 @@ public class ProgressPillTest {
         assertTrue(nat.contains("main.removeCallbacks(jumpSlow);"));
     }
 
-    /** Messages use the app's pill too ("Watching live again", the muted parts): Android's own toast only when no Sidestream screen shows. */
+    /** Messages use the app's pill too ("Watching live", the muted parts): Android's own toast only when no Sidestream screen shows. */
     @Test
     public void messagesUseThePill() throws Exception {
         StringBuilder bad = new StringBuilder();
@@ -210,10 +211,10 @@ public class ProgressPillTest {
         ProgressPill.Waits w = new ProgressPill.Waits();
         w.begin("live", "Checking who's live…");
         assertEquals(false, ProgressPill.Waits.isNote(w.currentKey()));
-        w.begin(ProgressPill.Waits.NOTE + "Watching live again", "Watching live again");
-        assertEquals("Watching live again", w.current());
+        w.begin(ProgressPill.Waits.NOTE + "Watching live", "Watching live");
+        assertEquals("Watching live", w.current());
         assertTrue(ProgressPill.Waits.isNote(w.currentKey()));
-        assertTrue(w.end(ProgressPill.Waits.NOTE + "Watching live again"));
+        assertTrue(w.end(ProgressPill.Waits.NOTE + "Watching live"));
         assertEquals("Checking who's live…", w.current());
         assertEquals(false, ProgressPill.Waits.isNote(w.currentKey()));
         assertEquals(false, ProgressPill.Waits.isNote(null));
@@ -326,8 +327,9 @@ public class ProgressPillTest {
         assertTrue("smaller and lighter than the message", pill.contains("detail = Ui.rawText(c, \"\", 12, INK, false);"));
         // The shared check says it under the message every screen's pill already shows: no screen has to ask.
         String said = Sources.method(src("LiveState"), "private static Inactive.Progress onPills()");
-        assertTrue(said.contains("String line = total <= 0 ? null : count(Math.min(done, total), total);"));
-        ScreensTest.inOrder(said, "if (line == null) ProgressPill.detailOver(I18n.t(\"Checking who's live…\"));", "else ProgressPill.detail(I18n.t(\"Checking who's live…\"), line);");
+        ScreensTest.inOrder(said, "int[] at = total <= 0 ? null : new int[]{Math.min(done, total), total};", "App.MAIN.post(() -> channelsCounted(at));");
+        ScreensTest.inOrder(Sources.method(src("LiveState"), "private static void channelsCounted(int[] at)"), "String line = COUNTED.channels(at, CategoryLive.progress());",
+                "if (line == null) ProgressPill.detailOver(I18n.t(\"Checking who's live…\"));", "else ProgressPill.detail(I18n.t(\"Checking who's live…\"), line);");
         assertTrue("one check says it at a time (FollowFilterTest.theCountIsSaidByOneCheckAtATime)", said.contains("if (total <= 0 ? !VOICES.end(mine) : !VOICES.speaks(mine)) return;"));
         assertEquals("38 of 207 channels", LiveState.count(38, 207));
     }

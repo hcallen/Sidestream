@@ -19,7 +19,7 @@ final class WebFollows {
 
     /**
      * {follows: [{key, service, label, name, id, avatar, hidden, groups, live, last, in: [show ids], rank: [place in each sort]}],
-     * groups: [{name, count}], shows: [{id, label}], sorts: [{id, label}], checking}
+     * groups: [{name, count}], categories: [{ref, name, service, groups}], shows: [{id, label}], sorts: [{id, label}], checking}
      */
     static JSONObject list() throws JSONException {
         Importer.repairNames();
@@ -47,12 +47,21 @@ final class WebFollows {
                     .put("in", in).put("rank", new JSONArray(ranks.get(e.key))));
         }
         JSONArray ga = new JSONArray();
-        for (Store.Group g : groups) ga.put(new JSONObject().put("name", g.name).put("count", Store.countIn(g, all)));
+        List<String> followedCats = s.categories();
+        for (Store.Group g : groups) ga.put(new JSONObject().put("name", g.name).put("count", Store.countIn(g, all)).put("holds", WebPage.followsLine(Store.countIn(g, all), Store.shownCats(g, followedCats).size())));
         // The services are asked when the others last streamed, for the ones not asked about in the last day: the page looks again while that runs.
         JSONArray showList = new JSONArray(), sortList = new JSONArray();
         for (String show : shows) showList.put(new JSONObject().put("id", show).put("label", FollowFilter.showLabel(show)));
         for (String sort : FollowFilter.SORTS) sortList.put(new JSONObject().put("id", sort).put("label", I18n.t(FollowFilter.sortLabel(sort))));
-        return new JSONObject().put("follows", out).put("groups", ga).put("shows", showList).put("sorts", sortList).put("checking", LastLive.inBackground(all, live.keySet()));
+        // The categories followed, each with the groups it's in (Following ▶ Categories on the TV).
+        JSONArray cats = new JSONArray();
+        for (String ref : followedCats) {
+            JSONArray in = new JSONArray();
+            for (Store.Group g : groups) if (Store.nameAt(g.cats, ref) >= 0) in.put(g.name);
+            // ref: what the page sends back to change it; its name and its service are what it shows.
+            cats.put(new JSONObject().put("ref", ref).put("name", Category.name(ref)).put("service", Category.service(ref).name()).put("label", Category.service(ref).label).put("groups", in));
+        }
+        return new JSONObject().put("follows", out).put("groups", ga).put("categories", cats).put("shows", showList).put("sorts", sortList).put("checking", LastLive.inBackground(all, live.keySet()));
     }
 
     /**
@@ -84,6 +93,11 @@ final class WebFollows {
         String reply = apply(o, s);
         if (!before.equals(Screens.follows(s))) changed.run();
         return reply;
+    }
+
+    /** What the page says after putting channels or a category in a group, or taking them out. */
+    private static String inGroup(boolean in, String group) {
+        return (in ? "Added to \"" : "Removed from \"") + group + "\"";
     }
 
     private static String apply(JSONObject o, Store s) {
@@ -159,8 +173,24 @@ final class WebFollows {
                 boolean add = action.equals("group_add");
                 if (add) s.addGroup(group);
                 for (Channel c : chosen) s.setInGroup(group, c, add);
-                reply = add ? "Added to \"" + group + "\"" : "Removed from \"" + group + "\"";
+                reply = inGroup(add, group);
                 break;
+            case "category_unfollow": {
+                String category = o.optString("category", "").trim();
+                if (!s.unfollowCategory(category)) return "That category isn't followed any more";
+                reply = "Unfollowed " + Category.name(category);
+                break;
+            }
+            case "category_group": {
+                String category = o.optString("category", "").trim();
+                if (category.isEmpty()) return "Pick a category first";
+                if (group.isEmpty()) return "Pick a group first";
+                if (s.group(group) == null) return "That group isn't there any more";
+                boolean in = o.optBoolean("in");
+                s.setCategoryInGroup(group, category, in);
+                reply = inGroup(in, group);
+                break;
+            }
             case "open":
                 if (chosen.isEmpty()) return "That channel isn't followed any more";
                 Channel c0 = chosen.get(0);

@@ -1,5 +1,6 @@
 package app.rewind;
 
+import static app.rewind.TestChannels.ids;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -40,12 +41,6 @@ public class ServiceAnswersTest {
         c.live = live;
         if (live) c.liveVideoId = "vid-" + id;
         return c;
-    }
-
-    private static List<String> ids(List<Channel> list) {
-        List<String> out = new ArrayList<>();
-        for (Channel c : list) out.add(c.id);
-        return out;
     }
 
     // ---------------- BitChute ----------------

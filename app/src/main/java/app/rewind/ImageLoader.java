@@ -46,6 +46,38 @@ final class ImageLoader {
     }
 
     private final LruCache<String, Long> failed = new LruCache<>(256);
+    /** How many times in a row each address failed: the first failure is tried again by itself ({@link #retryIn}). Main thread only. */
+    private final LruCache<String, Integer> failures = new LruCache<>(256);
+    /** A picture that didn't load is tried once more this soon (a dropped connection, a slow answer), where it's still wanted. */
+    static final long RETRY_MS = 3000;
+
+    /**
+     * When a picture that didn't load is tried again by itself, after its {@code failures}th failure in a row: soon
+     * after the first, and not after that (a minute later whoever still wants it asks again: {@link #deferRetry}).
+     * Below 0: not by itself.
+     */
+    static long retryIn(int failures) {
+        return failures == 1 ? RETRY_MS : -1;
+    }
+
+    /**
+     * These tiles are going (their row is drawn again): nothing more is fetched for them, so the pictures of the ones
+     * replacing them aren't kept waiting behind theirs. Main thread.
+     */
+    void forget(android.view.View root) {
+        if (root instanceof ImageView) {
+            Object tag = root.getTag();
+            if (tag instanceof String) {
+                Map<ImageView, Boolean> waiting = loading.get(tag);
+                if (waiting != null) waiting.remove(root);
+                root.setTag(null); // a load put off until later finds it isn't wanted there any more
+            }
+            missing.remove(root);
+        } else if (root instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) forget(group.getChildAt(i));
+        }
+    }
     // Main thread owns the registry. Workers only check their own set before downloading.
     private final Map<String, Map<ImageView, Boolean>> loading = new HashMap<>();
     private final ExecutorService pool = Workers.IMAGES;
@@ -181,8 +213,18 @@ final class ImageLoader {
                     if (closed) return;
                     if (result == null) {
                         for (ImageView v : waiting.keySet()) if (key.equals(v.getTag())) missing.put(v, new Object[]{url, requested});
+                        Integer before = failures.get(url);
+                        int now1 = before == null ? 1 : before + 1;
+                        failures.put(url, now1);
+                        long again = retryIn(now1);
+                        if (again >= 0) main.postDelayed(() -> {
+                            if (closed) return;
+                            failed.remove(url); // this one try isn't put off for the minute
+                            for (ImageView v : waiting.keySet()) if (key.equals(v.getTag()) && v.isAttachedToWindow()) load(url, v, requested, true);
+                        }, again);
                         return;
                     }
+                    failures.remove(url);
                     for (ImageView v : waiting.keySet()) if (key.equals(v.getTag())) {
                         long wait = movingUntil - android.os.SystemClock.uptimeMillis();
                         if (wait <= 0) v.setImageBitmap(result);

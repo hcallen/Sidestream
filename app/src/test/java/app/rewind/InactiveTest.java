@@ -368,7 +368,7 @@ public class InactiveTest {
         assertTrue("the summary stays under the button after the pop-up has gone", page.contains("<div class=out id=impOut hidden></div>"));
         assertTrue("and under the names typed", page.contains("{{NAMES}}<div class=out id=addOut hidden></div>"));
         assertTrue(page.contains("<button class=go onclick='findInactive(this)'>Find inactive channels</button></div><div class=out id=cleanOut hidden></div>"));
-        assertTrue("one piece keeps both the import's and the clean-up's words", page.contains("var impSaid=keeps('impOut'),addSaid=keeps('addOut'),twSaid=keeps('twOut'),cleanSaid=keeps('cleanOut');"));
+        assertTrue("one piece keeps both the import's and the clean-up's words", page.contains("var impSaid=keeps('impOut'),addSaid=keeps('addOut'),twSaid=keeps('twOut'),cleanSaid=keeps('cleanOut'),catSaid=keeps('catOut'),catImpSaid=keeps('catImpOut');"));
         assertTrue("the pop-up says what was found; what to do with them, and how many couldn't be told, stays under the button",
                 page.contains("say(m);cleanSaid(m+(n?', ticked. Unfollow them in the bar below, or untick the ones to keep.':'')+(o.untold?' '+o.untold:''))})"));
         assertTrue("while it checks, only the line under the button says so", page.contains("function findInactive(b){b.disabled=true;cleanSaid('Checking who has streamed live…');watchCheck(cleanSaid);"));
@@ -459,8 +459,12 @@ public class InactiveTest {
         String importing = page.substring(page.indexOf("function importing(svc,body,out){"), page.indexOf("var chkT;"));
         ScreensTest.inOrder(importing, "watchCheck(out);", "endCheck();", "say(o.brief);", "if(!o.parts.length){out(o.text);return}",
                 "<div class=hrow><div><b>\"+esc(p.label)+\"</b>", "<p class=sub>\"+esc(p.note)+\"</p>", "<span>\"+p.count+\"</span>", "<ul class=names>", "<li>\"+esc(n)+\"</li>");
-        assertTrue("an import and adding by name go the one way", page.contains("impSaid('Importing…');importing(svc,slim(d),impSaid)")
-                && page.contains("addSaid('Adding…');importing(svc,t,addSaid)"));
+        assertTrue("an import and adding by name go the one way", page.contains("out('Importing…');importing(svc,slim(d),out).then(done)")
+                && page.contains("out('Adding…');importing(svc,t,out)"));
+        assertTrue("channels and categories are sent by the one piece", page.contains("function runImport(){sendImport($('impSvc').value,$('impFile').files[0],$('imp').value.trim(),impSaid,")
+                && page.contains("function runCatImport(){sendImport('categories',$('catFile').files[0],'',catImpSaid,"));
+        assertEquals(1, Sources.count(page, "function sendImport("));
+        assertEquals("neither reads the file for itself", 0, Sources.count(page.substring(page.indexOf("function runImport()"), page.indexOf("function runCatImport()") + 200), "FileReader"));
         assertTrue("and so do Twitch's own follows", Sources.main("WebPage").contains("twSaid('Getting your Twitch follows…');importing('twitch-account','',twSaid)")
                 && Sources.main("WebPage").contains("<div class=out id=twOut hidden></div>"));
         assertEquals("no other caller is left to show the reply as it was sent", 0, Sources.count(Sources.main("WebPage"), "go('import"));

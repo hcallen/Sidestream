@@ -31,32 +31,65 @@ public class SettingsActivity extends Activity implements Screens.Told {
     static final String EXTRA_SECTION = "section";
 
     static final String LANGUAGE = "language", SERVICES = "services", HOME = "home", WATCHING = "watching", LIVE = "live", CHAT = "chat",
-            CHANNELS = "channels", TWITCH = "twitch", BACKUP = "backup", HISTORY = "history", ABOUT = "about";
+            CHANNELS = "channels", ADD_CATEGORIES = "addcategories", TWITCH = "twitch", BACKUP = "backup", HISTORY = "history", ABOUT = "about";
     /** {id, icon (an {@link Icons} path), name}: the TV's Settings list, in order (the phone & computer page lists the same). */
     static final String[][] SECTIONS = {
+            {CHANNELS, Icons.ADD_PERSON, "Add channels"},
+            {ADD_CATEGORIES, Icons.GRID, "Add categories"},
             {LANGUAGE, Icons.LANGUAGE, "Language"},
             {SERVICES, Icons.TV, "Services"},
             {HOME, Icons.HOME, "Home screen"},
             {WATCHING, Icons.PLAY, "Watching"},
             {LIVE, Icons.LIVE, "Live streams"},
             {CHAT, Icons.CHAT, "Chat"},
-            {CHANNELS, Icons.ADD_PERSON, "Add channels"},
             {TWITCH, Icons.KEY, "Twitch"},
             {BACKUP, Icons.BACKUP, "Backup & sync"},
             {HISTORY, Icons.HISTORY, "History & storage"},
             {ABOUT, Icons.INFO, "About & updates"},
     };
 
-    static final String FOLLOWED = "followed", CLEANUP = "cleanup";
+    /** The sections that add what's followed, first in the list and set apart from the settings below them (owner, 2026-12-24). */
+    static boolean adds(String id) {
+        return CHANNELS.equals(id) || ADD_CATEGORIES.equals(id);
+    }
+
+    /** How many of these sections are set apart at the top: the ones that add ({@link #adds}), when settings follow them. */
+    static int setApart(String[][] sections) {
+        int n = 0;
+        while (n < sections.length && adds(sections[n][0])) n++;
+        return n < sections.length ? n : 0;
+    }
+
+    /**
+     * Whether a section can do anything with the services shown, on the TV and the page alike: Add categories where
+     * one can be found by name (Kick, Twitch), Following's Categories there too or while any is followed (to unfollow
+     * it), the clean-up where a service says when a channel last streamed.
+     */
+    static boolean sectionOffered(String id, boolean anyCategories) {
+        if (ADD_CATEGORIES.equals(id)) return SettingGates.offered("addCategories");
+        if (CATEGORIES.equals(id)) return anyCategories || SettingGates.offered("addCategories");
+        if (CLEANUP.equals(id)) return SettingGates.offered("findInactive");
+        return true;
+    }
+
+    /** The ones of these sections that are offered ({@link #sectionOffered}), in their order. */
+    static String[][] offered(String[][] sections, boolean anyCategories) {
+        List<String[]> out = new ArrayList<>();
+        for (String[] sec : sections) if (sectionOffered(sec[0], anyCategories)) out.add(sec);
+        return out.toArray(new String[0][]);
+    }
+
+    static final String FOLLOWED = "followed", CATEGORIES = "categories", CLEANUP = "cleanup";
     /** The Following screen's own list ({@link FollowingActivity}): the same layout with the follows in place of the settings. */
     static final String[][] FOLLOWING = {
             {FOLLOWED, Icons.STAR, "Channels"},
+            {CATEGORIES, Icons.GRID, "Categories"},
             {CLEANUP, Icons.DELETE, "Clean up"},
     };
 
     /** This screen's sections, {id, icon, name}. */
     String[][] sections() {
-        return SECTIONS;
+        return offered(SECTIONS, false);
     }
 
     /** The screen's own icon and name, over its sections, and what its keys do. */
@@ -74,7 +107,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     private final Handler main = new Handler(Looper.getMainLooper());
     /** Short reads of what's on the TV (saved stats, cache size) and TV sync; anything that waits on a service goes to {@link Workers}. */
     private final ExecutorService io = Executors.newSingleThreadExecutor();
-    private Store store;
+    Store store;
     private SideBar side;
     private LinearLayout nav, pane;
     private ScrollView paneScroll, navScroll;
@@ -136,8 +169,18 @@ public class SettingsActivity extends Activity implements Screens.Told {
         side = SideBar.secondary(this, this::build);
         setContentView(side.wrap(root));
 
-        for (String[] sec : sections()) nav.addView(navItem(sec[0], sec[1], sec[2]));
+        String[][] all = sections();
+        int apart = setApart(all);
+        for (int i = 0; i < all.length; i++) {
+            View item = navItem(all[i][0], all[i][1], all[i][2]);
+            nav.addView(item);
+            // Room under the last of the ones set apart, not a view of its own: the list's places stay the sections'.
+            if (i == apart - 1) ((ViewGroup.MarginLayoutParams) item.getLayoutParams()).bottomMargin += Ui.dp(this, APART_DP);
+        }
     }
+
+    /** The room between the sections that add and the settings. */
+    static final int APART_DP = 22;
 
     @Override
     protected void onSaveInstanceState(Bundle out) {
@@ -330,6 +373,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 case LIVE: live(); break;
                 case CHAT: chat(); break;
                 case CHANNELS: channels(); break;
+                case ADD_CATEGORIES: addCategories(); break;
+                case CATEGORIES: categories(); break;
                 case TWITCH: twitch(); break;
                 case BACKUP: backup(); break;
                 case HISTORY: history(); break;
@@ -434,9 +479,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     static {
         String chatAll = "Kick, Odysee, Twitch, Vaughn and YouTube chat";
         String[][] t = {
-                {"streamLang", "Live stream language", "For live lists in Search and multi-view (Kick, Odysee and Twitch say a stream's language)"},
                 {"watchTogether", "Watch together in Live now and groups", "Show a one-click multi-view card when 2+ followed channels are live"},
-                {"guideHideLive", "Hide live streams from the guide", "The Guide and its row on the home screen list only streams that haven't started"},
                 {"lowMemory", "Low memory mode", "Use smaller thumbnails, a smaller picture cache and shorter video buffers"},
                 {"autoRecover", "Recover frozen streams", "Retry a stalled player up to three times"},
                 {"autoNext", "Play the next past stream", "When one ends"},
@@ -468,6 +511,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 {"showSupport", "Show support", "Subs, gifts, raids, Bits, Kicks, Super Chats, rants and tips · live chat, and Twitch and YouTube chat replay"},
                 {"bots", "Show bots & !commands", "Chat bots like Nightbot and StreamElements, and messages starting with ! · Kick, Odysee, Twitch, Vaughn and YouTube chat"},
                 {"showRemoved", "Show messages moderators remove", "Twitch chat: kept, dimmed and labelled Deleted, Timed out or Banned; off: they disappear"},
+                {"highlightRemoved", "Highlight messages moderators remove", "Twitch chat: a red box around each one, as bright as the rest"},
                 {"chatStats", "Collect chat stats", "Counts chat in the background while it runs: messages, chatters, top emotes, moderator actions and more"},
                 {"chatStatsShown", "Show chat stats", "A panel over the video, like Stream health; also in the chat menu (Hold OK)"},
                 {"chatStatsPosition", "Chat stats position", "The corner it sits in: of the video, or of the screen with several streams (for the selected one); it moves aside to keep clear of the chat"},
@@ -583,8 +627,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
     // ---------------- sections ----------------
 
     private void language() {
-        boolean streamLang = SettingGates.offered("streamLang");
-        title("Language", streamLang ? "The language of Sidestream's menus, and of the live streams in your lists." : "The language of Sidestream's menus");
+        // The language of live lists isn't here: its pill in Search & browse and in the stream picker sets it (owner, 2026-12-24).
+        title("Language", "The language of Sidestream's menus");
         String[] langNames = new String[I18n.CODES.length];
         for (int k = 0; k < langNames.length; k++) langNames[k] = I18n.name(I18n.CODES[k]);
         choose("Menu language", "The language of Sidestream's menus", I18n.name(store.language()), langNames,
@@ -595,10 +639,6 @@ public class SettingsActivity extends Activity implements Screens.Told {
             languageJustChanged = true;
             recreate();
         });
-        if (!streamLang) return; // no service shown says what language its streams are in
-        final int liveLangIdx = idx;
-        row(label("streamLang"), note("streamLang"),
-                Provider.languageName(Provider.language()) + " ›", () -> SearchActivity.languageSheet(this, () -> rebuild(liveLangIdx)));
     }
 
     private void services() {
@@ -617,10 +657,15 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 }
                 Provider.setShown(s, on);
             });
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22));
-            ilp.rightMargin = Ui.dp(this, 12);
-            r.addView(ServiceIcons.badge(this, s, 22, false), 0, ilp);
+            badged(r, s);
         }
+    }
+
+    /** Puts a service's badge in front of a row's words (a service's own row, a category's). */
+    private void badged(View row, Service s) {
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22));
+        ilp.rightMargin = Ui.dp(this, 12);
+        ((LinearLayout) row).addView(ServiceIcons.badge(this, s, 22, false), 0, ilp);
     }
 
     private void home() {
@@ -650,8 +695,6 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 names(Store.LIVE_CHECK_SECS, Store::liveCheckLabel), at(Store.LIVE_CHECK_SECS, Store.liveCheckSec()),
                 i -> store.setLiveCheckSec(Store.LIVE_CHECK_SECS[i]));
         toggle(label("liveRefreshInfo"), note("liveRefreshInfo"), Store.liveRefreshInfo(), store::setLiveRefreshInfo);
-        group("Guide");
-        toggle(label("guideHideLive"), note("guideHideLive"), store.guideHideLive(), store::setGuideHideLive);
         group("Past streams row");
         choose("How many", "Newest first, from every service together", I18n.streams(store.pastCount()),
                 names(Store.PAST_COUNTS, I18n::streams), at(Store.PAST_COUNTS, store.pastCount()), i -> store.setPastCount(Store.PAST_COUNTS[i]));
@@ -846,6 +889,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
         toggle(label("bots"), note("bots"), !store.hideBots(), on -> store.setHideBots(!on));
         if (Support.anyShown()) toggle(label("showSupport"), note("showSupport"), store.showSupport(), store::setShowSupport);
         if (SettingGates.offered("showRemoved")) toggle(label("showRemoved"), note("showRemoved"), store.showRemoved(), store::setShowRemoved);
+        // Only while they're shown: there's nothing to highlight otherwise.
+        if (SettingGates.highlightRemoved(store)) toggle(label("highlightRemoved"), note("highlightRemoved"), store.highlightRemoved(), store::setHighlightRemoved);
         group("Chat stats");
         toggle(label("chatStats"), note("chatStats"), store.chatStats(), store::setChatStats);
         if (store.chatStats()) toggle(label("chatStatsShown"), note("chatStatsShown"), store.chatStatsShown(), store::setChatStatsShown);
@@ -1183,21 +1228,39 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     /** One service's name box with its Add button (Twitch's says what's needed until it's set up). */
     private void namesRow(Service s) {
+        boolean setup = twitchFirst(s);
+        namesRow("add:" + s.name(), Ui.serviceLabel(this, s, 14), setup ? twitchFirstHint()
+                : s == Service.YOUTUBE || s == Service.ODYSEE ? "@handle, @handle" : s == Service.RUMBLE || s == Service.BITCHUTE ? "ChannelName, ChannelName" : "username, username",
+                setup, s.name().toLowerCase(Locale.ROOT));
+    }
+
+    /** Whether a box for this service's names has to wait for Twitch to be set up. */
+    private static boolean twitchFirst(Service s) {
+        return s == Service.TWITCH && Importer.twitchSetupNeeded() != null;
+    }
+
+    private static String twitchFirstHint() {
+        return Keys.get(Keys.TWITCH_CLIENT_ID).isEmpty() ? "Add your Twitch client ID first" : "Sign in to Twitch first";
+    }
+
+    /**
+     * A box for names and its Add button: what's typed goes to {@link Importer#run} as {@code source} (a service, or
+     * {@link Categories#SOURCE}). {@code chip} (may be null) says before the box what the names are of; {@code setup}:
+     * Twitch isn't set up yet, so the button leads there instead.
+     */
+    private void namesRow(String key, View chip, String hint, boolean setup, String source) {
         LinearLayout r = new LinearLayout(this);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-        View chip = Ui.serviceLabel(this, s, 14);
-        r.addView(chip, new LinearLayout.LayoutParams(Ui.dp(this, 116), ViewGroup.LayoutParams.WRAP_CONTENT));
-        String setup = s == Service.TWITCH ? Importer.twitchSetupNeeded() : null;
-        EditText field = textBox("add:" + s.name(), setup != null ? (Keys.get(Keys.TWITCH_CLIENT_ID).isEmpty() ? "Add your Twitch client ID first" : "Sign in to Twitch first")
-                : s == Service.YOUTUBE || s == Service.ODYSEE ? "@handle, @handle" : s == Service.RUMBLE || s == Service.BITCHUTE ? "ChannelName, ChannelName" : "username, username", "");
+        if (chip != null) r.addView(chip, new LinearLayout.LayoutParams(Ui.dp(this, 116), ViewGroup.LayoutParams.WRAP_CONTENT));
+        EditText field = textBox(key, hint, "");
         field.setTextSize(16);
         field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        flp.setMargins(Ui.dp(this, 8), 0, Ui.dp(this, 12), 0);
+        flp.setMargins(chip == null ? 0 : Ui.dp(this, 8), 0, Ui.dp(this, 12), 0);
         r.addView(field, flp);
         TextView go;
-        if (setup != null) {
+        if (setup) {
             field.setEnabled(false);
             field.setFocusable(false);
             field.setAlpha(0.6f);
@@ -1220,14 +1283,14 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 String wait = ProgressPill.key("import", new Object()); // this press's own: another Add still running keeps the pill up
                 pill.begin(wait, I18n.t("Adding…"));
                 Workers.run(() -> { // not on io: History & storage's counts would wait behind a long import
-                    Outcome done = Importer.run(names, s.name().toLowerCase(Locale.ROOT));
+                    Outcome done = Importer.run(names, source);
                     main.post(() -> {
                         pill.end(wait);
                         if (isFinishing() || isDestroyed()) return;
                         Ui.notice(this, J.brief(done.text));
                         if (done.ok) {
-                            drafts.done("add:" + s.name());
-                            EditText box = boxes.get("add:" + s.name()); // the one on screen now, if the settings were drawn again meanwhile
+                            drafts.done(key);
+                            EditText box = boxes.get(key); // the one on screen now, if the settings were drawn again meanwhile
                             if (box != null) box.setText("");
                         }
                     });
@@ -1241,6 +1304,44 @@ public class SettingsActivity extends Activity implements Screens.Told {
         go.setTag(idx++);
         r.addView(go);
         pane.addView(r);
+    }
+
+    // ---------------- categories (games) ----------------
+
+    /** Settings ▶ Add categories, beside Add channels: by name here, or the ones followed elsewhere from the page. */
+    private void addCategories() {
+        title("Add categories", "Follow a game or category: everyone live in it is listed in Search & browse, and in the groups you put it in.");
+        group("Add by name");
+        // A box per service, as Add channels has: a category is one service's.
+        for (Service s : Categories.services()) {
+            boolean setup = twitchFirst(s);
+            namesRow("add:" + Categories.source(s), Ui.serviceLabel(this, s, 14), setup ? twitchFirstHint() : "Game or category, another one", setup, Categories.source(s));
+        }
+        group("More ways");
+        link("Find a category", "Type its name in Search & browse, choose it, then Follow category", () -> SearchActivity.browse(this, null));
+        link("Import from a computer or phone", "The categories you follow on Twitch or Kick, from a saved page", () -> PhoneActivity.open(this));
+    }
+
+    /** The categories Following ▶ Categories lists: a change made elsewhere (the page) draws it again. */
+    private List<String> categoriesShown = new ArrayList<>();
+
+    /** The Categories list is drawn again when it isn't what's followed any more (one unfollowed here or on the page); a group ticked changes nothing in it, and it stays as it is. */
+    private void categoriesNow() {
+        if (CATEGORIES.equals(section) && !store.categories().equals(categoriesShown)) build(false);
+    }
+
+    /** Following ▶ Categories, under Channels: the ones followed; OK on one lists its live streams, puts it in groups or unfollows it. */
+    private void categories() {
+        List<String> all = store.categories();
+        categoriesShown = all;
+        title("Categories", null);
+        TextView count = Ui.rawText(this, all.isEmpty() ? I18n.t("You don't follow any categories yet") : I18n.f("%s. OK on one lists its live streams, puts it in groups or unfollows it.", Categories.count(all.size())), 14, Ui.MUTED, false);
+        count.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 6));
+        pane.addView(count);
+        if (sectionOffered(ADD_CATEGORIES, false)) link("Add categories", "By name, or the ones you follow on Twitch or Kick", () -> open(this, ADD_CATEGORIES));
+        for (String ref : all) {
+            badged(row(Ui.rawText(this, Category.name(ref), 17, Ui.TEXT, true), null, "›", () -> Ui.categorySheet(this, store, ref, this::categoriesNow)), Category.service(ref));
+        }
     }
 
     private void importTwitch() {
@@ -1439,6 +1540,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     public void savedChanged() {
         if (HISTORY.equals(section)) readHistory(null, null, -1);
         else if (WATCHING.equals(section) && store.hiddenChannels().size() != hiddenShown) build(false);
+        else if (CATEGORIES.equals(section)) categoriesNow();
         else followsNow();
     }
 
