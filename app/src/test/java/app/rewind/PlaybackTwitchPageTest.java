@@ -12,9 +12,25 @@ public class PlaybackTwitchPageTest {
      */
     @Test
     public void theChatIsGoneOverOnceNotEverySecond() throws Exception {
-        EmbedTest.runScript("/playback-twitch-page-passes.js", WebStream.TWITCH_EMOTES_JS, WebStream.TWITCH_VOD_POLL_JS,
+        twitchPage();
+    }
+
+    /**
+     * A live stream watched from earlier on is its recording, which keeps growing: the real poll script, run (node),
+     * keeps the page's chat where it was put (sides and all four corners) while it asks for the messages that came since.
+     */
+    @Test
+    public void aStillRecordingStreamKeepsItsChatWhereItWasPut() throws Exception {
+        twitchPage("recording");
+    }
+
+    /** The page test (node) with the real scripts and what they're sent; {@code part}: which part of it, none for the passes. */
+    private static void twitchPage(String... part) throws Exception {
+        java.util.List<String> args = new java.util.ArrayList<>(java.util.Arrays.asList(WebStream.TWITCH_VOD_POLL_JS,
                 org.json.JSONObject.quote(Support.PAGE_SUB), new org.json.JSONObject(Support.pageSubLabels()).toString(),
-                org.json.JSONObject.quote(Support.PAGE_NOTICE));
+                org.json.JSONObject.quote(Support.PAGE_NOTICE)));
+        args.addAll(java.util.Arrays.asList(part));
+        EmbedTest.runScript("/playback-twitch-page-passes.js", WebStream.TWITCH_EMOTES_JS, args.toArray(new String[0]));
     }
 
     /** An answer from the page before a reload doesn't count for the new page, which then gets its emote words too. */

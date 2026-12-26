@@ -137,7 +137,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **Profile pictures:** In YouTube and Rumble chat.
 - **Filters:** Hide bots, commands, emote-only lines, support or chatters you name, in Settings or while you watch.
 - **Removed messages:** In Twitch chat, keep the messages moderators remove in view, with a red box around them if you like.
-- **Chat from your phone:** Hold OK while you watch, choose **Chat on your phone** and scan the QR code.
+- **Chat from your phone:** Hold OK while you watch, open **Chat**, choose **Chat on your phone** and scan the QR code.
 
 ### Chat stats
 - **Stats panel:** Chatters, message rate, top chatter, top emote and moderator actions, for live streams and past ones with chat replay. Pick what to show.

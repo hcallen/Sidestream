@@ -175,4 +175,27 @@ public class MenuOrderTest {
                 "📊  Stream health", "💬  Chat", "🎬  Clips", "🔥  Hype moments", "🔁  Most replayed", "☆  Follow", "★  Unfollow"})
             assertTrue(helper, StreamView.menuRank(helper) < StreamView.MENU_ORDER.length);
     }
+
+    /**
+     * Owner (2026-12-25): a live stream's menu has no "Open on your phone" where its Chat menu holds the same code
+     * ("Chat on your phone", always that menu's last row). A live stream without a Chat menu keeps the row (BitChute has
+     * no live chat), and a past stream keeps its own, which opens the stream at this moment.
+     */
+    @Test
+    public void aLiveStreamsPhoneCodeIsInOneMenuOnly() throws Exception {
+        String live = Sources.method(DriftTest.src("StreamView.java"), "    final void liveOptions() {");
+        ScreensTest.inOrder(live, "boolean chat = channel.live && channel.service.liveChat();", "if (chat) rows.add(chatMenu.row(true));",
+                "if (!chat) rows.add(phoneRow(null));");
+        assertEquals("one row, and only without the Chat menu", 1, Sources.count(live, "phoneRow("));
+        // The Chat menu's own: added whatever else the menu has, for the same page as the row it replaces.
+        String chat = Sources.method(DriftTest.src("ChatMenu.java"), "    private void liveRows(List<Sheet.Row> rows) {");
+        assertTrue(chat.contains("\n        rows.add(new Sheet.Row(\"📱  Chat on your phone\""));
+        assertTrue(chat.contains("Sheet.qr(v.a, \"Chat on your phone\", c.name, SiteLinks.link(c),"));
+        assertTrue(Sources.method(DriftTest.src("StreamView.java"), "    final Sheet.Row phoneRow(Long posMs) {")
+                .contains("else Sheet.qr(a, \"Open on your phone\", c.name, SiteLinks.link(c),"));
+        assertFalse("a live stream with no Chat menu", Service.BITCHUTE.liveChat());
+        // Past streams: the stream at this moment, which no other menu has.
+        for (String player : new String[]{"NativeStream.java", "WebStream.java"})
+            assertEquals(player, 1, Sources.count(Sources.method(DriftTest.src(player), "    void showOptions() {"), "rows.add(phoneRow("));
+    }
 }

@@ -178,13 +178,14 @@ final class WebStream extends StreamView {
                     + "var c=d.querySelector('.video-chat__message-list-wrapper')||d.querySelector('[class*=\"video-chat__message-list\"]')"
                     + "||d.querySelector('[data-test-selector=\"video-chat-wrapper\"]')||d.querySelector('.video-chat')"
                     + "||d.querySelector('[data-test-selector=\"chat-scrollable-area__message-container\"]');"
-                    // The chat replay stops there too: so the page is asked for the messages that came since.
+                    // The chat replay stops there too: so the page is asked for the messages that came since. (Names of
+                    // its own here: one shared with an argument, as "ct" once was, replaces what Sidestream passed in.)
                     + "if(m&&isFinite(m.duration)){if(!K.d0)K.d0=m.duration;var now=Date.now();"
                     + "if(c&&(showChat||scrape||count)&&m.duration>K.d0+1&&now-(K.more||0)>8000){"
                     + "var ck=Object.keys(c).find(function(x){return x.indexOf('__reactFiber$')===0;}),cf=ck&&c[ck],q=null;"
                     + "for(var cu=0;cf&&cu<80;cf=cf.return,cu++){var cs=cf.stateNode;if(cs&&cs.props&&cs.props.onUpdateBegan&&cs.props.offsetRange&&cs.props.cursor){q=cs.props;break;}}"
-                    + "if(q&&q.hasFetchedComments){var ce=q.offsetRange.endSec,ct=m.currentTime;if(ct>ce+1||(q.cursor.next===''&&ct>ce-3)){K.more=now;"
-                    + "q.onUpdateBegan(Object.assign({},q,{cursor:Object.assign({},q.cursor,{next:'more'}),currentVideoTime:Math.round(Math.max(ce+1,ct-30)),data:{}}),q);}}}}"
+                    + "if(q&&q.hasFetchedComments){var ce=q.offsetRange.endSec,sec=m.currentTime;if(sec>ce+1||(q.cursor.next===''&&sec>ce-3)){K.more=now;"
+                    + "q.onUpdateBegan(Object.assign({},q,{cursor:Object.assign({},q.cursor,{next:'more'}),currentVideoTime:Math.round(Math.max(ce+1,sec-30)),data:{}}),q);}}}}"
                     + "var oldC=d.querySelector('.__tw_chat');if(oldC&&oldC!==c)oldC.classList.remove('__tw_chat');"
                     + "if(c)c.classList.add('__tw_chat');"
                     + "if(c&&c.querySelector('li .chat-author__display-name,li .video-chat__message'))K.hadChat=1;var hasChat=!!(showChat&&c&&K.hadChat);"

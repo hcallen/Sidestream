@@ -321,8 +321,9 @@ abstract class StreamView {
     }
 
     /**
-     * The options menu's "Open on your phone" row: a QR code for the live channel ({@code posMs} null) or for the past
-     * stream at that moment, shown the same way as every other QR code; Back returns to the menu, on this row.
+     * The options menu's "Open on your phone" row: a QR code for the past stream at that moment, or ({@code posMs} null)
+     * for the channel of a live stream whose Chat menu doesn't have one; shown the same way as every other QR code. Back
+     * returns to the menu, on this row.
      */
     final Sheet.Row phoneRow(Long posMs) {
         Video v = video();
@@ -409,9 +410,11 @@ abstract class StreamView {
             rows.add(audioOnlyRow(this::audioOnlyOn));
             if (!several() && channel.live && behindFromPause() > 8000) rows.add(new Sheet.Row("🔴  Jump to live", "The stream is still live: go to where it is now", this::playAtLive, false));
             if (Replays.canStart(channel, liveRec)) rows.add(new Sheet.Row("⏮  Watch from the start", null, this::watchFromStart, false));
-            if (channel.live && channel.service.liveChat()) rows.add(chatMenu.row(true));
+            boolean chat = channel.live && channel.service.liveChat();
+            if (chat) rows.add(chatMenu.row(true));
             rows.add(Ui.channelRow(a, channel.name, this::channel));
-            rows.add(phoneRow(null));
+            // The Chat menu has the channel's code already: here only for a stream without that menu (owner, 2026-12-25).
+            if (!chat) rows.add(phoneRow(null));
             rows.add(health().row(a, backTo(true, "📊")));
             if (!several()) rows.add(sleepRow(a, backTo(true, "🌙")));
         })).options(this::reopenMenu);
