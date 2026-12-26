@@ -24,6 +24,28 @@ public class PlaybackTwitchPageTest {
         twitchPage("recording");
     }
 
+    /** The places of the video and the chat were written on the page's root every second, changed or not (the real script, run). */
+    @Test
+    public void thePagesPlacesAreSetOnlyWhenTheyChange() throws Exception {
+        twitchPage("places");
+    }
+
+    /** With its chat hidden (or drawn by Sidestream, in multi-view) the page's own is no longer kept scrolled and searched. */
+    @Test
+    public void aHiddenChatIsNoLongerWatched() throws Exception {
+        twitchPage("hidden");
+    }
+
+    /**
+     * The quality is picked from the page's menu, which can come late: it's looked for again a few times, where a menu
+     * that wasn't there yet used to count as set. Once picked, the menu is left alone (the real script, run).
+     */
+    @Test
+    public void theQualityIsAskedForAgainUntilItsMenuCame() throws Exception {
+        twitchPage("quality", WebStream.TWITCH_QUALITY_JS);
+        assertEquals("the height is all that's filled in", 1, Sources.count(WebStream.TWITCH_QUALITY_JS, "%"));
+    }
+
     /** The page test (node) with the real scripts and what they're sent; {@code part}: which part of it, none for the passes. */
     private static void twitchPage(String... part) throws Exception {
         java.util.List<String> args = new java.util.ArrayList<>(java.util.Arrays.asList(WebStream.TWITCH_VOD_POLL_JS,

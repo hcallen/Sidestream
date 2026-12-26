@@ -227,20 +227,14 @@ public final class GroupsActivity extends Activity implements Screens.Told {
 
     private void fetchMissingData(List<Channel> list) {
         if (group == null || list.isEmpty()) return;
-        if (list.size() > 1) {
-            List<Channel> missingStarts = new ArrayList<>();
-            for (Channel c : list) {
-                GroupSort.fillStartedAt(c);
-                if (GroupSort.needsStart(c, group.sort) && requestedStarts.add(c)) missingStarts.add(c);
-            }
-            if (!missingStarts.isEmpty()) {
-                String name = group.name;
-                GroupSort.fetchStarts(io, missingStarts, () -> {
-                    if (!isFinishing() && !isDestroyed() && group != null && group.name.equalsIgnoreCase(name)) {
-                        select(name, false);
-                    }
-                });
-            }
+        List<Channel> missingStarts = GroupSort.missingStarts(store, list, group.sort, requestedStarts);
+        if (!missingStarts.isEmpty()) {
+            String name = group.name;
+            GroupSort.fetchStarts(io, missingStarts, () -> {
+                if (!isFinishing() && !isDestroyed() && group != null && group.name.equalsIgnoreCase(name)) {
+                    select(name, false);
+                }
+            });
         }
         if (!loadingVideos) {
             String name = group.name;
@@ -387,7 +381,10 @@ public final class GroupsActivity extends Activity implements Screens.Told {
                 if (canAdd) {
                     bar.addView(GroupBar.action(this, Icons.ADD, I18n.t("Add stream"), false, v -> Ui.groupMembers(this, store, g.name, () -> select(g.name, false))));
                 }
-                GroupBar.add(this, bar, store, g, full.size() > 1, barLive, barChoices, () -> select(g.name, true));
+                GroupBar.add(this, bar, store, g, full.size() > 1, barLive, barChoices, () -> {
+                    if (group != null) group.name = g.name; // renamed: still the group shown, its service filter and place kept
+                    select(g.name, true);
+                });
             }
             List<String> names = new ArrayList<>();
             for (int i = 0; i < bar.getChildCount(); i++) names.add(pillName(bar.getChildAt(i)));
@@ -438,11 +435,18 @@ public final class GroupsActivity extends Activity implements Screens.Told {
         }
         Video last = c.live ? null : GroupSort.latest(c, MainActivity.groupVideos);
         String picture = c.live && !c.thumbUrl().isEmpty() ? c.thumbUrl() : last != null && !last.thumb.isEmpty() ? last.thumb : c.avatar;
-        String line = c.live ? Ui.liveLine(c) : last == null || Planned.next(c) > 0 ? Ui.offline(c)
-                : Ui.join("Offline", Ui.when(this, last.startedAt));
         long watched = Stats.channel(c);
-        page.info(c, picture, line, color(c), c.live ? c.liveTitle : last == null ? "" : last.title,
+        page.info(c, picture, infoLine(this, c, last), color(c), c.live ? c.liveTitle : last == null ? "" : last.title,
                 watched >= 60_000 ? Icons.STATS_HERE + " " + I18n.f("You've watched %s", Stats.time(watched)) : "");
+    }
+
+    /**
+     * The line under the picture: live, what and how many watching; or when it next goes live; or offline and when its
+     * last stream was, worded as the Following list says it ("Offline · Last live: 3 days ago").
+     */
+    static String infoLine(android.content.Context a, Channel c, Video last) {
+        return c.live ? Ui.liveLine(c) : last == null || Planned.next(c) > 0 ? Ui.offline(c)
+                : Ui.dots(I18n.t("Offline"), last.startedAt > 0 ? LastLive.line(a, last.startedAt) : null);
     }
 
     /** The keys, one per line, for what the list can do right now. */

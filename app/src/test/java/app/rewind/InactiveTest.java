@@ -266,7 +266,6 @@ public class InactiveTest {
         assertEquals(1, Sources.count(say, "on.begin("));
         assertTrue("the page shows the two lines as two", WebPage.PAGE.contains(".out{color:var(--muted);margin:12px 0 0;font-size:15px;white-space:pre-line}"));
         assertTrue("and it goes when the check is over", say.contains("if (on != null) on.end(PILL);"));
-        assertTrue(Sources.method(Sources.main("Inactive"), "static Found among(Collection<Channel> channels, int days, boolean videos)").contains("} finally {\n                say(0, 0);"));
         assertTrue(Sources.main("PhoneLink").contains("case \"/follows/checking\": // how far an import's or a clean-up's check of who has streamed live is\n                send(out, \"200 OK\", \"text/plain; charset=utf-8\", Inactive.doing());"));
         String page = WebPage.PAGE;
         assertTrue("asked each second, only while a check runs", page.contains("chkT=setInterval(function(){if(document.hidden)return;fetch(K+'/follows/checking'"));
@@ -457,9 +456,9 @@ public class InactiveTest {
         ScreensTest.inOrder(Sources.main("PhoneLink"), "Outcome imported = Importer.run(text, svc);", "reply = imported.json();", "final String toastMsg = imported.text;");
         String page = WebPage.PAGE;
         String importing = page.substring(page.indexOf("function importing(svc,body,out){"), page.indexOf("var chkT;"));
-        ScreensTest.inOrder(importing, "watchCheck(out);", "endCheck();", "say(o.brief);", "if(!o.parts.length){out(o.text);return}",
+        ScreensTest.inOrder(importing, "watchCheck(out);", "endCheck();", "say(o.brief);", "if(!o.parts.length){out(o.text);return o.ok}",
                 "<div class=hrow><div><b>\"+esc(p.label)+\"</b>", "<p class=sub>\"+esc(p.note)+\"</p>", "<span>\"+p.count+\"</span>", "<ul class=names>", "<li>\"+esc(n)+\"</li>");
-        assertTrue("an import and adding by name go the one way", page.contains("out('Importing…');importing(svc,slim(d),out).then(done)")
+        assertTrue("an import and adding by name go the one way", page.contains("d=slim(d);if(tooBig(d))return;out('Importing…');importing(svc,d,out).then(")
                 && page.contains("out('Adding…');importing(svc,t,out)"));
         assertTrue("channels and categories are sent by the one piece", page.contains("function runImport(){sendImport($('impSvc').value,$('impFile').files[0],$('imp').value.trim(),impSaid,")
                 && page.contains("function runCatImport(){sendImport('categories',$('catFile').files[0],'',catImpSaid,"));
@@ -555,5 +554,58 @@ public class InactiveTest {
         assertFalse(Sources.main("YouTubeProvider").contains("86_400_000L"));
         // A single service's check with nobody newly seen writes nothing.
         assertTrue(Sources.main("LiveState").contains("if (newlySeen || goneChanged || only == null) e.apply();"));
+    }
+
+    /**
+     * Adding a channel asks whether it ever streamed. That answer comes while the Following list's own check of
+     * hundreds of channels is still waiting on a slow service, and the count goes only once both are over.
+     */
+    @Test(timeout = 20_000)
+    public void addingAChannelDoesNotWaitForAnotherCheck() throws Exception {
+        java.util.concurrent.CountDownLatch asking = new java.util.concurrent.CountDownLatch(1), answers = new java.util.concurrent.CountDownLatch(1);
+        List<Channel> list = Arrays.asList(channel(Service.YOUTUBE, "UCa"), channel(Service.YOUTUBE, "UCb"));
+        List<String> said = Collections.synchronizedList(new ArrayList<>());
+        Inactive.Progress say = (done, total) -> said.add(done + "/" + total);
+        List<Throwable> broken = Collections.synchronizedList(new ArrayList<>());
+        Thread following = new Thread(() -> {
+            try {
+                Inactive.aloud(list, s -> (ids, answered) -> {
+                    asking.countDown();
+                    try {
+                        answers.await();
+                    } catch (InterruptedException e) {
+                        throw new java.io.InterruptedIOException();
+                    }
+                    return new Inactive.Answer(new HashSet<>(), 0);
+                }, say);
+            } catch (Throwable e) {
+                broken.add(e);
+            }
+        });
+        following.setDaemon(true);
+        following.start();
+        try {
+            asking.await();
+            assertEquals(Collections.singletonList("0/2"), said);
+            Inactive.Found[] added = {null};
+            Thread adding = new Thread(() -> {
+                try {
+                    added[0] = Inactive.aloud(Collections.singletonList(channel(Service.RUMBLE, "c/new")), s -> (ids, answered) -> new Inactive.Answer(new HashSet<>(ids), 0), say);
+                } catch (Throwable e) {
+                    broken.add(e);
+                }
+            });
+            adding.setDaemon(true);
+            adding.start();
+            adding.join(5000);
+            assertFalse("still waiting for the list's check", adding.isAlive());
+            assertEquals(Collections.singletonList("RUMBLE:c/new"), ids(added[0].quiet));
+            assertEquals("the newest says how far it is, and the list's check still runs: the count isn't over", Arrays.asList("0/2", "0/1", "1/1"), said);
+        } finally {
+            answers.countDown();
+        }
+        following.join();
+        assertTrue(broken.toString(), broken.isEmpty());
+        assertEquals("the older one carries on, and the count goes with the last", Arrays.asList("0/2", "0/1", "1/1", "2/2", "0/0"), said);
     }
 }

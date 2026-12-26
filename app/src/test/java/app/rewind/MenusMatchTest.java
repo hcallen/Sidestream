@@ -156,7 +156,7 @@ public class MenusMatchTest {
 
     @Test public void rowsChipsAndTitlesShareOneStyle() throws Exception {
         String settings = Sources.main("SettingsActivity"), sheet = Sources.main("Sheet");
-        assertTrue(method(settings, "private View row(TextView label").contains("Ui.rowBg(this)"));
+        assertTrue(method(settings, "private View row(View label").contains("Ui.rowBg(this)"));
         assertTrue(method(sheet, "private View rowView(").contains("option(a, r)"));
         assertTrue(method(sheet, "private static void showDropdown(").contains("option(a, r)"));
         assertTrue(method(sheet, "private static LinearLayout option(").contains("Ui.rowBg(a)"));

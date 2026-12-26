@@ -24,6 +24,14 @@ final class TestChannels {
         return live(s, id, "", viewers);
     }
 
+    /** A followed channel called by its id. */
+    static Store.Followed followed(Service s, String id) {
+        Store.Followed f = new Store.Followed();
+        f.service = s;
+        f.id = f.name = id;
+        return f;
+    }
+
     static List<String> ids(List<Channel> list) {
         List<String> out = new ArrayList<>();
         for (Channel c : list) out.add(c.id);

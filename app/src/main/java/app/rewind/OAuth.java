@@ -165,11 +165,18 @@ final class OAuth {
         e.apply();
     }
 
-    /** A current access token, refreshed when it has expired. */
-    synchronized String token(boolean forceRefresh) throws IOException {
+    /**
+     * A current access token, refreshed when it has expired or is the one the service just {@code refused} (null: none
+     * was). Several requests refused at once refresh it once: the later ones find another token here, and take it.
+     */
+    String token(String refused) throws IOException {
+        return token(refused, Http::postFormObject);
+    }
+
+    synchronized String token(String refused, Ask ask) throws IOException {
         long expected = generation();
         String access = p.getString("access", "");
-        if (!forceRefresh && !access.isEmpty() && System.currentTimeMillis() < p.getLong("expiresAt", 0)) return access;
+        if (!access.equals(refused) && !access.isEmpty() && System.currentTimeMillis() < p.getLong("expiresAt", 0)) return access;
         String refresh = p.getString("refresh", "");
         if (refresh.isEmpty()) {
             if (access.isEmpty()) throw new Http.HttpError(401, "not signed in");
@@ -181,7 +188,7 @@ final class OAuth {
         f.put("grant_type", "refresh_token");
         f.put("refresh_token", refresh);
         try {
-            JSONObject response = Http.postFormObject(cfg.tokenUrl, f);
+            JSONObject response = ask.post(cfg.tokenUrl, f);
             synchronized (p) {
                 if (expected != generation()) throw new IOException("Account changed");
                 save(response, expected, false);

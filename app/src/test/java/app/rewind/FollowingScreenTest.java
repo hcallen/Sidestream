@@ -60,7 +60,13 @@ public class FollowingScreenTest {
         String settings = Sources.main("SettingsActivity");
         String list = Sources.method(settings, "private void followed()");
         assertTrue("by service, then by name whatever its case, unless another order is picked (FollowFilterTest.theOrders)", settings.contains("FollowFilter.order(shown, sort);"));
-        assertTrue("a channel's name is shown as it is, not put into the TV's language", list.contains("row(Ui.rawText(this, e.name, 17, Ui.TEXT, true), line, \"›\","));
+        assertTrue("a channel's name is shown as it is, not put into the TV's language", list.contains("Ui.rawText(this, e.name, 17, Ui.TEXT, true)"));
+        // Its service's icon in front of the name, on the TV and on the page's Following tab alike.
+        assertTrue(list.contains("row(Ui.serviceNamed(this, e.service, Ui.rawText(this, e.name, 17, Ui.TEXT, true)), line, \"›\","));
+        ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static LinearLayout serviceNamed(Context c, Service s, TextView name) {"),
+                "row.addView(serviceIcon(c, s));", "row.addView(name);", "return row;");
+        String page = Sources.main("WebPage"), rowF = page.substring(page.indexOf("function rowF(f){"));
+        ScreensTest.inOrder(rowF.substring(0, rowF.indexOf("\n}") < 0 ? rowF.length() : rowF.indexOf("\n}")), "<div class=fm><img class=sv-ic src='\"+K+\"/favicon/\"+esc(f.service)+\"'", "<b>\"+esc(f.name)+\"</b>", "Live now");
         assertTrue("the menu every channel has, without its groups row", list.contains("Ui.channelSheet(this, store, c, this::followsNow, null, new Sheet.Row[0], false)"));
         assertTrue(list.contains("link(\"Add channels\", \"By name, or from another app or site\", () -> open(this, CHANNELS));"));
         String sheet = Sources.method(Sources.main("Ui"), "static void channelSheet(Activity a, Store store, Channel c, Runnable changed, Sheet.Row first, Sheet.Row[] extra, boolean groups)");
@@ -109,5 +115,18 @@ public class FollowingScreenTest {
         String follows = Sources.method(settings, "    private final class Follows {");
         for (String read : new String[]{"store.followed()", "LiveState.liveNow()", "LastLive.known(store)", "store.groups()", "store.hiddenChannels()", "store.followSort()"})
             assertEquals(read, 1, Sources.count(follows, read));
+    }
+
+    /** With the first channel unfollowed, Up from the new first one went to whichever pill was nearest, not the first. */
+    @Test public void upFromTheFirstChannelGoesToTheFirstPill() throws Exception {
+        String settings = Sources.main("SettingsActivity");
+        assertTrue(Sources.method(settings, "    private void firstToPills()").contains("followRows.values().iterator().next().setNextFocusUpId(followBar.getChildAt(0).getId());"));
+        ScreensTest.inOrder(Sources.method(settings, "    private void followed()"), "followRows.put(e.key, row);", "firstToPills();");
+        ScreensTest.inOrder(Sources.method(settings, "private boolean followsNow()"), "pane.removeView(row);", "if (!gone.isEmpty()) firstToPills();");
+    }
+
+    /** ▶ on History & storage before its rows had come left the highlight on the section list. */
+    @Test public void theHighlightGoesToHistorysRowsWhenTheyCome() throws Exception {
+        ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private void readHistory("), "build(false);", "if (!inNav && Ui.isInside(getCurrentFocus(), nav)) focusPane();");
     }
 }

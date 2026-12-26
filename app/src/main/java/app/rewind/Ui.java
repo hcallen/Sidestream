@@ -418,9 +418,10 @@ final class Ui {
                 videoSubtitle(c, v, p), v.live, v.durationMs, tileProgress(v, p), tileStarted(v, p));
     }
 
-    static LinearLayout resumeCard(Context c, ImageLoader images, Store.Progress p, String details) {
+    /** A Continue watching tile; {@code picture}: what the stream showed where it was left ({@link LeftAt#address}), null for its own. */
+    static LinearLayout resumeCard(Context c, ImageLoader images, Store.Progress p, String details, String picture) {
         Video v = p.video;
-        return streamCard(c, WIDE_W, images, v.service, v.thumb, v.title, J.first(v.channelName, v.channelLogin),
+        return streamCard(c, WIDE_W, images, v.service, picture != null ? picture : v.thumb, v.title, J.first(v.channelName, v.channelLogin),
                 details, p.live, p.durationMs, tileProgress(v, p), tileStarted(v, p));
     }
 
@@ -558,18 +559,9 @@ final class Ui {
         setText((TextView) ((ViewGroup) card).getChildAt(((ViewGroup) card).getChildCount() - 1), categoryCounts(n));
     }
 
+    /** A channel's round tile with {@code status} under its name. When it next goes live isn't said on tiles (owner, 2026-12-26): rows and the Schedule say it. */
     static LinearLayout channelCard(Context c, ImageLoader images, Channel ch, String status, Store store) {
-        String planned = planned(ch);
-        LinearLayout card = channelCard(c, images, ch.name, ch.avatar, ch.live, planned.isEmpty() ? status : planned);
-        if (!planned.isEmpty()) { // a badge where LIVE would be
-            TextView t = (TextView) card.getChildAt(card.getChildCount() - 1);
-            t.setTextColor(TEXT);
-            t.setSingleLine(true);
-            t.setPadding(dp(c, 5), dp(c, 1), dp(c, 5), dp(c, 1));
-            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, fitted(t.getTextSize(), t.getPaint().measureText(planned), dp(c, CHANNEL_W - 2 * 8 - 2 * 5)));
-            t.setBackground(rounded(0x24FFFFFF, dp(c, 4))); // see-through: stands out on a highlighted tile too
-            t.getLayoutParams().width = ViewGroup.LayoutParams.WRAP_CONTENT;
-        }
+        LinearLayout card = channelCard(c, images, ch.name, ch.avatar, ch.live, status);
         badgeUnder(card, ch.service);
         return inProgress(card, liveStarted(store, ch));
     }
@@ -732,10 +724,6 @@ final class Ui {
         }
     }
 
-    /** The size at which a text {@code width} wide at {@code size} fits in {@code room}: never larger, nor too small to read. */
-    static float fitted(float size, float width, float room) {
-        return width <= room ? size : Math.max(size * 0.75f, (float) Math.floor(size * room / width));
-    }
 
     /** When an offline channel next goes live: "Today 9:00 AM", "Tomorrow …", "Sat …", "Dec 28, …"; "" when nothing is planned. */
     static String planned(Channel c) {
@@ -847,6 +835,16 @@ final class Ui {
     }
 
     static final int SERVICE_ICON_DP = 20;
+
+    /** A service's favicon in front of a name (a channel's in a list, a bar's in Stats), on one line. */
+    static LinearLayout serviceNamed(Context c, Service s, TextView name) {
+        LinearLayout row = new LinearLayout(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(serviceIcon(c, s));
+        name.setPadding(dp(c, 8), 0, 0, 0);
+        row.addView(name);
+        return row;
+    }
 
     /** Website favicon paired with the service's name (for headers and setup rows). */
     static LinearLayout serviceLabel(Context c, Service s, float sp) {
@@ -1848,11 +1846,8 @@ final class Ui {
                 Sheet sheet = Sheet.show(a, "Rename", choices -> choices.add(new Sheet.Row("Save", null, () -> {
                     String trimmed = name[0].trim();
                     if (trimmed.isEmpty() || g.name.equals(trimmed)) return;
-                    if (!store.renameGroup(g.name, trimmed)) notice(a, I18n.t("A group with this name already exists"));
-                    else {
-                        g.name = trimmed;
-                        if (onChange != null) onChange.run();
-                    }
+                    if (!renameGroup(store, trimmed, g, selected)) notice(a, I18n.t("A group with this name already exists"));
+                    else if (onChange != null) onChange.run();
                 }, false))).search("New group name (or type from phone)", text -> name[0] = text);
                 sheet.searchBox().setText(g.name);
                 sheet.searchBox().selectAll();
@@ -1860,6 +1855,13 @@ final class Ui {
             }, false));
             rows.add(deleteGroupRow(a, store, g, "Delete", null, onChange));
         });
+    }
+
+    /** Renames the group in the store and in the copies of it read before: a screen finds the group it shows by its copy's name. */
+    static boolean renameGroup(Store store, String to, Store.Group... copies) {
+        if (!store.renameGroup(copies[0].name, to)) return false;
+        for (Store.Group g : copies) g.name = to;
+        return true;
     }
 
     private static Sheet.Row deleteGroupRow(Activity a, Store store, Store.Group g, String title, String note, Runnable onChange) {

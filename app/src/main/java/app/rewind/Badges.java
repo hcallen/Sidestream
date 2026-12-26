@@ -300,11 +300,33 @@ final class Badges {
     static final class Span extends ImageSpan {
         private final int gap;
         private final BooleanSupplier on;
+        /** The picture it shows now, once it has taken another's place ({@link #take}). */
+        private android.graphics.drawable.Drawable taken;
 
         Span(android.graphics.drawable.Drawable d, int gap, BooleanSupplier on) {
             super(d);
             this.gap = gap;
             this.on = on;
+        }
+
+        @Override
+        public android.graphics.drawable.Drawable getDrawable() {
+            return taken != null ? taken : super.getDrawable();
+        }
+
+        /**
+         * Shows {@code other}'s picture from now on where it takes the same room, so the line only has to be drawn again,
+         * not laid out; false (and nothing changes) where it doesn't.
+         */
+        boolean take(Span other) {
+            android.graphics.Rect mine = getDrawable().getBounds(), its = other.getDrawable().getBounds();
+            if (!sameRoom(mine.width(), mine.height(), gap, its.width(), its.height(), other.gap)) return false;
+            taken = other.getDrawable();
+            return true;
+        }
+
+        static boolean sameRoom(int width, int height, int gap, int otherWidth, int otherHeight, int otherGap) {
+            return width == otherWidth && height == otherHeight && gap == otherGap;
         }
 
         @Override

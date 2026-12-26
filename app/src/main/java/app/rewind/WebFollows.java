@@ -106,14 +106,9 @@ final class WebFollows {
         List<Channel> chosen = new ArrayList<>();
         JSONArray keys = o.optJSONArray("keys");
         if (keys != null) {
-            for (Store.Followed f : s.followed()) {
-                for (int i = 0; i < keys.length(); i++) {
-                    if (f.key().equalsIgnoreCase(keys.optString(i))) {
-                        chosen.add(f.channel());
-                        break;
-                    }
-                }
-            }
+            java.util.Set<String> asked = new java.util.HashSet<>();
+            for (int i = 0; i < keys.length(); i++) asked.add(keys.optString(i).toLowerCase(Locale.ROOT));
+            for (Store.Followed f : s.followed()) if (asked.contains(f.key().toLowerCase(Locale.ROOT))) chosen.add(f.channel());
         }
         String reply;
         switch (action) {
@@ -137,15 +132,17 @@ final class WebFollows {
                     back.put(c, it.optJSONArray("groups"));
                 }
                 s.followAll(back.keySet()); // the follow list saved once, not once per channel
+                Map<String, List<Channel>> in = new java.util.LinkedHashMap<>(); // and each group once, with all of its channels
                 for (Map.Entry<Channel, JSONArray> e : back.entrySet()) {
                     JSONArray gs = e.getValue();
                     if (gs != null) for (int j = 0; j < gs.length(); j++) {
                         String g = gs.optString(j, "").trim();
-                        if (!g.isEmpty()) {
-                            s.addGroup(g);
-                            s.setInGroup(g, e.getKey(), true);
-                        }
+                        if (!g.isEmpty()) in.computeIfAbsent(g, x -> new ArrayList<>()).add(e.getKey());
                     }
+                }
+                for (Map.Entry<String, List<Channel>> e : in.entrySet()) {
+                    s.addGroup(e.getKey());
+                    s.setAllInGroup(e.getKey(), e.getValue(), true);
                 }
                 int n = back.size();
                 reply = n == 1 ? "Following again" : "Following " + n + " channels again";
@@ -153,13 +150,13 @@ final class WebFollows {
             }
             case "hide":
             case "unhide":
-                for (Channel c : chosen) s.setHidden(c, action.equals("hide"));
+                s.setAllHidden(chosen, action.equals("hide"));
                 reply = action.equals("hide") ? "Hidden from live lists and suggestions" : "Shown again";
                 break;
             case "group_create":
                 if (group.isEmpty()) return "Type a group name first";
                 s.addGroup(group);
-                for (Channel c : chosen) s.setInGroup(group, c, true);
+                s.setAllInGroup(group, chosen, true);
                 reply = chosen.isEmpty() ? "Created group \"" + group + "\"" : "Added to \"" + group + "\"";
                 break;
             case "group_delete":
@@ -172,7 +169,7 @@ final class WebFollows {
                 if (group.isEmpty()) return "Pick a group first";
                 boolean add = action.equals("group_add");
                 if (add) s.addGroup(group);
-                for (Channel c : chosen) s.setInGroup(group, c, add);
+                s.setAllInGroup(group, chosen, add);
                 reply = inGroup(add, group);
                 break;
             case "category_unfollow": {

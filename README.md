@@ -95,7 +95,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **Even volume:** Loud and quiet streams play about the same.
 
 ### Past streams
-- **Continue watching:** Pick up where you left off.
+- **Continue watching:** Pick up where you left off. Each tile shows a picture from where you stopped.
 - **Time left:** Counts down on the bar as you watch.
 - **Watch later:** Queue streams from the TV or your phone.
 - **Seek previews and bookmarks:** See where you're jumping to and save moments.

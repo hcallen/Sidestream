@@ -8,11 +8,12 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 
+import static app.rewind.PhoneGuard.send;
+
 import io.nayuki.qrcodegen.QrCode;
 
 import org.json.JSONObject;
 
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -63,8 +64,10 @@ final class PhoneLink {
     /**
      * Starts the page's server, or checks it's still up (safe to call often: it runs every 10 s on the main thread,
      * so the TV's addresses are only looked through when it starts; the screens that show the address ask for it fresh).
+     * That check also lets go of phones that stopped taking their answer (gone part-way through a download, say).
      */
     static synchronized void startGlobal() {
+        CALLERS.closeStuck(WRITE_TIMEOUT_MS);
         if (up()) return;
         stopGlobal(); // stopped by itself (e.g. the Wi-Fi dropped): start again
         String ip = localIp();
@@ -93,6 +96,7 @@ final class PhoneLink {
         } catch (Exception ignored) {
         }
         server = null;
+        CALLERS.closeAll(); // or one that never reads its answer would keep its thread for good
     }
 
     private static void serve() {
@@ -103,16 +107,20 @@ final class PhoneLink {
                 c.close();
                 return;
             }
+            CALLERS.add(c);
             try {
                 POOL.execute(() -> {
                     // Throwable: a request must never close Sidestream (a stack overflow or a body too big for memory included).
                     try (Socket cc = c) {
                         cc.setSoTimeout(READ_TIMEOUT_MS);
-                        handle(cc);
+                        PhoneGuard.serve(cc.getInputStream(), CALLERS.out(cc), CLOCK, PhoneLink::localIp, PhoneLink::answer);
                     } catch (Throwable ignored) {
+                    } finally {
+                        CALLERS.done(c);
                     }
                 });
             } catch (java.util.concurrent.RejectedExecutionException busy) {
+                CALLERS.done(c);
                 c.close(); // every worker taken and the queue full
             }
         }, new Workers.Backoff(50, 2000));
@@ -127,85 +135,12 @@ final class PhoneLink {
 
     // ---------------- requests ----------------
 
-    private static final int MAX_LINE_BYTES = 8 * 1024;
-    private static final int MAX_HEADERS = 64;
     static final int MAX_BODY_BYTES = 8 << 20;
-    private static final int MAX_SMALL_BODY = 256 << 10;
-    /** No single read waits longer than this, and a whole request gets HEAD_MS for its headers plus BODY_MS for its body. */
-    private static final int READ_TIMEOUT_MS = 15_000, HEAD_MS = 20_000, BODY_MS = 120_000;
-    /** One big body (a restore, an import, a transfer) at a time: each is held in memory as text, then as what it says. */
-    private static final java.util.concurrent.Semaphore BIG = new java.util.concurrent.Semaphore(1);
-
-    private static void handle(Socket c) throws Exception {
-        InputStream in = c.getInputStream();
-        OutputStream out = c.getOutputStream();
-        java.util.function.LongSupplier clock = android.os.SystemClock::elapsedRealtime;
-        long headBy = clock.getAsLong() + HEAD_MS;
-        String line = PhoneGuard.readLine(in, MAX_LINE_BYTES, headBy, clock);
-        if (line == null) return;
-        String[] req = line.split(" ");
-        String method = req[0], full = req.length > 1 ? req[1] : "/";
-        String path = J.before(full, "?"), query = full.contains("?") ? full.substring(full.indexOf('?') + 1) : "";
-        int len = 0;
-        String hostHeader = null, originHeader = null, fetchSite = null, referer = null;
-        String h;
-        int hCount = 0;
-        while ((h = PhoneGuard.readLine(in, MAX_LINE_BYTES, headBy, clock)) != null && !h.isEmpty()) {
-            if (++hCount > MAX_HEADERS) {
-                send(out, "431 Request Header Fields Too Large", "text/plain", "Too many headers");
-                return;
-            }
-            String low = h.toLowerCase(java.util.Locale.ROOT);
-            if (low.startsWith("content-length:")) {
-                try {
-                    len = PhoneGuard.bodyLength(h.substring(15), MAX_BODY_BYTES);
-                    if (len == PhoneGuard.TOO_LARGE) {
-                        send(out, "413 Payload Too Large", "text/plain", "That's too large (8 MB at most)");
-                        return;
-                    }
-                } catch (NumberFormatException e) {
-                    send(out, "400 Bad Request", "text/plain", "Bad Content-Length");
-                    return;
-                }
-            } else if (low.startsWith("host:")) {
-                hostHeader = h.substring(5).trim();
-            } else if (low.startsWith("origin:")) {
-                originHeader = h.substring(7).trim();
-            } else if (low.startsWith("sec-fetch-site:")) {
-                fetchSite = h.substring(15).trim();
-            } else if (low.startsWith("referer:")) {
-                referer = h.substring(8).trim();
-            }
-        }
-        String self = localIp();
-        // A link or picture on another site may open the page, but not start a scan, make a backup or list what's here.
-        if (!PhoneGuard.allowed(hostHeader, originHeader, self)
-                || (!PhoneGuard.openToLinks(PhoneGuard.route(path)) && PhoneGuard.fromAnotherSite(fetchSite, referer, hostHeader, self))) {
-            send(out, "403 Forbidden", "text/plain", "Forbidden");
-            return;
-        }
-        // Only imports, restores and TV-to-TV transfers carry big bodies; everything else is a line of text.
-        boolean big = path.endsWith("/import") || path.endsWith("/restore") || path.endsWith("/sync-offer");
-        if (len > (big ? MAX_BODY_BYTES : MAX_SMALL_BODY)) {
-            send(out, "413 Payload Too Large", "text/plain", "Too large");
-            return;
-        }
-        boolean held = len > MAX_SMALL_BODY;
-        if (held && !BIG.tryAcquire()) {
-            send(out, "503 Service Unavailable", "text/plain", "Busy with another file. Try again in a moment.");
-            return;
-        }
-        try {
-            String body = PhoneGuard.readText(in, len, clock.getAsLong() + BODY_MS, clock);
-            if (body == null) { // the connection dropped part-way: never act on half a list or half a backup
-                send(out, "400 Bad Request", "text/plain", "Incomplete request");
-                return;
-            }
-            answer(method, path, query, body, out);
-        } finally {
-            if (held) BIG.release();
-        }
-    }
+    /** No single read waits longer than this ({@link PhoneGuard#serve} has the times for a whole request), and no write longer than the second. */
+    private static final int READ_TIMEOUT_MS = 15_000, WRITE_TIMEOUT_MS = 60_000;
+    private static final java.util.function.LongSupplier CLOCK = android.os.SystemClock::elapsedRealtime;
+    /** Everyone being answered or in line: let go when the page stops, or when they stop taking their answer. */
+    private static final PhoneGuard.Callers CALLERS = new PhoneGuard.Callers(CLOCK);
 
     private static void answer(String method, String path, String query, String text, OutputStream out) throws Exception {
         boolean serializeEdit = method.equals("POST")
@@ -272,8 +207,9 @@ final class PhoneLink {
             case "/hello":
                 send(out, "200 OK", "application/json; charset=utf-8", TvSync.hello().toString());
                 return;
-            case "/peers":
-                send(out, "200 OK", "application/json; charset=utf-8", TvSync.discoverJson(post && query.contains("force=1")).toString());
+            case "/peers": // POST only, as whatever makes the TV work: a picture on another site can only ask with GET
+                if (!post) break;
+                send(out, "200 OK", "application/json; charset=utf-8", TvSync.discoverJson(query.contains("force=1")).toString());
                 return;
             case "/now": {
                 JSONObject o = NowOnTv.json(again -> onMainWait(again, 1));
@@ -358,6 +294,7 @@ final class PhoneLink {
                 send(out, "200 OK", "text/plain; charset=utf-8", WebFollows.edit(text));
                 return;
             case "/follows/inactive":
+                if (!post) break;
                 send(out, "200 OK", "application/json; charset=utf-8", WebFollows.inactive().toString());
                 return;
             case "/follows/checking": // how far an import's or a clean-up's check of who has streamed live is
@@ -598,17 +535,6 @@ final class PhoneLink {
         }
         if (what.equals("text") && !text.trim().isEmpty()) SearchActivity.open(a != null ? a : Provider.app, text.trim());
     }
-
-    private static void send(OutputStream out, String code, String type, String body) throws Exception {
-        byte[] b = body.getBytes(StandardCharsets.UTF_8);
-        out.write(("HTTP/1.1 " + code + "\r\nContent-Type: " + type + "\r\nContent-Length: " + b.length
-                + "\r\nCache-Control: no-store\r\n" + PhoneGuard.HEADERS + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-        out.write(b);
-        out.flush();
-    }
-
-
-
 
     /** The TV's name as set in its own settings (e.g. "Living room Fire TV"), else its model. */
     static String deviceName() {

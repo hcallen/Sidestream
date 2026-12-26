@@ -1,8 +1,10 @@
 package app.rewind;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import androidx.media3.common.C;
@@ -51,6 +53,67 @@ public class SeekMapsTest {
         assertEquals(1, ms.size());
         assertEquals(30 * 60_000L, ms.get(0)[0]); // clips need no chat delay
         assertNull(Clips.graph(new ArrayList<>(), dur));
+    }
+
+    /** Kick's clips of a stream from an hour ago, a page of two for each cursor; {@code at} runs as each page is asked for. */
+    private static KickProvider.Web kickClips(java.util.function.IntConsumer at) {
+        return url -> {
+            int page = url.contains("&cursor=") ? Integer.parseInt(url.replaceFirst(".*&cursor=", "")) : 0;
+            at.accept(page);
+            if (page == 3) throw new java.io.IOException("page didn't load");
+            List<String> clips = new ArrayList<>();
+            for (int i = 0; i < 2; i++) clips.add("{\"created_at\":\"" + Clips.iso(START + (50 - page * 10 - i) * 60_000L)
+                    + "\",\"duration\":30,\"livestream_id\":\"1\",\"title\":\"clip " + page + "." + i + "\"}");
+            return Http.parse("{\"clips\":[" + String.join(",", clips) + "],\"nextCursor\":\"" + (page + 1) + "\"}");
+        };
+    }
+
+    private static final long START = 1_800_000_000_000L;
+
+    /** A page of clips that doesn't load doesn't lose the ones already found; a list cut short says so, so it isn't kept. */
+    @Test
+    public void clipsAlreadyFoundCountWhenAPageFails() throws Exception {
+        Video v = new Video();
+        v.service = Service.KICK;
+        v.channelLogin = "demo";
+        v.startedAt = START;
+        v.durationMs = 3600_000L;
+        List<Clips.Clip> got = new ArrayList<>();
+        assertFalse("not the whole list", Clips.kick(v, kickClips(page -> { }), got));
+        assertEquals(6, got.size());
+        assertEquals("clip 0.0", got.get(0).title);
+        assertThrows("nothing found: a failure", java.io.IOException.class, () -> Clips.kick(v, url -> {
+            throw new java.io.IOException("down");
+        }, new ArrayList<>()));
+        v.startedAt = START + 45 * 60_000L; // the second page's are from before it began
+        got.clear();
+        assertTrue(Clips.kick(v, kickClips(page -> { }), got));
+        assertEquals(2, got.size());
+        assertTrue("only a whole list is kept", Sources.method(Sources.main("Clips"), "    static Runnable load(").contains("if (whole) recent.put(key, out, System.currentTimeMillis());"));
+    }
+
+    /** Closing the player stops the reading of clips at the page it's on. */
+    @Test
+    public void clipsStopBeingReadWhenThePlayerCloses() throws Exception {
+        List<Integer> read = new ArrayList<>();
+        Video v = new Video();
+        v.service = Service.KICK;
+        v.channelLogin = "demo";
+        v.startedAt = START;
+        v.durationMs = 3600_000L;
+        try {
+            assertThrows(java.io.InterruptedIOException.class, () -> Clips.kick(v, kickClips(page -> {
+                read.add(page);
+                if (page == 1) Thread.currentThread().interrupt(); // as cancelling its job does
+            }), new ArrayList<>()));
+        } finally {
+            Thread.interrupted();
+        }
+        assertEquals(java.util.Arrays.asList(0, 1), read);
+        assertTrue(Sources.method(Sources.main("Clips"), "    static Runnable load(").contains("return jobs.join(key, "));
+        String maps = Sources.main("SeekMaps");
+        assertTrue(maps.contains("cancelClips = Clips.load("));
+        assertTrue(Sources.method(maps, "    void release() {").contains("if (cancelClips != null) cancelClips.run();"));
     }
 
     @Test

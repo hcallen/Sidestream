@@ -48,6 +48,20 @@ final class Sheet extends FrameLayout {
             this.keepOpen = keepOpen;
         }
 
+        /** What the row stands for, where its words don't say (two past streams of one channel) or can change; null: its words. */
+        String key;
+
+        Row key(String k) {
+            key = k;
+            return this;
+        }
+
+        /** The same choice, wherever it is now and whatever is said beside it. */
+        boolean sameChoice(Row other) {
+            return key != null || other.key != null ? java.util.Objects.equals(key, other.key)
+                    : heading == other.heading && service == other.service && java.util.Objects.equals(title, other.title);
+        }
+
         /** Listeners dispatch by current position, so a refreshed action needs no new view. */
         boolean sameView(Row other) {
             return heading == other.heading && (off == null) == (other.off == null)
@@ -200,9 +214,15 @@ final class Sheet extends FrameLayout {
 
     /** Where the row {@code title} is now: still at {@code fallback} (also when others say the same), moved, or gone (then there). */
     static int returnIndex(List<Row> rows, String title, int fallback) {
-        if (fallback >= 0 && fallback < rows.size() && rows.get(fallback).title.equals(title)) return fallback;
-        for (int i = 0; i < rows.size(); i++) if (rows.get(i).title.equals(title)) return i;
-        return fallback;
+        int at = find(rows, r -> r.title.equals(title), fallback);
+        return at < 0 ? fallback : at;
+    }
+
+    /** Where the row that {@code is} it is: at {@code near} when that one is (others may read the same), else the first; -1: gone. */
+    static int find(List<Row> rows, java.util.function.Predicate<Row> is, int near) {
+        if (near >= 0 && near < rows.size() && is.test(rows.get(near))) return near;
+        for (int i = 0; i < rows.size(); i++) if (is.test(rows.get(i))) return i;
+        return -1;
     }
 
     static Runnable parentAction(java.util.function.Consumer<String> parent, String title, Runnable explicit) {
@@ -879,13 +899,21 @@ final class Sheet extends FrameLayout {
         });
     }
 
-    /** Rebuilds the rows (new data arrived), keeping the place. */
+    /**
+     * Rebuilds the rows (new data arrived), keeping the highlight on the row it is on, wherever that is now. With that
+     * row gone, an OK that is down chooses nothing when it's let go: it was meant for that row.
+     */
     void refresh() {
         if (getParent() == null) return;
         boolean inSearch = search != null && search.hasFocus();
         boolean inChips = hasChipFocus();
         pills(); // one may show or hide with what's typed or loaded
-        refill(focus, false, !(inSearch || inChips));
+        Row on = !inSearch && !inChips && focus >= 0 && focus < rows.size() ? rows.get(focus) : null;
+        refill(focus, on == null ? null : now -> {
+            int at = find(now, on::sameChoice, focus);
+            if (at < 0) ok.reset();
+            return at < 0 ? focus : at;
+        }, false, !(inSearch || inChips));
         if (inSearch) search.requestFocus();
         else if (inChips && chipFocus < chipViews.size()) focusChip(chipFocus);
     }
@@ -988,32 +1016,70 @@ final class Sheet extends FrameLayout {
         refill(focusIndex, null, allowDismiss, moveFocus);
     }
 
-    /** {@code title}: the row to be on afterwards, also when it moved; {@code focusIndex} when it's gone (or null). */
-    private void refill(int focusIndex, String title, boolean allowDismiss, boolean moveFocus) {
+    /**
+     * For each row {@code now}, which of the rows on screen ({@code was}) shows it already and stays, in order; -1: it is
+     * drawn. A row that came in or went leaves the ones around it alone, so the shorter way to the next one that stays
+     * is taken: past rows that went, or past new ones.
+     */
+    static int[] keeps(List<Row> was, List<Row> now) {
+        int[] out = new int[now.size()];
+        int o = 0;
+        for (int n = 0; n < out.length; n++) {
+            out[n] = -1;
+            if (o >= was.size()) continue;
+            Row old = was.get(o), row = now.get(n);
+            int gone = ahead(was, o, row), came = gone == 0 ? -1 : ahead(now, n, old);
+            if (gone >= 0 && (came < 0 || gone <= came)) {
+                out[n] = o + gone;
+                o += gone + 1;
+            } else if (came < 0) o++; // neither stays: one in the other's place
+        }
+        return out;
+    }
+
+    /** How far on from {@code from} a row that looks like {@code r} is; -1: none. */
+    private static int ahead(List<Row> rows, int from, Row r) {
+        for (int i = from; i < rows.size(); i++) if (rows.get(i).sameView(r)) return i - from;
+        return -1;
+    }
+
+    /** {@code place}: finds the row to be on afterwards among the new ones; null: {@code focusIndex}. */
+    private void refill(int focusIndex, java.util.function.ToIntFunction<List<Row>> place, boolean allowDismiss, boolean moveFocus) {
         rows.clear();
         source.fill(rows);
-        for (int i = 0; i < rows.size(); i++) {
+        List<View> views = new ArrayList<>();
+        List<Row> was = new ArrayList<>();
+        for (int i = 0; i < list.getChildCount(); i++) {
+            views.add(list.getChildAt(i));
+            was.add((Row) list.getChildAt(i).getTag());
+        }
+        int[] keeps = keeps(was, rows);
+        // The new rows go in first, so the focus has somewhere to go; then the old ones that don't stay come out.
+        for (int i = 0, o = 0; i < rows.size(); i++) {
             Row r = rows.get(i);
-            View old = list.getChildAt(i);
-            if (old != null && r.sameView((Row) old.getTag())) {
-                old.setTag(r);
+            if (keeps[i] >= 0) {
+                views.get(keeps[i]).setTag(r);
+                o = keeps[i] + 1;
                 continue;
             }
             View view = rowView(r);
             view.setTag(r);
-            list.addView(view, i, rowParams());
-            if (old != null) removeRow(old, view); // the new row is in first, so the focus has somewhere to go
+            list.addView(view, o < views.size() ? list.indexOfChild(views.get(o)) : list.getChildCount(), rowParams());
         }
-        for (int i = list.getChildCount() - 1; i >= rows.size(); i--) removeRow(list.getChildAt(i), null);
+        for (int k : keeps) if (k >= 0) views.set(k, null); // these stay
+        for (View old : views) if (old != null) removeRow(old, list.getChildAt(list.indexOfChild(old) - 1));
         if (rows.isEmpty()) {
             if (allowDismiss && search == null && chipViews.isEmpty()) dismiss();
             else if (moveFocus && !chipViews.isEmpty()) focusChip(chipSelected);
             else if (moveFocus && search != null) search.requestFocus();
             return;
         }
-        int idx = Math.max(0, Math.min(returnIndex(rows, title, focusIndex), rows.size() - 1));
+        int idx = Math.max(0, Math.min(place == null ? focusIndex : place.applyAsInt(rows), rows.size() - 1));
         if (moveFocus) setFocus(idx);
         else focus = idx;
+        View on = moveFocus && focus != focusIndex ? list.getChildAt(focus) : null;
+        // Its row moved: a view that has the focus already doesn't scroll into sight by itself.
+        if (on != null) androidx.core.view.OneShotPreDrawListener.add(on, () -> on.requestRectangleOnScreen(new android.graphics.Rect(0, 0, on.getWidth(), on.getHeight()), true));
     }
 
     /**
@@ -1137,7 +1203,7 @@ final class Sheet extends FrameLayout {
         }
         if (r.keepOpen) {
             r.action.run();
-            if (getParent() != null) refill(i, r.title, true, true); // the row that was pressed, wherever it is now
+            if (getParent() != null) refill(i, now -> returnIndex(now, r.title, i), true, true); // the row that was pressed, wherever it is now
         } else {
             openFrom(r, r.action);
         }

@@ -55,6 +55,14 @@ final class LiveChat {
     private String loaded;
     /** Goes up each time chat starts over or stops (main thread, under {@link #seen}'s lock): a reader of an earlier one stops. */
     private volatile int gen;
+    /**
+     * The start ({@link #gen}) at which this chat was another one: a line read since then is this chat's, even when its
+     * reader was stopped before it showed (chat off and on again, the highlight moved away and back). It's marked seen,
+     * so a new reader wouldn't bring it again.
+     */
+    private volatile int chatGen;
+    /** Lines ready to show that wait for their moment. */
+    private final Waiting<Runnable> waiting = new Waiting<>();
     /** Chat belongs with this stream (in multi-view, the highlighted one). */
     private boolean here;
     /** It's being read; and its lines are shown too (they aren't when only Chat stats is on). */
@@ -65,7 +73,8 @@ final class LiveChat {
     private java.util.Set<String> streamer = java.util.Collections.emptySet();
     private String ircLogin;
     private volatile boolean ircActive;
-    private volatile Socket ircSocket;
+    /** The connection chat is read over (Twitch, Vaughn, Rumble), closed when chat stops. */
+    private final Connection connection = new Connection();
     private Thread ircThread;
     /** Emote pictures load here so reading the chat never waits on them. */
     private final ExecutorService render = java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -174,12 +183,9 @@ final class LiveChat {
         }
         final int g = nextGen();
         String sk = c == null ? "" : nativeKey(c);
-        if (stats != null && on && c != null && !sk.equals(statsKey)) { // another channel's chat: its stats start over
-            statsKey = sk;
-            stats.reset(c.service, false);
-        }
-        if (stats != null && c != null && sk.equals(statsKey)) stats.live(c);
         if (c == null || !sk.equals(ircLogin)) { // another chat: its removals start over, and its lines kept unshown go
+            chatGen = g; // first, before its stats start over: none of the chat before can be kept, shown or counted after this
+            waiting.takeAll();
             removedIds.clear();
             removedUsers.clear();
             clearedAt = 0;
@@ -187,16 +193,19 @@ final class LiveChat {
                 held.clear();
             }
         }
+        if (stats != null && on && c != null && !sk.equals(statsKey)) { // another channel's chat: its stats start over
+            statsKey = sk;
+            stats.reset(c.service, false);
+        }
+        if (stats != null && c != null && sk.equals(statsKey)) stats.live(c);
         if (!on || c == null || !c.live || c.service == Service.BITCHUTE) { // BitChute streams have no chat
-            stopIrc();
-            setVisible(false);
+            off();
             return;
         }
         if (c.service == Service.TWITCH) {
             String login = J.first(c.login, c.name).trim().toLowerCase(Locale.ROOT);
             if (login.isEmpty() || login.matches("\\d+")) {
-                stopIrc();
-                setVisible(false);
+                off();
                 return;
             }
             applyNativeStyle();
@@ -213,8 +222,7 @@ final class LiveChat {
             return;
         }
         if (c.service != Service.VAUGHN && c.liveVideoId.isEmpty()) {
-            stopIrc();
-            setVisible(false);
+            off();
             return;
         }
         if (needsPage(c.service)) makePage();
@@ -224,6 +232,13 @@ final class LiveChat {
         else if (c.service == Service.YOUTUBE) startNative(nativeKey(c), () -> runYouTube(c, g));
         else if (c.service == Service.RUMBLE) startNative(nativeKey(c), () -> runRumble(c, g));
         else startNative(nativeKey(c), () -> runVaughn(c, g));
+    }
+
+    /** Chat stops. The lines read that waited for their moment go in first, in order: one just drawn would otherwise land above them. */
+    private void off() {
+        stopIrc();
+        showWaiting();
+        setVisible(false);
     }
 
     /**
@@ -472,14 +487,15 @@ final class LiveChat {
             kickEarly.clear();
             kickJoined = 0;
         }
+        kickDue = 0; // no line waits any more (startNative): the first ones don't wait behind them
         KickFeed feed = new KickFeed();
         kickFeed = feed;
         startNative("kick:" + c.id, () -> runKick(c, myGen, feed));
         if (kickSupport == null) kickSupport = new KickSupport(c.id, stats, () -> ircActive && !a.isFinishing() && !a.isDestroyed(), e -> {
             if (e.who.isEmpty() || myGen != gen) return;
-            // Like every service: support on its own hides with the setting; words sent with Kicks always show.
+            // Like every service: support on its own hides with the setting; words sent with it always show.
             int[] kind = new int[1];
-            java.util.List<Emotes.Part> parts = Support.line(Support.kick(e), e.said.isEmpty() ? null : Emotes.kickParts(e.said), kind);
+            java.util.List<Emotes.Part> parts = Support.line(e.wordsOnly ? null : Support.kick(e), e.said.isEmpty() ? null : Emotes.kickParts(e.said), kind);
             post(e.who, parseColor("", e.who), parts, null, Service.KICK, c.id, myGen, 0, null, ChatStats.NOT_COUNTED, kind[0], null);
         }, m -> kickPushed(m, c.id, myGen, feed));
     }
@@ -506,7 +522,7 @@ final class LiveChat {
         if (x == null) return;
         feed.pushed(x.at);
         post(x.user, x.color, x.parts, x.badges, Service.KICK, slug, myGen, kickNext(android.os.SystemClock.uptimeMillis()), null,
-                counted(false, x.roles), NO_SUPPORT, x.reply);
+                counted(false, x.roles), NO_SUPPORT, x.reply, false, x.at);
     }
 
     /** Lines the feed brings while they wait for the list, kept at most (a busy chat's for several seconds). */
@@ -688,7 +704,7 @@ final class LiveChat {
                 seen.clear(); // another chat: none of its lines has been shown
                 vaughnShown.clear();
             }
-        }
+        } else showWaiting(); // the same chat again: the lines the reader before had read come first
         ircLogin = key;
         ircActive = true;
         if (stats != null) stats.reading(true);
@@ -857,7 +873,7 @@ final class LiveChat {
                             long at = fed ? kickNext(now) : base + spacing * n++; // read for every line: spread, as before
                             if (!fed) kickDue = at;
                             post(x.user, x.color, x.parts, x.badges, Service.KICK, c0.id, myGen, at, null,
-                                    counted(first && !early.contains(m), x.roles), NO_SUPPORT, x.reply);
+                                    counted(first && !early.contains(m), x.roles), NO_SUPPORT, x.reply, false, x.at);
                         }
                         if (!first && !catchingUp) kickFeed.read(unseen);
                         if (joins) kickJoined = myGen; // the feed's lines show as they come from now on (once it's read past their start)
@@ -938,7 +954,7 @@ final class LiveChat {
                     due = base + spacing * n++;
                     int[] kind = new int[1];
                     java.util.List<Emotes.Part> parts = Support.line(label, Emotes.odyseeParts(text), kind);
-                    post(user, parseColor("", user), parts, null, Service.ODYSEE, c0.id, myGen, due, null, counted(first, kind[0] == SUPPORT_ONLY ? ChatStats.NOT_COUNTED : 0), kind[0], null);
+                    post(user, parseColor("", user), parts, null, Service.ODYSEE, c0.id, myGen, due, null, counted(first, kind[0] == SUPPORT_ONLY ? ChatStats.NOT_COUNTED : 0), kind[0], null, false, m.optLong("timestamp") * 1000);
                 }
                 first = false;
                 failures = 0;
@@ -1046,6 +1062,40 @@ final class LiveChat {
 
     private final PageLoad pageLoad = new PageLoad();
 
+    /** How long a read of the chat page is waited for at a time (a busy TV may take longer: {@link PageReads}). */
+    private static final long YT_ANSWER_MS = 5000;
+
+    /**
+     * Reads of a page, one at a time. A read marks the lines it takes, so one that answers late (the TV was busy) has the
+     * only copy of them: it's waited for, not asked again beside it, and whenever its answer comes, that's the next one.
+     */
+    static final class PageReads {
+        /** Waits in a row without an answer before the page is asked again: the read may be lost (its page went). */
+        static final int LOST_AFTER = 3;
+        private final java.util.concurrent.LinkedBlockingQueue<Object[]> answers = new java.util.concurrent.LinkedBlockingQueue<>();
+        private int asked, answered, waits;
+
+        /**
+         * The next answer: {@code ask}, handed where the answer goes, is called unless a read is still under way. Null
+         * when none came within {@code waitMs}, or the page couldn't be read.
+         */
+        String next(java.util.function.Consumer<java.util.function.Consumer<String>> ask, long waitMs) throws InterruptedException {
+            if (answered == asked || waits >= LOST_AFTER) {
+                waits = 0;
+                int n = ++asked;
+                ask.accept(r -> answers.add(new Object[]{n, r}));
+            }
+            Object[] got = answers.poll(waitMs, java.util.concurrent.TimeUnit.MILLISECONDS);
+            if (got == null) {
+                waits++;
+                return null;
+            }
+            waits = 0;
+            answered = (Integer) got[0]; // the page answers in order: one before it that didn't never will
+            return (String) got[1];
+        }
+    }
+
     /** The chat page can be there a moment before its first lines: this many empty reads, and nothing was said before joining. */
     static final int JOIN_READS = 4;
 
@@ -1066,6 +1116,7 @@ final class LiveChat {
         boolean first = true;
         long due = 0;
         int quiet = 0, notReady = 0;
+        PageReads reads = new PageReads();
         while (ircActive && myGen == gen && !a.isFinishing() && !a.isDestroyed()) {
             try {
                 // A quiet chat is read less often (up to every 2 s); the first new line brings it back to every half second.
@@ -1074,32 +1125,26 @@ final class LiveChat {
                 if (again >= 0) {
                     Thread.sleep(again);
                     main.post(load);
+                    reads = new PageReads(); // the page as it was is gone, with what was asked of it
                     notReady = 0; // loading anew: read as a page that's just loading
                     continue;
                 }
             } catch (InterruptedException e) {
                 break;
             }
-            final String[] res = new String[1];
-            java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            final String res;
             final boolean joining = first;
-            main.post(() -> {
-                if (web == null || myGen != gen || !url.equals(loaded)) {
-                    done.countDown();
-                    return;
-                }
-                web.evaluateJavascript(ytRead(joining, lines), r -> {
-                    res[0] = r;
-                    done.countDown();
-                });
-            });
             try {
-                if (!done.await(5, java.util.concurrent.TimeUnit.SECONDS) || res[0] == null) continue;
+                res = reads.next(answer -> main.post(() -> {
+                    if (web == null || myGen != gen || !url.equals(loaded)) answer.accept(null);
+                    else web.evaluateJavascript(ytRead(joining, lines), answer::accept);
+                }), YT_ANSWER_MS);
+                if (res == null) continue;
             } catch (InterruptedException e) {
                 break;
             }
             try {
-                org.json.JSONObject o = new org.json.JSONObject(String.valueOf(new org.json.JSONTokener(res[0]).nextValue()));
+                org.json.JSONObject o = new org.json.JSONObject(String.valueOf(new org.json.JSONTokener(res).nextValue()));
                 if (!o.optBoolean("ok")) { // still loading, or a page with no chat on it: read less often the longer it goes on
                     notReady++;
                     continue;
@@ -1191,7 +1236,6 @@ final class LiveChat {
     }
 
     /** Rumble: its chat page's feed, one line for each batch of messages. It says something at least every 25 s. */
-    private volatile java.net.HttpURLConnection rumbleFeed;
     private static final int RUMBLE_SILENCE_MS = 60_000;
 
     private void runRumble(Channel c0, int myGen) {
@@ -1199,7 +1243,7 @@ final class LiveChat {
         String chatId = null;
         java.util.Map<String, String> badges = new java.util.HashMap<>();
         while (ircActive && myGen == gen && !a.isFinishing() && !a.isDestroyed()) {
-            java.net.HttpURLConnection feed = null;
+            AutoCloseable open = null;
             try {
                 if (chatId == null) chatId = RumbleProvider.chatId(c0.liveVideoId);
                 if (chatId.isEmpty()) { // no chat on this stream
@@ -1210,8 +1254,9 @@ final class LiveChat {
                 }
                 Emotes.preload(Service.RUMBLE, chatId, this);
                 Emotes.awaitLists(Service.RUMBLE, chatId, FIRST_LISTS_MS); // its emotes, before the feed is opened: nothing waits behind this
-                feed = Http.openFeed(RumbleProvider.chatFeed(chatId), RUMBLE_SILENCE_MS);
-                rumbleFeed = feed;
+                java.net.HttpURLConnection feed = Http.openFeed(RumbleProvider.chatFeed(chatId), RUMBLE_SILENCE_MS);
+                open = feed::disconnect;
+                if (!connection.hold(open, () -> reading(myGen))) break;
                 try (BufferedReader in = new BufferedReader(new InputStreamReader(feed.getInputStream(), StandardCharsets.UTF_8))) {
                     String line;
                     while (ircActive && myGen == gen && (line = in.readLine()) != null) {
@@ -1223,8 +1268,8 @@ final class LiveChat {
                 }
             } catch (Exception ignored) {
             } finally {
-                if (feed != null) feed.disconnect();
-                if (rumbleFeed == feed) rumbleFeed = null;
+                Connection.close(open);
+                connection.letGo(open);
             }
             if (!ircActive || myGen != gen || !backoff.pause()) break;
         }
@@ -1272,7 +1317,8 @@ final class LiveChat {
             String picture = J.first(as == null ? "" : J.str(as, "image.1"), user == null ? "" : J.str(user, "image.1"));
             int color = parseColor(user == null ? "" : J.str(user, "color"), name);
             post(name, color, parts,
-                    Badges.withAvatar(picture, Badges.rumble(user == null ? null : user.optJSONArray("badges"), badges), name, color), Service.RUMBLE, chatId, myGen, 0, null, roles, kind[0], null);
+                    Badges.withAvatar(picture, Badges.rumble(user == null ? null : user.optJSONArray("badges"), badges), name, color), Service.RUMBLE, chatId, myGen, 0, null, roles, kind[0], null,
+                    false, J.utc(J.str(m, "time"))); // sent again after a reconnect, some are from before
         }
     }
 
@@ -1286,8 +1332,6 @@ final class LiveChat {
     }
 
     /** Vaughn: its chat server over a WebSocket, signed in as a guest (developer.vaughnsoft.com). */
-    private volatile WebSocketLite vaughnWs;
-
     private void runVaughn(Channel c0, int myGen) {
         String chan = "#vl-" + VaughnProvider.clean(c0.id);
         Workers.Backoff backoff = new Workers.Backoff(2000, 15_000);
@@ -1295,17 +1339,17 @@ final class LiveChat {
             WebSocketLite ws = null;
             try {
                 ws = new WebSocketLite(VaughnProvider.chatServer(c0.id), "/mvn", QUIET_MS);
-                vaughnWs = ws;
+                if (!connection.hold(ws, () -> reading(myGen))) break;
                 ws.send("MVN AUTH guest");
                 java.util.List<String[]> history = new java.util.ArrayList<>();
                 boolean joined = false;
-                backoff.worked();
                 while (ircActive && myGen == gen) {
                     String msg = ws.receiveOrQuiet();
                     if (msg == null) { // nobody spoke: is the server there? Only a second silence connects anew.
                         if (!ws.ask(null)) break;
                         continue;
                     }
+                    backoff.worked(); // it answers: one that takes the connection and drops it is tried less and less often
                     msg = msg.replace("\0", "").trim();
                     for (String line : msg.split("\n")) {
                         line = line.trim();
@@ -1336,7 +1380,7 @@ final class LiveChat {
             } catch (Exception ignored) {
             } finally {
                 if (ws != null) ws.close();
-                if (vaughnWs == ws) vaughnWs = null;
+                connection.letGo(ws);
             }
             if (!ircActive || myGen != gen || !backoff.pause()) break;
         }
@@ -1416,7 +1460,7 @@ final class LiveChat {
             vaughnShown.addLast(vaughnKey(m));
             if (vaughnShown.size() > VAUGHN_CONTEXT) vaughnShown.removeFirst();
         }
-        post(m[0], color, Emotes.vaughnParts(m[1]), null, Service.VAUGHN, c0.id, myGen, 0, null, counted(saidBefore, 0), NO_SUPPORT, null, m[4] != null);
+        post(m[0], color, Emotes.vaughnParts(m[1]), null, Service.VAUGHN, c0.id, myGen, 0, null, counted(saidBefore, 0), NO_SUPPORT, null, m[4] != null, 0);
     }
 
     /** Turns the channel's emote words into pictures (off the chat thread), then shows the line. */
@@ -1436,25 +1480,26 @@ final class LiveChat {
 
     private void post(String user, int color, java.util.List<Emotes.Part> parts, java.util.List<Emotes.Part> badges,
                       Service service, String channelId, int myGen, long dueAt, String[] twitch, int roles, int support, ChatReply reply) {
-        post(user, color, parts, badges, service, channelId, myGen, dueAt, twitch, roles, support, reply, false);
+        post(user, color, parts, badges, service, channelId, myGen, dueAt, twitch, roles, support, reply, false, 0);
     }
 
     /**
      * {@code twitch}: a Twitch line's {message id, lower-case login, send time}, or null. {@code roles}: see {@link ChatStats}.
      * {@code support}: {@link #NO_SUPPORT}, {@link #WITH_SUPPORT} or {@link #SUPPORT_ONLY} (see {@link Support}).
      * {@code reply}: the message it answers, or null. {@code action}: a /me ({@link Emotes.Rendered#action}).
+     * {@code sentAt}: when it was sent (epoch ms), where a chat can bring lines late; 0: just now, or not known.
      */
     private void post(String user, int color, java.util.List<Emotes.Part> parts, java.util.List<Emotes.Part> badges,
                       Service service, String channelId, int myGen, long dueAt, String[] twitch, int roles, int support, ChatReply reply,
-                      boolean action) {
+                      boolean action, long sentAt) {
         ChatStats cs = roles == ChatStats.NOT_COUNTED ? null : stats;
-        if (cs != null && myGen == gen) cs.message(user, roles, 0);
+        if (cs != null && myGen == gen) cs.message(user, roles, sentAt);
         if (pending.get() > MAX_WAITING) return; // hopelessly behind: skip rather than grow forever
         pending.incrementAndGet();
         try {
             render.execute(() -> {
                 boolean behind = rushed(pending.getAndDecrement(), dueAt - android.os.SystemClock.uptimeMillis());
-                if (myGen != gen) return;
+                if (myGen < chatGen) return; // another chat's
                 // Nothing here asks the network: a line is drawn with the lists and pictures already on this device,
                 // and what's missing comes into it afterwards (Emotes.fill). Only a chat's very first lines wait, a
                 // moment at most, for the channel's lists that are already loading.
@@ -1468,19 +1513,54 @@ final class LiveChat {
                 if (cs != null) cs.emotes(all);
                 Held line = new Held(user, color, all, badges, channelId, twitch, support, ChatReply.withWords(reply, w), action);
                 synchronized (held) { // not shown (only Chat stats counts it): kept, and drawn if it shows (drawHeld)
-                    if (myGen != gen || held.keep(line)) return;
+                    if (myGen < chatGen || held.keep(line)) return;
                 }
                 Emotes.Rendered r = line.render(behind ? Emotes.Load.MEMORY : Emotes.Load.LOCAL, store.chatAvatars()); // behind: not even the disk
                 Runnable show = () -> {
-                    if (myGen != gen || nativePanel == null || a.isFinishing() || a.isDestroyed()) return;
+                    if (myGen < chatGen || nativePanel == null || a.isFinishing() || a.isDestroyed()) return;
                     appendNative(line, r);
                 };
-                if (dueAt > android.os.SystemClock.uptimeMillis()) main.postAtTime(show, dueAt);
+                // Read by a reader stopped since: not kept back, or the new one's lines would show before it.
+                if (dueAt > android.os.SystemClock.uptimeMillis() && waiting.add(show, () -> myGen == gen)) main.postAtTime(() -> {
+                    if (waiting.take(show)) show.run();
+                }, dueAt);
                 else main.post(show);
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
             pending.decrementAndGet();
         }
+    }
+
+    /**
+     * Lines waiting for their moment, in the order they show: each is taken once, when its moment comes or with all the
+     * others before that. Added on the render thread, taken on the main thread.
+     */
+    static final class Waiting<T> {
+        private final java.util.ArrayDeque<T> lines = new java.util.ArrayDeque<>();
+
+        /** False when {@code still} says no: it doesn't wait. (Asked under the lock: none is added once they were all taken.) */
+        synchronized boolean add(T line, java.util.function.BooleanSupplier still) {
+            if (!still.getAsBoolean()) return false;
+            lines.addLast(line);
+            return true;
+        }
+
+        /** Its moment came: false when it was taken already. */
+        synchronized boolean take(T line) {
+            return lines.remove(line);
+        }
+
+        synchronized java.util.List<T> takeAll() {
+            java.util.List<T> out = new java.util.ArrayList<>(lines);
+            lines.clear();
+            return out;
+        }
+    }
+
+    /** The lines waiting for their moment show now, before those read after them: the last of them, as on joining (more would push each other off the top at once). */
+    private void showWaiting() {
+        java.util.List<Runnable> all = waiting.takeAll();
+        for (Runnable show : all.subList(Math.max(0, all.size() - ChatLines.MAX_LINES), all.size())) show.run();
     }
 
     /** A line read and counted, with its words looked up, before its pictures are loaded and its view made. */
@@ -1570,28 +1650,54 @@ final class LiveChat {
             web.loadUrl("about:blank");
             loaded = null;
         }
-        WebSocketLite ws = vaughnWs;
-        vaughnWs = null;
-        if (ws != null) ws.close();
         if (kickSupport != null) kickSupport.close();
         kickSupport = null;
-        java.net.HttpURLConnection feed = rumbleFeed;
-        rumbleFeed = null;
-        if (feed != null) new Thread(feed::disconnect, "rumble-close").start(); // not on the main thread, like the socket below
-        Socket s = ircSocket;
-        ircSocket = null;
-        if (s != null) {
-            // Closing TLS talks to the server, which Android forbids on the main thread.
-            new Thread(() -> {
-                try {
-                    s.close();
-                } catch (Exception ignored) {
-                }
-            }, "irc-close").start();
-        }
+        AutoCloseable open = connection.take();
+        // Closing TLS talks to the server, which Android forbids on the main thread.
+        if (open != null) new Thread(() -> Connection.close(open), "chat-close").start();
         Thread t = ircThread;
         ircThread = null;
         if (t != null) t.interrupt();
+    }
+
+    /** Whether the reader started as {@code myGen} is still the one that reads chat. */
+    private boolean reading(int myGen) {
+        return ircActive && myGen == gen;
+    }
+
+    /**
+     * The open connection of the reader that runs now. A reader stopped while it was still connecting can't put its own
+     * in place of the new reader's, which would then stay open when chat stops.
+     */
+    static final class Connection {
+        private AutoCloseable open;
+
+        /** {@code c} is what {@link #take} closes from now on; false when its reader was stopped meanwhile (it closes it itself). */
+        synchronized boolean hold(AutoCloseable c, java.util.function.BooleanSupplier current) {
+            if (!current.getAsBoolean()) return false;
+            open = c;
+            return true;
+        }
+
+        /** Its reader has closed {@code c}; another reader's stays. */
+        synchronized void letGo(AutoCloseable c) {
+            if (open == c) open = null;
+        }
+
+        /** The one to close as chat stops, or null. */
+        synchronized AutoCloseable take() {
+            AutoCloseable c = open;
+            open = null;
+            return c;
+        }
+
+        static void close(AutoCloseable c) {
+            if (c == null) return;
+            try {
+                c.close();
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void runIrc(String login, int myGen) {
@@ -1601,7 +1707,7 @@ final class LiveChat {
             Socket sock = null;
             try {
                 sock = WebSocketLite.tls("irc.chat.twitch.tv", 6697, QUIET_MS);
-                ircSocket = sock;
+                if (!connection.hold(sock, () -> reading(myGen))) break;
                 BufferedWriter out = new BufferedWriter(new OutputStreamWriter(sock.getOutputStream(), StandardCharsets.UTF_8));
                 WebSocketLite.Lines in = new WebSocketLite.Lines(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
                 out.write("CAP REQ :twitch.tv/tags twitch.tv/commands\r\n"); // commands: moderator removals (CLEARMSG, CLEARCHAT)
@@ -1609,7 +1715,6 @@ final class LiveChat {
                 out.write("NICK justinfan" + (10000 + rnd.nextInt(89999)) + "\r\n");
                 out.write("JOIN #" + login + "\r\n");
                 out.flush();
-                backoff.worked();
                 // Twitch asks "PING" only every few minutes: a quiet channel is asked instead of connected anew, which
                 // would lose what's said while it reconnects.
                 WebSocketLite.Quiet quiet = new WebSocketLite.Quiet();
@@ -1626,6 +1731,7 @@ final class LiveChat {
                     if (line == null) break;
                     quiet.heard();
                     Stats.chatBytes(line.length() + 2);
+                    backoff.worked(); // it answers: one that takes the connection and drops it is tried less and less often
                     if (line.startsWith("PING")) {
                         out.write("PONG" + line.substring(4) + "\r\n");
                         out.flush();
@@ -1641,13 +1747,8 @@ final class LiveChat {
                 }
             } catch (Exception ignored) {
             } finally {
-                if (sock != null) {
-                    try {
-                        sock.close();
-                    } catch (Exception ignored) {
-                    }
-                }
-                if (ircSocket == sock) ircSocket = null;
+                Connection.close(sock);
+                connection.letGo(sock);
             }
             if (!ircActive || myGen != gen || !backoff.pause()) break;
         }
@@ -1797,7 +1898,7 @@ final class LiveChat {
         java.util.List<Emotes.Part> parts = Support.line(label, said, shape);
         // A notice's words aren't counted as a message, as before: Chat stats count the notice under Support.
         post(t.user, color, parts, Badges.twitch(t.badges), Service.TWITCH, twitchChannelId, myGen, 0,
-                new String[]{t.msgId, t.login, t.sentAt}, counted && !t.notice ? ChatStats.twitchRoles(t.badges) : ChatStats.NOT_COUNTED, shape[0], reply, t.action);
+                new String[]{t.msgId, t.login, t.sentAt}, counted && !t.notice ? ChatStats.twitchRoles(t.badges) : ChatStats.NOT_COUNTED, shape[0], reply, t.action, 0);
     }
 
     // ---------------- lines a Twitch moderator removed: kept, dimmed and labelled ----------------
@@ -1883,7 +1984,7 @@ final class LiveChat {
         ChatStats cs = stats;
         if (cs != null && cs.on() && myGen == gen) cs.removal(label);
         main.post(() -> {
-            if (myGen != gen) return;
+            if (myGen < chatGen) return;
             if (one) {
                 if (id.isEmpty()) return;
                 removedIds.add(id);
@@ -1949,6 +2050,7 @@ final class LiveChat {
      */
     private void drawHeld(java.util.List<Held> back) {
         if (back.isEmpty() || nativePanel == null) return;
+        showWaiting(); // read before them
         boolean avatars = store.chatAvatars();
         nativePanel.addHeld(back, h -> h.render(Emotes.Load.MEMORY, avatars), this::lineView, avatars);
     }

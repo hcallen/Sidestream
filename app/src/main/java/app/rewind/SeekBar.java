@@ -111,6 +111,11 @@ final class SeekBar extends LinearLayout {
         right.setGravity(Gravity.END);
         times.addView(right, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         addView(times);
+        // First shown, or made wider or narrower: what it says is placed for the width it has now (the rewind bar is
+        // told once per key press, the first time before it has a width).
+        bar.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol) post(again);
+        });
         size(1);
         setPreviews(Previews.of(v));
     }
@@ -407,8 +412,15 @@ final class SeekBar extends LinearLayout {
     /** Nothing more to learn about the stream's category ({@link #learnCategory}). */
     private boolean categoryKnown;
 
+    /** What {@link #update} was last told, for a bar whose width changed; nothing before its first. */
+    private Runnable last;
+    private final Runnable again = () -> {
+        if (last != null) last.run();
+    };
+
     /** pending < 0: no seek in progress. */
     void update(long pos, long pending, long total, String stateText, String rightText) {
+        last = () -> update(pos, pending, total, stateText, rightText);
         learnCategory();
         // Asked every second, also while paused: only what changed is set (a set lays the bar out again).
         Ui.setText(left, Ui.clock(pending >= 0 ? pending : pos));

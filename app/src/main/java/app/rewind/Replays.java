@@ -154,6 +154,7 @@ final class Replays {
     static Channel channelForStart(Channel c) throws IOException {
         Provider p = Provider.of(c.service);
         if (needsChannel(c)) return opening(c).channel.get(() -> p.channel(c.id)).copy();
+        if (p instanceof YouTubeProvider) return ((YouTubeProvider) p).playbackChannel(c);
         return p instanceof TwitchProvider ? ((TwitchProvider) p).playbackChannel(c) : p.channel(c.id);
     }
 

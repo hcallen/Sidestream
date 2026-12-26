@@ -84,6 +84,27 @@ public class GroupMoveTest {
         assertEquals("Offline · Endgame study", GroupsActivity.rowLine(off, videos));
     }
 
+    /** Under the picture: when the last stream was, with "Last live:" in front as the Following list has it (owner, 2026-12-26). */
+    @Test public void thePaneSaysLastLiveAsTheFollowingListDoes() throws Exception {
+        Channel off = channel(Service.KICK, "o");
+        assertEquals("no stream known: just offline", "Offline", GroupsActivity.infoLine(null, off, null));
+        Video v = new Video();
+        v.title = "Endgame study";
+        assertEquals("a stream with no day known", "Offline", GroupsActivity.infoLine(null, off, v));
+        java.util.Calendar noon = java.util.Calendar.getInstance();
+        noon.set(java.util.Calendar.HOUR_OF_DAY, 12);
+        noon.add(java.util.Calendar.DAY_OF_YEAR, -3);
+        v.startedAt = noon.getTimeInMillis();
+        assertEquals("Offline · Last live: 3 days ago", GroupsActivity.infoLine(null, off, v));
+        assertEquals("the Following list's own words", "Offline · " + LastLive.line(null, v.startedAt), GroupsActivity.infoLine(null, off, v));
+        Channel live = channel(Service.KICK, "l");
+        live.live = true;
+        live.viewers = 1500;
+        live.liveCategory = "Chess";
+        assertEquals("live: no last time", "LIVE · Chess · 1.5K watching", GroupsActivity.infoLine(null, live, v));
+        assertTrue("the pane shows that line", Sources.method(Sources.main("GroupsActivity"), "    private void showInfo(Channel c) {").contains("page.info(c, picture, infoLine(this, c, last), color(c),"));
+    }
+
     @Test public void movingKeysComeBeforeTheMenuAndRefreshesLeaveTheOrderAlone() throws Exception {
         String src = Sources.main("GroupsActivity");
         String keys = Sources.method(src, "public boolean dispatchKeyEvent(");

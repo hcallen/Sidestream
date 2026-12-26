@@ -398,7 +398,7 @@ public class GuideTest {
         c.avatar = "face";
         assertEquals("no picture of its own", "face", all.get(1).picture());
         String home = Sources.main("MainActivity"), fill = Sources.method(home, "private void fillGuide(");
-        assertTrue("a tile that's the same is left alone", fill.contains("if (!all && next.get(n).looksLike(guideDrawn.get(n)) && live.get(n).equals(guideLive.get(n))) continue;"));
+        assertTrue("a tile that's the same is left alone", fill.contains("if (tiles.get(n).looksLike(guideDrawn.get(n)) && live.get(n).equals(guideLive.get(n))) continue;"));
         assertTrue("hidden: nothing is worked out", fill.contains("store.homeRowShown(\"guide\") ? GuideActivity.forHome(follows, store.guideHideLive(), now)"));
         assertTrue("one that's on is Live now's tile", Sources.method(home, "private View guideTile(").contains("if (i.on) return tagged(liveTile(i.c), \"g:\" + i.id());"));
         assertTrue(Sources.method(home, "private void fillFollowing(boolean liveOnly)").contains("fillGuide(list);"));

@@ -87,10 +87,11 @@ final class BitChuteProvider extends Provider {
         return checked != null ? checked : bareNow.get(() -> new Live(listed(onNow.get()), new ArrayList<>()));
     }
 
-    /** Every stream in BitChute's list that is for everyone, the most watched first. */
-    static List<Channel> listed(JSONArray vs) {
+    /** Every stream in BitChute's list that is for everyone, the most watched first. An answer without its list (null) throws: it doesn't say nobody is live. */
+    static List<Channel> listed(JSONArray vs) throws IOException {
+        if (vs == null) throw new IOException("BitChute didn't answer");
         List<Channel> out = new ArrayList<>();
-        for (int i = 0; vs != null && i < vs.length(); i++) {
+        for (int i = 0; i < vs.length(); i++) {
             JSONObject v = vs.optJSONObject(i);
             if (v == null || !forEveryone(v)) continue;
             JSONObject ch = v.optJSONObject("channel");

@@ -11,8 +11,8 @@ final class SleepTimer {
     private static final Runnable fire = () -> {
         endsAt = 0;
         atEnd = false;
-        Activity a = App.current();
-        if (a instanceof MultiView) {
+        MultiView a = App.showing(MultiView.class); // also with a system message over it, where it plays on
+        if (a != null) {
             a.finish();
             Ui.notice(Provider.app, I18n.t("Sleep timer: playback stopped"));
         }

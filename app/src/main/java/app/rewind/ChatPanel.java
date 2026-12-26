@@ -285,6 +285,7 @@ final class ChatPanel extends ChatLines {
         final boolean behind = from < read.now; // catching up: pictures come into the lines afterwards
         final boolean light = hiddenForNow(); // only counted for now: no pictures looked for
         io.execute(() -> {
+            if (gen != generation) return; // started over since (a seek): what it reads now waits behind this
             List<ChatSource.Message> got = null;
             try {
                 got = source.after(from);
@@ -292,10 +293,12 @@ final class ChatPanel extends ChatLines {
             }
             if (got != null) {
                 if (!got.isEmpty()) gotLines = true;
+                if (gen != generation) return;
                 // Read ahead of the video there's time: the channel's lists are waited for, and pictures downloaded.
                 if (emoteService != null) Emotes.awaitLists(emoteService, emoteChannel, 10_000);
                 java.util.Map<String, String> words = emoteService == null ? null : Emotes.wordsNow(emoteService, emoteChannel);
                 for (ChatSource.Message m : got) {
+                    if (gen != generation) return;
                     if (Thread.currentThread().isInterrupted()) break;
                     List<Emotes.Part> parts = m.parts != null ? m.parts : java.util.Collections.singletonList(new Emotes.Part(m.text, null));
                     m.light = light;
@@ -392,7 +395,10 @@ final class ChatPanel extends ChatLines {
         try {
             io.execute(() -> {
                 List<Emotes.Rendered> got = new java.util.ArrayList<>(light.size());
-                for (ChatSource.Message m : light) got.add(Emotes.again(m.rendered, Emotes.Load.ALL, avatars));
+                for (ChatSource.Message m : light) {
+                    if (gen != generation) return;
+                    got.add(Emotes.again(m.rendered, Emotes.Load.ALL, avatars));
+                }
                 main.post(() -> {
                     if (gen != generation) return;
                     for (int i = 0; i < light.size(); i++) {

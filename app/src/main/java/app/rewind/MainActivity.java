@@ -121,11 +121,21 @@ public class MainActivity extends Activity implements Screens.Told {
         return CategoryLive.first(out);
     }
 
+    /** Whether a row is hidden in Settings: it's emptied then (its pictures go), and nothing is worked out for it. */
+    private boolean hiddenRow(String id, LinearLayout row) {
+        if (store.homeRowShown(id)) return false;
+        if (row.getChildCount() != 0) row.removeAllViews();
+        drawn.forget(row);
+        return true;
+    }
+
     /** The tiles of the categories followed (the first {@link CategoryLive#MOST}); drawn only when they or their pictures change. */
     private void fillCategories() {
         if (!store.homeRowShown("categories")) return;
         List<Category> own = Categories.pictured(store, CategoryLive.first(store.categories()));
-        if (catTiles.show(own, () -> restoreFocus(catsRow, null))) Ui.setRowVisible(catsRow, !own.isEmpty());
+        boolean hadFocus = holdFocus(getCurrentFocus(), catsRow);
+        if (catTiles.show(own, this::focusTopLeft)) Ui.setRowVisible(catsRow, !own.isEmpty());
+        if (hadFocus) restoreFocus(catsRow, null);
         CategoryRow.pictures(store, own, io, main, () -> {
             if (!gone()) fillCategories();
         });
@@ -295,7 +305,11 @@ public class MainActivity extends Activity implements Screens.Told {
         setContentView(root);
         scroll.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> {
             side.focusChanged(now);
-            if (now != null && !side.contains(now)) lastContent = now;
+            if (now == null) return;
+            if (Ui.isInside(now, col)) {
+                lastContent = now;
+                spots.remove(col);
+            } else if (side.contains(now) && !side.contains(was)) holdFocus(lastContent, col); // where to come back to, should its row be drawn again meanwhile
         });
     }
 
@@ -312,10 +326,17 @@ public class MainActivity extends Activity implements Screens.Told {
         showLiveClock();
     }
 
-    /** Out of the menu: back to the card it was entered from (the first one when that's gone). */
+    /** Out of the menu: back to the card it was entered from. */
     private void backToContent() {
-        View back = lastContent != null && lastContent.isShown() ? lastContent : firstIn(col);
+        View back = cameFrom();
         if (back != null) back.requestFocus();
+    }
+
+    /** The card the menu was entered from: itself, or drawn again since, or the one now in its place; the first on the page when that's gone too. */
+    private View cameFrom() {
+        if (lastContent != null && lastContent.isShown()) return lastContent;
+        View again = placeOf(spots.get(col), col);
+        return again != null ? again : firstIn(col);
     }
 
     /** Home in the menu: back to the top of the screen. */
@@ -537,13 +558,18 @@ public class MainActivity extends Activity implements Screens.Told {
         main.removeCallbacks(liveTick);
         main.removeCallbacks(partialLive);
         main.removeCallbacks(clockTick);
+        LeftAt.listen(null);
         if (holdKeys) releaseKeys(false);
     }
+
+    /** A stream's picture from where it was left was saved (or lost): its Continue watching tile is drawn with it. */
+    private final Runnable pictureSaved = this::fillContinue;
 
     @Override
     protected void onResume() {
         super.onResume();
         images.retryMissing(); // rows that haven't changed keep their tiles
+        LeftAt.listen(pictureSaved); // a stream just left may still be saving its picture
         main.removeCallbacks(liveTick);
         // The next check when it's due (counting from the last one), not a full interval from now.
         main.postDelayed(liveTick, nextLiveCheck());
@@ -551,23 +577,18 @@ public class MainActivity extends Activity implements Screens.Told {
         main.postDelayed(clockTick, 30_000);
         applyLayout();
         String shown = shownServices();
-        if (lastShown != null && !lastShown.equals(shown)) {
-            lastShown = shown;
-            pastAll.nextLoad = 0;
-            fillContinue();
-            fillWatchLater();
-            fillPast();
-            fillLineups();
-            fillCategories();
-            loadFollowing();
-            return;
-        }
+        boolean otherServices = lastShown != null && !lastShown.equals(shown);
         lastShown = shown;
         fillContinue();
         fillWatchLater();
-        fillPast();
         fillLineups();
         fillCategories();
+        if (otherServices) {
+            pastAll.nextLoad = 0;
+            fillPast();
+            loadFollowing();
+            return;
+        }
         Importer.repairNames();
         // Opening Sidestream: check who's live, holding the remote until that's in (every row is still arriving).
         // Back from Settings, Stats or a stream: only when the last check is older than "Check who's live" says,
@@ -575,10 +596,12 @@ public class MainActivity extends Activity implements Screens.Told {
         if (!startFocusSet && openFromSaved()) return;
         if (!startFocusSet) holdKeysWhileLoading();
         else if (adoptShared()) return;
-        if (!followKeys().equals(lastFollowKeys) || (!followLoading && (!startFocusSet || liveCheckDue()))) loadFollowing();
-        else {
+        if (!followKeys().equals(lastFollowKeys) || (!followLoading && (!startFocusSet || liveCheckDue()))) {
+            fillPast(); // what's kept, till the check is in
+            loadFollowing();
+        } else {
             fillFollowing();
-            loadPast(false);
+            loadPast(false); // draws the row
         }
     }
 
@@ -687,30 +710,57 @@ public class MainActivity extends Activity implements Screens.Told {
         }
         String tag = f.getTag() instanceof String ? (String) f.getTag() : null;
         android.view.ViewParent bar = f.getParent(); // a pill's: its bar puts the highlight back itself
+        List<ViewGroup> around = new ArrayList<>(); // its row first, then what that is in, up to all of home
+        for (android.view.ViewParent p = f.getParent(); p instanceof ViewGroup && p != col; p = p.getParent()) around.add((ViewGroup) p);
         int before = yOnScreen(f);
+        int[] aroundBefore = new int[around.size()];
+        for (int i = 0; i < aroundBefore.length; i++) aroundBefore[i] = yOnScreen(around.get(i));
         int scrollBefore = scroll.getScrollY();
         fill.run();
         View now = getCurrentFocus();
+        ViewGroup row = stillThere(around);
         if (tag != null && (now == null || !tag.equals(now.getTag()))) {
-            View again = col.findViewWithTag(tag); // its row was rebuilt: the same tile, new view
+            // Its row was rebuilt: the same tile, new view. Looked for in its own row only (the nearest view around it
+            // that's still there): a channel that went offline is gone from Live now (or was taken out of a group)
+            // but still has a tile in Following, and the highlight mustn't follow it there. It stays with the tile
+            // that took its place.
+            View again = row.findViewWithTag(tag);
             if (again != null && again.isShown()) {
                 again.requestFocus();
                 now = again;
             }
         }
-        if (now == null || (tag != null ? !tag.equals(now.getTag()) : now.getParent() != bar)) return;
-        final View keep = now;
+        if (now == null || !sameSpot(tag, now.getTag(), row != col && Ui.isInside(now, row), now.getParent() == bar)) return;
+        // Another tile in its place (not as tall as the one that went, and not grown yet as that one was): the row is what stays put.
+        final int rowAt = tag == null || tag.equals(now.getTag()) ? -1 : around.indexOf(row);
+        final View keep = rowAt < 0 ? now : row;
+        final int was = rowAt < 0 ? before : aroundBefore[rowAt];
         scroll.scrollTo(0, scrollBefore); // undo any jump from focusing
         scroll.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
             @Override
             public boolean onPreDraw() {
                 scroll.getViewTreeObserver().removeOnPreDrawListener(this);
-                int dy = yOnScreen(keep) - before;
+                int dy = yOnScreen(keep) - was;
                 if (dy != 0) scroll.scrollBy(0, dy); // before the frame is drawn: no visible jump
                 scroll.settle(); // it was still scrolling into view when the refresh stopped that: it's brought in after all
                 return true;
             }
         });
+    }
+
+    /** The first of {@code around} (a tile's row, then what that is in) still part of home after a refresh; all of home when none is. */
+    private ViewGroup stillThere(List<ViewGroup> around) {
+        for (ViewGroup g : around) if (Ui.isInside(g, col)) return g;
+        return col;
+    }
+
+    /**
+     * Whether the highlight is, after a refresh, where it was before (so it's held at the same height on screen): on
+     * the tile with the same {@code tag}, or with that one gone on another in the same row; for a pill (no tag), in
+     * the same bar.
+     */
+    static boolean sameSpot(String tag, Object nowTag, boolean sameRow, boolean sameBar) {
+        return tag != null ? tag.equals(nowTag) || sameRow : sameBar;
     }
 
     private static int yOnScreen(View v) {
@@ -954,6 +1004,7 @@ public class MainActivity extends Activity implements Screens.Told {
     }
 
     private void fillContinue() {
+        if (hiddenRow("continue", continueRow)) return;
         View focused = getCurrentFocus();
         boolean hadFocus = holdFocus(focused, continueRow);
         List<Store.Progress> list = store.continueWatching();
@@ -969,8 +1020,9 @@ public class MainActivity extends Activity implements Screens.Told {
         List<Tile> tiles = new ArrayList<>();
         for (Store.Progress p : list) {
             if (effContinue != null && p.video.service != effContinue) continue;
-            String details = continueDetails(p); // worked out once: compared, then drawn
-            tiles.add(videoTileOf(p.video, p, details, false, () -> Ui.resumeCard(this, images, p, details)));
+            LeftAt.want(p.video, p.positionMs); // none from about there yet: the service's own, drawn when it's here
+            String details = continueDetails(p), picture = LeftAt.address(p.video, p.positionMs); // worked out once: compared, then drawn
+            tiles.add(videoTileOf(p.video, p, details, picture, false, () -> Ui.resumeCard(this, images, p, details, picture)));
         }
         drawTiles(continueRow, Collections.emptyList(), tiles, null);
         if (hadFocus) restoreFocus(continueRow, continueFilterBar);
@@ -1010,27 +1062,32 @@ public class MainActivity extends Activity implements Screens.Told {
 
     /** After a rebuild: the same tile again wherever it is now, else the one in its place. */
     private void restoreFocus(ViewGroup row, LinearLayout filterBar) {
-        Spot sp = spots.remove(row);
-        View v = null;
-        if (sp != null) {
-            if (sp.tag != null) {
-                // In the groups the same stream can be in several rows: its own row first.
-                if (sp.path.size() > 1 && sp.path.get(0) < row.getChildCount()) v = row.getChildAt(sp.path.get(0)).findViewWithTag(sp.tag);
-                if (v == null) v = row.findViewWithTag(sp.tag);
-            }
-            if (v == null) {
-                v = row;
-                for (int i : sp.path) {
-                    if (!(v instanceof ViewGroup) || ((ViewGroup) v).getChildCount() == 0) break;
-                    v = ((ViewGroup) v).getChildAt(Math.min(i, ((ViewGroup) v).getChildCount() - 1));
-                }
-                if (together(v)) v = firstTile((ViewGroup) v.getParent());
-            }
-        }
-        if (v == null || v == row || !v.isFocusable() || !v.isShown()) v = firstTile(row);
+        View v = placeOf(spots.remove(row), row);
+        if (v == null) v = firstTile(row);
         if (v == null && filterBar != null && filterBar.getChildCount() > 0) v = filterBar.getChildAt(0);
         if (v == null) v = firstIn(col);
         if (v != null) v.requestFocus();
+    }
+
+    /** The tile noted by {@link #holdFocus}, wherever it is in {@code row} now, else the one in its place; null when neither can take the highlight. */
+    private static View placeOf(Spot sp, ViewGroup row) {
+        if (sp == null) return null;
+        List<View> way = new ArrayList<>(); // from the row down to the tile's place, as far as there is one
+        View v = row;
+        way.add(v);
+        for (int i : sp.path) {
+            if (!(v instanceof ViewGroup) || ((ViewGroup) v).getChildCount() == 0) break;
+            v = ((ViewGroup) v).getChildAt(Math.min(i, ((ViewGroup) v).getChildCount() - 1));
+            way.add(v);
+        }
+        if (together(v)) v = firstTile((ViewGroup) v.getParent());
+        if (sp.tag != null) {
+            // The same stream can be in several rows (the groups, Live now and Following): its own row first.
+            View same = null;
+            for (int i = way.size() - 1; i >= 0 && same == null; i--) same = way.get(i).findViewWithTag(sp.tag);
+            if (same != null) v = same;
+        }
+        return v == null || v == row || !v.isFocusable() || !v.isShown() ? null : v;
     }
 
     /** The first tile of a row that is a stream or channel. */
@@ -1046,6 +1103,7 @@ public class MainActivity extends Activity implements Screens.Told {
     // ---------------- Watch later ----------------
 
     private void fillWatchLater() {
+        if (hiddenRow("watchlater", watchLaterRow)) return;
         View focused = getCurrentFocus();
         boolean hadFocus = holdFocus(focused, watchLaterRow);
         List<Video> list = store.watchLater();
@@ -1079,6 +1137,8 @@ public class MainActivity extends Activity implements Screens.Told {
 
     /** Intermediate service answers only affect Live now. Rebuild the other rows once on completion. */
     private void fillFollowing(boolean liveOnly) {
+        boolean showLive = !hiddenRow("live", liveRow);
+        if (liveOnly && !showLive) return;
         List<Store.Followed> list = Ui.shownFollowed(store);
         View focused = getCurrentFocus();
         boolean hadLiveFocus = holdFocus(focused, liveRow);
@@ -1119,41 +1179,11 @@ public class MainActivity extends Activity implements Screens.Told {
                 }
             }
             // Live now: only followed channels that are live right now, in the order chosen in Settings.
-            GroupSort.sortLive(store, live);
-            // Pills for every service you follow, so you can see at a glance which have someone live.
-            Service effLive = fillFilterBar(liveFilterBar, liveCounts, live.isEmpty() ? Collections.emptySet() : followCounts.keySet(), liveFilter, s -> {
-                liveFilter = s;
-                store.setHomeFilter("live", s);
-                ((android.widget.HorizontalScrollView) liveRow.getParent()).scrollTo(0, 0);
-                fillFollowing();
-            });
-            List<Channel> filteredLive = new ArrayList<>();
-            for (Channel c : live) if ((effLive == null || c.service == effLive) && !Store.hidden(c)) filteredLive.add(c);
-            if (filteredLive.isEmpty()) {
-                liveRow.removeAllViews();
-                drawn.forget(liveRow);
+            if (showLive || showFollowing) {
+                loadStarts(GroupSort.missingStarts(store, live, GroupSort.DEFAULT, requestedStarts), () -> steadyOrTop(this::fillFollowing));
+                GroupSort.sortLive(store, live);
             }
-            if (!filteredLive.isEmpty()) {
-                Ui.setRowVisible(liveRow, true);
-                liveStatus.setVisibility(View.GONE);
-                List<Tile> tiles = new ArrayList<>();
-                for (Channel c : filteredLive) tiles.add(liveTileOf(c));
-                drawTiles(liveRow, Collections.singletonList(togetherLook(filteredLive)), tiles,
-                        () -> addWatchTogetherCard(liveRow, filteredLive, "live"));
-            } else if (!live.isEmpty() && effLive != null) {
-                Ui.setRowVisible(liveRow, false);
-                if (liveRow.getTag() instanceof View) ((View) liveRow.getTag()).setVisibility(View.VISIBLE); // keep the title and pills
-                liveStatus.setVisibility(View.VISIBLE);
-                liveStatus.setText(I18n.f("None of the %s channels you follow are live right now.", effLive.label));
-            } else {
-                Ui.setRowVisible(liveRow, false);
-                if (liveRow.getTag() instanceof View) ((View) liveRow.getTag()).setVisibility(View.VISIBLE);
-                boolean checking = followLoading && fresh == null;
-                // While it checks, the top-right note says so (one indicator); this line only when that's turned off.
-                liveStatus.setVisibility(checking && Store.liveRefreshInfo() ? View.GONE : View.VISIBLE);
-                liveStatus.setText(!checking && unreached ? Ui.couldntReach(null)
-                        : I18n.t(checking ? "Checking who's live…" : "None of your followed channels are live right now."));
-            }
+            if (showLive) fillLive(live, liveCounts, followCounts.keySet());
             if (!liveOnly && showFollowing) {
                 // Following: all followed channels (live ones first with live ring), filterable by service.
                 Service effFollow = fillFilterBar(followFilterBar, followCounts, followFilter, s -> {
@@ -1186,6 +1216,44 @@ public class MainActivity extends Activity implements Screens.Told {
                 firstFocus(followRow.getChildAt(0));
                 firstFocusDone = true;
             }
+        }
+    }
+
+    /** Live now: {@code live}, everyone followed who is live, in order; {@code followed}: every service with someone followed. */
+    private void fillLive(List<Channel> live, Map<Service, Integer> liveCounts, java.util.Set<Service> followed) {
+        // Pills for every service you follow, so you can see at a glance which have someone live.
+        Service effLive = fillFilterBar(liveFilterBar, liveCounts, live.isEmpty() ? Collections.emptySet() : followed, liveFilter, s -> {
+            liveFilter = s;
+            store.setHomeFilter("live", s);
+            ((android.widget.HorizontalScrollView) liveRow.getParent()).scrollTo(0, 0);
+            fillFollowing();
+        });
+        List<Channel> filteredLive = new ArrayList<>();
+        for (Channel c : live) if ((effLive == null || c.service == effLive) && !Store.hidden(c)) filteredLive.add(c);
+        if (filteredLive.isEmpty()) {
+            liveRow.removeAllViews();
+            drawn.forget(liveRow);
+        }
+        if (!filteredLive.isEmpty()) {
+            Ui.setRowVisible(liveRow, true);
+            liveStatus.setVisibility(View.GONE);
+            List<Tile> tiles = new ArrayList<>();
+            for (Channel c : filteredLive) tiles.add(liveTileOf(c));
+            drawTiles(liveRow, Collections.singletonList(togetherLook(filteredLive)), tiles,
+                    () -> addWatchTogetherCard(liveRow, filteredLive, "live"));
+        } else if (!live.isEmpty() && effLive != null) {
+            Ui.setRowVisible(liveRow, false);
+            if (liveRow.getTag() instanceof View) ((View) liveRow.getTag()).setVisibility(View.VISIBLE); // keep the title and pills
+            liveStatus.setVisibility(View.VISIBLE);
+            liveStatus.setText(I18n.f("None of the %s channels you follow are live right now.", effLive.label));
+        } else {
+            Ui.setRowVisible(liveRow, false);
+            if (liveRow.getTag() instanceof View) ((View) liveRow.getTag()).setVisibility(View.VISIBLE);
+            boolean checking = followLoading && fresh == null;
+            // While it checks, the top-right note says so (one indicator); this line only when that's turned off.
+            liveStatus.setVisibility(checking && Store.liveRefreshInfo() ? View.GONE : View.VISIBLE);
+            liveStatus.setText(!checking && unreached ? Ui.couldntReach(null)
+                    : I18n.t(checking ? "Checking who's live…" : "None of your followed channels are live right now."));
         }
     }
 
@@ -1234,14 +1302,17 @@ public class MainActivity extends Activity implements Screens.Told {
     /** Puts new tiles in the places {@code changed} of the row's last {@code tiles.size()} (any before them stay). */
     private void swapTiles(LinearLayout row, List<Integer> changed, List<Tile> tiles) {
         int before = row.getChildCount() - tiles.size();
-        for (int i : changed) {
-            View old = row.getChildAt(before + i), now = tiles.get(i).make.get();
-            boolean focused = old.hasFocus();
-            if (focused) grown(old, now);
-            row.addView(now, before + i, Ui.cardParams(this, tiles.get(i).widthDp));
-            if (focused) now.requestFocus(); // before the old one goes, so the highlight never leaves the row
-            row.removeView(old);
-        }
+        for (int i : changed) swapTile(row, before + i, tiles.get(i).make.get(), tiles.get(i).widthDp);
+    }
+
+    /** Puts {@code now} where the row's tile {@code at} is. */
+    private void swapTile(LinearLayout row, int at, View now, int widthDp) {
+        View old = row.getChildAt(at);
+        boolean focused = old.hasFocus();
+        if (focused) grown(old, now);
+        row.addView(now, at, Ui.cardParams(this, widthDp));
+        if (focused) now.requestFocus(); // before the old one goes, so the highlight never leaves the row
+        row.removeView(old);
     }
 
     /**
@@ -1294,7 +1365,7 @@ public class MainActivity extends Activity implements Screens.Told {
 
     /** A channel's round tile, saying {@code status} under it; {@code hold}: what Hold OK offers (null: the followed channel's menu). */
     private Tile channelTileOf(Channel c, String status, Runnable hold) {
-        return new Tile(RowKeys.channelLook(c, status, Ui.planned(c), Ui.liveStarted(store, c)), () -> {
+        return new Tile(RowKeys.channelLook(c, status, Ui.liveStarted(store, c)), () -> {
             LinearLayout card = Ui.channelCard(this, images, c, status, store);
             card.setOnClickListener(v -> ChannelActivity.open(this, latest(c)));
             card.setOnLongClickListener(v -> {
@@ -1308,9 +1379,10 @@ public class MainActivity extends Activity implements Screens.Told {
     }
 
     /** A stream's tile; {@code listed}: one a list keeps (the tile acts on that very one), else a saved one (Continue watching, Watch later). */
-    private Tile videoTileOf(Video v, Store.Progress p, String details, boolean listed, java.util.function.Supplier<LinearLayout> card) {
+    private Tile videoTileOf(Video v, Store.Progress p, String details, String picture, boolean listed, java.util.function.Supplier<LinearLayout> card) {
         List<Object> look = new ArrayList<>();
         look.add("v:" + v.key());
+        look.add(picture == null ? "" : picture); // a picture taken where it was left, in place of its own
         drawnFrom(look, v, listed, p, details);
         return new Tile(look, () -> {
             LinearLayout c = card.get();
@@ -1321,7 +1393,7 @@ public class MainActivity extends Activity implements Screens.Told {
 
     /** A past stream's tile: thumbnail, length, how far you got. */
     private Tile videoTileOf(Video v, Store.Progress p, boolean listed) {
-        return videoTileOf(v, p, Ui.videoSubtitle(this, v, p), listed, () -> Ui.videoCard(this, Ui.WIDE_W, images, v, p));
+        return videoTileOf(v, p, Ui.videoSubtitle(this, v, p), null, listed, () -> Ui.videoCard(this, Ui.WIDE_W, images, v, p));
     }
 
     /** A stream tile's part: {@code listed} when it's an object a list keeps (the tile acts on that very one). */
@@ -1429,11 +1501,10 @@ public class MainActivity extends Activity implements Screens.Told {
     private final java.util.Set<Channel> requestedStarts =
             Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
-    private void loadGroupStarts(List<Channel> missing) {
+    /** Asks when these started; {@code draw} puts the rows in order again when any said. */
+    private void loadStarts(List<Channel> missing, Runnable draw) {
         GroupSort.fetchStarts(io, missing, () -> {
-            if (!gone() && fresh != null && groupsCol.isShown() && groupsCol.getWindowVisibility() == View.VISIBLE) {
-                fillGroups(Ui.shownFollowed(store));
-            }
+            if (!gone() && fresh != null) whenShown(draw);
         });
     }
 
@@ -1449,12 +1520,9 @@ public class MainActivity extends Activity implements Screens.Told {
     private boolean groupsDue;
 
     private void fillGroups(List<Store.Followed> allFollowed) {
+        if (hiddenRow("groups", groupsCol)) return;
         View focused = getCurrentFocus();
         boolean hadFocus = holdFocus(focused, groupsCol);
-        if (!store.homeRowShown("groups")) {
-            if (groupsCol.getChildCount() != 0) groupsCol.removeAllViews();
-            return;
-        }
         int index = 0;
         Map<String, Store.Followed> byKey = new HashMap<>();
         for (Store.Followed f : allFollowed) byKey.put(f.key().toLowerCase(java.util.Locale.ROOT), f);
@@ -1496,10 +1564,7 @@ public class MainActivity extends Activity implements Screens.Told {
                 members.removeIf(c -> c.service != sel);
                 cats.removeIf(c -> c.service != sel);
             }
-            if (members.size() > 1) for (Channel c : members) {
-                GroupSort.fillStartedAt(c);
-                if (GroupSort.needsStart(c, g.sort) && requestedStarts.add(c)) missingStarts.add(c);
-            }
+            missingStarts.addAll(GroupSort.missingStarts(store, members, g.sort, requestedStarts));
             GroupSort.order(store, members, g.sort, groupVideos);
             List<Channel> playable = Store.dropHidden(members);
             List<Channel> together = new ArrayList<>();
@@ -1553,7 +1618,7 @@ public class MainActivity extends Activity implements Screens.Told {
         int extra = groupsCol.getChildCount() - index;
         if (extra > 0) groupsCol.removeViews(index, extra);
         groupPillFocus = null;
-        if (!missingStarts.isEmpty()) loadGroupStarts(missingStarts);
+        loadStarts(missingStarts, () -> fillGroups(Ui.shownFollowed(store)));
         if (!groupsLoading) loadGroupVideos(groups, byKey);
         if (pillToFocus != null) {
             pillToFocus.requestFocus();
@@ -1771,14 +1836,16 @@ public class MainActivity extends Activity implements Screens.Told {
         Ui.setRowVisible(guideRow, !next.isEmpty());
         List<String> live = new ArrayList<>();
         for (GuideActivity.Item i : next) live.add(i.on ? RowKeys.liveLook(i.c, Ui.liveDetails(i.c), Ui.liveStarted(store, i.c)).toString() : ""); // as Live now's tile
-        boolean all = next.size() != guideDrawn.size();
-        if (all) guideRow.removeAllViews();
-        for (int n = 0; n < next.size(); n++) {
-            if (!all && next.get(n).looksLike(guideDrawn.get(n)) && live.get(n).equals(guideLive.get(n))) continue;
-            if (!all) guideRow.removeViewAt(n);
-            guideRow.addView(guideTile(next.get(n)), n, Ui.cardParams(this, Ui.WIDE_W));
+        final List<GuideActivity.Item> tiles = next;
+        if (tiles.size() != guideDrawn.size()) keepGrown(guideRow, () -> {
+            guideRow.removeAllViews();
+            for (GuideActivity.Item i : tiles) guideRow.addView(guideTile(i), Ui.cardParams(this, Ui.WIDE_W));
+        });
+        else for (int n = 0; n < tiles.size(); n++) {
+            if (tiles.get(n).looksLike(guideDrawn.get(n)) && live.get(n).equals(guideLive.get(n))) continue;
+            swapTile(guideRow, n, guideTile(tiles.get(n)), Ui.WIDE_W);
         }
-        guideDrawn = next;
+        guideDrawn = tiles;
         guideLive = live;
         if (hadFocus) restoreFocus(guideRow, guideFilterBar);
     }
@@ -1808,13 +1875,9 @@ public class MainActivity extends Activity implements Screens.Told {
     }
 
     private void fillRecent() {
+        if (hiddenRow("recent", recentRow)) return;
         View focused = getCurrentFocus();
         boolean hadFocus = holdFocus(focused, recentRow);
-        if (!store.homeRowShown("recent")) {
-            recentRow.removeAllViews();
-            drawn.forget(recentRow);
-            return;
-        }
         List<Channel> list = store.recentChannels();
         list.removeIf(c -> !Provider.shown(c.service));
         int limit = store.recentLimit();
@@ -1867,6 +1930,7 @@ public class MainActivity extends Activity implements Screens.Told {
     }
 
     private void fillLineups() {
+        if (hiddenRow("lineups", lineupsRow)) return;
         View focused = getCurrentFocus();
         boolean hadFocus = holdFocus(focused, lineupsRow);
         List<Store.Lineup> list = store.lineups();
@@ -1989,6 +2053,7 @@ public class MainActivity extends Activity implements Screens.Told {
 
     private void fillPast(PastState st) {
         LinearLayout row = st.row;
+        if (hiddenRow("past", row)) return;
         View focused = getCurrentFocus();
         boolean hadFocus = holdFocus(focused, row);
         List<Video> shown = new ArrayList<>();
@@ -2045,10 +2110,8 @@ public class MainActivity extends Activity implements Screens.Told {
             fillPast(st);
             return;
         }
-        if (!force && keyStr.equals(st.lastKeys) && System.currentTimeMillis() < st.nextLoad) {
-            fillPast(st);
-            return;
-        }
+        fillPast(st); // what's kept, at once: a load that's due draws it again only where its answers changed something
+        if (!force && keyStr.equals(st.lastKeys) && System.currentTimeMillis() < st.nextLoad) return;
         st.lastKeys = keyStr;
         st.nextLoad = System.currentTimeMillis() + PAST_EVERY_MS; // until the answers say otherwise
         final int gen = ++st.gen;
@@ -2179,7 +2242,7 @@ public class MainActivity extends Activity implements Screens.Told {
             return true;
         }
         if (k == android.view.KeyEvent.KEYCODE_BACK && inSide) {
-            View back = lastContent != null && lastContent.isShown() ? lastContent : firstIn(col);
+            View back = cameFrom();
             if (back == null) return false;
             if (down && e.getRepeatCount() == 0) {
                 back.requestFocus();

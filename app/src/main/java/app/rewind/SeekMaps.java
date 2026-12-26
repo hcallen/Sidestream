@@ -65,7 +65,7 @@ final class SeekMaps {
         apply();
     }
 
-    private Runnable cancelHype, cancelReplays;
+    private Runnable cancelHype, cancelReplays, cancelClips;
 
     void release() {
         released = true;
@@ -74,6 +74,7 @@ final class SeekMaps {
         mutedAsk.shutdownNow();
         if (cancelHype != null) cancelHype.run();
         if (cancelReplays != null) cancelReplays.run();
+        if (cancelClips != null) cancelClips.run();
     }
 
     /** The player found out how long the video is: starts what was waiting for that. */
@@ -144,7 +145,7 @@ final class SeekMaps {
         }
         clipsWaiting.add(then);
         if (clipsWaiting.size() > 1) return;
-        Clips.load(video, list -> {
+        cancelClips = Clips.load(video, list -> {
             if (released) return;
             clips = list;
             clipGraph = Clips.graph(list, video.durationMs);

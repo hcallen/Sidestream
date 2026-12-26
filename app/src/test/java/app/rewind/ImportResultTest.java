@@ -60,4 +60,30 @@ public class ImportResultTest {
                 "Copied %d items from %s. Sidestream will reload.", "Transfer declined on %s.", "another TV"})
             assertTrue(key, tsv.contains("\n" + key + "\t"));
     }
+
+    /** FreeTube's .db has one JSON object per line, a profile each: a channel only a later line has is imported too. */
+    @Test
+    public void everyLineOfAFreeTubeFileIsRead() {
+        String a = "UCaaaaaaaaaaaaaaaaaaaaaa", b = "UCbbbbbbbbbbbbbbbbbbbbbb", c = "UCcccccccccccccccccccccc";
+        String first = "{\"_id\":\"allChannels\",\"name\":\"All Channels\",\"subscriptions\":[{\"id\":\"" + a + "\",\"name\":\"Ann\",\"thumbnail\":\"https://example.com/a.jpg\"}]}";
+        String second = "{\"_id\":\"x1\",\"name\":\"Music\",\"subscriptions\":[{\"id\":\"" + a + "\",\"name\":\"Ann again\"},{\"id\":\"" + b + "\",\"name\":\"Bob\"}]}";
+        String third = "{\"_id\":\"x2\",\"name\":\"Chess\",\"subscriptions\":[{\"id\":\"" + c + "\",\"name\":\"Cy\"}]}";
+        assertEquals(Arrays.asList("Ann", "Bob", "Cy"), youTubeNames(first + "\n" + second + "\r\n\n" + third + "\n"));
+        assertEquals("a broken line leaves the others", Arrays.asList("Ann", "Cy"), youTubeNames(first + "\n{\"subscriptions\":[{\n" + third));
+        assertEquals("one object over several lines, as other apps write it", Arrays.asList("Ann"), youTubeNames(first.replace(",", ",\n  ")));
+        assertEquals("a list", Arrays.asList("Ann", "Cy"), youTubeNames("[" + first + ",\n" + third + "]"));
+        // FreeTube adds a changed profile as a new line and a deleted one as a marked line: the last word counts.
+        String secondNow = "{\"_id\":\"x1\",\"name\":\"Music\",\"subscriptions\":[{\"id\":\"" + a + "\",\"name\":\"Ann\"}]}";
+        assertEquals("Bob was unsubscribed since", Arrays.asList("Ann", "Cy"), youTubeNames(first + "\n" + second + "\n" + third + "\n" + secondNow));
+        assertEquals("the Chess profile was deleted", Arrays.asList("Ann", "Bob"), youTubeNames(first + "\n" + second + "\n" + third + "\n{\"$$deleted\":true,\"_id\":\"x2\"}"));
+        assertEquals("and with a broken line among them", Arrays.asList("Ann"), youTubeNames(first + "\n" + second + "\n{\"subscriptions\":[{\n" + secondNow));
+    }
+
+    private static java.util.List<String> youTubeNames(String text) {
+        java.util.Map<String, Channel> found = new java.util.LinkedHashMap<>();
+        assertTrue(Importer.parseYouTubeJson(text, found));
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (Channel c : found.values()) names.add(c.name);
+        return names;
+    }
 }

@@ -234,8 +234,7 @@ public class SettingsScreensTest {
     /** The TV draws what each bar and legend part carries: the shared icon and the name for a service, words for the rest. */
     @Test public void theTvStatsDrawIconAndServiceName() throws Exception {
         String tv = Sources.main("StatsActivity"), bar = Sources.method(tv, "    private void bar(Stats.Block k) {");
-        int icon = bar.indexOf("who.addView(Ui.serviceIcon(this, k.service))"), name = bar.indexOf("who.addView(name)");
-        assertTrue(icon >= 0 && icon < name);
+        assertTrue(bar.contains("k.service != null ? Ui.serviceNamed(this, k.service, name) : name"));
         String chart = Sources.method(tv, "    private void columns(Stats.Stacks st, String[] labels) {");
         assertTrue(chart.contains("s != null ? Ui.serviceLabel(this, s, 13, Ui.MUTED, false)"));
         assertTrue("on one line when it fits", chart.contains("Flow legend = new Flow(this, ") && chart.contains("legend.addView(part);"));
@@ -432,5 +431,22 @@ public class SettingsScreensTest {
         int scrolls = past.indexOf("super.dispatchKeyEvent(e);");
         assertTrue("a note below the last row still scrolls in", scrolls > 0 && !past.contains("return super"));
         assertTrue("and Android looks no further", past.indexOf("return true;") > scrolls);
+    }
+
+    /** Under its title, About & updates says which Sidestream this is and nothing more, on the TV and on the page alike (owner, 2026-12-26). */
+    @Test public void aboutShowsOnlyTheVersionUnderItsTitle() throws Exception {
+        String page = WebPage.render(Collections.singletonMap("VERSION", "2031.4.2"));
+        int at = page.indexOf("<section class=tab id=t_about>");
+        assertEquals("the page: the title, the version, then the first group",
+                "<section class=tab id=t_about><h1>About &amp; updates</h1><p class=desc>Sidestream 2031.4.2</p>",
+                page.substring(at, page.indexOf("<div class=grp>", at)).trim());
+        String about = Sources.method(Sources.main("SettingsActivity"), "private void about()");
+        String top = about.substring(0, about.indexOf("link(\"Check for updates\""));
+        assertTrue("the TV: a title with no line of its own", top.contains("title(\"About & updates\", null);"));
+        assertTrue("then the version, as it is in every language", top.contains("under(Ui.rawText(this, \"Sidestream \" + BuildConfig.VERSION_NAME,"));
+        assertEquals("and no other text above the first row", 0, Sources.count(top, "I18n."));
+        assertEquals(1, Sources.count(top, "Ui.rawText(") + Sources.count(top, "Ui.text("));
+        for (String row : Sources.i18n().split("\n"))
+            assertFalse("no translations kept for a text that's gone: " + row.split("\t")[0], row.startsWith("Sidestream %s ·"));
     }
 }

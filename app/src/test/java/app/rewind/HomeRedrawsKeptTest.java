@@ -45,7 +45,7 @@ public class HomeRedrawsKeptTest {
         assertTrue(Sources.method(home, "    void picturesUpdated()").contains("whenShown(this::fillFollowing);"));
         // Coming back draws every row from what's known (each only where it changed).
         String resume = Sources.method(home, "    protected void onResume()");
-        ScreensTest.inOrder(resume, "fillContinue();", "fillWatchLater();", "fillPast();", "fillLineups();", "fillFollowing();", "loadPast(false);");
+        ScreensTest.inOrder(resume, "fillContinue();", "fillWatchLater();", "fillLineups();", "fillCategories();", "fillFollowing();", "loadPast(false);");
     }
 
     /** Groups: a row's line says its channel's last stream; when those came in, the rows on screen weren't told. */
@@ -111,7 +111,8 @@ public class HomeRedrawsKeptTest {
         String home = Sources.main("MainActivity");
         String cont = Sources.method(home, "    private void fillContinue()");
         assertEquals(1, Sources.count(cont, "continueDetails(p)"));
-        assertTrue(cont.contains("Ui.resumeCard(this, images, p, details)"));
+        assertTrue(cont.contains("Ui.resumeCard(this, images, p, details, picture)"));
+        assertEquals("and so is its picture", 1, Sources.count(cont, "LeftAt.address("));
         String recent = Sources.method(home, "    private void fillRecent()");
         assertEquals(1, Sources.count(recent, "liveStatus(c)"));
         assertFalse(recent.contains("Ui.join(\"LIVE\""));
@@ -121,5 +122,45 @@ public class HomeRedrawsKeptTest {
         assertEquals(1, Sources.count(video, "Ui.videoSubtitle("));
         String grid = Sources.method(Sources.main("ChannelActivity"), "    private void fillGrid()");
         assertEquals("each stream's place looked up once", 1, Sources.count(grid, "store.getFor(v)"));
+    }
+
+    /** Coming back to Home worked Past streams out twice: once by itself, once as its load was looked at. */
+    @Test public void pastStreamsAreWorkedOutOnceOnComingBack() throws Exception {
+        String home = Sources.main("MainActivity");
+        String resume = Sources.method(home, "    protected void onResume()");
+        // By itself only where a check of who's live comes first, and the load after it.
+        assertEquals(2, Sources.count(resume, "fillPast();"));
+        ScreensTest.inOrder(resume, "if (otherServices) {", "fillPast();", "loadFollowing();", "return;", "adoptShared()",
+                "fillPast();", "loadFollowing();", "} else {", "loadPast(false);");
+        String load = Sources.method(home, "    private void loadPast(PastState st, List<Store.Followed> list, boolean force)");
+        // The load draws what's kept at once, due or not, and again only with its answers.
+        ScreensTest.inOrder(load, "if (list.isEmpty()) {", "fillPast(st);", "return;", "fillPast(st);", "if (!force && keyStr.equals(st.lastKeys)",
+                "io.execute(", "fillPast(st);");
+        assertEquals(3, Sources.count(load, "fillPast(st);"));
+    }
+
+    /** Rows hidden in Settings were built all the same, pictures and all, and Continue watching asked who is still live. */
+    @Test public void aHiddenRowIsNeitherBuiltNorAskedFor() throws Exception {
+        String home = Sources.main("MainActivity");
+        String hidden = Sources.method(home, "    private boolean hiddenRow(String id, LinearLayout row)");
+        ScreensTest.inOrder(hidden, "if (store.homeRowShown(id)) return false;", "row.removeAllViews();", "drawn.forget(row);", "return true;");
+        String[][] rows = {{"fillContinue()", "continue", "store.continueWatching()"}, {"fillWatchLater()", "watchlater", "store.watchLater()"},
+                {"fillLineups()", "lineups", "store.lineups()"}, {"fillRecent()", "recent", "store.recentChannels()"},
+                {"fillPast(PastState st)", "past", "pastToShow("}, {"fillGroups(List<Store.Followed> allFollowed)", "groups", "store.groups()"}};
+        for (String[] r : rows)
+            ScreensTest.inOrder(Sources.method(home, "    private void " + r[0]), "if (hiddenRow(\"" + r[1] + "\", ", ")) return;", r[2]);
+        String follows = Sources.method(home, "    private void fillFollowing(boolean liveOnly)");
+        ScreensTest.inOrder(follows, "boolean showLive = !hiddenRow(\"live\", liveRow);", "if (liveOnly && !showLive) return;", "if (showLive) fillLive(");
+        assertFalse("only through the check", follows.contains("liveTileOf("));
+        for (String[] r : rows) assertTrue(r[1] + " is one of Home's rows", java.util.Arrays.asList(Store.HOME_ROWS).contains(r[1]));
+        assertTrue(java.util.Arrays.asList(Store.HOME_ROWS).contains("live"));
+    }
+
+    /** A channel page whose videos didn't answer a Refresh dropped its list while the tiles stayed: a tile's menu then crashed it. */
+    @Test public void aFailedRefreshKeepsTheChannelsStreams() throws Exception {
+        String channel = Sources.main("ChannelActivity");
+        String load = Sources.method(channel, "    private void load()");
+        ScreensTest.inOrder(load, "if (vs != null) {", "videos = vs;", "liveSaved = saved;", "}", "fillHeader();", "if (vs == null) {", "return;", "fillGrid();");
+        assertEquals("nowhere else is it set", 1, Sources.count(channel, "videos = "));
     }
 }

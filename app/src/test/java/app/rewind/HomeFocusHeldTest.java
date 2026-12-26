@@ -118,4 +118,35 @@ public class HomeFocusHeldTest {
         ScreensTest.inOrder(Sources.method(hold, "    static View next(ViewGroup g)"), "int at = target(tags, was);", "if (at < 0) return null;",
                 "View deep = g.findViewWithTag(was);", "if (deep != null && deep != g) to = deep;", "return to;");
     }
+
+    /** Unfollowing a category on Home threw the highlight to the top of the screen: the row was emptied without the hold. */
+    @Test public void theCategoriesRowHoldsTheHighlight() throws Exception {
+        String show = Sources.method(Sources.main("CategoryRow"), "    boolean show(List<Category> found, Runnable lost) {");
+        ScreensTest.inOrder(show, "FocusHold.take(row);", "row.removeAllViews();", "row.addView(card, lp);", "if (!FocusHold.give(row)) FocusHold.release(row, lost);");
+        // Home then goes to the one now in its place, as its other rows do.
+        ScreensTest.inOrder(Sources.method(Sources.main("MainActivity"), "    private void fillCategories()"),
+                "boolean hadFocus = holdFocus(getCurrentFocus(), catsRow);", "catTiles.show(own,", "if (hadFocus) restoreFocus(catsRow, null);");
+    }
+
+    /** With the menu open, a tile drawn again (new viewers) was no longer the one to go back to: → went to the page's first. */
+    @Test public void theMenuGoesBackToATileDrawnAgain() throws Exception {
+        String home = Sources.main("MainActivity");
+        ScreensTest.inOrder(Sources.method(home, "    protected void onCreate(Bundle b)"), "if (Ui.isInside(now, col)) {", "lastContent = now;",
+                "side.contains(now) && !side.contains(was)) holdFocus(lastContent, col);");
+        ScreensTest.inOrder(Sources.method(home, "    private View cameFrom()"), "lastContent.isShown()) return lastContent;", "placeOf(spots.get(col), col);", "firstIn(col)");
+        assertTrue(Sources.method(home, "    private void backToContent()").contains("View back = cameFrom();"));
+        assertTrue("Back too", Sources.method(home, "    private boolean sideKey(").contains("View back = cameFrom();"));
+        // Its own row first, then further out; and one way of finding it for the rows and the menu.
+        ScreensTest.inOrder(Sources.method(home, "    private static View placeOf(Spot sp, ViewGroup row)"), "for (int i : sp.path) {", "way.add(v);",
+                "for (int i = way.size() - 1; i >= 0 && same == null; i--) same = way.get(i).findViewWithTag(sp.tag);");
+        assertTrue(Sources.method(home, "    private void restoreFocus(").contains("placeOf(spots.remove(row), row)"));
+    }
+
+    /** Setting a reminder took the highlighted Schedule tile away before the new one was there. */
+    @Test public void aScheduleTileIsReplacedBeforeItGoes() throws Exception {
+        String fill = Sources.method(Sources.main("MainActivity"), "    private void fillGuide(");
+        assertFalse(fill.contains("removeViewAt("));
+        ScreensTest.inOrder(fill, "keepGrown(guideRow, () -> {", "guideRow.removeAllViews();", "swapTile(guideRow, n, ");
+        assertEquals(1, Sources.count(fill, "removeAllViews()"));
+    }
 }

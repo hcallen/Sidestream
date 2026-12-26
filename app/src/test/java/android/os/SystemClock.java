@@ -5,11 +5,14 @@ public final class SystemClock {
     private SystemClock() {
     }
 
+    /** How long the device has been asleep, for a test to set (and put back): only {@link #elapsedRealtime} counts it. */
+    public static volatile long slept;
+
     public static long elapsedRealtime() {
-        return System.nanoTime() / 1_000_000;
+        return uptimeMillis() + slept;
     }
 
     public static long uptimeMillis() {
-        return elapsedRealtime();
+        return System.nanoTime() / 1_000_000;
     }
 }

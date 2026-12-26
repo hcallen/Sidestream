@@ -437,4 +437,15 @@ public class EfficiencyTest {
         assertTrue(WebStream.pageTimeCounts(-1, -1));
         assertFalse(WebStream.pageTimeCounts(24_400_000, -1));
     }
+
+    /** Home pressed, or the screensaver: back within a minute, pictures load in full. Only a shortage while in use makes them small. */
+    @Test public void leavingTheAppIsNotAShortageOfMemory() throws Exception {
+        for (int level : new int[]{20, 40, 60, 80}) assertFalse("UI_HIDDEN, BACKGROUND, MODERATE, COMPLETE: " + level, ImageLoader.whileInUse(level));
+        for (int level : new int[]{5, 10, 15}) assertTrue("RUNNING_MODERATE, _LOW, _CRITICAL: " + level, ImageLoader.whileInUse(level));
+        String images = Sources.main("ImageLoader"), left = Sources.method(images, "static void trim(int level)");
+        ScreensTest.inOrder(left, "if (whileInUse(level)) trim(level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL);", "else cache.trimToSize(0);");
+        assertEquals("only a shortage makes the next pictures small", 1, Sources.count(images, "pressureUntil = "));
+        assertTrue(Sources.method(images, "static void trim(boolean critical)").contains("pressureUntil = "));
+        assertTrue(Sources.method(Sources.main("App"), "@Override public void onTrimMemory(int level)").contains("if (level >= TRIM_MEMORY_RUNNING_LOW) ImageLoader.trim(level);"));
+    }
 }

@@ -3,7 +3,9 @@ package app.rewind;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -14,8 +16,12 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /**
  * The phone page's checks on who is asking and what they send: only the home network, only this
@@ -101,7 +107,7 @@ final class PhoneGuard {
      * a bookmark, the QR code or a link opened from an app are "none"; "same-site" is another server on the TV's own
      * address (another port), which {@link #sameOrigin} counts as another site too. Older browsers send only a
      * Referer, and only when the page that linked here allows it (this page asks for none). Another TV and tools
-     * like curl send neither: they're let in, as before.
+     * like curl send neither: they're let in, as before ({@link #unsaid} is for a browser that sends neither).
      */
     static boolean fromAnotherSite(String fetchSite, String referer, String hostHeader, String self) {
         if (fetchSite != null && !fetchSite.trim().isEmpty()) {
@@ -126,6 +132,25 @@ final class PhoneGuard {
      */
     static boolean openToLinks(String route) {
         return route == null || route.isEmpty() || route.equals("/") || route.equals("/icon.png") || route.startsWith("/favicon/");
+    }
+
+    /** Sent by the page with everything it asks for ({@link WebPage}); a link or a picture can't send one. In lower case. */
+    static final String MARK = "x-sidestream";
+
+    /** What a browser asking without the page's mark is told. */
+    static final String OLD_PAGE = "Sidestream was updated. Reload this page.";
+
+    /**
+     * Whether a browser asks for something and doesn't say where from. Browsers send Sec-Fetch-Site only to https (and
+     * localhost), not to a home address, and a page elsewhere can keep its Referer to itself, so a picture there looked
+     * like nobody's. The page's own requests carry {@link #MARK}. A TV (older versions too) and tools like curl aren't
+     * browsers, all of which call themselves Mozilla; they're let in, as before.
+     */
+    static boolean unsaid(String route, String fetchSite, String userAgent, boolean marked) {
+        if (marked || (fetchSite != null && !fetchSite.trim().isEmpty()) || userAgent == null || !userAgent.trim().startsWith("Mozilla/")) return false;
+        // The files are links to follow, which can't carry the mark. An open page of the version before an update still
+        // learns the TV is there (it then loads itself again).
+        return !route.equals("/backup") && !route.equals("/chatstats.json") && !route.equals("/now") && !route.equals("/status");
     }
 
     /** Whether a request may be answered at all. Every browser and tool sends Host; one without it is refused. */
@@ -238,9 +263,174 @@ final class PhoneGuard {
         }
     }
 
-    static final int TOO_LARGE = -1;
+    // ---------------- one request ----------------
+
+    private static final int MAX_LINE_BYTES = 8 * 1024;
+    private static final int MAX_HEADERS = 64;
+    private static final int MAX_SMALL_BODY = 256 << 10;
+    /** A whole request gets HEAD_MS for its headers plus BODY_MS for its body. */
+    private static final int HEAD_MS = 20_000, BODY_MS = 120_000;
+    /** How much of a body that's turned away is still taken in, and for how long. */
+    private static final int DRAIN_BYTES = 32 << 20, DRAIN_MS = 20_000;
+    /** One big body (a restore, an import, a transfer) at a time: each is held in memory as text, then as what it says. */
+    private static final Semaphore BIG = new Semaphore(1);
+
+    /** What answers a request that may be answered. */
+    interface Answerer {
+        void answer(String method, String path, String query, String body, OutputStream out) throws Exception;
+    }
+
+    /** Reads one request, turns away what isn't allowed, too big or too much at once, and has {@code then} answer the rest. */
+    static void serve(InputStream from, OutputStream out, LongSupplier clock, Supplier<String> address, Answerer then) throws Exception {
+        InputStream in = new BufferedInputStream(from); // the headers are read a byte at a time: not each from the network
+        long headBy = clock.getAsLong() + HEAD_MS;
+        String line = readLine(in, MAX_LINE_BYTES, headBy, clock);
+        if (line == null) return;
+        String[] req = line.split(" ");
+        String method = req[0], full = req.length > 1 ? req[1] : "/";
+        String path = J.before(full, "?"), query = full.contains("?") ? full.substring(full.indexOf('?') + 1) : "";
+        long len = 0;
+        String hostHeader = null, originHeader = null, fetchSite = null, referer = null, userAgent = null;
+        boolean marked = false;
+        String h;
+        int hCount = 0;
+        while ((h = readLine(in, MAX_LINE_BYTES, headBy, clock)) != null && !h.isEmpty()) {
+            if (++hCount > MAX_HEADERS) {
+                send(out, "431 Request Header Fields Too Large", "text/plain", "Too many headers");
+                return;
+            }
+            String low = h.toLowerCase(Locale.ROOT);
+            if (low.startsWith("content-length:")) {
+                try {
+                    len = bodyLength(h.substring(15));
+                } catch (NumberFormatException e) {
+                    send(out, "400 Bad Request", "text/plain", "Bad Content-Length");
+                    return;
+                }
+            } else if (low.startsWith("host:")) {
+                hostHeader = h.substring(5).trim();
+            } else if (low.startsWith("origin:")) {
+                originHeader = h.substring(7).trim();
+            } else if (low.startsWith("sec-fetch-site:")) {
+                fetchSite = h.substring(15).trim();
+            } else if (low.startsWith("referer:")) {
+                referer = h.substring(8).trim();
+            } else if (low.startsWith("user-agent:")) {
+                userAgent = h.substring(11).trim();
+            } else if (low.startsWith(MARK + ":")) {
+                marked = true;
+            }
+        }
+        String self = address.get(), route = route(path);
+        // A link or picture on another site may open the page, but not start a scan, make a backup or list what's here.
+        // (A POST from another site says so in its Origin.)
+        boolean elsewhere = !allowed(hostHeader, originHeader, self) || (!openToLinks(route) && fromAnotherSite(fetchSite, referer, hostHeader, self));
+        if (elsewhere || (!openToLinks(route) && !method.equals("POST") && unsaid(route, fetchSite, userAgent, marked))) {
+            // Without the mark it's mostly a page left open through an update, which shows what it's told where its lists go.
+            send(out, "403 Forbidden", "text/plain", elsewhere ? "Forbidden" : OLD_PAGE);
+            return;
+        }
+        // Only imports, restores and TV-to-TV transfers carry big bodies; everything else is a line of text.
+        boolean big = path.endsWith("/import") || path.endsWith("/restore") || path.endsWith("/sync-offer");
+        if (len > (big ? PhoneLink.MAX_BODY_BYTES : MAX_SMALL_BODY)) {
+            refuse(in, out, len, clock, "413 Payload Too Large", big ? "That's too large (8 MB at most)" : "Too large");
+            return;
+        }
+        boolean held = len > MAX_SMALL_BODY;
+        if (held && !BIG.tryAcquire()) {
+            refuse(in, out, len, clock, "503 Service Unavailable", "Busy with another file. Try again in a moment.");
+            return;
+        }
+        try {
+            String body = readText(in, (int) len, clock.getAsLong() + BODY_MS, clock);
+            if (body == null) { // the connection dropped part-way: never act on half a list or half a backup
+                send(out, "400 Bad Request", "text/plain", "Incomplete request");
+                return;
+            }
+            then.answer(method, path, query, body, out);
+        } finally {
+            if (held) BIG.release();
+        }
+    }
+
+    /**
+     * Says why a body is turned away, then takes in what was sent of it and lets it go: closing with some unread cuts
+     * the connection off, and the browser shows that instead of the answer (the page said the TV was gone).
+     */
+    private static void refuse(InputStream in, OutputStream out, long len, LongSupplier clock, String code, String why) throws IOException {
+        send(out, code, "text/plain", why);
+        long left = Math.min(len, DRAIN_BYTES), by = clock.getAsLong() + DRAIN_MS;
+        byte[] b = new byte[16384];
+        while (left > 0 && clock.getAsLong() <= by) {
+            int n = in.read(b, 0, (int) Math.min(b.length, left));
+            if (n < 0) return;
+            left -= n;
+        }
+    }
+
+    static void send(OutputStream out, String code, String type, String body) throws IOException {
+        byte[] b = body.getBytes(StandardCharsets.UTF_8);
+        out.write(("HTTP/1.1 " + code + "\r\nContent-Type: " + type + "\r\nContent-Length: " + b.length
+                + "\r\nCache-Control: no-store\r\n" + HEADERS + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        out.write(b);
+        out.flush();
+    }
 
     // ---------------- the server underneath ----------------
+
+    /**
+     * The callers let in and not done with yet. A read gives up by itself (the socket's timeout), but a write waits for
+     * as long as the other side takes nothing: a phone gone part-way through a download kept its thread for good, and
+     * twelve of those were all the threads there are.
+     */
+    static final class Callers {
+        /** When the write under way to each began, on {@code clock}; 0 while none is. */
+        private final Map<Socket, Long> writing = new ConcurrentHashMap<>();
+        private final LongSupplier clock;
+
+        Callers(LongSupplier clock) {
+            this.clock = clock;
+        }
+
+        void add(Socket c) {
+            writing.put(c, 0L);
+        }
+
+        void done(Socket c) {
+            writing.remove(c);
+        }
+
+        /** Where to write its answer: a piece at a time, so a slow phone that does take it isn't one that stopped. */
+        OutputStream out(Socket c) throws IOException {
+            return new FilterOutputStream(c.getOutputStream()) {
+                @Override
+                public void write(byte[] b, int off, int len) throws IOException {
+                    for (int end = off + len; off < end; off += 65536) {
+                        writing.replace(c, clock.getAsLong());
+                        out.write(b, off, Math.min(65536, end - off));
+                        writing.replace(c, 0L);
+                    }
+                }
+            };
+        }
+
+        /** Closes those that have taken nothing for longer than {@code ms}; the write waiting on them fails, and its thread is free. */
+        void closeStuck(long ms) {
+            long now = clock.getAsLong();
+            for (Map.Entry<Socket, Long> e : writing.entrySet()) if (e.getValue() != 0 && now - e.getValue() > ms) close(e.getKey());
+        }
+
+        void closeAll() {
+            for (Socket c : writing.keySet()) close(c);
+        }
+
+        private static void close(Socket c) {
+            try {
+                c.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
 
     /**
      * The first of the ports `first` to `last` that's free, bound; null when none is. A socket that couldn't have its
@@ -304,11 +494,11 @@ final class PhoneGuard {
         return Workers.make(threads, name, waiting, idleSeconds);
     }
 
-    /** How long a request says its body is: {@link #TOO_LARGE} over {@code max}. Throws NumberFormatException when it's no length. */
-    static int bodyLength(String said, int max) {
+    /** How long a request says its body is. Throws NumberFormatException when it's no length. */
+    static long bodyLength(String said) {
         long n = Long.parseLong(said.trim());
         if (n < 0) throw new NumberFormatException("under 0");
-        return n > max ? TOO_LARGE : (int) n;
+        return n;
     }
 
     /** Whether a request failed because of what it sent (broken JSON, a bad % code): it's told so, not just cut off. */

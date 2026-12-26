@@ -27,6 +27,7 @@ public class StoreTest {
     @org.junit.After
     public void putBackTheApp() {
         Provider.app = appBefore;
+        LeftAt.dir = null;
     }
 
     @Before
@@ -34,6 +35,8 @@ public class StoreTest {
         app = new FakePrefs.App();
         Provider.app = app;
         store = FakePrefs.store(app);
+        // (a made-up app has no folders; forgetting a stream looks for its picture, in LeftAtTest's own words)
+        LeftAt.dir = new java.io.File(System.getProperty("java.io.tmpdir"), "left-none");
     }
 
     /**
@@ -487,6 +490,139 @@ public class StoreTest {
             other.get(v);
         });
         assertEquals(900_000L, store.get(v).positionMs);
+    }
+
+    /** The phone page and chat's own menu can both change the hidden chatters at once. */
+    @Test
+    public void chattersHiddenAtOnceBothStayHidden() throws Exception {
+        app.file("settings").inBetween(Store.hiddenChattersKey(Service.KICK), () -> store.setChatterHidden(Service.KICK, "first", true),
+                () -> new Store(app).setChatterHidden(Service.KICK, "second", true));
+        assertEquals(new HashSet<>(Arrays.asList("first", "second")), new HashSet<>(store.hiddenChatters(Service.KICK)));
+    }
+
+    /** Clearing Watch later while something is being added to it: the list read before the clearing isn't saved back over it. */
+    @Test
+    public void clearingWatchLaterWaitsForAChangeUnderWay() throws Exception {
+        store.addWatchLater(video("1", false));
+        app.file("settings").inBetween("watchLater", () -> store.addWatchLater(video("2", false)), () -> new Store(app).clearWatchLater());
+        assertTrue(store.watchLater().isEmpty());
+    }
+
+    // ---- many channels changed at once (the phone page's bar for the ticked ones)
+
+    private static List<Channel> channels(int n) {
+        List<Channel> out = new ArrayList<>();
+        for (int i = 0; i < n; i++) out.add(Ui.channelOf(video(String.valueOf(i), false)));
+        return out;
+    }
+
+    @Test
+    public void manyChannelsJoinAndLeaveAGroupWithOneSave() {
+        List<Channel> many = channels(50);
+        store.followAll(many.subList(0, 49));
+        store.addGroup("Music");
+        store.setInGroup("Music", many.get(3), true);
+        FakePrefs follows = app.file("follows");
+        int before = follows.writes;
+        assertTrue(store.setAllInGroup("music", many, true));
+        assertEquals("one save of the groups, one of the list for the channel not followed yet", before + 2, follows.writes);
+        assertEquals("the one in it already stays first, the others follow in order", LiveState.key(many.get(3)), store.group("Music").keys.get(0));
+        assertEquals(LiveState.key(many.get(0)), store.group("Music").keys.get(1));
+        assertEquals(50, store.group("Music").keys.size());
+        assertTrue(store.isFollowed(many.get(49)));
+        assertFalse("all in it already", store.setAllInGroup("Music", many, true));
+        assertTrue(store.setAllInGroup("Music", many.subList(1, 50), false));
+        assertEquals(Arrays.asList(LiveState.key(many.get(0))), store.group("Music").keys);
+        assertFalse(store.setAllInGroup("Music", many.subList(1, 50), false));
+        assertEquals("saved once for the change, not at all when there was none", before + 3, follows.writes);
+        assertFalse("no such group", store.setAllInGroup("Other", channels(51), true));
+        assertEquals("and nothing is followed for it", 50, store.allFollowed().size());
+    }
+
+    @Test
+    public void manyChannelsAreHiddenAndShownWithOneSave() {
+        List<Channel> many = channels(50);
+        FakePrefs settings = app.file("settings");
+        store.setHidden(many.get(7), true);
+        int before = settings.writes;
+        store.setAllHidden(many, true);
+        assertEquals(before + 1, settings.writes);
+        assertEquals("each once", 50, store.hiddenChannels().size());
+        assertTrue(store.isHidden(many.get(49)));
+        store.setAllHidden(many.subList(0, 49), false);
+        assertEquals(before + 2, settings.writes);
+        assertEquals(1, store.hiddenChannels().size());
+        store.setAllHidden(many.subList(0, 49), false);
+        assertEquals("none of them was hidden", before + 2, settings.writes);
+    }
+
+    /** The page's changes go the one-save way: ticking many channels used to read and save everything once per channel. */
+    @Test
+    public void thePagesChangesToManyChannelsAreSavedOnce() throws Exception {
+        List<Channel> many = channels(50);
+        store.followAll(many);
+        JSONArray keys = new JSONArray(), items = new JSONArray();
+        for (Channel c : many) {
+            keys.put(c.key());
+            items.put(new JSONObject().put("service", c.service.name()).put("id", c.id).put("name", c.name).put("avatar", c.avatar)
+                    .put("groups", new JSONArray().put("Evening").put("Music")));
+        }
+        FakePrefs follows = app.file("follows"), settings = app.file("settings");
+        Runnable told = () -> {
+        };
+        int before = follows.writes;
+        WebFollows.edit(new JSONObject().put("action", "group_add").put("group", "Evening").put("keys", keys).toString(), told);
+        assertEquals("the group made, then filled", before + 2, follows.writes);
+        assertEquals(50, store.group("Evening").keys.size());
+        int hidden = settings.writes;
+        WebFollows.edit(new JSONObject().put("action", "hide").put("keys", keys).toString(), told);
+        assertEquals(hidden + 1, settings.writes);
+        assertEquals(50, store.hiddenChannels().size());
+        // Unfollowed (its groups forgotten too), then Undo: the list once, and each group once made and once filled.
+        store.unfollowAll(many);
+        store.deleteGroup("Evening");
+        before = follows.writes;
+        assertEquals("Following 50 channels again", WebFollows.edit(new JSONObject().put("action", "follow").put("items", items).toString(), told));
+        assertEquals(before + 5, follows.writes);
+        assertEquals(50, store.followed().size());
+        assertEquals(50, store.group("Evening").keys.size());
+        assertEquals(50, store.group("Music").keys.size());
+    }
+
+    /**
+     * A backup (or another TV) can bring any number back. A time between live checks of 0 can't be scheduled: the
+     * restore failed half-way and Sidestream closed at every start from then on. Each such setting reads as a choice there is.
+     */
+    @Test
+    public void aRestoredNumberThatIsNoChoiceReadsAsTheNearestOne() {
+        FakePrefs settings = app.file("settings");
+        for (int bad : new int[]{0, -5, Integer.MIN_VALUE}) {
+            settings.edit().putInt("liveCheckSec", bad).putInt("chatSize", bad).putInt("chatArea", bad).putInt("chatStatsKeep", bad)
+                    .putInt("pastDays", bad).putFloat("catchUpSpeed", bad).apply();
+            assertEquals(30, Store.liveCheckSec());
+            assertEquals(11, store.chatSize());
+            assertEquals(0, store.chatArea());
+            assertEquals(0, store.chatStatsKeep());
+            assertEquals(0, store.pastDays());
+            assertEquals(1.25f, store.catchUpSpeed(), 0f);
+        }
+        int big = 1_000_000;
+        settings.edit().putInt("liveCheckSec", big).putInt("chatSize", big).putInt("chatArea", big).putInt("chatStatsKeep", big)
+                .putInt("pastDays", big).putFloat("catchUpSpeed", big).apply();
+        assertEquals(600, Store.liveCheckSec());
+        assertEquals(19, store.chatSize());
+        assertEquals(3, store.chatArea());
+        assertEquals(50, store.chatStatsKeep());
+        assertEquals(30, store.pastDays());
+        assertEquals(2f, store.catchUpSpeed(), 0f);
+        settings.edit().putInt("liveCheckSec", 120).putInt("chatSize", 16).putInt("chatArea", 2).putInt("chatStatsKeep", 25)
+                .putInt("pastDays", 7).putFloat("catchUpSpeed", 1.75f).apply();
+        assertEquals("a choice stays as it is", 120, Store.liveCheckSec());
+        assertEquals(16, store.chatSize());
+        assertEquals(2, store.chatArea());
+        assertEquals(25, store.chatStatsKeep());
+        assertEquals(7, store.pastDays());
+        assertEquals(1.75f, store.catchUpSpeed(), 0f);
     }
 
     // ---- the once-per-run moves of old data

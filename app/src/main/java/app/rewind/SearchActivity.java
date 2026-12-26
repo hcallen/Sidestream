@@ -78,7 +78,7 @@ public class SearchActivity extends Activity implements Screens.Told {
     private final Browse.Trail trail = new Browse.Trail();
     /** A category's tile to put the highlight back on, once the search it was chosen from is drawn again. */
     private String wantTile;
-    private int catFindGen;
+    private volatile int catFindGen; // also read by the search itself
     /** Live streams being fetched: the screen's pill says so (with a channel search, whichever began last). */
     private void liveLoading(boolean on) {
         ProgressPill pill = ProgressPill.of(this);
@@ -92,7 +92,7 @@ public class SearchActivity extends Activity implements Screens.Told {
     /** The categories offered and the one picked: the same as the stream picker's ({@link Browse.Cats}). */
     private final Browse.Cats cats = new Browse.Cats();
     private volatile int searchGen, liveGen;
-    private Future<?> channelJob, liveJob;
+    private Future<?> channelJob, liveJob, catJob;
     private final Runnable runSearch = this::refreshAll;
 
     /** Followed channels with live status, reused for a minute so moving between categories stays quick. */
@@ -463,6 +463,7 @@ public class SearchActivity extends Activity implements Screens.Told {
     private void findCategories() {
         final String q = query();
         final int gen = ++catFindGen;
+        if (catJob != null) catJob.cancel(true); // an earlier text's: it would hold up this one, and the channels, on the same threads
         if (followingOnly) {
             List<Category> own = Categories.pictured(store, cats.mineNamed(q));
             showCategories(own, "Categories you follow");
@@ -477,7 +478,8 @@ public class SearchActivity extends Activity implements Screens.Told {
         }
         List<Provider> providers = providers();
         if (io.isShutdown()) return;
-        io.execute(() -> {
+        catJob = io.submit(() -> {
+            if (gen != catFindGen) return;
             List<Category> found = Browse.categoriesByViewers(q, providers);
             main.post(() -> {
                 if (gen == catFindGen && !isFinishing() && !isDestroyed()) showCategories(found, "Categories");

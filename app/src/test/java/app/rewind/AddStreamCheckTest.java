@@ -69,11 +69,21 @@ public class AddStreamCheckTest {
      */
     @Test
     public void zappingChecksWhenDueThenZaps() throws Exception {
-        String zap = Sources.method(Sources.main("MultiView"), "    static void zap(Activity a, Channel current, int dir, Store store) {");
-        ScreensTest.inOrder(zap, "if (current == null || zapChecking) return;",
-                "List<Channel> saved = LiveState.due() ? null : savedFollowedLive(store);", "zapTo(a, current, dir, store, saved);", "return;",
-                "zapChecking = true;", "pill.begin(key, I18n.t(\"Checking who's live…\"));", "List<Channel> fresh = loadFollowedLive(store);",
-                "zapChecking = false;", "pill.end(key);", "zapTo(a, current, dir, store, fresh);");
+        String zap = Sources.method(Sources.main("MultiView"), "    static void zap(StreamView s, int dir) {");
+        ScreensTest.inOrder(zap, "if (s.channel() == null || zapChecking) return;",
+                "List<Channel> saved = LiveState.due() ? null : savedFollowedLive(s.store);", "zapTo(s, dir, saved);", "return;",
+                "zapChecking = true;", "pill.begin(key, I18n.t(\"Checking who's live…\"));", "try {", "found = loadFollowedLive(s.store);", "} catch (RuntimeException e) {", "App.MAIN.post(() -> {",
+                "zapChecking = false;", "pill.end(key);", "zapTo(s, dir, fresh);");
+    }
+
+    /** The check takes a few seconds: the stream that was zapped changes, not the one highlighted by the time it answers. */
+    @Test
+    public void aZapChangesTheStreamItWasPressedOn() throws Exception {
+        String to = Sources.method(Sources.main("MultiView"), "    private static void zapTo(StreamView s, int dir, List<Channel> followedLive) {");
+        ScreensTest.inOrder(to, "if (s.isFinishing() || s.isDestroyed() || s.channel() == null) return;", "zapTarget(live, s.channel(), on.showing(), dir);",
+                "if (on.isActive(s)) on.pick(false);", "return;", "on.switchTo(s, target);");
+        assertFalse("nothing that goes to the highlighted stream", to.contains("openLive(") || to.contains("playHere("));
+        assertTrue(Sources.main("StreamView").contains("MultiView.zap(this, "));
     }
 
     /** The saved check, whoever made it, as Add stream lists it: followed only, most watched first, hidden left out. */

@@ -1,6 +1,8 @@
 package app.rewind;
 
 import android.annotation.SuppressLint;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 
 import org.json.JSONArray;
@@ -54,20 +56,32 @@ final class VaughnWeb {
                     holder.compareAndSet(dead, null);
                     done.countDown();
                 }) {
+                    private boolean looking;
+
                     @Override
                     public void onPageFinished(WebView view, String u) {
-                        // Lists are often filled in by script after the page loads: look twice.
-                        App.MAIN.postDelayed(() -> view.evaluateJavascript(js, r -> {
-                            if (r != null && r.length() > 6) {
+                        if (looking) return; // the page after the browser check: the looks carry on in it
+                        looking = true;
+                        App.MAIN.postDelayed(() -> look(view), 1500);
+                    }
+
+                    /**
+                     * Lists are often filled in by script after the page loads, and the browser check can take its time:
+                     * looks again until there are names, or the wait is over and the page closed.
+                     */
+                    private void look(WebView view) {
+                        if (holder.get() != view) return;
+                        view.evaluateJavascript(js, r -> {
+                            if (r != null && !read(r).isEmpty()) {
                                 result.set(r);
                                 done.countDown();
-                            } else {
-                                App.MAIN.postDelayed(() -> view.evaluateJavascript(js, r2 -> {
-                                    if (r2 != null) result.set(r2);
-                                    done.countDown();
-                                }), 3000);
-                            }
-                        }), 1500);
+                            } else App.MAIN.postDelayed(() -> look(view), 3000);
+                        });
+                    }
+
+                    @Override
+                    public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                        if (request.isForMainFrame()) done.countDown(); // no connection: nothing will come
                     }
                 });
                 w.loadUrl(url);
@@ -90,8 +104,15 @@ final class VaughnWeb {
         }
     }
 
-    /** The channel names in what the page's script handed back. */
+    /** The channel names in what the page's script handed back; a page that gave none didn't load. */
     static List<String> names(String r) throws IOException {
+        List<String> out = read(r);
+        if (out.isEmpty()) throw new IOException("Vaughn's page didn't load");
+        return out;
+    }
+
+    /** The channel names in it, none for a page that has only links to the site's own sections (yet). */
+    static List<String> read(String r) {
         Set<String> out = new LinkedHashSet<>();
         try {
             // evaluateJavascript hands back a JSON string holding the JSON list.
@@ -103,7 +124,6 @@ final class VaughnWeb {
             }
         } catch (Exception ignored) {
         }
-        if (out.isEmpty()) throw new IOException("Vaughn's page didn't load");
         return new ArrayList<>(out);
     }
 }

@@ -102,9 +102,9 @@ public class LastLiveTest {
         ScreensTest.inOrder(Sources.method(last, "private static List<Channel> due(List<Store.Followed> followed, Set<String> live)"), "if (tells.computeIfAbsent(f.service, LastLive::tells)) all.add(f.channel());",
                 "if (kept.keySet().retainAll(keys)) save();", "return due(all, kept, live, System.currentTimeMillis());");
         assertTrue(Sources.method(last, "static boolean tells(Service s)").contains("return p != null && p.tellsLastStream();"));
-        // The clean-up and the TV's own list share the pill, so they speak one at a time; the page's list asks without a word on the TV.
+        // The clean-up and the TV's own list share the pill, and the newest of them speaks (InactiveTest); the page's list asks without a word on the TV.
         String inactive = Sources.main("Inactive");
-        ScreensTest.inOrder(Sources.method(inactive, "static Found among(Collection<Channel> channels, int days, boolean videos)"), "synchronized (SAYING) {", "new Tally(Inactive::say, System::currentTimeMillis)", "say(0, 0);");
+        assertTrue(Sources.method(inactive, "static Found among(Collection<Channel> channels, int days, boolean videos)").contains("return aloud(channels, tellers(days, videos), Inactive::say);"));
         String quietly = Sources.method(inactive, "static Found quietly(Collection<Channel> channels, int days)");
         assertTrue(quietly.contains("new Tally((done, total) -> { }, System::currentTimeMillis)"));
         assertFalse(quietly.contains("say("));

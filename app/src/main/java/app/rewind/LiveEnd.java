@@ -95,7 +95,7 @@ final class LiveEnd {
     }
 
     private static void show(StreamView s, Channel ended, String mode, Channel raid, List<Channel> mine, int tries) {
-        if (s.isFinishing() || !s.leads() || !mode.equals(s.store.liveEnd())) return;
+        if (s.isFinishing() || !s.leads() || !s.over() || !mode.equals(s.store.liveEnd())) return; // also: the streamer came back meanwhile
         if (raid == null && mine.isEmpty()) return; // nowhere to go: the player already says the stream ended
         if (!s.a.hasWindowFocus() || Sheet.isOpen(s.a)) {
             // A different menu may be open while the provider requests finish.
@@ -112,7 +112,10 @@ final class LiveEnd {
             Sheet.close(s.a);
             if (s.leads() && s.a.hasWindowFocus() && mode.equals(s.store.liveEnd())) s.host.switchTo(s, c);
         };
-        Runnable start = () -> go.accept(auto);
+        Runnable start = () -> {
+            if (s.over()) go.accept(auto);
+            else Sheet.close(s.a); // the streamer came back while it counted down
+        };
         // keepOpen lets go close the sheet itself. Otherwise dismiss runs onClose before the row action.
         String countdown = I18n.t("Starts in 10 seconds · OK goes now");
         Sheet.show(s.a, I18n.f("%s's stream has ended", ended.name), rows -> {

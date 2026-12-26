@@ -156,7 +156,7 @@ public class FollowFilterTest {
         assertEquals(0, Sources.count(settings, "\"Sort: %s\""));
         // Down from "Add channels" lands on the first pill and Up from the first channel too (seen on the TV: it went to the nearest one, Sort).
         ScreensTest.inOrder(pills, "first.setId(View.generateViewId());", "pane.getChildAt(pane.getChildCount() - 1).setNextFocusDownId(first.getId());", "followBar.addView(first);");
-        assertTrue(list.contains("if (followRows.isEmpty() && followTotal > 0) row.setNextFocusUpId(followBar.getChildAt(0).getId());"));
+        assertTrue(list.contains("firstToPills();"));
         ScreensTest.inOrder(Sources.method(settings, "private void followsAgain(int at)"), "build(true);", "View again = followBar.getParent() == pane ? followBar.getChildAt(at) : null;", "if (again != null) again.requestFocus();");
         // The count says how many of all are shown; an unfollow under a filter still takes one row out, not the whole list.
         assertEquals("207 channels. OK on one opens it or unfollows it.", SettingsActivity.followSaid(207, 207));

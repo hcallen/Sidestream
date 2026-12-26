@@ -24,6 +24,7 @@ final class ImageLoader {
         }
     };
     private static volatile boolean lowMemory;
+    /** Until then pictures are loaded small: the TV ran short of memory while Sidestream was in use. */
     private static volatile long pressureUntil;
     private static long lastArrow, movingUntil;
 
@@ -35,6 +36,17 @@ final class ImageLoader {
     static void trim(boolean critical) {
         pressureUntil = android.os.SystemClock.uptimeMillis() + 60_000;
         cache.trimToSize(critical ? 0 : cache.maxSize() / 2);
+    }
+
+    /** Android's word on memory ({@link android.content.ComponentCallbacks2}). */
+    static void trim(int level) {
+        if (whileInUse(level)) trim(level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL);
+        else cache.trimToSize(0); // the pictures go, but back within the minute they load in full, not small
+    }
+
+    /** Short of memory while Sidestream is on screen; from UI_HIDDEN up the levels only say that it isn't any more. */
+    static boolean whileInUse(int level) {
+        return level < android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN;
     }
 
     static void navigation(android.view.KeyEvent e) {
@@ -197,7 +209,7 @@ final class ImageLoader {
                 }
                 Bitmap bmp = null;
                 try {
-                    byte[] data = Http.getImage(url, 3 * 1024 * 1024);
+                    byte[] data = LeftAt.local(url) ? LeftAt.read(url) : Http.getImage(url, 3 * 1024 * 1024);
                     bmp = decode(data, maxPx, small);
                     // Queue the texture upload before the UI thread needs the first frame.
                     if (prepare && bmp != null && !closed) bmp.prepareToDraw();

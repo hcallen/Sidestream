@@ -46,6 +46,11 @@ final class YouTubeProvider extends Provider {
         /** The channel's "streams" or "videos" page. */
         YouTubeWeb.Page channel(String channelId, String tab) throws IOException;
 
+        /** Whether this video is a stream that is on now. */
+        default boolean stillLive(String videoId) throws IOException {
+            return YouTubeWeb.video(videoId).live;
+        }
+
         /** The channel's feed of live streams; null when it has none ({@link YouTubeWeb#streams}). */
         default String streams(String channelId) throws IOException {
             return YouTubeWeb.streams(channelId);
@@ -133,6 +138,25 @@ final class YouTubeProvider extends Provider {
         return page(id).channel.copy();
     }
 
+    /**
+     * The channel for a player that opened one of its streams. A channel can have several on at once, and its page puts
+     * any of them first: the opened one stays the one playing while it's on (an unlisted one isn't on the channel's page,
+     * so it's asked about itself). Ended, or none opened: the channel's first stream.
+     */
+    Channel playbackChannel(Channel c) throws IOException {
+        YouTubeWeb.Page p = page(c.id);
+        Channel first = p.channel.copy();
+        if (c.liveVideoId.isEmpty() || !first.live || first.liveVideoId.equals(c.liveVideoId)) return first;
+        for (Channel l : p.alsoLive) if (l.liveVideoId.equals(c.liveVideoId)) return l.copy();
+        if (!web.stillLive(c.liveVideoId)) return first;
+        first.liveVideoId = c.liveVideoId;
+        first.liveTitle = c.liveTitle;
+        first.liveThumb = c.liveThumb;
+        first.liveStartedAt = c.liveStartedAt;
+        first.viewers = c.viewers;
+        return first;
+    }
+
     @Override
     List<Video> videos(Channel ch) throws IOException {
         YouTubeWeb.Page p = page(ch.id);
@@ -214,6 +238,8 @@ final class YouTubeProvider extends Provider {
 
     /** How many channel pages one check reads: they are large, and a TV has many other things to load. */
     static final int PAGES = 15;
+    /** How many of those are kept for channels with a stream that weren't live last time, however many were: one that goes live is found. */
+    static final int NEW_PAGES = 4;
     /** Where the last check's turn stopped, among the channels live last time and the others with a stream. */
     private final Turn liveTurn = new Turn(), restTurn = new Turn();
 
@@ -320,14 +346,25 @@ final class YouTubeProvider extends Provider {
         unknown.addAll(rest);
         unknown.removeAll(check); // not their turn this time
         List<Callable<YouTubeWeb.Page>> pageAsks = new ArrayList<>();
-        for (String id : check) pageAsks.add(() -> page(id));
+        java.util.Set<String> gone = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+        for (String id : check) pageAsks.add(() -> {
+            try {
+                return page(id);
+            } catch (IOException e) {
+                if (missing(e)) { // YouTube has no such channel (any more): offline, not unknown
+                    seenLive.remove(id);
+                    gone.add(id);
+                }
+                throw e;
+            }
+        });
         List<YouTubeWeb.Page> got = Workers.atOnce(AT_ONCE, pageAsks);
         Map<String, YouTubeWeb.Page> read = new HashMap<>();
         for (int i = 0; i < check.size(); i++) {
             String id = check.get(i);
             YouTubeWeb.Page p = got.get(i);
             if (p == null) {
-                unknown.add(id);
+                if (!gone.contains(id)) unknown.add(id);
                 continue;
             }
             read.put(id, p);
@@ -338,6 +375,10 @@ final class YouTubeProvider extends Provider {
         List<Channel> out = new ArrayList<>();
         for (Store.Followed f : list) {
             if (unknown.contains(f.id)) continue;
+            if (gone.contains(f.id)) {
+                out.add(gone(f));
+                continue;
+            }
             YouTubeWeb.Page p = read.get(f.id);
             Channel c = p == null ? null : p.channel.copy();
             if (c == null || !c.live) {
@@ -363,11 +404,12 @@ final class YouTubeProvider extends Provider {
     }
 
     /**
-     * The channels whose pages this check reads: those live last time first, then the others with a stream. When there
-     * are more than a check reads, each group takes turns from where the last check stopped, so every channel comes up.
+     * The channels whose pages this check reads: those live last time first, then the others with a stream, which
+     * always have {@link #NEW_PAGES} of them (or as many as they need). When there are more than a check reads, each
+     * group takes turns from where the last check stopped, so every channel comes up.
      */
     synchronized List<String> pick(List<String> live, List<String> rest) {
-        List<String> out = liveTurn.next(live, PAGES);
+        List<String> out = liveTurn.next(live, PAGES - Math.min(NEW_PAGES, rest.size()));
         out.addAll(restTurn.next(rest, PAGES - out.size()));
         return out;
     }

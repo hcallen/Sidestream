@@ -248,15 +248,12 @@ public class PhoneGuardTest {
         return six;
     }
 
-    /** A backup over the limit was refused with "Invalid Content-Length", which says nothing to the one restoring it. */
+    /** A backup over the limit was refused with "Invalid Content-Length", which says nothing to the one restoring it (see StoragePhonePageTest for the answers). */
     @Test
-    public void aBodyOverTheLimitIsToldFromABadLength() throws Exception {
-        assertEquals(12, PhoneGuard.bodyLength(" 12 ", 100));
-        assertEquals(100, PhoneGuard.bodyLength("100", 100));
-        assertEquals(PhoneGuard.TOO_LARGE, PhoneGuard.bodyLength("101", 100));
-        assertEquals("more than an int holds", PhoneGuard.TOO_LARGE, PhoneGuard.bodyLength("9000000000", 100));
-        assertThrows(NumberFormatException.class, () -> PhoneGuard.bodyLength("-1", 100));
-        assertThrows(NumberFormatException.class, () -> PhoneGuard.bodyLength("many", 100));
-        assertTrue(Sources.main("PhoneLink").contains("\"That's too large (8 MB at most)\""));
+    public void aBodysLengthIsReadWhateverItsSize() {
+        assertEquals(12, PhoneGuard.bodyLength(" 12 "));
+        assertEquals("more than an int holds", 9_000_000_000L, PhoneGuard.bodyLength("9000000000"));
+        assertThrows(NumberFormatException.class, () -> PhoneGuard.bodyLength("-1"));
+        assertThrows(NumberFormatException.class, () -> PhoneGuard.bodyLength("many"));
     }
 }

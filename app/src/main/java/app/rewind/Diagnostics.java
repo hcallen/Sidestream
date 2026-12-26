@@ -226,7 +226,7 @@ final class Diagnostics {
             if (files != null) for (File f : files) {
                 long bytes = CacheLimit.bytesIn(f);
                 switch (f.getName()) {
-                    case "http": case "emotes": images += bytes; break;
+                    case "http": case "emotes": case "left": images += bytes; break;
                     case "WebView": web += bytes; break;
                     default: other += bytes;
                 }

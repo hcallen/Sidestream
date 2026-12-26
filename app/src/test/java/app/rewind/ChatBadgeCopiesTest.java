@@ -87,10 +87,28 @@ public class ChatBadgeCopiesTest {
     public void everyBadgeGoesThroughThem() throws Exception {
         String emotes = Sources.main("Emotes");
         String span = Sources.method(emotes, "    private static Badges.Span badgeSpan(");
-        assertTrue(span.contains("d = badgeCopies.keep(size + \" \" + p.url, () -> badgeSized(ownCopy(p.url, pic), pic, size));"));
+        assertTrue(span.contains("d = badgeCopies.keep(copyKey(p.url, size), () -> badgeSized(ownCopy(p.url, pic), pic, size));"));
         assertFalse(span.contains(": ownCopy(p.url, pic);"));
         // Review, 2026-12-21: its own least-recently-used map was a copy of Recent's.
         assertTrue(emotes.contains("private static final Recent<Drawable> badgeCopies = new Recent<>(24);"));
         assertFalse(emotes.contains("class Copies"));
+    }
+
+    /**
+     * The copy is decoded where the badge's picture is loaded (off the main thread), for lines and pictures that come
+     * later alike, and kept under the key the main thread looks for; a picture whose file is gone isn't looked for on
+     * disk again for every line.
+     */
+    @Test
+    public void madeOffTheMainThreadAndAMissIsRemembered() throws Exception {
+        String emotes = Sources.main("Emotes");
+        String load = Sources.method(emotes, "    private static void load(List<Part> parts, Load asked,");
+        ScreensTest.inOrder(load, "got.put(p.url, b);", "if (p.support || (badges && !Badges.AVATAR.equals(p.text))) copyAhead(p.url, b);");
+        String fill = Sources.method(emotes, "    static void fill(android.widget.TextView line, boolean avatarsShown) {");
+        ScreensTest.inOrder(fill, "picturePool.execute(() -> {", "copyAhead(url, got);", "App.MAIN.post(() -> arrived(url, got));");
+        String ahead = Sources.method(emotes, "    private static void copyAhead(String url, Pic pic) {");
+        ScreensTest.inOrder(ahead, "Drawable d = badgeSized(ownCopy(url, pic), pic, size);", "badgeCopies.keep(copyKey(url, size), () -> d);"); // decoded outside the lock
+        String copy = Sources.method(emotes, "    static Drawable ownCopy(String url, Pic pic) {");
+        ScreensTest.inOrder(copy, "noCopy.contains(pic.moving)) return null;", "diskFile(PICS, pictureName(url)", "anim.isFile()", "noCopy.add(pic.moving);");
     }
 }

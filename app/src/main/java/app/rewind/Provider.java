@@ -33,6 +33,11 @@ abstract class Provider {
         return Collections.emptyList();
     }
 
+    /** The same only to count them and who watches: names and pictures may be missing, where they'd take another request. */
+    List<Channel> liveToCount(String category) throws IOException {
+        return liveInCategory(category);
+    }
+
     /**
      * A past stream's category learned since it was listed ("": not yet): YouTube's comes with the video's page, read
      * as it opens. Null where none ever is: the seek bar stops asking.

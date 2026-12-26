@@ -1,6 +1,7 @@
 package app.rewind;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
@@ -45,6 +46,32 @@ public class ChatAvatarsTest {
         assertEquals("badge:initial:00AAFF:É", Badges.withAvatar(null, null, "éva", 0x0000AAFF).get(0).url);
         assertEquals("https://example.org/a.jpeg", Badges.withAvatar("https://example.org/a.jpeg", null, "x", 0).get(0).url);
         assertNull(Badges.withAvatar("", null, " ", 0)); // no name: nothing
+    }
+
+    /** A picture that comes for a line on screen takes its initial's place: drawn again, with no new layout, only where it takes the same room. */
+    @Test
+    public void aLatePictureOfTheSameSizeNeedsNoLayout() throws Exception {
+        assertTrue(Badges.Span.sameRoom(42, 42, 11, 42, 42, 11));
+        assertFalse("nothing kept a badge's place: laid out", Badges.Span.sameRoom(0, 0, 0, 36, 36, 8));
+        assertFalse(Badges.Span.sameRoom(42, 42, 11, 50, 42, 11));
+        assertFalse("the text size changed meanwhile", Badges.Span.sameRoom(42, 42, 11, 42, 50, 11));
+        assertFalse(Badges.Span.sameRoom(42, 42, 11, 42, 42, 8));
+        String em = Sources.main("Emotes");
+        String arrived = Sources.method(em, "    private static void arrived(String url, Pic pic) {");
+        ScreensTest.inOrder(arrived, "((Badges.Span) p.standIn).take((Badges.Span) span)", "p.done = true;", "line.invalidate();", "continue;",
+                "new SpannableStringBuilder(text)", "line.setText(b);");
+        assertTrue("not loaded again when settings change", Sources.method(em, "    static void fill(android.widget.TextView line, boolean avatarsShown) {").contains("if (p.done || "));
+        String span = Sources.main("Badges");
+        assertTrue(span.contains("return taken != null ? taken : super.getDrawable();"));
+    }
+
+    /** A profile picture that moves can't be drawn round: every line of that chatter shows their initial, not only the first. */
+    @Test
+    public void aMovingPictureShowsTheInitial() throws Exception {
+        String em = Sources.main("Emotes");
+        assertTrue(Sources.method(em, "    private static Badges.Span badgeSpan(").contains("if (pic.still == null) return null;"));
+        ScreensTest.inOrder(Sources.method(em, "    static SpannableStringBuilder spannable("), "if (pic == null || (avatar && span == null)) {",
+                "Badges.initial(user, color)", "span = drawn == null ? noBadge()", "if (pic == null) wait = new Pending(", "if (span == null) continue;");
     }
 
     /** Only where the chat has them: YouTube (its own chat page) and Rumble (each chatter's or channel's picture). */

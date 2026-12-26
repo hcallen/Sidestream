@@ -224,14 +224,26 @@ final class Planned {
         return last < now - LATE_MS && p.askedAt < last + LATE_MS; // that was the last one known: the next
     }
 
-    /** After a live check, on its thread. */
+    /** After a live check that asked the services, on its thread. */
     static void checked(Map<String, Channel> channels, Map<Service, List<Store.Followed>> by, Service only) {
         long now = System.currentTimeMillis();
         Set<String> wanted = new java.util.HashSet<>();
         for (List<Store.Followed> l : by.values()) for (Store.Followed f : l) wanted.add(LiveState.key(f));
-        Map<Service, List<Store.Followed>> ask = new EnumMap<>(Service.class);
         synchronized (Planned.class) {
             keep(after(load(), channels, wanted, only, now));
+        }
+        askDue(channels, by);
+    }
+
+    /**
+     * Asks for the schedules that are due. All there is to do after a saved check: whoever made it kept its plans, for
+     * the channels it asked about, which may be more than these (home's are, by the ones watched lately).
+     */
+    static void askDue(Map<String, Channel> channels, Map<Service, List<Store.Followed>> by) {
+        long now = System.currentTimeMillis();
+        Map<Service, List<Store.Followed>> ask = new EnumMap<>(Service.class);
+        synchronized (Planned.class) {
+            load();
             if (asking) return;
             boolean all = askAll;
             askAll = false;

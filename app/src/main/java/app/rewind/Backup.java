@@ -151,7 +151,7 @@ final class Backup {
             else if (key.startsWith("show_") || key.startsWith(ChatMetric.PREFIX)
                     || key.matches("streamersOnly|inactiveVideos|keptEndedLive|chat|chatClear|mvFocus|mvMergeChat|mvSideBySide|catFollowing|liveRefreshInfo|liveChat|captions|lowMemory|preload|autoRecover|autoNext|hypeMap|showRemoved|highlightRemoved|chatStats|chatAvatars|streamerMentions|chatStatsShown|evenVolume|clipsShown|replaysShown|skipMuted|healthShown|deviceShown|hideBots|hideHiddenReplies|chatBadges|hideEmoteOnly|showSupport|watchTogetherCard|guideHideLive|liveAlerts|updateCheck")) expected = "b";
             else if (!key.startsWith("filter_") && !key.startsWith("hiddenChatters")
-                    && !key.matches("mvChatSide|lastMulti|hidden|startScreen|catService|liveSort|chatPosition|language|liveEnd|chatStatsEditor|chatStatsPosition|healthPosition|devicePosition|lineups|homeRows|recentChannels|watchLater|recentSearches|bookmarks|streamLanguage"))
+                    && !key.matches("mvChatSide|lastMulti|hidden|followSort|startScreen|catService|liveSort|chatPosition|language|liveEnd|chatStatsEditor|chatStatsPosition|healthPosition|devicePosition|lineups|homeRows|recentChannels|watchLater|recentSearches|bookmarks|streamLanguage"))
                 expected = type; // preserve settings from newer versions
         } else if (file.equals("stats")) {
             if (key.equals("sessions") || key.equals("remindHours")) expected = "i";

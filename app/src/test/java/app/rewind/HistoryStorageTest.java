@@ -230,4 +230,73 @@ public class HistoryStorageTest {
         p.positionMs = 1098 * 3_600_000L;
         assertEquals("watched 11 h ago", Ui.spot(p, "From 1098:00:00"));
     }
+
+    private static java.lang.reflect.Field limit(String name) throws Exception {
+        java.lang.reflect.Field f = CacheLimit.class.getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
+    /** What the cache holds counts as room, so a full cache isn't trimmed for a default worked out before it was measured. */
+    @Test(timeout = 20_000)
+    public void theDefaultSizeCountsWhatTheCacheHolds() throws Exception {
+        long mb = 1L << 20;
+        assertEquals(500, CacheLimit.defaultFor(1700 * mb, 450 * mb));
+        assertEquals("the same TV with an empty cache", 250, CacheLimit.defaultFor(1700 * mb, 0));
+        assertEquals("never more than the usual size", 500, CacheLimit.defaultFor(100_000 * mb, 0));
+        assertEquals("nor less than the smallest", 100, CacheLimit.defaultFor(10 * mb, 0));
+
+        limit("lastTotal").setLong(null, -1); // as at start-up: nothing measured yet
+        limit("defaultMb").setInt(null, 0);
+        assertTrue(CacheLimit.maxMb() > 0);
+        assertEquals("worked out without the cache's size: not kept", 0, limit("defaultMb").getInt(null));
+        Files.write(new File(app.getCacheDir(), "a.png").toPath(), new byte[1000]);
+        CacheLimit.trim(true, false); // measures it, then works the default out
+        waitForTrim();
+        assertEquals(1000, limit("lastTotal").getLong(null));
+        assertTrue("kept now", limit("defaultMb").getInt(null) > 0);
+        ScreensTest.inOrder(Sources.method(Sources.main("CacheLimit"), "private static void trimNow(boolean allowWeb)"), "lastTotal = total;", "long max = maxMb()", "if (total <= max) return;");
+    }
+
+    private void cached(String path, int mb, long at) throws Exception {
+        File f = new File(app.getCacheDir(), path);
+        //noinspection ResultOfMethodCallIgnored
+        f.getParentFile().mkdirs();
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "rw")) {
+            r.setLength(mb * (1L << 20)); // takes no room on the disk
+        }
+        assertTrue(f.setLastModified(at));
+    }
+
+    /** Emotes, maps and saved stats aren't deleted for a size only the web pages' cache can get under. */
+    @Test(timeout = 20_000)
+    public void aFullWebCacheDoesNotCostTheOtherFiles() throws Exception {
+        long at = 1_700_000_000_000L;
+        cached("WebView/pages", 95, at);
+        cached("emotes/a.png", 5, at);
+        cached("emotes/b.png", 5, at + 60_000);
+        app.getSharedPreferences("settings", 0).edit().putInt("cacheMaxMb", 100).apply();
+        CacheLimit.trim(true, false);
+        waitForTrim();
+        assertTrue(new File(app.getCacheDir(), "emotes/a.png").exists());
+        assertTrue(new File(app.getCacheDir(), "emotes/b.png").exists());
+
+        // Where deleting files does get there, the oldest go, as many as it takes for 90 MB.
+        cached("WebView/pages", 60, at);
+        cached("emotes/a.png", 25, at);
+        cached("emotes/b.png", 25, at + 60_000);
+        CacheLimit.trim(true, false);
+        waitForTrim();
+        assertFalse(new File(app.getCacheDir(), "emotes/a.png").exists());
+        assertTrue(new File(app.getCacheDir(), "emotes/b.png").exists());
+
+        // Too much of both: the other files still keep to the size by themselves.
+        cached("WebView/pages", 95, at);
+        cached("emotes/a.png", 50, at);
+        cached("emotes/b.png", 50, at + 60_000);
+        CacheLimit.trim(true, false);
+        waitForTrim();
+        assertFalse(new File(app.getCacheDir(), "emotes/a.png").exists());
+        assertTrue(new File(app.getCacheDir(), "emotes/b.png").exists());
+    }
 }

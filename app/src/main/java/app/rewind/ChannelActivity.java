@@ -193,8 +193,10 @@ public class ChannelActivity extends Activity implements Screens.Told {
                 channel = ch;
                 store.refreshFollowed(ch);
                 store.updateFrom(vs);
-                videos = vs;
-                liveSaved = saved;
+                if (vs != null) { // no answer for its past streams: the ones shown stay, and so what their menus redraw from
+                    videos = vs;
+                    liveSaved = saved;
+                }
                 fillHeader();
                 if (getCurrentFocus() == null) header.findViewWithTag("primary").requestFocus();
                 if (vs == null) {

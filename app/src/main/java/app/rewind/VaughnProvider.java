@@ -21,7 +21,8 @@ import java.util.regex.Pattern;
 final class VaughnProvider extends Provider {
     static final String SITE = "https://vaughn.live";
     private static final String API = "https://api.vaughnsoft.net/v1/stream/vl/";
-    private static final Pattern ENTITY = Pattern.compile(" ?#(\\d{2,3}) ?");
+    /** Three digits from 0, as Vaughn writes them: "#50" or "#100" in a title is the streamer's own. */
+    private static final Pattern ENTITY = Pattern.compile(" ?#(0\\d{2}) ?");
 
     @Override
     Service service() {
@@ -176,12 +177,17 @@ final class VaughnProvider extends Provider {
         } catch (IllegalArgumentException e) {
             return "";
         }
+        return plain(s);
+    }
+
+    /** The same, out of its base64. */
+    static String plain(String s) {
         if (s.equals("0")) return "";
         Matcher m = ENTITY.matcher(s);
         StringBuffer out = new StringBuffer();
         while (m.find()) {
-            int code = m.group(1).length() > 6 ? -1 : Integer.parseInt(m.group(1));
-            String ch = code >= 32 && code < 127 ? String.valueOf((char) code) : m.group();
+            int code = Integer.parseInt(m.group(1));
+            String ch = code >= 32 ? String.valueOf((char) code) : m.group();
             m.appendReplacement(out, Matcher.quoteReplacement(ch));
         }
         m.appendTail(out);

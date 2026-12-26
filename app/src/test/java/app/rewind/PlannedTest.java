@@ -204,7 +204,7 @@ public class PlannedTest {
     /** Refresh while some schedules are being asked for isn't forgotten: the next check asks for them all. */
     @Test
     public void refreshIsntLostWhileAsking() throws Exception {
-        String m = Sources.method(Sources.main("Planned"), "static void checked(");
+        String m = Sources.method(Sources.main("Planned"), "static void askDue(");
         assertTrue(m.indexOf("if (asking) return;") > 0);
         assertTrue(m.indexOf("if (asking) return;") < m.indexOf("askAll = false;"));
     }
@@ -292,7 +292,7 @@ public class PlannedTest {
     public void youTubeSaysWhenAPlannedStreamBegins() throws Exception {
         assertEquals(1_797_699_600_000L, YouTubeWeb.startOf(new JSONObject("{\"videoId\":\"demo\",\"upcomingEventData\":{\"startTime\":\"1797699600\",\"isReminderSet\":false}}")));
         assertEquals(0, YouTubeWeb.startOf(new JSONObject("{\"videoId\":\"demo\"}")));
-        assertTrue(Sources.method(Sources.main("YouTubeWeb"), "    static Page channel(String id, String tab)")
+        assertTrue(Sources.method(Sources.main("YouTubeWeb"), "    static Page channelPage(String id, String h)")
                 .contains("if (\"UPCOMING\".equals(style) && startOf(v) > 0) c.planned.add(new Planned.Stream(startOf(v), 0, text(v.optJSONObject(\"headline\")), "));
     }
 
@@ -473,21 +473,25 @@ public class PlannedTest {
     }
 
     @Test
-    public void theTimeFitsItsTile() {
-        assertEquals("fits already", 22f, Ui.fitted(22, 200, 220), 0);
-        assertEquals("a tenth too wide", 20f, Ui.fitted(22, 242, 220), 0);
-        assertEquals("still readable", 16.5f, Ui.fitted(22, 900, 220), 0);
+    public void aPlanAWeekOnSaysItsDate() {
         assertEquals("EEE", Ui.plannedDay(6));
         assertEquals("the same weekday next week needs its date", "MMMd", Ui.plannedDay(7));
     }
 
-    /** Where a live channel says LIVE, on every tile and row that does; drawn again when it changes. */
+    /** Where a live channel says LIVE, on every row that does (a tile says none); drawn again when it changes. */
     @Test
     public void itStandsWhereLiveWould() throws Exception {
         String ui = Sources.main("Ui");
         String card = Sources.method(ui, "    static LinearLayout channelCard(Context c, ImageLoader images, Channel ch, String status, Store store)");
-        assertTrue(card.contains("String planned = planned(ch);") && card.contains("planned.isEmpty() ? status : planned"));
-        assertTrue(Sources.method(Sources.main("MainActivity"), "    private Tile channelTileOf(Channel c, String status, Runnable hold)").contains("Ui.planned(c)"));
+        // Tiles say no time (owner, 2026-12-26: off Following and Recently watched, and "any other tiles that have it"): Home's and Search's.
+        String tile = Sources.method(Sources.main("MainActivity"), "    private Tile channelTileOf(Channel c, String status, Runnable hold)");
+        String found = Sources.method(Sources.main("SearchActivity"), "    private void showChannels(String q, List<Channel> res, String title)");
+        for (String drawn : new String[]{card, tile, found}) {
+            assertFalse(drawn.toLowerCase(java.util.Locale.ROOT).contains("planned"));
+            assertFalse("nor by another name", drawn.contains("Ui.offline(") || drawn.contains("PLANNED_HERE"));
+        }
+        assertTrue("the tile's last line is the status it was given", card.contains("channelCard(c, images, ch.name, ch.avatar, ch.live, status);"));
+        assertTrue(tile.contains("Ui.channelCard(this, images, c, status, store)") && found.contains("Ui.channelCard(this, images, c, st, store)"));
         for (String screen : new String[]{"GroupsActivity", "ChannelActivity", "LiveBar"}) assertTrue(screen, Sources.main(screen).contains("Ui.offline(c)"));
         assertTrue(Sources.method(Sources.main("ChannelActivity"), "    private List<Object> headerFrom()").contains("Ui.planned(c)"));
         assertTrue(Sources.method(Sources.main("GroupsActivity"), "    private String shownFrom()").contains("Planned.changes()"));
@@ -511,5 +515,68 @@ public class PlannedTest {
         assertEquals("not live", 0, after.get("kick:b").begun);
         assertEquals("not in the check", 0, after.get("kick:c").begun);
         assertEquals(2, after.get("kick:a").streams.size());
+    }
+
+    /**
+     * Home checks who you follow and the channels watched lately; the pop-ups then use that saved check for the ones
+     * you follow alone. That is no news about the others: their plans stay, and nothing is saved or drawn again.
+     */
+    @Test(timeout = 20_000)
+    public void aSavedCheckForFewerChannelsLeavesTheOthersPlans() throws Exception {
+        android.content.Context appBefore = Provider.app;
+        long soon = System.currentTimeMillis() + H;
+        boolean[] schedules = {false};
+        List<String> asked = Collections.synchronizedList(new ArrayList<>());
+        Provider was = Provider.all.put(Service.KICK, new KickProvider() {
+            @Override boolean hasSchedules() {
+                return schedules[0]; // false: as on YouTube, where the plans come with the live check
+            }
+
+            @Override Map<String, List<Planned.Stream>> schedules(List<Store.Followed> list) {
+                for (Store.Followed f : list) asked.add(f.id);
+                return new HashMap<>();
+            }
+        });
+        try {
+            FakePrefs.App app = new FakePrefs.App();
+            Provider.app = app;
+            Planned.reload();
+            LiveState.reload();
+            Store.Followed followed = follow(Service.KICK, "followed"), recent = follow(Service.KICK, "recent");
+            LiveState.Source kick = (s, list) -> {
+                List<Channel> out = new ArrayList<>();
+                for (Store.Followed f : list) out.add(channel(s, f.id, false, soon));
+                return out;
+            };
+            Map<Service, List<Store.Followed>> both = Collections.singletonMap(Service.KICK, Arrays.asList(followed, recent)),
+                    one = Collections.singletonMap(Service.KICK, Collections.singletonList(followed));
+            LiveState.plans(LiveState.check(both.get(Service.KICK), null, 0, 0, null, kick, s -> true), both, null);
+            int writes = app.file("planned").writes, changes = Planned.changes();
+            assertEquals(soon, Planned.next(channel(Service.KICK, "recent", false, -1)));
+
+            assertTrue(LiveState.check(Collections.singletonList(followed), null, H, 0, null).saved);
+            assertEquals("still planned", soon, Planned.next(channel(Service.KICK, "recent", false, -1)));
+            assertEquals("nothing saved", writes, app.file("planned").writes);
+            assertEquals("no screen reads its rows again", changes, Planned.changes());
+
+            schedules[0] = true; // asked for on their own: a saved check still asks for those that are due
+            LiveState.check(Collections.singletonList(followed), null, H, 0, null);
+            java.util.concurrent.CountDownLatch over = new java.util.concurrent.CountDownLatch(1);
+            Planned.whenAsked(over::countDown);
+            over.await();
+            assertEquals(Collections.singletonList("followed"), asked);
+
+            schedules[0] = false; // unfollowed and no longer watched lately: the next check of its own drops it
+            LiveState.plans(LiveState.check(one.get(Service.KICK), null, 0, 0, null, kick, s -> true), one, null);
+            assertEquals(0, Planned.next(channel(Service.KICK, "recent", false, -1)));
+            assertTrue(Sources.main("LiveState").contains("if (!r.interrupted && r.answered) plans(r, byService(channels, only, Provider::usable), only);"));
+        } finally {
+            if (was == null) Provider.all.remove(Service.KICK);
+            else Provider.all.put(Service.KICK, was);
+            Provider.app = appBefore;
+            Planned.reload();
+            LiveState.reload();
+            Store.invalidateCaches();
+        }
     }
 }

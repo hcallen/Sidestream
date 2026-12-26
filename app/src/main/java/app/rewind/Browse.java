@@ -497,8 +497,22 @@ final class Browse {
 
     /** What each service is asked: its popular live streams, or those in the category (or about the words) {@code topic}; hidden channels left out. */
     static List<java.util.concurrent.Callable<List<Channel>>> asks(List<Provider> providers, String topic) {
+        return asks(providers, (Ask) p -> topic == null ? p.liveNow() : p.liveInCategory(topic));
+    }
+
+    /** The same for a category's counts ({@link Provider#liveToCount}): their names and pictures aren't asked for. */
+    static List<java.util.concurrent.Callable<List<Channel>>> counting(List<Provider> providers, String category) {
+        return asks(providers, (Ask) p -> p.liveToCount(category));
+    }
+
+    /** What each service is asked for its live streams. */
+    private interface Ask {
+        List<Channel> of(Provider p) throws java.io.IOException;
+    }
+
+    private static List<java.util.concurrent.Callable<List<Channel>>> asks(List<Provider> providers, Ask ask) {
         List<java.util.concurrent.Callable<List<Channel>>> asks = new ArrayList<>();
-        for (Provider p : providers) asks.add(() -> Store.dropHidden(topic == null ? p.liveNow() : p.liveInCategory(topic)));
+        for (Provider p : providers) asks.add(() -> Store.dropHidden(ask.of(p)));
         return asks;
     }
 

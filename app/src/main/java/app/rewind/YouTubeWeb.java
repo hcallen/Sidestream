@@ -345,6 +345,11 @@ final class YouTubeWeb {
         c.login = c.id;
         c.name = text(v.optJSONObject("shortBylineText"));
         c.avatar = avatarOf(v);
+        return onAir(c, v);
+    }
+
+    /** The channel, live with this stream of a list. */
+    private static Channel onAir(Channel c, JSONObject v) {
         c.live = true;
         c.liveVideoId = J.str(v, "videoId");
         c.liveTitle = text(v.optJSONObject("headline"));
@@ -376,6 +381,8 @@ final class YouTubeWeb {
     static final class Page {
         Channel channel;
         final List<Video> videos = new ArrayList<>();
+        /** The channel with each of its other live streams, when it has several on at once ({@link #channel} has the first). */
+        final List<Channel> alsoLive = new ArrayList<>();
         /** Its uploads, shown for a channel that hasn't streamed, didn't load: an empty list says nothing then. */
         boolean uploadsMissing;
     }
@@ -437,7 +444,11 @@ final class YouTubeWeb {
     }
 
     static Page channel(String id, String tab) throws IOException {
-        String h = html("channel/" + id + "/" + tab);
+        return channelPage(id, html("channel/" + id + "/" + tab));
+    }
+
+    /** What a channel's page says. */
+    static Page channelPage(String id, String h) throws IOException {
         JSONObject d = data(h);
         Page p = new Page();
         Channel c = new Channel();
@@ -465,13 +476,8 @@ final class YouTubeWeb {
             if ("UPCOMING".equals(style) && startOf(v) > 0) c.planned.add(new Planned.Stream(startOf(v), 0, text(v.optJSONObject("headline")), "", picture(vid, "hqdefault")));
             if (vid.isEmpty() || "UPCOMING".equals(style) || "SHORTS".equals(style)) continue;
             if ("LIVE".equals(style)) {
-                if (!c.live) {
-                    c.live = true;
-                    c.liveVideoId = vid;
-                    c.liveTitle = text(v.optJSONObject("headline"));
-                    c.liveThumb = picture(vid, "hqdefault_live");
-                    c.viewers = J.count(text(v.optJSONObject("shortViewCountText")));
-                }
+                if (!c.live) onAir(c, v);
+                else p.alsoLive.add(onAir(c.copy(), v));
                 continue;
             }
             Video x = new Video();

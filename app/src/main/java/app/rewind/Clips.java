@@ -1,7 +1,5 @@
 package app.rewind;
 
-import android.os.Handler;
-import android.os.Looper;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -26,10 +24,6 @@ final class Clips {
         String title = "", by = "";
     }
 
-    /** Made when first needed (unit tests have no main thread). */
-    private static final class Main {
-        static final Handler H = new Handler(Looper.getMainLooper());
-    }
     /** Recently read streams' clips: opening a stream again within this long doesn't ask again. */
     private static final long KEPT_MS = 10 * 60_000L;
     private static final Recent<List<Clip>> recent = new Recent<>(20, KEPT_MS);
@@ -46,28 +40,53 @@ final class Clips {
         return v.service == Service.TWITCH && !v.channelId.isEmpty() && Provider.of(Service.TWITCH).ready();
     }
 
-    /** The stream's clips in the order they come in it, read off the main thread; {@code done} runs on it (empty: none or failed). */
-    static void load(Video v, Consumer<List<Clip>> done) {
-        if (!possible(v)) return;
+    /** The streams' clips being read: one read however many wait for it, stopped when nobody does any more. */
+    private static final ReplayJobs<List<Clip>> jobs = new ReplayJobs<>();
+
+    /**
+     * The stream's clips in the order they come in it, read off the main thread; {@code done} runs on it (empty: none
+     * or failed). Returns what stops it (the player closed): {@code done} doesn't run then.
+     */
+    static Runnable load(Video v, Consumer<List<Clip>> done) {
+        if (!possible(v)) return () -> {};
         String key = v.service.name() + ":" + v.id;
         List<Clip> kept = recent.get(key, System.currentTimeMillis());
         if (kept != null) {
             done.accept(kept);
-            return;
+            return () -> {};
         }
-        Video copy = v;
-        new Thread(() -> {
-            List<Clip> out;
+        return jobs.join(key, r -> App.MAIN.post(r), () -> {
+            List<Clip> out = new ArrayList<>();
+            boolean whole = v.service == Service.KICK ? kick(v, ((KickProvider) Provider.of(Service.KICK)).web, out) : twitch(v, out);
+            Collections.sort(out, (x, y) -> Long.compare(x.atMs, y.atMs));
+            if (whole) recent.put(key, out, System.currentTimeMillis()); // cut short: read again when it's next opened
+            return out;
+        }, got -> done.accept(got == null ? new ArrayList<>() : got));
+    }
+
+    /** One page of a service's list of clips. */
+    interface Page {
+        /** Reads the page at {@code cursor} ("": the first), adding its clips; the next one's cursor, "" after the last wanted. */
+        String read(String cursor) throws IOException;
+    }
+
+    /**
+     * Reads page after page, {@code most} at most. True when it got to the end; false when a page failed after clips
+     * were {@code found}, which count all the same (with none found, the failure is thrown). Stops when interrupted.
+     */
+    static boolean pages(int most, List<Clip> found, Page page) throws IOException {
+        String cursor = "";
+        for (int i = 0; i < most; i++) {
+            if (Thread.currentThread().isInterrupted()) throw Workers.cancelled();
             try {
-                out = copy.service == Service.KICK ? kick(copy) : twitch(copy);
-                Collections.sort(out, (x, y) -> Long.compare(x.atMs, y.atMs));
-                recent.put(key, out, System.currentTimeMillis());
-            } catch (Exception e) {
-                out = new ArrayList<>();
+                cursor = page.read(cursor);
+            } catch (IOException e) {
+                if (found.isEmpty() || Workers.wasCancelled(e)) throw e;
+                return false;
             }
-            List<Clip> result = out;
-            Main.H.post(() -> done.accept(result));
-        }, "clips").start();
+            if (cursor.isEmpty()) break;
+        }
+        return true;
     }
 
     /** "2026-01-31T18:05:00Z" (UTC), as Twitch's API and the stats export write a moment. */
@@ -77,18 +96,16 @@ final class Clips {
         return f.format(new java.util.Date(ms));
     }
 
-    /** Twitch: the channel's clips made while it streamed, those in this recording (Twitch says where). */
-    private static List<Clip> twitch(Video v) throws IOException {
+    /** Twitch: adds the channel's clips made while it streamed, those in this recording (Twitch says where). As {@link #pages}. */
+    private static boolean twitch(Video v, List<Clip> out) throws IOException {
         TwitchProvider tw = (TwitchProvider) Provider.of(Service.TWITCH);
         String vod = v.id.replaceFirst("^v", "");
-        List<Clip> out = new ArrayList<>();
-        String after = "";
         long end = v.startedAt + v.durationMs + 3600_000L; // clips can be made a while after the moment
-        for (int page = 0; page < TWITCH_PAGES; page++) {
+        return pages(TWITCH_PAGES, out, after -> {
             JSONObject o = tw.api("clips?first=100&broadcaster_id=" + Http.enc(v.channelId) + "&started_at=" + Http.enc(iso(v.startedAt))
                     + "&ended_at=" + Http.enc(iso(end)) + (after.isEmpty() ? "" : "&after=" + Http.enc(after)));
             JSONArray a = o.optJSONArray("data");
-            if (a == null) break;
+            if (a == null || a.length() == 0) return "";
             for (int i = 0; i < a.length(); i++) {
                 JSONObject c = a.optJSONObject(i);
                 if (c == null || !vod.equals(J.str(c, "video_id")) || c.isNull("vod_offset")) continue;
@@ -102,27 +119,25 @@ final class Clips {
                 if (c.optLong("vod_offset", -1) >= 0 && x.atMs <= v.durationMs) out.add(x);
             }
             JSONObject p = o.optJSONObject("pagination");
-            after = p == null ? "" : J.str(p, "cursor");
-            if (after.isEmpty() || a.length() == 0) break;
-        }
-        return out;
+            return p == null ? "" : J.str(p, "cursor");
+        });
     }
 
     /**
-     * Kick: the channel's clips, newest first, until those made before the stream began. A clip ends about when
-     * it was made, so it's placed that long before. Only those of the stream most of them belong to are kept.
+     * Kick: adds the channel's clips, newest first, until those made before the stream began. A clip ends about when
+     * it was made, so it's placed that long before. Only those of the stream most of them belong to are kept. As
+     * {@link #pages}.
      */
-    private static List<Clip> kick(Video v) throws IOException {
+    static boolean kick(Video v, KickProvider.Web web, List<Clip> out) throws IOException {
         String slug = J.first(v.channelLogin, v.channelId);
         long start = v.startedAt, end = v.startedAt + v.durationMs + 5 * 60_000L;
         List<Clip> found = new ArrayList<>();
         List<String> streams = new ArrayList<>();
-        String cursor = "";
-        for (int page = 0; page < KICK_PAGES; page++) {
-            JSONObject o = Http.getJsonObject("https://kick.com/api/v2/channels/" + Http.enc(slug) + "/clips?sort=date&time=all"
-                    + (cursor.isEmpty() ? "" : "&cursor=" + Http.enc(cursor)));
+        boolean whole = pages(KICK_PAGES, found, cursor -> {
+            JSONObject o = Http.object(web.get("https://kick.com/api/v2/channels/" + Http.enc(slug) + "/clips?sort=date&time=all"
+                    + (cursor.isEmpty() ? "" : "&cursor=" + Http.enc(cursor))));
             JSONArray a = o.optJSONArray("clips");
-            if (a == null || a.length() == 0) break;
+            if (a == null || a.length() == 0) return "";
             boolean older = false;
             for (int i = 0; i < a.length(); i++) {
                 JSONObject c = a.optJSONObject(i);
@@ -147,18 +162,16 @@ final class Clips {
                 found.add(x);
                 streams.add(J.str(c, "livestream_id"));
             }
-            cursor = J.str(o, "nextCursor");
-            if (older || cursor.isEmpty()) break;
-        }
+            return older ? "" : J.str(o, "nextCursor");
+        });
         Map<String, Integer> votes = new HashMap<>();
         String top = "";
         for (String s : streams) {
             int n = votes.merge(s, 1, Integer::sum);
             if (n > votes.getOrDefault(top, 0)) top = s;
         }
-        List<Clip> out = new ArrayList<>();
         for (int i = 0; i < found.size(); i++) if (streams.get(i).equals(top)) out.add(found.get(i));
-        return out;
+        return whole;
     }
 
     /**

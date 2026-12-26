@@ -159,7 +159,8 @@ final class Embed {
                 + "if(!ready)return{f:false,resume:reopening&&wantPlay&&switching};var d=P.getDuration()||0;"
                 + "var h=null;if(health)try{h=P.getPlaybackStats();}catch(e){}"
                 + "return{health:h,f:true,played:played,t:P.getCurrentTime()||0,d:isFinite(d)?d:0,p:P.isPaused(),e:ended||(P.getEnded&&P.getEnded()),ad:false,r:4};},"
-                + "seek:function(s){if(ready)P.seek(s);},play:function(){wantPlay=true;if(ready||switching){applyMute();P.play();}},pause:function(){wantPlay=false;if(ready||switching)P.pause();},"
+                // Ended no longer: Twitch says it plays again only once the jump has loaded.
+                + "seek:function(s){if(ready){ended=false;P.seek(s);}},play:function(){wantPlay=true;if(ready||switching){applyMute();P.play();}},pause:function(){wantPlay=false;if(ready||switching)P.pause();},"
                 + "mute:function(b){M=b;if(ready)applyMute();},"
                 // Another channel in this player (it was kept from the last stream): "not ready" until it plays.
                 + "channel:function(c,b,h){M=b;Q=h;lastPick='';reopening=target===c&&!ended;target=c;played=false;switching=true;ready=false;ended=false;wantPlay=true;t0=Date.now();"

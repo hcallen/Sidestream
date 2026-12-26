@@ -65,6 +65,11 @@ final class PaidChat {
         }
     }
 
+    /** How many decimals an amount can have: three in Kuwaiti dinars and a few others ("KWD 1.500" is one and a half), else two. */
+    private static int decimals(String code) {
+        return code.length() == 3 ? Math.max(2, Currency.getInstance(code).getDefaultFractionDigits()) : 2;
+    }
+
     boolean add(String price) {
         if (price == null || price.length() > 64) return false;
         Matcher m = PRICE.matcher(BLANKS.matcher(price).replaceAll(""));
@@ -74,7 +79,7 @@ final class PaidChat {
         String digits = m.group(2);
         int split = Math.max(digits.lastIndexOf(','), digits.lastIndexOf('.'));
         String fraction = "";
-        if (split >= 0 && digits.length() - split <= 3) {
+        if (split >= 0 && digits.length() - split <= 1 + decimals(code)) {
             fraction = digits.substring(split + 1);
             if (fraction.isEmpty()) return false;
             char decimal = digits.charAt(split);

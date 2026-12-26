@@ -42,17 +42,21 @@ final class CacheLimit {
     static int defaultMb() {
         long now = System.currentTimeMillis();
         if (defaultMb > 0 && now - defaultAt < 10 * 60_000L) return defaultMb; // worked out again now and then
-        defaultMb = workOutDefault();
+        long cache = lastTotal;
+        int mb = defaultFor(Provider.app.getCacheDir().getUsableSpace(), Math.max(0, cache));
+        if (cache == UNMEASURED) return mb; // too small when the cache holds a lot: not kept, so the first trim works it out right
+        defaultMb = mb;
         defaultAt = now;
-        return defaultMb;
+        return mb;
     }
 
+    private static final long UNMEASURED = -1;
     /** The cache's size when it was last measured (by a trim, in the background), so working out the default stays quick. */
-    private static volatile long lastTotal;
+    private static volatile long lastTotal = UNMEASURED;
 
-    private static int workOutDefault() {
-        File dir = Provider.app.getCacheDir();
-        long room = (dir.getUsableSpace() + lastTotal) / 4; // what the cache holds counts as room too
+    /** The default size with {@code free} bytes free on the TV and {@code cache} bytes in the cache. */
+    static int defaultFor(long free, long cache) {
+        long room = (free + cache) / 4; // what the cache holds counts as room too
         for (int i = SIZES_MB.length - 1; i >= 0; i--) {
             if (SIZES_MB[i] <= DEFAULT_MB && SIZES_MB[i] * (1L << 20) <= room) return SIZES_MB[i];
         }
@@ -139,6 +143,11 @@ final class CacheLimit {
         return out;
     }
 
+    /** A stream's name for a file kept about it (its service and id, in letters a file name takes). */
+    static String nameOf(Video v) {
+        return (v.service.name() + "_" + v.id).replaceAll("[^A-Za-z0-9_-]", "_");
+    }
+
     /** Keeps the newest {@code keep} files in {@code dir}; the older ones go. */
     static void keepNewest(File dir, int keep) {
         File[] fs = dir == null ? null : dir.listFiles();
@@ -148,10 +157,19 @@ final class CacheLimit {
             old[i].delete();
     }
 
+    /**
+     * How much the files beside the web pages' cache and the pictures' own may hold after a trim: what brings it all
+     * down to 90% of the limit. When those two alone are over that, deleting every other file wouldn't get there: then
+     * only the web pages' cache can go, and the files keep what fits without it.
+     */
+    static long othersKeep(long max, long web, long http) {
+        long keep = max / 10 * 9;
+        return web + http > keep ? keep - http : keep - web - http;
+    }
+
     private static void trimNow(boolean allowWeb) {
         File dir = Provider.app.getCacheDir();
         int measured = SIZE.stamp(); // a clear while this measures makes the total too old to keep
-        long max = maxMb() * (1L << 20);
         File webDir = new File(dir, "WebView"), httpDir = new File(dir, "http");
         long web = bytesIn(webDir), http = bytesIn(httpDir);
         List<File> files = new ArrayList<>();
@@ -161,12 +179,16 @@ final class CacheLimit {
         for (File f : files) total += f.length();
         lastTotal = total;
         SIZE.put(total, measured); // measured anyway: History & storage needn't walk it again
+        long max = maxMb() * (1L << 20); // after measuring: the default size counts what the cache holds
         if (total <= max) return;
-        long keep = max / 10 * 9;
+        long others = total - web - http, keep = othersKeep(max, web, http);
         for (File f : oldestFirst(files.toArray(new File[0]))) {
-            if (total <= keep) break;
+            if (others <= keep) break;
             long len = f.length();
-            if (f.delete()) total -= len;
+            if (f.delete()) {
+                others -= len;
+                total -= len;
+            }
         }
         lastTotal = total;
         SIZE.put(total, measured);
@@ -213,6 +235,7 @@ final class CacheLimit {
                 File[] in = dir.listFiles();
                 if (in != null) for (File x : in) if (!x.getName().equals("WebView")) delete(x);
                 Http.installCache(new File(dir, "http"));
+                LeftAt.lost();
                 SIZE.forget();
                 if (done != null) main.post(done);
             }, "cache-clear").start();

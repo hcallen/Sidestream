@@ -131,13 +131,15 @@ public class StoppedTest {
         // OK tries again, for a past stream and (through the shared live keys) a live one.
         ScreensTest.inOrder(Sources.method(web, "    boolean retryOnOk() {"), "if (!saysStopped()) return false;", "tryStalledAgain();", "userPaused = false;", "recover();", "return true;");
         // ...and so does a play or pause key: a pause under the words would hold the page it loads next on its first picture.
-        ScreensTest.inOrder(Sources.method(web, "    private void togglePlay() {"), "if (retryOnOk()) return;", "if (video == null) {", "if (loading()) {");
-        ScreensTest.inOrder(Sources.method(web, "    void toggleLive() {"), "if (retryOnOk()) return;", "if (livePaused) playLive();", "else pauseLive();");
+        ScreensTest.inOrder(Sources.method(web, "    private void togglePlay() {"), "if (retried()) return;", "if (video == null) {", "if (loading()) {");
+        ScreensTest.inOrder(Sources.method(web, "    void toggleLive() {"), "if (retried()) return;", "if (livePaused) playLive();", "else pauseLive();");
         // Loaded again some other way (a seek, another quality): that load gets its reloads back as well.
         ScreensTest.inOrder(Sources.method(web, "    private void coverSays(String text) {"), "if (stoppedShown) {", "stoppedShown = false;", "if (stall.stopped()) tryStalledAgain();");
         // A frozen page that still calls itself playing doesn't keep the TV awake under the words.
         assertTrue(Sources.method(web, "    boolean playingNow() {").contains("return !saysStopped() && playing(found, paused, userPaused, ended);"));
-        assertTrue(Sources.method(Sources.main("StreamView"), "    final boolean liveKey(KeyEvent e) {").contains("if (retryOnOk()) return true;"));
+        assertTrue(Sources.method(Sources.main("StreamView"), "    final boolean liveKey(KeyEvent e) {").contains("if (retried()) return true;"));
+        // (retried: the try itself, then a look at whether a stream that had ended is back; EndChecksTest)
+        ScreensTest.inOrder(Sources.method(Sources.main("StreamView"), "    final boolean retried() {"), "if (!retryOnOk()) return false;", "triedAgain();", "return true;");
         assertTrue(Sources.method(Sources.main("StreamView"), "    final void tryStalledAgain() {").contains("stall.again(android.os.SystemClock.uptimeMillis());"));
     }
 

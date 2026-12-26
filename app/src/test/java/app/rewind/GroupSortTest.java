@@ -262,4 +262,60 @@ public class GroupSortTest {
         assertEquals(Arrays.asList(named, unnamed, last), members);
         assertTrue(GroupSort.byName(unnamed, last) < 0 && GroupSort.byName(last, unnamed) > 0 && GroupSort.byName(named, named) == 0);
     }
+
+    private Channel youTube(String name, String stream, long started) {
+        Channel c = channel(name);
+        c.service = Service.YOUTUBE;
+        c.live = true;
+        c.liveVideoId = stream;
+        c.liveStartedAt = started;
+        return c;
+    }
+
+    /** YouTube's lists don't say when a stream started: under "Most recently started" one just begun came after streams hours old. */
+    @Test public void mostRecentlyStartedAsksForTheStartsYouTubeLeavesOut() {
+        Store store = FakePrefs.store(new FakePrefs.App());
+        Channel old = youTube("old", "u4-old", 100), begun = youTube("begun", "u4-begun", 0);
+        List<Channel> live = new java.util.ArrayList<>(Arrays.asList(old, begun));
+        java.util.Set<Channel> requested = new java.util.HashSet<>();
+        List<Channel> none = java.util.Collections.emptyList();
+        assertEquals("by viewers: nothing to ask", none, GroupSort.missingStarts(store, live, GroupSort.DEFAULT, requested));
+        store.setLiveSort("newest");
+        assertEquals("one alone needs no order", none, GroupSort.missingStarts(store, Arrays.asList(begun), GroupSort.DEFAULT, requested));
+        assertEquals(none, GroupSort.missingStarts(store, live, GroupSort.A_TO_Z, requested));
+        assertEquals("only the one without a start", Arrays.asList(begun), GroupSort.missingStarts(store, live, GroupSort.DEFAULT, requested));
+        assertEquals("asked for once", none, GroupSort.missingStarts(store, live, GroupSort.DEFAULT, requested));
+        GroupSort.startFound("u4-begun", 200);
+        Channel next = youTube("begun", "u4-begun", 0); // the next check's: again without it
+        live = new java.util.ArrayList<>(Arrays.asList(old, next));
+        assertEquals("known: not asked for again", none, GroupSort.missingStarts(store, live, GroupSort.DEFAULT, requested));
+        assertEquals(200, next.liveStartedAt);
+        GroupSort.sortLive(store, live);
+        assertEquals(Arrays.asList(next, old), live);
+    }
+
+    /** Home's Live now and every list of a group look starts up the same way, before they sort. */
+    @Test public void startsAreLookedUpBeforeSorting() throws Exception {
+        String home = Sources.main("MainActivity");
+        ScreensTest.inOrder(Sources.method(home, "    private void fillFollowing(boolean liveOnly)"), "GroupSort.missingStarts(store, live, GroupSort.DEFAULT, requestedStarts)", "GroupSort.sortLive(store, live);");
+        ScreensTest.inOrder(Sources.method(home, "    private void fillGroups("), "GroupSort.missingStarts(store, members, g.sort, requestedStarts)", "GroupSort.order(store, members,");
+        assertTrue(Sources.main("GroupsActivity").contains("GroupSort.missingStarts(store, list, group.sort, requestedStarts)"));
+    }
+
+    /** Renaming a group on the Groups screen went to the first group: the screen looked for the one it shows by its old name. */
+    @Test public void aRenamedGroupIsStillTheOneShown() throws Exception {
+        Store store = FakePrefs.store(new FakePrefs.App());
+        store.addGroup("Music");
+        store.addGroup("Chess");
+        Store.Group shown = store.group("Chess"), edited = store.group("Chess");
+        assertFalse("the name is taken", Ui.renameGroup(store, "Music", edited, shown));
+        assertEquals("Chess", shown.name);
+        assertTrue(Ui.renameGroup(store, "Openings", edited, shown));
+        assertEquals("Openings", shown.name);
+        assertEquals("Openings", edited.name);
+        assertNotNull(store.group(shown.name));
+        assertNull(store.group("Chess"));
+        assertTrue(Sources.method(Sources.main("Ui"), "    static void editGroup(").contains("renameGroup(store, trimmed, g, selected)"));
+        ScreensTest.inOrder(Sources.method(Sources.main("GroupsActivity"), "    private void actions("), "if (group != null) group.name = g.name;", "select(g.name, true);");
+    }
 }

@@ -1190,7 +1190,9 @@ final class Emotes {
             if (!p.emote() || got.containsKey(p.url)) continue;
             Load how = loadFor(badges && Badges.AVATAR.equals(p.text), asked, avatars);
             Pic b = how == Load.ALL ? picture(p.url) : how == Load.LOCAL ? local(p.url) : inMemory(p.url);
-            if (b != null) got.put(p.url, b);
+            if (b == null) continue;
+            got.put(p.url, b);
+            if (p.support || (badges && !Badges.AVATAR.equals(p.text))) copyAhead(p.url, b);
         }
     }
 
@@ -1357,8 +1359,7 @@ final class Emotes {
                 return writeFile(anim, bytes) ? bytes.length : -1;
             }
             Bitmap b = shrink(bytes);
-            if (b != null) {
-                pictures.put(url, b);
+            if (b != null) { // on disk only: in memory it would push out pictures that lines show now
                 saveStill(still, b);
                 return still.length();
             }
@@ -1452,10 +1453,18 @@ final class Emotes {
             if (d instanceof android.graphics.drawable.Animatable) ((android.graphics.drawable.Animatable) d).start();
             return d;
         }
-        if (Build.VERSION.SDK_INT < 28) return null; // older Android shows still pictures only
+        if (Build.VERSION.SDK_INT < 28 || noCopy.contains(pic.moving)) return null; // older Android shows still pictures only
         File anim = diskFile(PICS, pictureName(url) + ".anim");
-        return anim != null && anim.isFile() ? animate(ImageDecoder.createSource(anim)) : null; // animated pictures have no copy of their own
+        if (anim != null && anim.isFile()) return animate(ImageDecoder.createSource(anim)); // animated pictures have no copy of their own
+        noCopy.add(pic.moving);
+        return null;
     }
+
+    /**
+     * Moving pictures whose file is gone (trimmed), so they can't be copied: the disk isn't asked again for every line.
+     * Loaded anew (with its file), a picture is another one, and is tried again.
+     */
+    private static final java.util.Set<Drawable> noCopy = Collections.synchronizedSet(Collections.newSetFromMap(new java.util.WeakHashMap<>()));
 
     /** A moving picture at chat size, playing; null when it doesn't move or won't open. */
     @android.annotation.TargetApi(28)
@@ -1542,6 +1551,8 @@ final class Emotes {
         final int kind;
         final Object standIn;
         final java.util.function.BooleanSupplier on;
+        /** Nothing more comes for it: its picture shows in the stand-in's place, or can't be drawn there (the mark itself stays: a line's text can't be changed where it is). */
+        boolean done;
 
         Pending(String url, int kind, Object standIn, java.util.function.BooleanSupplier on) {
             this.url = url;
@@ -1602,13 +1613,14 @@ final class Emotes {
         if (all.length == 0) return;
         java.lang.ref.WeakReference<android.widget.TextView> ref = null;
         for (Pending p : all) {
-            if (!wanted(p.kind, avatarsShown)) continue;
+            if (p.done || !wanted(p.kind, avatarsShown)) continue;
             if (ref == null) ref = new java.lang.ref.WeakReference<>(line);
             if (!waiting.add(p.url, ref)) continue;
             final String url = p.url;
             try {
                 picturePool.execute(() -> {
                     Pic got = fetch(url);
+                    if (p.kind == Pending.BADGE || p.kind == Pending.SUPPORT) copyAhead(url, got);
                     App.MAIN.post(() -> arrived(url, got));
                 });
             } catch (java.util.concurrent.RejectedExecutionException e) {
@@ -1625,12 +1637,18 @@ final class Emotes {
             if (!(text instanceof Spanned)) continue;
             SpannableStringBuilder b = null;
             for (Pending p : ((Spanned) text).getSpans(0, text.length(), Pending.class)) {
-                if (!p.url.equals(url)) continue;
+                if (p.done || !p.url.equals(url)) continue;
+                Object span = spanFor(line.getContext(), p, pic, line.getTextSize());
+                // A profile picture is as big as the initial before it: drawn in its place, with no new layout of the column.
+                if (span == null || (p.standIn instanceof Badges.Span && span instanceof Badges.Span && ((Badges.Span) p.standIn).take((Badges.Span) span))) {
+                    p.done = true;
+                    if (span != null) line.invalidate();
+                    continue;
+                }
                 if (b == null) b = new SpannableStringBuilder(text);
                 int start = b.getSpanStart(p), end = b.getSpanEnd(p);
-                Object span = spanFor(line.getContext(), p, pic, line.getTextSize());
                 b.removeSpan(p);
-                if (span == null || start < 0) continue;
+                if (start < 0) continue;
                 if (p.standIn != null) b.removeSpan(p.standIn);
                 b.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
@@ -1686,6 +1704,7 @@ final class Emotes {
     /** A badge's span (a profile picture: round, its still picture; a moving badge: a copy of its own); null when it can't be drawn. */
     private static Badges.Span badgeSpan(Context c, Part p, Pic pic, boolean avatar, float textPx, int gap, java.util.function.BooleanSupplier on) {
         int size = Math.round(textPx * (avatar ? 1.3f : 1.1f));
+        if (!avatar) badgeSize = size;
         Drawable d;
         if (avatar) { // a profile picture: round, its still picture
             if (pic.still == null) return null;
@@ -1694,10 +1713,29 @@ final class Emotes {
             d = badgeSized(new BitmapDrawable(c.getResources(), pic.still), pic, size);
         } else { // a moving picture is shared with other lines at emote size, so badges share a copy at theirs
             // null: none (older Android, no file), made again next time
-            d = badgeCopies.keep(size + " " + p.url, () -> badgeSized(ownCopy(p.url, pic), pic, size));
+            d = badgeCopies.keep(copyKey(p.url, size), () -> badgeSized(ownCopy(p.url, pic), pic, size));
             if (d == null) return null;
         }
         return new Badges.Span(d, gap, on);
+    }
+
+    /** The size badges are drawn at now (0: none drawn yet). */
+    private static volatile int badgeSize;
+
+    private static String copyKey(String url, int size) {
+        return size + " " + url;
+    }
+
+    /**
+     * A moving badge's copy ({@link #badgeCopies}), decoded where its picture was loaded, so the main thread finds it
+     * made. Not under the copies' lock: the main thread never waits for a decode. Before any badge was drawn its size
+     * isn't known, and the line's own span makes it.
+     */
+    private static void copyAhead(String url, Pic pic) {
+        int size = badgeSize;
+        if (size == 0 || pic == null || pic.moving == null || badgeCopies.get(copyKey(url, size), 0) != null) return;
+        Drawable d = badgeSized(ownCopy(url, pic), pic, size);
+        if (d != null) badgeCopies.keep(copyKey(url, size), () -> d);
     }
 
     /** A badge's picture sized to {@code size} high, its shape kept ({@code d} null: null). */
@@ -1776,11 +1814,11 @@ final class Emotes {
             int gap = Math.round(textPx * (avatar ? 0.35f : 0.25f));
             Badges.Span span = pic == null ? null : badgeSpan(c, p, pic, avatar, textPx, gap, on);
             Pending wait = null;
-            if (pic == null) { // not here yet: its place is kept
+            if (pic == null || (avatar && span == null)) { // not here yet: its place is kept; a profile picture that moves can't be drawn round: the initial stays
                 String initial = avatar ? Badges.initial(user, color) : null;
                 Pic drawn = initial == null ? null : inMemory(initial);
                 span = drawn == null ? noBadge() : badgeSpan(c, p, drawn, true, textPx, gap, on);
-                wait = new Pending(p.url, avatar ? Pending.AVATAR : Pending.BADGE, span, on);
+                if (pic == null) wait = new Pending(p.url, avatar ? Pending.AVATAR : Pending.BADGE, span, on);
             }
             if (span == null) continue;
             b.append("￼");

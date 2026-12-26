@@ -19,10 +19,21 @@ import static org.junit.Assert.*;
 
 public class LifecycleTest {
     @Test public void autoplayRequiresOriginalPaneAndForeground() {
-        assertTrue(Next.eligible(false, true, true));
-        assertFalse(Next.eligible(true, true, true));
-        assertFalse(Next.eligible(false, false, true));
-        assertFalse(Next.eligible(false, true, false));
+        assertTrue(Next.eligible(false, true, true, true));
+        assertFalse(Next.eligible(true, true, true, true));
+        assertFalse(Next.eligible(false, false, true, true));
+        assertFalse(Next.eligible(false, true, false, true));
+    }
+
+    /** The channel's videos take a few seconds to come: a stream played again or moved back meanwhile isn't replaced. */
+    @Test public void upNextIsOnlyForAStreamStillAtItsEnd() throws Exception {
+        assertFalse(Next.eligible(false, true, true, false));
+        String offer = Sources.method(Sources.main("Next"), "    static void offer(");
+        ScreensTest.inOrder(offer, "a.hasWindowFocus(), over.getAsBoolean());", "main.post(() -> {", "if (!due.getAsBoolean() || Sheet.isOpen(a)) return;",
+                "Runnable autoPlay = () -> {", "if (cancelled[0] || !due.getAsBoolean()) return;");
+        assertTrue(Sources.method(Sources.main("NativeStream"), "    private void finished() {")
+                .contains("Next.offer(this, video, () -> player != null && pendingSeekMs < 0 && player.getPlaybackState() == Player.STATE_ENDED, store,"));
+        assertTrue(Sources.main("WebStream").contains("Next.offer(this, video, () -> (ended || !found) && pendingSeekMs < 0 && jumpTo < 0, store,"));
     }
 
     @Test public void transientGroupFailureKeepsLastVideosButSuccessCanClear() {

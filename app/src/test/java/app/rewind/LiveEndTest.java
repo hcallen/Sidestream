@@ -66,6 +66,8 @@ public class LiveEndTest {
                 "switch (atEnd(stillLive, asked)) {", "jumpToLive();", "case FINISH:", "video.live = false;", "finished();",
                 "if (stillLive != null) video.live = false;", "seekStream(seekMax(), true);", "main.postDelayed(this::caughtUpOrEnded, LIVE_ASK_AGAIN_MS);");
         assertEquals("the channel is asked for through the live stream's own kept answer, never beside it", 0, Sources.count(ask, "Provider.of(Service.KICK).channel("));
+        // Its answer is dropped while the screen is away: asked again on coming back, or the bar went on saying it's live.
+        ScreensTest.inOrder(Sources.method(Sources.main("NativeStream"), "    void resume() {"), "if (goingLive) caughtUpOrEnded();", "if (player != null && video != null && resumesPlaying()) {");
         assertEquals("finished() only on Kick's own word", 1, Sources.count(ask, "finished();"));
     }
 }

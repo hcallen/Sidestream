@@ -16,14 +16,14 @@ import org.junit.Test;
  * reads it, until the app's data is cleared.
  */
 public class BackupTypesTest {
-    /** Every setting read or written anywhere as an on/off, a number or a list, with the kind the code uses. */
+    /** Every setting read or written anywhere as an on/off, a number, text or a list, with the kind the code uses. */
     private static Map<String, String> typedSettings() throws Exception {
         Map<String, String> kinds = new TreeMap<>();
         Matcher m = Pattern.compile("(?:\\bsettings|getSharedPreferences\\(\"settings\",[^)]*\\))(?:\\.edit\\(\\))?"
-                + "\\.(?:get|put)(Boolean|Int|Long|Float|StringSet)\\(\"([A-Za-z_]+)\"").matcher(Sources.allMain());
+                + "\\.(?:get|put)(Boolean|Int|Long|Float|StringSet|String)\\(\"([A-Za-z_]+)\"").matcher(Sources.allMain());
         while (m.find()) {
             String kind = m.group(1).equals("Boolean") ? "b" : m.group(1).equals("Int") ? "i" : m.group(1).equals("Long") ? "l"
-                    : m.group(1).equals("Float") ? "f" : "set";
+                    : m.group(1).equals("Float") ? "f" : m.group(1).equals("String") ? "s" : "set";
             String before = kinds.put(m.group(2), kind);
             assertTrue(m.group(2) + " is read as two kinds", before == null || before.equals(kind));
         }
@@ -36,6 +36,7 @@ public class BackupTypesTest {
             case "i": return 3;
             case "l": return 3L;
             case "f": return 1.5;
+            case "s": return "a";
             default: return new JSONArray().put("a");
         }
     }
@@ -44,11 +45,12 @@ public class BackupTypesTest {
     public void everyTypedSettingIsRestoredOnlyAsItsOwnKind() throws Exception {
         Map<String, String> kinds = typedSettings();
         assertTrue("found only " + kinds.size(), kinds.size() >= 40); // the scan itself still works
-        assertTrue(kinds.containsKey("chatAvatars") && kinds.containsKey("homeHidden") && kinds.containsKey("catchUpSpeed"));
+        assertTrue(kinds.containsKey("chatAvatars") && kinds.containsKey("homeHidden") && kinds.containsKey("catchUpSpeed")
+                && "s".equals(kinds.get("followSort")));
         for (Map.Entry<String, String> e : kinds.entrySet()) {
             String key = e.getKey(), kind = e.getValue();
             assertTrue(key + " as itself", Backup.valid("settings", key, kind, sample(kind)));
-            assertFalse(key + " as text", Backup.valid("settings", key, "s", "true"));
+            if (!kind.equals("s")) assertFalse(key + " as text", Backup.valid("settings", key, "s", "true"));
             String other = kind.equals("b") ? "i" : "b";
             assertFalse(key + " as another kind", Backup.valid("settings", key, other, sample(other)));
         }

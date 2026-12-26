@@ -115,4 +115,13 @@ public class AlertsTest {
         assertTrue(App.Importance.onScreen(100, 34));
         assertFalse(App.Importance.onScreen(325, 34)); // asleep, from Android 9 on
     }
+
+    /** Turned off (or started over) while a check runs: that check pops nothing up, and what it found isn't the next one's start. */
+    @Test
+    public void aCheckRunningWhenAlertsAreTurnedOffSaysNothing() throws Exception {
+        String alerts = Sources.main("Alerts");
+        assertTrue(Sources.method(alerts, "static void setEnabled(boolean on)").contains("seen = null;"));
+        ScreensTest.inOrder(Sources.method(alerts, "private static void check()"), "Seen before = seen;", "LiveState.check(",
+                "if (r.interrupted || seen != before) return;", "seen = Seen.after(", "App.MAIN.post(() -> show(c))");
+    }
 }

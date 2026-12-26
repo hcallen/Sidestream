@@ -356,8 +356,8 @@ public class ChatReplyTest {
         String live = Sources.main("LiveChat"), replay = Sources.main("ChatPanel");
         assertTrue(live.contains("ChatReply.withWords(reply, w)"));
         assertTrue(replay.contains("ChatReply.withWords(m.reply, words)"));
-        assertTrue("Kick, live", live.contains("counted(first && !early.contains(m), x.roles), NO_SUPPORT, x.reply);"));
-        assertTrue("Kick, live, over its feed", live.contains("counted(false, x.roles), NO_SUPPORT, x.reply);"));
+        assertTrue("Kick, live", live.contains("counted(first && !early.contains(m), x.roles), NO_SUPPORT, x.reply, false, x.at);"));
+        assertTrue("Kick, live, over its feed", live.contains("counted(false, x.roles), NO_SUPPORT, x.reply, false, x.at);"));
     }
 
     /**

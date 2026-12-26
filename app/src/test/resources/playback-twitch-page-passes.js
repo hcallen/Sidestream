@@ -3,6 +3,7 @@
 // only when it's sent anew (settings changed); WebStream.TWITCH_VOD_POLL_JS (argv[3]) looks for times beside the lines
 // once per chat, then only in what's added. Both run every second, so a pass on each poll costs a walk of the whole
 // chat each second. With "recording" as argv[7]: a stream that is still going keeps its chat where Sidestream put it.
+// With "quality": the page's settings menu, which can be slow to come, used by WebStream.TWITCH_QUALITY_JS (argv[8]).
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 
@@ -30,23 +31,23 @@ function chatBox(...times) {
  * sets on the page, {@code watchers} what each MutationObserver was made with; the page's clock is {@code w.clock}.
  */
 function twitchPage(box, video) {
-    const set = {}, watchers = [];
+    const set = {}, watchers = [], count = {sets: 0, watching: 0};
     const R = {classList: {add() {}, remove() {}, toggle() {}, contains: () => false},
-        style: {setProperty: (k, v) => (set[k] = v), removeProperty: k => delete set[k]}};
+        style: {setProperty: (k, v) => { set[k] = v; count.sets++; }, removeProperty: k => delete set[k]}};
     const w = {
         document: {documentElement: R, head: {appendChild() {}}, body: {}, getElementById: () => null, createElement: () => ({}),
             querySelector: s => (s === '.video-chat__message-list-wrapper' ? box() : null), querySelectorAll: s => (s === 'video' ? [video] : [])},
         innerWidth: 1920, innerHeight: 1080, getComputedStyle: () => ({}),
-        MutationObserver: class { constructor(f) { watchers.push(f); } observe() {} },
+        MutationObserver: class { constructor(f) { watchers.push(f); } observe() { count.watching++; } disconnect() { count.watching--; } },
         Date: {now: () => w.clock},
         clock: 1_000_000,
     };
     w.window = w;
     const run = vm.runInNewContext(process.argv[3], w);
     // The page's own chat shown (showChat), nothing read off it; the chat's box as WebStream.twitchVodArgs gives it.
-    const poll = (cl, cr, ct, cb, cw, ch) => JSON.parse(run(true, true, '0', '70vw', cl, cr, ct, cb, cw, ch, '1', '#000', '14px', 'none',
+    const poll = (cl, cr, ct, cb, cw, ch, show = true) => JSON.parse(run(true, show, '0', '70vw', cl, cr, ct, cb, cw, ch, '1', '#000', '14px', 'none',
         true, false, null, false, false, 0));
-    return {w, set, watchers, poll};
+    return {w, set, watchers, count, poll};
 }
 const aVideo = (duration, currentTime) => ({duration, currentTime, paused: false, ended: false, readyState: 4, muted: false, volume: 1,
     videoWidth: 1920, videoHeight: 1080, controls: false, parentElement: null, classList: {toggle() {}}});
@@ -134,6 +135,74 @@ function pollPasses() {
     assert.equal(box.searched, 1);
 }
 
+/** The page's root is given the places of the video and the chat only when one changed (the size nudges come first). */
+function placesSetOnce() {
+    const page = twitchPage(() => null, aVideo(22035, 6908));
+    for (let k = 0; k < 6; k++) page.poll(...RIGHT);
+    assert.equal(page.set['--tw-vh'], '1080px');
+    const before = page.count.sets;
+    assert.ok(before > 0);
+    for (let k = 0; k < 5; k++) page.poll(...RIGHT);
+    assert.equal(page.count.sets, before, 'nothing set while nothing changed');
+    page.poll('0', 'auto', '0', 'auto', '30vw', '100vh');
+    assert.equal(page.set['--tw-cl'], '0', 'a new place is set');
+}
+
+/** The chat's watcher (work and a layout for each new line) stops while the chat isn't shown, and starts again with it. */
+function hiddenChatNotWatched() {
+    const box = chatBox(time('1:23')), page = twitchPage(() => box, aVideo(22035, 6908));
+    page.poll(...RIGHT);
+    assert.equal(page.count.watching, 1);
+    page.poll(...RIGHT, false);
+    page.poll(...RIGHT, false);
+    assert.equal(page.count.watching, 0, 'hidden: not watched');
+    page.poll(...RIGHT);
+    assert.equal(page.count.watching, 1, 'shown again');
+    assert.equal(box.searched, 2, 'and gone over for what came meanwhile');
+}
+
+/** The player's menu: {@code comes} says when its options are there. Which were picked, and how often it was opened. */
+function qualityMenu(comes) {
+    const timers = [], picked = [], menu = {open: false, opened: 0}, w = {setTimeout: (f, ms) => timers.push([f, ms])};
+    const options = ['Auto', '1080p60 (Source)', '720p60', '160p'].map((t, i) => ({id: 'o' + i, t, click: () => picked.push(t)}));
+    const button = {click() { menu.open = !menu.open; if (menu.open) menu.opened++; }};
+    w.window = w;
+    w.document = {
+        querySelector: s => s.startsWith('label') ? {textContent: options.find(o => s.includes('"' + o.id + '"')).t}
+            : s.includes('settings-button') ? button : !menu.open ? null : s.includes('item-quality') ? {click() {}} : {},
+        querySelectorAll: () => (menu.open && comes(menu.opened) ? options : []),
+    };
+    const run = () => { let n = 0; while (timers.length) { assert.ok(++n < 200, 'it stops trying'); timers.shift()[0](); } };
+    return {picked, menu, run, ask: h => vm.runInNewContext(process.argv[8].replace('%d', h).replace(/%%/g, '%'), w)};
+}
+
+function quality() {
+    // There at once: picked once, and asked for the same again the menu stays shut.
+    let m = qualityMenu(() => true);
+    m.ask(720); m.run();
+    assert.deepEqual(m.picked, ['720p60']);
+    assert.equal(m.menu.open, false, 'the menu is closed again');
+    m.ask(720); m.run();
+    assert.equal(m.menu.opened, 1);
+    m.ask(0); m.run();
+    assert.deepEqual(m.picked, ['720p60', '1080p60 (Source)'], 'another one is set');
+    // Slow to come: looked for again until it's there.
+    m = qualityMenu(n => n >= 4);
+    m.ask(160); m.run();
+    assert.deepEqual(m.picked, ['160p']);
+    assert.equal(m.menu.opened, 4);
+    // Another one asked for meanwhile: that one, and only that.
+    m = qualityMenu(n => n >= 2);
+    m.ask(160); m.ask(720); m.run();
+    assert.deepEqual(m.picked, ['720p60']);
+    // Never there: given up after ten looks, tried anew when asked again.
+    m = qualityMenu(n => n > 10);
+    m.ask(160); m.run();
+    assert.deepEqual([m.menu.opened, m.menu.open, m.picked.length], [10, false, 0]);
+    m.ask(160); m.run();
+    assert.deepEqual(m.picked, ['160p']);
+}
+
 /**
  * A live stream watched from earlier on: its recording keeps growing, and the script asks the page for the messages that
  * came since. The chat stays where it was put, at the sides and in every corner. (The script used to keep the video's
@@ -203,6 +272,9 @@ function stillRecording() {
 }
 
 if (process.argv[7] === 'recording') stillRecording();
+else if (process.argv[7] === 'quality') quality();
+else if (process.argv[7] === 'places') placesSetOnce();
+else if (process.argv[7] === 'hidden') hiddenChatNotWatched();
 else {
     emotePasses();
     pollPasses();

@@ -599,6 +599,46 @@ public class CategoriesTest {
         assertEquals("not known yet: nothing said", "", Ui.categoryCounts((CategoryLive.Counts) null));
     }
 
+    /** A category whose service didn't answer isn't "nobody live": its counts are unknown, or the ones known before. It isn't asked again until it's due. */
+    @Test public void aCategoryThatCouldNotBeAskedIsNotEmpty() throws Exception {
+        android.content.Context appBefore = Provider.app;
+        java.util.Map<Service, Provider> before = new java.util.EnumMap<>(Provider.all);
+        Provider.app = new FakePrefs.App();
+        int[] asked = {0};
+        try {
+            Provider.all.clear();
+            Provider.all.put(Service.KICK, new KickProvider() {
+                @Override List<Channel> liveInCategory(String category) throws java.io.IOException {
+                    asked[0]++;
+                    if (category.equals("No Answer")) throw new Http.HttpError(503, "");
+                    if (category.equals("Stopped")) throw new java.io.InterruptedIOException("cancelled");
+                    return category.equals("Quiet") ? new ArrayList<>() : Arrays.asList(live(Service.KICK, "a", 70));
+                }
+            });
+            assertNull(CategoryLive.countsNow(k("No Answer")));
+            assertNull("and it isn't asked again right away", CategoryLive.countsNow(k("No Answer")));
+            assertEquals(1, asked[0]);
+            assertNull(CategoryLive.known(k("No Answer")));
+            // A search for other words stops the one before it: that isn't the service failing, so it's asked the next time.
+            assertNull(CategoryLive.countsNow(k("Stopped")));
+            assertNull(CategoryLive.countsNow(k("Stopped")));
+            assertEquals("asked both times", 3, asked[0]);
+            assertTrue(CategoryLive.stopped(new java.io.InterruptedIOException("cancelled")));
+            assertFalse("a slow service is a failure", CategoryLive.stopped(new java.net.SocketTimeoutException()));
+            assertFalse(CategoryLive.stopped(new Http.HttpError(503, "")));
+            assertEquals("it answered: nobody is live", 0, CategoryLive.countsNow(k("Quiet")).channels);
+            CategoryLive.Counts busy = CategoryLive.countsNow(k("Busy"));
+            assertEquals(70, busy.viewers);
+            assertSame("no answer this time: what was known stays", busy, CategoryLive.after(new ArrayList<>(), busy));
+        } finally {
+            Provider.all.clear();
+            Provider.all.putAll(before);
+            Provider.app = appBefore;
+        }
+        assertTrue("the same when the asking itself went wrong", Sources.method(Sources.main("CategoryLive"), "    private static void turn(String category, String key) {")
+                .contains("new Listed(had == null ? null : had.counts, System.currentTimeMillis())"));
+    }
+
     /**
      * A group's categories are among its channels: on Home, in the pop-up and on the Groups screen each is one tile
      * or row that lists who's live in it (owner, 2026-12-24: "only show that category and not all the streamers in
@@ -692,7 +732,6 @@ public class CategoriesTest {
         ScreensTest.inOrder(Sources.method(src, "    private static void turn(String category, String key) {"),
                 "if (waiting != null && waiting.isEmpty()) { // nobody waits for it any more", "ASKING.remove(key);", "return;",
                 "try {", "got = list(category, had);", "} finally {", "SEEN.put(key, got != null ? got : new Listed(", "tell = ASKING.remove(key);", "App.MAIN.post(r);");
-        assertTrue(Sources.method(src, "    private static Listed list(String category, Listed had) {").contains("boolean none = lists.isEmpty() && had != null;"));
         assertTrue("kept as long as who's live is", Sources.method(src, "    private static Listed listed(String category, Runnable changed) {")
                 .contains("if (LiveState.due(had == null ? 0 : had.at, System.currentTimeMillis(), LiveState.freshMs())) ask(category, key, changed);"));
         assertEquals("whatever its capitals or the room around it", CategoryLive.key(" " + t("Chess") + " "), CategoryLive.key(t("chess")));
@@ -888,12 +927,12 @@ public class CategoriesTest {
         assertTrue("YouTube would search titles for the words", CategoryLive.asked(ready, Category.ref(Service.YOUTUBE, "Music")).isEmpty());
         assertTrue(CategoryLive.asked(ready, Category.ref(Service.ODYSEE, "music")).isEmpty());
         String list = Sources.method(Sources.main("CategoryLive"), "    private static Listed list(String category, Listed had) {");
-        ScreensTest.inOrder(list, "List<Provider> services = asked(Provider.readyOnes(), category);", "Browse.asks(services, Category.name(category))");
+        ScreensTest.inOrder(list, "List<Provider> services = asked(Provider.readyOnes(), category);", "Browse.counting(services, Category.name(category))");
         // Twitch is asked for a game's id once, not at every check.
         String twitch = Sources.main("TwitchProvider");
         ScreensTest.inOrder(Sources.method(twitch, "    private String gameId(String name) throws IOException {"), "kept = gameIds.get(key, 0);", "if (kept != null) return kept;",
                 "helix(\"games?name=\"", "if (!gid.isEmpty()) gameIds.put(key, gid, 0);");
-        assertTrue(Sources.method(twitch, "    List<Channel> liveInCategory(String category) throws IOException {").contains("String gid = gameId(category.trim());"));
+        assertTrue(Sources.method(twitch, "    List<Channel> liveToCount(String category) throws IOException {").contains("String gid = gameId(category.trim());"));
         // A check that's already asking about a category counts it once.
         String src = Sources.main("CategoryLive");
         assertTrue(src.contains("private static final Round CHECKING = new Round();"));
@@ -962,7 +1001,7 @@ public class CategoriesTest {
         assertTrue("its service's icon before its name", page.contains("return \"<div class='gl cat'><span><b>\"+svIcon(c.service)+esc(c.name)"));
         assertEquals("what's sent back is the category whole, not its name", 2, Sources.count(page, "data-c=\\\\\"\"+esc(c.ref)+"));
         assertTrue(page.contains("cs=JSON.stringify([cats,F.groups.map(function(g){return g.name}),C.length]);if(cl&&cl.sig!==cs){cl.sig=cs;cl.innerHTML="));
-        ScreensTest.inOrder(page, "function importing(svc,body,out){var chk=!isCats(svc);if(chk)watchCheck(out);", "if(chk)endCheck();var o;", ".catch(function(){if(chk)endCheck();out('');lost()})}");
+        ScreensTest.inOrder(page, "function importing(svc,body,out){var chk=!isCats(svc);if(chk)watchCheck(out);", "if(chk)endCheck();var o;", ".catch(function(){if(chk)endCheck();out('');lost();return false})}");
         // Both of the page's counts are in its own English, a group's and Home's.
         assertEquals("12 channels · 1 category", WebPage.followsLine(12, 1));
         assertEquals("1 channel", WebPage.followsLine(1, 0));
@@ -1460,5 +1499,17 @@ public class CategoriesTest {
         // What the page reads them from: each category says its service as the channels do, and the groups it's in.
         assertTrue(Sources.main("WebFollows").contains("cats.put(new JSONObject().put(\"ref\", ref).put(\"name\", Category.name(ref)).put(\"service\", Category.service(ref).name()).put(\"label\", Category.service(ref).label).put(\"groups\", in));"));
         assertTrue(Sources.main("WebFollows").contains(".put(\"service\", f.service.name())"));
+    }
+
+    /** Typing with pauses on a remote: each pause's search of categories ran to its end, holding up the one for what's typed now. */
+    @Test public void anEarlierTextsCategorySearchIsCancelled() throws Exception {
+        String find = Sources.method(Sources.main("SearchActivity"), "    private void findCategories() {");
+        ScreensTest.inOrder(find, "if (catJob != null) catJob.cancel(true);", "if (followingOnly) {", "catJob = io.submit(() -> {", "if (gen != catFindGen) return;", "Browse.categoriesByViewers(q, providers);");
+        // Cancelled while the services are asked: how many watch isn't asked any more.
+        int[] asked = {0};
+        Thread.currentThread().interrupt();
+        boolean went = Workers.asTheyFinish(Arrays.<java.util.concurrent.Callable<Integer>>asList(() -> asked[0]++, () -> asked[0]++), (sofar, failures, last) -> true);
+        assertTrue("still marked as cancelled, so the next step stops too", Thread.interrupted());
+        assertFalse(went);
     }
 }

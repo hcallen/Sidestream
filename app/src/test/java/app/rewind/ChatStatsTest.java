@@ -135,6 +135,18 @@ public class ChatStatsTest {
         assertEquals(0, copy.json().length());
     }
 
+    /** A few currencies have three decimals (Kuwaiti dinars): the last three digits are part of one, not thousands. */
+    @Test
+    public void threeDecimalAmountsAreNotThousands() throws Exception {
+        PaidChat paid = new PaidChat();
+        assertTrue(paid.add("KWD 1.500"));
+        assertEquals(1.5, paid.json().getDouble("KWD"), 0);
+        assertTrue(paid.add("KWD 1,200.250"));
+        assertEquals(1201.75, paid.json().getDouble("KWD"), 0);
+        assertTrue(paid.add("EUR 1.500")); // two decimals: thousands, as ever
+        assertEquals(1500, paid.json().getDouble("EUR"), 0);
+    }
+
     @Test
     public void chatterNamesRespectScopeAndDisplayNames() {
         assertEquals("hiddenChatters_TWITCH", Store.hiddenChattersKey(Service.TWITCH));
@@ -188,12 +200,12 @@ public class ChatStatsTest {
         // read, Rumble on joining, Vaughn's history. (Twitch's chat has none.)
         String s = DriftTest.src("LiveChat.java");
         for (String use : new String[]{
-                "counted(first && !early.contains(m), x.roles), NO_SUPPORT, x.reply);", // Kick
+                "counted(first && !early.contains(m), x.roles), NO_SUPPORT, x.reply, false, x.at);", // Kick
                 "ChatStats cs = statsFor(first);\n                    double tip", // Odysee's tips
                 "myGen, due, null, counted(first, kind[0] == SUPPORT_ONLY", // Odysee's messages
                 "ChatStats cs = statsFor(first);\n                    if (cs != null && myGen == gen) cs.youTube(m, 0);", // YouTube
                 "joining = init && seen.isEmpty();", "ChatStats cs = statsFor(joining);", "int roles = counted(joining,", // Rumble
-                "vaughnPost(history.get(i), c0, myGen, true);", "vaughnPost(m, c0, myGen, false);", "counted(saidBefore, 0), NO_SUPPORT, null, m[4] != null);"}) // Vaughn
+                "vaughnPost(history.get(i), c0, myGen, true);", "vaughnPost(m, c0, myGen, false);", "counted(saidBefore, 0), NO_SUPPORT, null, m[4] != null, 0);"}) // Vaughn
             assertTrue(use, s.contains(use));
     }
 
@@ -422,7 +434,7 @@ public class ChatStatsTest {
         assertTrue(DriftTest.src("InfoPanel.java").contains("ImageSpan(d, PIC_ALIGN)"));
         assertTrue(DriftTest.src("InfoPanel.java").contains("PIC_ALIGN = android.os.Build.VERSION.SDK_INT >= 29 ? ImageSpan.ALIGN_CENTER : ImageSpan.ALIGN_BOTTOM;"));
         assertTrue(DriftTest.src("Emotes.java").contains("badgeSized(ownCopy(p.url, pic), pic, size)")); // chat badges (one copy for each size: ChatBadgeCopiesTest)
-        assertTrue(DriftTest.src("Emotes.java").contains("return anim != null && anim.isFile() ? animate(ImageDecoder.createSource(anim)) : null;"));
+        assertTrue(DriftTest.src("Emotes.java").contains("if (anim != null && anim.isFile()) return animate(ImageDecoder.createSource(anim));"));
     }
 
     /**

@@ -19,6 +19,11 @@ final class Store {
     /** Positions under this aren't worth resuming. */
     static final long MIN_RESUME_MS = 30 * 1000;
 
+    /** Whether a place is as good as the end of a stream that isn't going on: it counts as watched. */
+    static boolean atEnd(long positionMs, long durationMs) {
+        return durationMs > 0 && durationMs - positionMs < FINISHED_REMAINING_MS;
+    }
+
     /** Every saved position: read through {@link #progress()}, which first brings in what {@link #playing} holds. */
     private final SharedPreferences saved;
     /** The latest position of each stream playing now: a small file, so saving it every few seconds is cheap. */
@@ -186,10 +191,18 @@ final class Store {
     }
 
     void setHidden(Channel c, boolean hide) {
+        setAllHidden(Collections.singletonList(c), hide);
+    }
+
+    /** Hides many at once, or shows them again: the list is read and saved once, not once per channel. */
+    void setAllHidden(java.util.Collection<Channel> channels, boolean hide) {
+        if (channels.isEmpty()) return;
+        java.util.Set<String> these = lowerKeys(channels);
         synchronized (WRITE_LOCK) {
             List<Followed> list = hiddenChannels();
-            list.removeIf(f -> f.key().equalsIgnoreCase(c.key()));
-            if (hide) list.add(Followed.of(c));
+            boolean had = list.removeIf(f -> these.contains(f.key().toLowerCase(java.util.Locale.ROOT)));
+            if (!hide && !had) return; // none of them was hidden
+            if (hide) for (Channel c : channels) list.add(Followed.of(c));
             settings.edit().putString("hidden", toJson(list)).apply();
             hiddenGen.incrementAndGet();
             hiddenCache = null;
@@ -274,7 +287,7 @@ final class Store {
 
     /** Chat text size in sp: 11, 13, 16 or 19. */
     int chatSize() {
-        return settings.getInt("chatSize", 13);
+        return nearest(Options.CHAT_SIZES, settings.getInt("chatSize", 13));
     }
 
     void setChatSize(int sp) {
@@ -294,7 +307,8 @@ final class Store {
     static final int[] LIVE_CHECK_SECS = {30, 60, 120, 300, 600};
 
     static int liveCheckSec() {
-        return Provider.app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getInt("liveCheckSec", 300);
+        // Always one of the choices, whatever a backup brought: a time of 0 between checks can't be scheduled, and closed the app at every start.
+        return nearest(LIVE_CHECK_SECS, Provider.app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getInt("liveCheckSec", 300));
     }
 
     void setLiveCheckSec(int sec) {
@@ -317,7 +331,8 @@ final class Store {
 
     /** How fast "Catch up to live" plays (1.25× to 2×). */
     float catchUpSpeed() {
-        return settings.getFloat("catchUpSpeed", 1.5f);
+        float[] offered = Options.CATCH_UP_SPEEDS; // a player takes no speed of 0 or less, should a backup bring one
+        return Math.max(offered[0], Math.min(offered[offered.length - 1], settings.getFloat("catchUpSpeed", 1.5f)));
     }
 
     void setCatchUpSpeed(float s) {
@@ -335,11 +350,15 @@ final class Store {
 
     /** How much room chat takes: 0 small … 3 extra large. */
     int chatArea() {
-        return settings.getInt("chatArea", 1);
+        return chatArea(settings.getInt("chatArea", 1));
     }
 
     void setChatArea(int s) {
-        settings.edit().putInt("chatArea", Math.max(0, Math.min(3, s))).apply();
+        settings.edit().putInt("chatArea", chatArea(s)).apply();
+    }
+
+    private static int chatArea(int s) {
+        return Math.max(0, Math.min(ChatLayout.WIDTH.length - 1, s));
     }
 
     boolean liveChat() {
@@ -567,9 +586,12 @@ final class Store {
      */
     String setChatterHidden(Service service, String typed, boolean hidden) {
         String name = chatterName(typed);
-        java.util.Set<String> names = chatterNames(hiddenChattersText(service));
-        if (name.isEmpty() || !(hidden ? names.add(name) : names.remove(name))) return null;
-        settings.edit().putString(hiddenChattersKey(service), String.join(", ", names)).apply();
+        if (name.isEmpty()) return null;
+        synchronized (WRITE_LOCK) { // chat's own menu and the phone page both change this
+            java.util.Set<String> names = chatterNames(hiddenChattersText(service));
+            if (!(hidden ? names.add(name) : names.remove(name))) return null;
+            settings.edit().putString(hiddenChattersKey(service), String.join(", ", names)).apply();
+        }
         return name;
     }
 
@@ -721,7 +743,7 @@ final class Store {
 
     /** How many streams' chat stats are kept in the history (0: none). */
     int chatStatsKeep() {
-        return settings.getInt("chatStatsKeep", 10);
+        return nearestOrNone(ChatStatsHistory.KEEP, settings.getInt("chatStatsKeep", 10));
     }
 
     void setChatStatsKeep(int n) {
@@ -877,7 +899,7 @@ final class Store {
         boolean endedLive;
 
         boolean finished() {
-            return !live && !endedLive && durationMs > 0 && durationMs - positionMs < FINISHED_REMAINING_MS;
+            return !live && !endedLive && atEnd(positionMs, durationMs);
         }
 
         boolean resumable() {
@@ -1096,7 +1118,10 @@ final class Store {
                 // Into the small file only: whoever reads the positions next brings it in first.
                 playing.edit().putString(v.key(), o.toString()).apply();
                 unfolded = true;
-                if (!v.live && durationMs - positionMs < FINISHED_REMAINING_MS) removeWatchLater(v);
+                if (!v.live && atEnd(positionMs, durationMs)) {
+                    removeWatchLater(v);
+                    LeftAt.forget(v); // finished: out of Continue watching, and so is its picture
+                }
                 if (++savesSinceFold >= FOLD_EVERY_SAVES) {
                     fold();
                     pruneProgress();
@@ -1228,6 +1253,7 @@ final class Store {
             progress().edit().remove(v.key()).apply();
             progressChanged();
         }
+        LeftAt.forget(v);
     }
 
     /** The Continue watching row: the shown services' unfinished streams, newest first, capped to {@link #continueLimit()}. */
@@ -1387,9 +1413,19 @@ final class Store {
         followAll(Collections.singletonList(c));
     }
 
-    /** Follows many at once (an import): the list is read and saved once, not once per channel. Ones already followed stay as they are. */
-    void followAll(java.util.Collection<Channel> channels) {
-        if (channels.isEmpty()) return;
+    /** These channels' keys, lower case, as they're compared. */
+    private static java.util.Set<String> lowerKeys(java.util.Collection<Channel> channels) {
+        java.util.Set<String> keys = new java.util.HashSet<>();
+        for (Channel c : channels) keys.add(c.key().toLowerCase(java.util.Locale.ROOT));
+        return keys;
+    }
+
+    /**
+     * Follows many at once (an import): the list is read and saved once, not once per channel. Ones already followed
+     * stay as they are. Says whether any was new.
+     */
+    boolean followAll(java.util.Collection<Channel> channels) {
+        if (channels.isEmpty()) return false;
         synchronized (WRITE_LOCK) {
             List<Followed> list = followed();
             java.util.Set<String> have = new java.util.HashSet<>();
@@ -1397,6 +1433,7 @@ final class Store {
             int before = list.size();
             for (Channel c : channels) if (have.add(c.key().toLowerCase(java.util.Locale.ROOT))) list.add(Followed.of(c));
             if (list.size() > before) follows.edit().putString("local", toJson(list)).apply();
+            return list.size() > before;
         }
     }
 
@@ -1407,8 +1444,7 @@ final class Store {
     /** Unfollows many at once (a clean-up): the list is read once, and saved once if any of them was in it. */
     void unfollowAll(java.util.Collection<Channel> channels) {
         if (channels.isEmpty()) return;
-        java.util.Set<String> going = new java.util.HashSet<>();
-        for (Channel c : channels) going.add(c.key().toLowerCase(java.util.Locale.ROOT));
+        java.util.Set<String> going = lowerKeys(channels);
         synchronized (WRITE_LOCK) {
             List<Followed> list = followed();
             if (list.removeIf(f -> going.contains(f.key().toLowerCase(java.util.Locale.ROOT)))) follows.edit().putString("local", toJson(list)).apply();
@@ -1887,20 +1923,27 @@ final class Store {
     }
 
     boolean setInGroup(String groupName, Channel c, boolean in) {
+        return setAllInGroup(groupName, Collections.singletonList(c), in);
+    }
+
+    /**
+     * Puts many channels in a group at once, or takes them out: the groups are read and saved once, not once per
+     * channel. Ones put in are followed too. False when nothing changed.
+     */
+    boolean setAllInGroup(String groupName, java.util.Collection<Channel> channels, boolean in) {
+        if (channels.isEmpty()) return false;
         synchronized (WRITE_LOCK) {
-            String k = c.key().toLowerCase(java.util.Locale.ROOT);
-            List<Group> all = groups();
-            for (Group g : all) {
-                if (!g.name.equalsIgnoreCase(groupName)) continue;
-                boolean changed = in ? !g.keys.contains(k) && g.keys.add(k) : g.keys.remove(k);
-                if (changed) writeGroups(all);
-                if (in && !isFollowed(c)) {
-                    follow(c);
-                    return true;
-                }
-                return changed;
-            }
-            return false;
+            boolean[] found = {false};
+            boolean changed = updateGroup(groupName, g -> {
+                found[0] = true; // no such group: nothing is followed for it either
+                java.util.Set<String> keys = new java.util.LinkedHashSet<>(g.keys);
+                if (in) for (Channel c : channels) keys.add(c.key().toLowerCase(java.util.Locale.ROOT)); // in the order given
+                else keys.removeAll(lowerKeys(channels));
+                if (keys.size() == g.keys.size()) return false;
+                g.keys = new ArrayList<>(keys);
+                return true;
+            });
+            return in && found[0] && followAll(channels) || changed;
         }
     }
 
@@ -2023,8 +2066,13 @@ final class Store {
     /** The choice nearest to a saved number (the smaller of two equally near); a 0 among them means "no limit" and is never it. */
     static int nearest(int[] choices, int v) {
         int best = 0;
-        for (int c : choices) if (c > 0 && (best == 0 || Math.abs(c - v) < Math.abs(best - v))) best = c;
+        for (int c : choices) if (c > 0 && (best == 0 || Math.abs((long) c - v) < Math.abs((long) best - v))) best = c;
         return best;
+    }
+
+    /** The same for choices where 0 means "none" or "no limit": anything not over 0 is that. */
+    private static int nearestOrNone(int[] choices, int v) {
+        return v <= 0 ? 0 : nearest(choices, v);
     }
 
     int groupTotal() {
@@ -2036,8 +2084,7 @@ final class Store {
     }
 
     int groupPerStreamer() {
-        int v = settings.getInt("groupPerStreamer", 1);
-        return v <= 0 ? 0 : nearest(GROUP_PER_STREAMER, v); // an older version's 2 or 3: the nearest step
+        return nearestOrNone(GROUP_PER_STREAMER, settings.getInt("groupPerStreamer", 1)); // an older version's 2 or 3: the nearest step
     }
 
     void setGroupPerStreamer(int n) {
@@ -2091,7 +2138,7 @@ final class Store {
 
     /** Only streams from the last N days; 0 = any age. */
     int pastDays() {
-        return settings.getInt("pastDays", 0);
+        return nearestOrNone(PAST_DAYS, settings.getInt("pastDays", 0));
     }
 
     void setPastDays(int d) {
@@ -2100,8 +2147,7 @@ final class Store {
 
     /** At most N from each service, so one doesn't crowd out the rest; 0 = no limit. */
     int pastPerService() {
-        int v = settings.getInt("pastPerService", 0);
-        return v <= 0 ? 0 : nearest(PAST_PER_SERVICE, v); // an older version's 3, 6 or 12: the nearest step
+        return nearestOrNone(PAST_PER_SERVICE, settings.getInt("pastPerService", 0)); // an older version's 3, 6 or 12: the nearest step
     }
 
     void setPastPerService(int n) {
@@ -2193,6 +2239,7 @@ final class Store {
             ed.apply();
             progressChanged();
         }
+        LeftAt.forgetAll();
         return n;
     }
 
@@ -2202,10 +2249,13 @@ final class Store {
             progress().edit().clear().apply();
             progressChanged();
         }
+        LeftAt.forgetAll();
     }
 
     void clearWatchLater() {
-        settings.edit().remove("watchLater").apply();
+        synchronized (WRITE_LOCK) { // not between another change's read and its save, which would bring the list back
+            settings.edit().remove("watchLater").apply();
+        }
     }
 
     // ---------------- recent searches ----------------

@@ -10,6 +10,8 @@ import java.util.Map;
 final class GroupSort {
     static final String DEFAULT = "default", OWN = "own", A_TO_Z = "az", OFTEN = "often", LONGEST = "longest";
     static final String RECENT = "recent", DURATION = "duration", VIEWERS = "viewers";
+    /** Live now's order "Most recently started" ({@link Store#liveSort}). */
+    private static final String NEWEST = "newest";
     static final List<String> ALL = Arrays.asList(DEFAULT, OWN, A_TO_Z, RECENT, DURATION, VIEWERS, OFTEN, LONGEST);
 
     private GroupSort() {
@@ -32,18 +34,47 @@ final class GroupSort {
         return RECENT.equals(sort) || DURATION.equals(sort) || VIEWERS.equals(sort);
     }
 
-    /** Fills a YouTube live channel's start time from cache when available. */
+    /** When YouTube streams started, by their id. A start never changes: once found it isn't asked for again, though every check brings new channels without it. */
+    private static final Recent<Long> STARTS = new Recent<>(128);
+
+    /** A stream's start was found. */
+    static void startFound(String videoId, long at) {
+        STARTS.put(videoId, at, 0);
+    }
+
+    private static boolean noStart(Channel c) {
+        return c.live && c.service == Service.YOUTUBE && c.liveStartedAt <= 0 && !c.liveVideoId.isEmpty();
+    }
+
+    /** Fills a YouTube live channel's start time when it is known already. */
     static void fillStartedAt(Channel c) {
-        if (c != null && c.live && c.service == Service.YOUTUBE && c.liveStartedAt <= 0 && !c.liveVideoId.isEmpty()) {
-            long started = YouTubeWeb.knownStartedAt(c.liveVideoId);
-            if (started > 0) c.liveStartedAt = started;
-        }
+        if (c == null || !noStart(c)) return;
+        Long started = STARTS.keep(c.liveVideoId, () -> {
+            long at = YouTubeWeb.knownStartedAt(c.liveVideoId);
+            return at > 0 ? at : null;
+        });
+        if (started != null) c.liveStartedAt = started;
     }
 
     /** YouTube channel listings omit the live start. Only fetch it for a time comparison. */
     static boolean needsStart(Channel c, String sort) {
-        return (RECENT.equals(sort) || DURATION.equals(sort)) && c.live && c.service == Service.YOUTUBE
-                && c.liveStartedAt <= 0 && !c.liveVideoId.isEmpty();
+        return (RECENT.equals(sort) || DURATION.equals(sort)) && noStart(c);
+    }
+
+    /**
+     * Before ordering these: fills in the starts known already, and returns the channels whose start has to be asked
+     * for this order (each once: {@code requested}). The usual order goes by start too while Live now's is
+     * "Most recently started".
+     */
+    static List<Channel> missingStarts(Store store, List<Channel> channels, String sort, java.util.Set<Channel> requested) {
+        List<Channel> out = new ArrayList<>();
+        if (channels.size() < 2) return out; // nothing to order
+        String by = DEFAULT.equals(sort) && NEWEST.equals(store.liveSort()) ? RECENT : sort;
+        for (Channel c : channels) {
+            fillStartedAt(c);
+            if (needsStart(c, by) && requested.add(c)) out.add(c);
+        }
+        return out;
     }
 
     /** Fetches missing YouTube live start times in parallel, updating the channels in place. */
@@ -61,6 +92,7 @@ final class GroupSort {
                         Long time = times.get(i);
                         if (time != null && time > 0 && c.liveStartedAt <= 0) {
                             c.liveStartedAt = time;
+                            startFound(c.liveVideoId, time);
                             changed = true;
                         }
                     }
@@ -91,7 +123,7 @@ final class GroupSort {
 
     private static java.util.Comparator<Channel> liveOrder(Store store) {
         switch (store.liveSort()) {
-            case "newest": return (a, b) -> Long.compare(b.liveStartedAt, a.liveStartedAt);
+            case NEWEST: return (a, b) -> Long.compare(b.liveStartedAt, a.liveStartedAt);
             case "name": return GroupSort::byName;
             default: return (a, b) -> Long.compare(b.viewers, a.viewers);
         }

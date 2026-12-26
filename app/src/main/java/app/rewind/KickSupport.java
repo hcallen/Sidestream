@@ -145,9 +145,9 @@ final class KickSupport implements AutoCloseable {
                         lines.accept(said);
                         data = said; // read once
                     }
-                    Event e = parse(event, data);
-                    if (e != null && seen.first(e.id)) {
-                        if (stats != null) stats.kick(e.kind, e.count, e.viewers);
+                    Event e = fresh(parse(event, data), seen);
+                    if (e != null) {
+                        if (stats != null && !e.wordsOnly) stats.kick(e.kind, e.count, e.viewers);
                         if (chat != null) chat.accept(e);
                     }
                 }
@@ -213,8 +213,13 @@ final class KickSupport implements AutoCloseable {
         String who = "";
         /** A renewal's month. */
         long months;
-        /** What a Kicks sender wrote with them (Kick shows it as the gift's card, not in its chat list); else empty. */
+        /**
+         * What a Kicks sender wrote with them (Kick shows it as the gift's card, not in its chat list), or someone sharing
+         * a renewal in chat; else empty.
+         */
         String said = "";
+        /** The renewal itself was taken already, when Kick sent it without its words: only {@link #said} is new. */
+        boolean wordsOnly;
 
         Event(Kind kind, long count, long viewers, String id) {
             this.kind = kind;
@@ -228,6 +233,19 @@ final class KickSupport implements AutoCloseable {
             months = month;
             return this;
         }
+    }
+
+    /**
+     * What's new in {@code e}: all of it; or, for a renewal that came before without the words it was shared with, just
+     * those words (once); null for one sent again.
+     */
+    static Event fresh(Event e, Seen seen) {
+        if (e == null) return null;
+        boolean words = e.kind == Kind.RESUB && !e.said.isEmpty() && seen.first("said/" + e.id);
+        if (seen.first(e.id)) return e;
+        if (!words) return null;
+        e.wordsOnly = true;
+        return e;
     }
 
     /** Support in one of the feed's events; null for anything else. Its data is JSON, usually inside a string. */
@@ -272,15 +290,19 @@ final class KickSupport implements AutoCloseable {
             }
             default: { // a renewal can come both ways: the same person and month is one sub
                 String who = J.str(d, "username");
+                String said = "";
                 long months = d.optLong("months");
                 if (event.endsWith("ChatMessageEvent")) {
                     JSONObject m = d.optJSONObject("metadata"), c = m == null ? null : m.optJSONObject("celebration"), from = d.optJSONObject("sender");
                     if (!"celebration".equals(J.str(d, "type")) || c == null || !RENEWED.equals(J.str(c, "type"))) return null;
                     who = from == null ? "" : J.str(from, "username");
                     months = c.optLong("total_months");
+                    said = J.str(d, "content").trim();
                     kind = Kind.RESUB; // only renewals are shared
                 } else if (months > 1) kind = Kind.RESUB;
-                return new Event(kind, 1, 0, who.isEmpty() ? "" : "sub/" + who.toLowerCase(java.util.Locale.ROOT) + "/" + months).by(who, months);
+                Event e = new Event(kind, 1, 0, who.isEmpty() ? "" : "sub/" + who.toLowerCase(java.util.Locale.ROOT) + "/" + months).by(who, months);
+                e.said = said;
+                return e;
             }
         }
     }

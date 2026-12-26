@@ -310,4 +310,19 @@ function youtubePlain() {
     assert.deepEqual(both, [], 'hidden rows drawn all the same');
     assert.equal(list.children.filter(r => 'data-rw-plain' in r.attrs).length, 1, "another chatter's Super Chat is still drawn plain");
 }
-({twitch, twitchReplies, youtube, youtubeReplies, youtubePlain})[part]();
+
+/** YouTube fills a row in several steps, told of all at once: the row is checked once for them, a new row beside it too. */
+function youtubeOnce() {
+    const list = el('div', {id: 'items'}, row('text', '@RiverAtlas', 'hi'));
+    root.appendChild(list);
+    filter(names, false);
+    const looks = r => { const q = r.querySelector.bind(r); r.looked = 0; r.querySelector = s => { if (s === '#author-name') r.looked++; return q(s); }; return r; };
+    const old = looks(list.children[0]), fresh = looks(row('text', '@TrollName', 'hello'));
+    old.children[0].firstChild.nodeValue = '@TrollName';
+    list.appendChild(fresh);
+    watchers[0].f([{target: list, addedNodes: [fresh]}, {target: old.children[0].firstChild, addedNodes: []},
+        ...[old, fresh].flatMap(r => r.children.map(c => ({target: r, addedNodes: [c]})))]);
+    assert.deepEqual([old, fresh].map(rowHidden), [true, true]);
+    assert.deepEqual([old.looked, fresh.looked], [1, 1], 'each checked once');
+}
+({twitch, twitchReplies, youtube, youtubeReplies, youtubePlain, youtubeOnce})[part]();

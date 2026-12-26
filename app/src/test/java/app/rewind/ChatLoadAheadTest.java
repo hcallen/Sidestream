@@ -37,4 +37,15 @@ public class ChatLoadAheadTest {
         assertTrue(run.contains("saved.get() < AHEAD_BUDGET"));
         assertTrue(run.contains("if (n >= 0) ahead.done(u);"));
     }
+
+    /** Pictures nobody has used yet go to the disk only: in memory they'd push out the ones lines show now. */
+    @Test
+    public void loadingAheadLeavesTheMemoryToPicturesInUse() throws Exception {
+        String emotes = Sources.main("Emotes");
+        String save = Sources.method(emotes, "    private static long saveNow(String url) {");
+        assertTrue(save.contains("saveStill(still, b);"));
+        assertFalse(save.contains("pictures.put("));
+        // a line's own download still keeps it in memory
+        assertTrue(Sources.method(emotes, "    private static Pic download(String url) {").contains("pictures.put(url, b);"));
+    }
 }

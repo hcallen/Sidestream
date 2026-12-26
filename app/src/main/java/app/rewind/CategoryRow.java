@@ -44,8 +44,8 @@ final class CategoryRow {
     }
 
     /**
-     * Shows these. The same ones again draw nothing; otherwise the highlight stays on the tile it was on, and
-     * {@code lost} runs when that one is gone. True when the row was drawn.
+     * Shows these. The same ones again draw nothing; otherwise the highlight stays on the tile it was on, or goes to
+     * the first when that one is gone; {@code lost} runs when no tile is left for it. True when the row was drawn.
      */
     boolean show(List<Category> found, Runnable lost) {
         List<String> looks = looks(found);
@@ -60,20 +60,17 @@ final class CategoryRow {
             count();
             return false;
         }
-        View f = a.getCurrentFocus();
-        Object held = f != null && f.getParent() == row ? f.getTag() : null;
         shown = looks;
+        FocusHold.take(row); // the highlight on a tile waits on the row, not anywhere else
         images.forget(row); // the tiles going: their pictures aren't fetched ahead of the new ones
         row.removeAllViews();
         for (Category c : found) {
             LinearLayout card = tile(a, images, c, press, hold);
-            String ref = c.ref();
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(a, Ui.CHANNEL_W), ViewGroup.LayoutParams.WRAP_CONTENT); // a channel tile's size
             lp.rightMargin = Ui.dp(a, 6);
             row.addView(card, lp);
-            if (ref.equals(held)) card.requestFocus();
         }
-        if (held != null && a.getCurrentFocus() == null && lost != null) lost.run();
+        if (!FocusHold.give(row)) FocusHold.release(row, lost);
         CategoryLive.forget(countsIn); // the tiles that left aren't asked about
         count();
         return true;

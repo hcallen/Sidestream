@@ -247,8 +247,12 @@ final class Http {
     }
 
     static org.json.JSONObject getJsonObject(String url, Map<String, String> headers) throws IOException {
-        Object o = getJson(url, headers);
-        if (o instanceof org.json.JSONObject) return (org.json.JSONObject) o;
+        return object(getJson(url, headers));
+    }
+
+    /** An answer that has to be a JSON object: anything else is a failure. */
+    static org.json.JSONObject object(Object answer) throws IOException {
+        if (answer instanceof org.json.JSONObject) return (org.json.JSONObject) answer;
         throw new IOException("Unexpected response");
     }
 

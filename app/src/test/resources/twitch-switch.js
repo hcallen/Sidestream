@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const events = {};
 const timers = [];
-let channel = 'first', paused = false, changes = 0, muted = false;
+let channel = 'first', paused = false, changes = 0, muted = false, at = null;
 
 class Player {
     addEventListener(key, callback) { events[key] = callback; }
@@ -16,6 +16,7 @@ class Player {
     isPaused() { return paused; }
     pause() { paused = true; }
     play() { paused = false; }
+    seek(s) { at = s; }
 }
 for (const key of ['READY', 'ONLINE', 'ENDED', 'PLAYING']) Player[key] = key;
 const page = { Twitch: {Player}, setTimeout: fn => timers.push(fn), setInterval() {}, innerWidth: 960, innerHeight: 540,
@@ -78,3 +79,12 @@ player.quality(360);
 player.channel('third', false, 0);
 events.PLAYING();
 assert.equal(quality, 'chunked');
+
+// Ended, then played again from the start: no longer ended at once, not only when Twitch says it plays.
+events.ENDED();
+assert.equal(player.state().e, true);
+player.seek(0);
+assert.equal(at, 0);
+assert(!player.state().e);
+events.ENDED(); // at its end again
+assert.equal(player.state().e, true);

@@ -56,6 +56,11 @@ final class CategoryLive {
         }
     }
 
+    /** What's known of a category after asking: the answers' counts; with none in ({@code lists} empty), what was known before (null: nothing). */
+    static Counts after(List<List<Channel>> lists, Counts had) {
+        return lists.isEmpty() ? had : counts(lists);
+    }
+
     /** The counts of a service's answer (one that failed or isn't in yet: null, left out). */
     static Counts counts(List<List<Channel>> lists) {
         java.util.Set<String> seen = new java.util.HashSet<>();
@@ -69,8 +74,9 @@ final class CategoryLive {
         return new Counts(seen.size(), viewers, more);
     }
 
-    /** A category as last counted, and when: who was live in it isn't kept (its tile and rows only say how many). */
+    /** A category as last counted, and when it was asked about: who was live in it isn't kept (its tile and rows only say how many). */
     private static final class Listed {
+        /** Null while its service has never answered: that isn't "nobody live". */
         final Counts counts;
         final long at;
 
@@ -209,8 +215,8 @@ final class CategoryLive {
         Listed had = SEEN.get(key, 0);
         if (had != null && !LiveState.due(had.at, System.currentTimeMillis(), LiveState.freshMs())) return had.counts;
         Listed got = list(category, had);
-        if (got == null) return had == null ? null : had.counts;
-        SEEN.put(key, got, 0);
+        if (got == null) return null; // stopped before it was asked (see list): not kept as asked
+        if (got != had) SEEN.put(key, got, 0);
         return got.counts;
     }
 
@@ -257,7 +263,7 @@ final class CategoryLive {
             Crashes.warn("category list failed", e);
         } finally {
             // Whatever went wrong, it counts as asked (not again until it's due) and those waiting hear.
-            SEEN.put(key, got != null ? got : new Listed(had == null ? counts(new ArrayList<>()) : had.counts, System.currentTimeMillis()), 0);
+            SEEN.put(key, got != null ? got : new Listed(had == null ? null : had.counts, System.currentTimeMillis()), 0);
             List<Runnable> tell;
             synchronized (ASKING) {
                 tell = ASKING.remove(key);
@@ -266,20 +272,29 @@ final class CategoryLive {
         }
     }
 
-    /** Asks the category's service; null when it couldn't be asked. Network. */
+    /** The asking was stopped, by whoever wanted it: no failure of the service's. */
+    static boolean stopped(Exception failed) {
+        return failed instanceof java.io.IOException ? Workers.wasCancelled((java.io.IOException) failed) : Thread.currentThread().isInterrupted();
+    }
+
+    /**
+     * Asks the category's service, and says when: the counts known before stay when it doesn't answer. Stopped
+     * meanwhile: {@code had} as it was (null: nothing), so it's asked the next time. Network.
+     */
     private static Listed list(String category, Listed had) {
         List<Provider> services = asked(Provider.readyOnes(), category);
         List<List<Channel>> lists = new ArrayList<>();
         // A category is one service's: asked on this thread (several categories at once each have a thread already).
-        for (java.util.concurrent.Callable<List<Channel>> ask : Browse.asks(services, Category.name(category))) {
+        for (java.util.concurrent.Callable<List<Channel>> ask : Browse.counting(services, Category.name(category))) {
             try {
                 lists.add(ask.call());
             } catch (Exception failed) {
+                // Stopped (a search for other words began): that says nothing of the category, and it wasn't asked.
+                if (stopped(failed)) return had;
                 // left out: with none answering, what was listed stays (below)
             }
         }
         // No service answered: what was listed stays, and it isn't asked again until it's due.
-        boolean none = lists.isEmpty() && had != null;
-        return new Listed(none ? had.counts : counts(lists), System.currentTimeMillis());
+        return new Listed(after(lists, had == null ? null : had.counts), System.currentTimeMillis());
     }
 }

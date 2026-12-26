@@ -17,12 +17,10 @@ public class MenusFocusTest {
 
     /** A changed row: its replacement goes in and takes the focus first, then the old one goes. */
     @Test public void aChangedRowIsReplacedBeforeItGoes() throws Exception {
-        String refill = Sources.method(sheet(), "    private void refill(int focusIndex, String title, boolean allowDismiss, boolean moveFocus) {");
-        ScreensTest.inOrder(refill, "list.addView(view, i, rowParams());", "if (old != null) removeRow(old, view);");
+        String refill = Sources.method(sheet(), "    private void refill(int focusIndex, java.util.function.ToIntFunction<List<Row>> place, boolean allowDismiss, boolean moveFocus) {");
+        ScreensTest.inOrder(refill, "list.addView(view, ", "for (View old : views) if (old != null) removeRow(old, list.getChildAt(list.indexOfChild(old) - 1));");
         assertFalse("no row taken out before its replacement is in", refill.contains("removeViewAt("));
         assertFalse("no rows taken out without a look at the focus", refill.contains("removeViews("));
-        // Rows left over at the end go one by one, through the same care.
-        assertTrue(refill.contains("for (int i = list.getChildCount() - 1; i >= rows.size(); i--) removeRow(list.getChildAt(i), null);"));
     }
 
     /** Taking a row out: the focus moves to its replacement, or the panel itself, before the row goes. */

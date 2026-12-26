@@ -159,11 +159,24 @@ final class Inactive {
 
     /** {@code videos}: a channel that has posted a video in those days isn't among them (not for {@link #NEVER}). */
     static Found among(Collection<Channel> channels, int days, boolean videos) throws java.io.InterruptedIOException {
-        synchronized (SAYING) { // one at a time: they share the pill and what the page reads of it
-            try {
-                return among(channels, tellers(days, videos), new Tally(Inactive::say, System::currentTimeMillis));
-            } finally {
-                say(0, 0);
+        return aloud(channels, tellers(days, videos), Inactive::say);
+    }
+
+    /**
+     * Saying how far it is. Checks may run at once (adding a channel mustn't wait for the Following list's own check),
+     * but they share the pill and what the page reads of it: the newest speaks, and it goes with the last one.
+     */
+    static Found aloud(Collection<Channel> channels, Function<Service, Teller> tellers, Progress say) throws java.io.InterruptedIOException {
+        Object mine = VOICES.begin();
+        try {
+            return among(channels, tellers, new Tally((done, total) -> {
+                synchronized (VOICES) { // the older one's words can't come after the newer one's
+                    if (VOICES.speaks(mine)) say.at(done, total);
+                }
+            }, System::currentTimeMillis));
+        } finally {
+            synchronized (VOICES) {
+                if (VOICES.end(mine)) say.at(0, 0);
             }
         }
     }
@@ -173,7 +186,7 @@ final class Inactive {
         return among(channels, tellers(days, false), new Tally((done, total) -> { }, System::currentTimeMillis));
     }
 
-    private static final Object SAYING = new Object();
+    private static final LiveState.Voices VOICES = new LiveState.Voices();
 
     private static Function<Service, Teller> tellers(int days, boolean videos) {
         return days == NEVER ? NEVER_STREAMED : since(cutoff(days, System.currentTimeMillis()), videos);

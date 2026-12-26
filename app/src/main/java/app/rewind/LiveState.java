@@ -179,6 +179,8 @@ final class LiveState {
         boolean answered;
         /** Stopped before the answers were in (the screen closed): nothing to use. */
         boolean interrupted;
+        /** The last check's answer, not one asked for now. */
+        boolean saved;
         /** When it was saved as the last check; 0 when it wasn't. */
         long at;
         /**
@@ -286,7 +288,7 @@ final class LiveState {
      */
     static Result check(List<Store.Followed> channels, Service only, long maxAgeMs, long withinMs, Each each) {
         Result r = check(channels, only, maxAgeMs, withinMs, each, (s, l) -> Provider.of(s).refresh(l), Provider::usable, only == null ? LiveState::onPills : null);
-        if (!r.interrupted && r.answered) Planned.checked(r.channels, byService(channels, only, Provider::usable), only);
+        if (!r.interrupted && r.answered) plans(r, byService(channels, only, Provider::usable), only);
         return r;
     }
 
@@ -294,6 +296,12 @@ final class LiveState {
     static Result check(List<Store.Followed> channels, Service only, long maxAgeMs, long withinMs, Each each,
                         Source source, java.util.function.Predicate<Service> usable) {
         return check(channels, only, maxAgeMs, withinMs, each, source, usable, null);
+    }
+
+    /** What a check's answer means for the planned streams. A saved one says nothing new of them. */
+    static void plans(Result r, Map<Service, List<Store.Followed>> by, Service only) {
+        if (r.saved) Planned.askDue(r.channels, by);
+        else Planned.checked(r.channels, by, only);
     }
 
     /** {@code progress}: makes who is told how far the asking is, only when this call is the one that asks (see {@link #ask}). */
@@ -578,7 +586,7 @@ final class LiveState {
         Snapshot snap = read();
         if (snap == null || snap.at < since || snap.age() < 0 || !snap.covers(wanted)) return null;
         Result r = new Result();
-        r.answered = true;
+        r.answered = r.saved = true;
         r.at = snap.at;
         for (Map.Entry<String, Channel> e : snap.live.entrySet()) if (wanted.contains(e.getKey())) r.channels.put(e.getKey(), e.getValue());
         return r;

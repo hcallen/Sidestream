@@ -107,15 +107,10 @@ public class StatsActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4));
-        LinearLayout who = new LinearLayout(this);
-        who.setGravity(Gravity.CENTER_VERTICAL);
-        if (k.service != null) who.addView(Ui.serviceIcon(this, k.service));
         TextView name = Ui.text(this, k.text, 15, Ui.TEXT, false);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        if (k.service != null) name.setPadding(Ui.dp(this, 8), 0, 0, 0);
-        who.addView(name);
-        row.addView(who, new LinearLayout.LayoutParams(Ui.dp(this, 220), ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(k.service != null ? Ui.serviceNamed(this, k.service, name) : name, new LinearLayout.LayoutParams(Ui.dp(this, 220), ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout track = new LinearLayout(this);
         View fill = new View(this);
         fill.setBackground(Ui.rounded(k.color, Ui.dp(this, 4)));

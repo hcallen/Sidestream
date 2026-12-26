@@ -254,4 +254,30 @@ public class ScreenFocusTest {
         assertTrue("one measure of a tile on screen whole", Sources.method(home, "    private void steady(Runnable fill) {").contains("scroll.settle();"));
         assertFalse(home.contains("scrollToShow"));
     }
+
+    /**
+     * Opening Sidestream after the stream you were on went offline: its tile is gone from Live now (or its group) but
+     * the channel still has one in Following, and the highlight jumped down to that. It's looked for in its own row
+     * only, and with it gone stays on the tile that took its place, held at the same height.
+     */
+    @Test public void theHighlightStaysInItsRowWhenItsTileGoes() throws Exception {
+        String home = Sources.main("MainActivity"), steady = Sources.method(home, "    private void steady(Runnable fill) {");
+        assertFalse("not anywhere in home", steady.contains("col.findViewWithTag"));
+        ScreensTest.inOrder(steady, "for (android.view.ViewParent p = f.getParent(); p instanceof ViewGroup && p != col; p = p.getParent()) around.add((ViewGroup) p);",
+                "fill.run();", "ViewGroup row = stillThere(around);", "View again = row.findViewWithTag(tag);", "again.requestFocus();",
+                "if (now == null || !sameSpot(tag, now.getTag(), row != col && Ui.isInside(now, row), now.getParent() == bar)) return;",
+                "final int rowAt = tag == null || tag.equals(now.getTag()) ? -1 : around.indexOf(row);", "final View keep = rowAt < 0 ? now : row;", "final int was = rowAt < 0 ? before : aroundBefore[rowAt];",
+                "scroll.scrollTo(0, scrollBefore);", "int dy = yOnScreen(keep) - was;");
+        ScreensTest.inOrder(Sources.method(home, "    private ViewGroup stillThere(List<ViewGroup> around) {"), "for (ViewGroup g : around) if (Ui.isInside(g, col)) return g;", "return col;");
+        // Live now's and Following's tiles of one channel carry the same name: that's what was found.
+        assertTrue(Sources.method(home, "    private Tile liveTileOf(Channel c) {").contains("tagged(liveTile(c), \"c:\" + c.key())"));
+        assertTrue(Sources.method(home, "    private Tile channelTileOf(Channel c, String status, Runnable hold) {").contains("card.setTag(\"c:\" + c.key());"));
+        ScreensTest.inOrder(steady, "aroundBefore[i] = yOnScreen(around.get(i));", "fill.run();");
+        assertTrue("the same tile, new view", MainActivity.sameSpot("c:kick:ann", "c:kick:ann", false, false));
+        assertTrue("its tile went: the one in its place, same row", MainActivity.sameSpot("c:kick:ann", "c:kick:ben", true, false));
+        assertFalse("somewhere else: not pulled back", MainActivity.sameSpot("c:kick:ann", "c:kick:ben", false, true));
+        assertFalse(MainActivity.sameSpot("c:kick:ann", null, false, true));
+        assertTrue("a pill: its bar", MainActivity.sameSpot(null, "service", false, true));
+        assertFalse(MainActivity.sameSpot(null, "service", true, false));
+    }
 }

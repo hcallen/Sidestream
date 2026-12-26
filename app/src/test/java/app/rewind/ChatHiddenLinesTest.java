@@ -60,8 +60,8 @@ public class ChatHiddenLinesTest {
         String live = Sources.main("LiveChat");
         String post = Sources.method(live, "    private void post(String user, int color, java.util.List<Emotes.Part> parts, java.util.List<Emotes.Part> badges,\n"
                 + "                      Service service, String channelId, int myGen, long dueAt, String[] twitch, int roles, int support, ChatReply reply,\n"
-                + "                      boolean action) {");
-        ScreensTest.inOrder(post, "if (cs != null) cs.emotes(all);", "synchronized (held) {", "if (myGen != gen || held.keep(line)) return;",
+                + "                      boolean action, long sentAt) {");
+        ScreensTest.inOrder(post, "if (cs != null) cs.emotes(all);", "synchronized (held) {", "if (myGen < chatGen || held.keep(line)) return;",
                 "Emotes.Rendered r = line.render(", "appendNative(line, r);");
         String visible = Sources.method(live, "    private void setVisible(boolean on) {");
         ScreensTest.inOrder(visible, "drawHeld(held.shown(on && lines));", "nativePanel.setVisibility(shown ? View.VISIBLE : View.GONE);");

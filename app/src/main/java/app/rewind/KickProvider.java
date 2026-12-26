@@ -24,6 +24,18 @@ class KickProvider extends Provider { // not final: a test answers its searches 
         return Service.KICK;
     }
 
+    /** Where Kick's JSON comes from: the network, unless a test stands in for it. */
+    interface Web {
+        /** A JSONObject or JSONArray. */
+        Object get(String url) throws IOException;
+    }
+
+    Web web = Http::getJson;
+
+    private JSONObject json(String url) throws IOException {
+        return Http.object(web.get(url));
+    }
+
     @Override
     List<Channel> liveNow() throws IOException {
         return live(24, "");
@@ -35,10 +47,10 @@ class KickProvider extends Provider { // not final: a test answers its searches 
      */
     private List<Channel> live(int want, String query) throws IOException {
         String base = SITE + "/stream/livestreams/en?limit=" + (Provider.language().isEmpty() ? want : 32) + "&sort=desc" + query + "&page=";
-        if (Provider.language().isEmpty()) return parseLive(Http.getJsonObject(base + 1));
+        if (Provider.language().isEmpty()) return parseLive(json(base + 1));
         List<Channel> out = new ArrayList<>();
         for (int page = 1; page <= 3 && out.size() < want; page++) {
-            List<Channel> got = parseLive(Http.getJsonObject(base + page));
+            List<Channel> got = parseLive(json(base + page));
             for (Channel c : got) if (Provider.speaks(c) && out.size() < want) out.add(c);
             if (got.size() < 32) break;
         }
@@ -69,12 +81,31 @@ class KickProvider extends Provider { // not final: a test answers its searches 
 
     private final Map<String, String> catSlugs = new HashMap<>();
     private final Map<String, String> parentCats = new HashMap<>();
-    private long catsLoadedAt;
+    /** How long the two lists are kept: they hardly change. After one that didn't load, how long until they're asked for again. */
+    private static final long CATS_MS = 3_600_000L, CATS_AGAIN_MS = 60_000;
+    private long catsAskedAt, catsKeepMs;
+    /** The time for the categories' lists: the clock, unless a test moves it on. */
+    java.util.function.LongSupplier clock = System::currentTimeMillis;
 
+    /** Kick's own categories and its popular ones, with their address names: asked for together, when they're due. */
     private synchronized void loadCategories() throws IOException {
-        if (!catSlugs.isEmpty() && System.currentTimeMillis() - catsLoadedAt < 5 * 60_000) return;
+        long now = clock.getAsLong(), age = now - catsAskedAt;
+        if (age >= 0 && age < catsKeepMs) return;
         try {
-            Object raw = Http.getJson(SITE + "/api/v1/categories");
+            boolean whole = askCategories();
+            catsKeepMs = whole ? CATS_MS : CATS_AGAIN_MS;
+        } catch (IOException e) {
+            if (Workers.wasCancelled(e)) throw e; // its screen closed: says nothing about Kick
+            catsKeepMs = CATS_AGAIN_MS;
+        }
+        catsAskedAt = now;
+    }
+
+    /** Asks for both lists; false when only the popular ones came. */
+    private boolean askCategories() throws IOException {
+        boolean whole = false;
+        try {
+            Object raw = web.get(SITE + "/api/v1/categories");
             if (raw instanceof JSONArray) {
                 JSONArray pa = (JSONArray) raw;
                 parentCats.clear();
@@ -85,12 +116,14 @@ class KickProvider extends Provider { // not final: a test answers its searches 
                     if (!name.isEmpty() && !slug.isEmpty()) parentCats.put(name.toLowerCase(Locale.ROOT), slug);
                 }
                 if (parentCats.containsKey("games")) parentCats.put("gaming", parentCats.get("games"));
+                whole = true;
             }
-        } catch (IOException ignored) {
+        } catch (IOException e) {
+            if (Workers.wasCancelled(e)) throw e;
         }
-        JSONObject o = Http.getJsonObject(SITE + "/api/v1/subcategories?limit=60&page=1");
+        JSONObject o = json(SITE + "/api/v1/subcategories?limit=60&page=1");
         JSONArray data = o.optJSONArray("data");
-        if (data == null) return;
+        if (data == null) return false;
         catSlugs.clear();
         for (int i = 0; i < data.length(); i++) {
             JSONObject sc = data.optJSONObject(i);
@@ -99,7 +132,7 @@ class KickProvider extends Provider { // not final: a test answers its searches 
             if (name.isEmpty() || slug.isEmpty()) continue;
             catSlugs.put(name.toLowerCase(Locale.ROOT), slug);
         }
-        catsLoadedAt = System.currentTimeMillis();
+        return whole;
     }
 
     /**
@@ -155,7 +188,7 @@ class KickProvider extends Provider { // not final: a test answers its searches 
 
     @Override
     Channel channel(String slug) throws IOException {
-        JSONObject o = Http.getJsonObject(SITE + "/api/v2/channels/" + Http.enc(slug));
+        JSONObject o = json(SITE + "/api/v2/channels/" + Http.enc(slug));
         Channel c = basics(o);
         c.gone = banned(o);
         if (c.numericId > 0) numbers.put(slug, c.numericId);
@@ -190,10 +223,13 @@ class KickProvider extends Provider { // not final: a test answers its searches 
     Map<String, List<Planned.Stream>> schedules(List<Store.Followed> list) throws IOException {
         long now = System.currentTimeMillis();
         String days = "/calendar/events?from_utc=" + Clips.iso(now) + "&to_utc=" + Clips.iso(now + 14 * 86_400_000L);
-        return eachSchedule(list, slug -> {
-            Long number = numbers.get(slug);
-            return planned(Http.getJsonObject("https://web.kick.com/api/v1/channels/" + (number != null ? number : channel(slug).numericId) + days));
-        });
+        return eachSchedule(list, slug -> planned(json("https://web.kick.com/api/v1/channels/" + number(slug) + days)));
+    }
+
+    /** A channel's number: the one known, else asked for. */
+    private long number(String slug) throws IOException {
+        Long known = numbers.get(slug);
+        return known != null ? known : channel(slug).numericId;
     }
 
     /** The streams on a channel's calendar (one that began hours ago and isn't over comes first in it). */
@@ -211,9 +247,8 @@ class KickProvider extends Provider { // not final: a test answers its searches 
 
     @Override
     List<Video> videos(Channel ch) throws IOException {
-        long numeric = ch.numericId;
-        if (numeric == 0) numeric = channel(ch.id).numericId;
-        JSONObject o = Http.getJsonObject("https://web.kick.com/api/v1/channels/" + numeric + "/videos");
+        long numeric = ch.numericId != 0 ? ch.numericId : number(ch.id);
+        JSONObject o = json("https://web.kick.com/api/v1/channels/" + numeric + "/videos");
         List<Video> out = new ArrayList<>();
         JSONArray a = o.optJSONArray("data");
         if (a == null) return out;
@@ -274,7 +309,7 @@ class KickProvider extends Provider { // not final: a test answers its searches 
     @Override
     Video liveRecording(Channel ch) throws IOException {
         if (!ch.hasPastStreams) return null;
-        JSONObject o = Http.getJsonObject("https://web.kick.com/api/v1/channels/" + Http.enc(ch.id) + "/livestream");
+        JSONObject o = json("https://web.kick.com/api/v1/channels/" + Http.enc(ch.id) + "/livestream");
         JSONObject data = o.optJSONObject("data");
         JSONObject ls = data == null ? null : data.optJSONObject("livestream");
         if (ls == null || J.str(ls, "id").isEmpty()) return null;
@@ -309,7 +344,7 @@ class KickProvider extends Provider { // not final: a test answers its searches 
 
     JSONObject searched(String q) throws IOException {
         String words = q.trim();
-        return searched.fetch(words.toLowerCase(Locale.ROOT), System::currentTimeMillis, () -> Http.getJsonObject(SITE + "/api/search?searched_word=" + Http.enc(words)));
+        return searched.fetch(words.toLowerCase(Locale.ROOT), System::currentTimeMillis, () -> json(SITE + "/api/search?searched_word=" + Http.enc(words)));
     }
 
     @Override

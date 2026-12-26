@@ -77,7 +77,7 @@ public class PlaybackYtChatLazyTest {
     @Test
     public void aPageMadeAgainCarriesOn() throws Exception {
         String src = Sources.main("WebStream");
-        String look = Sources.method(src, "    private void lookForYtChat(int tries) {");
+        String look = Sources.method(src, "    private void lookForYtChat() {");
         ScreensTest.inOrder(look, "if (!ytStatsBegun) chatStats.reset(Service.YOUTUBE, true);", "chatStats.active(true);",
                 "if (!ytStatsBegun) chatStats.past(video, null);", "ytStatsBegun = true;");
         ScreensTest.inOrder(Sources.method(src, "    private void ytChatGone(WebView dead) {"), "ytChatLost = true;", "forgetYtChat();");

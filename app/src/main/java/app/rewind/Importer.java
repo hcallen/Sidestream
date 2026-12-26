@@ -366,21 +366,41 @@ final class Importer {
         return out.size() > before;
     }
 
-    private static boolean parseYouTubeJson(String text, Map<String, Channel> out) {
+    static boolean parseYouTubeJson(String text, Map<String, Channel> out) {
         int before = out.size();
         String t = text.trim();
         if (!t.startsWith("{") && !t.startsWith("[")) return false;
+        List<Object> lines = new ArrayList<>();
         try {
-            walk(new JSONTokener(t).nextValue(), out);
+            // To the end of the text: FreeTube's .db has one JSON object per line.
+            for (JSONTokener all = new JSONTokener(t); all.more(); ) lines.add(all.nextValue());
         } catch (Exception e) {
-            for (String line : t.split("\\r?\\n")) { // FreeTube .db: one JSON object per line
+            lines.clear();
+            for (String line : t.split("\\r?\\n")) { // a line that isn't JSON: the others still count
                 try {
-                    walk(new JSONTokener(line.trim()).nextValue(), out);
+                    lines.add(new JSONTokener(line.trim()).nextValue());
                 } catch (Exception ignored) {
                 }
             }
         }
+        for (Object o : latest(lines)) walk(o, out);
         return out.size() > before;
+    }
+
+    /**
+     * FreeTube saves a changed profile as a new line under the same "_id", and a deleted one as a line with nothing but
+     * its mark: only the last line of each counts, or channels unsubscribed since would come back.
+     */
+    static List<Object> latest(List<Object> lines) {
+        Map<String, Object> last = new LinkedHashMap<>();
+        for (int i = 0; i < lines.size(); i++) {
+            Object o = lines.get(i);
+            JSONObject j = o instanceof JSONObject ? (JSONObject) o : null;
+            String id = j == null ? "" : j.optString("_id");
+            if (id.isEmpty()) last.put("\n" + i, o); // not a FreeTube line: kept as it is
+            else last.put(id, o);
+        }
+        return new ArrayList<>(last.values());
     }
 
     /** Any object naming a YouTube channel ID (in url / channelId / id / channel_id) is one subscription. */

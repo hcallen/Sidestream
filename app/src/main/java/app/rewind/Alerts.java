@@ -130,7 +130,7 @@ final class Alerts {
         List<Store.Followed> followed = new Store(Provider.app).allFollowed();
         // The home screen (or this) checked a moment ago: that is used rather than asking every service again.
         LiveState.Result r = LiveState.check(followed, null, LiveState.freshMs(), 0, null);
-        if (r.interrupted) return; // the pop-ups were turned off or restarted meanwhile
+        if (r.interrupted || seen != before) return; // the pop-ups were turned off or restarted meanwhile
         List<Channel> fresh = r.live();
         // A channel nothing is known of this time (a failed request) stays as it was: no false pop-up later.
         Set<String> asked = new java.util.HashSet<>();

@@ -497,22 +497,28 @@ public class HiddenChatterNoWayAroundTest {
         EmbedTest.runScript("/hidden-chatter-pages.js", WebStream.YT_FILTER, "youtubePlain", saved(TROLL));
     }
 
+    /** A row YouTube fills in several steps is checked once for all of them, not once for each. */
+    @Test
+    public void aReplayRowIsCheckedOncePerBatchOfChanges() throws Exception {
+        EmbedTest.runScript("/hidden-chatter-pages.js", WebStream.YT_FILTER, "youtubeOnce", saved(TROLL));
+    }
+
     // ---------------- Chat stats ----------------
 
-    private static void set(Object on, String field, Object value) throws Exception {
+    static void set(Object on, String field, Object value) throws Exception {
         Field f = ChatStats.class.getDeclaredField(field);
         f.setAccessible(true);
         f.set(on, value);
     }
 
-    private static Object get(Object on, String field) throws Exception {
+    static Object get(Object on, String field) throws Exception {
         Field f = ChatStats.class.getDeclaredField(field);
         f.setAccessible(true);
         return f.get(on);
     }
 
     /** Chat stats counting {@code service}, without its panel (these tests have no views): only what counting uses is filled in. */
-    private static ChatStats counting(Store store, Service service, boolean replay) throws Exception {
+    static ChatStats counting(Store store, Service service, boolean replay) throws Exception {
         Field theUnsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
         theUnsafe.setAccessible(true);
         Object unsafe = theUnsafe.get(null);
@@ -603,8 +609,8 @@ public class HiddenChatterNoWayAroundTest {
     @Test
     public void linesAreCountedBeforeTheyAreHidden() throws Exception {
         String live = Sources.main("LiveChat"), panel = Sources.main("ChatPanel");
-        String post = live.substring(live.indexOf("                      boolean action) {\n        ChatStats cs"));
-        ScreensTest.inOrder(post, "cs.message(user, roles, 0);", "cs.emotes(all);", "held.keep(line)", "appendNative(line, r);");
+        String post = live.substring(live.indexOf("                      boolean action, long sentAt) {\n        ChatStats cs"));
+        ScreensTest.inOrder(post, "cs.message(user, roles, sentAt);", "cs.emotes(all);", "held.keep(line)", "appendNative(line, r);");
         ScreensTest.inOrder(Sources.method(panel, "    private void show(ChatSource.Message m) {"), "count(m);", "held.keep(m)", "lineView(m)");
         assertEquals("live: one place", 1, Sources.count(live, "cs.message("));
         assertEquals("replays: one place", 1, Sources.count(panel, "cs.message("));

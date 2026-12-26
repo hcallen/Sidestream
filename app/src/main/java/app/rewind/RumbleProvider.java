@@ -195,16 +195,16 @@ final class RumbleProvider extends Provider {
 
     /** The JSON list a channel page carries, or an empty list. */
     private JSONArray items(String path) throws IOException {
-        return listIn(itemsJson(page(path)));
+        JSONArray a = listIn(page(path));
+        return a == null ? new JSONArray() : a;
     }
 
-    private static JSONArray listIn(String json) {
-        if (json.isEmpty()) return new JSONArray();
+    /** The JSON list a page carries; null when it has none, or one that can't be read. */
+    private static JSONArray listIn(String page) {
         try {
-            JSONArray a = new JSONObject(json).optJSONArray("items");
-            return a == null ? new JSONArray() : a;
-        } catch (Exception e) {
-            return new JSONArray();
+            return new JSONObject(itemsJson(page)).optJSONArray("items");
+        } catch (org.json.JSONException e) {
+            return null;
         }
     }
 
@@ -229,8 +229,9 @@ final class RumbleProvider extends Provider {
 
     /** What a channel's Live (or Videos) tab lists: nothing only where the page says so itself, else it throws. */
     private static JSONArray streams(String liveTab) throws IOException {
-        JSONArray a = listIn(itemsJson(liveTab));
-        if (a.length() > 0 || liveTab.contains("No videos found")) return a;
+        JSONArray a = listIn(liveTab);
+        if (a != null && a.length() > 0) return a;
+        if (liveTab.contains("No videos found")) return new JSONArray();
         throw new IOException("Rumble's page doesn't say whether that channel has streamed");
     }
 
@@ -346,7 +347,9 @@ final class RumbleProvider extends Provider {
         c.login = path;
         c.name = path.substring(path.indexOf('/') + 1);
         c.planned = new ArrayList<>();
-        JSONArray live = items(path + "/livestreams");
+        String tab = page(path + "/livestreams");
+        JSONArray live = listIn(tab);
+        if (live == null) live = streams(tab); // a page without its list isn't "offline": it throws
         JSONObject by = null;
         for (int i = 0; i < live.length(); i++) {
             JSONObject it = live.optJSONObject(i);

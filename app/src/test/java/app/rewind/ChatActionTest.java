@@ -130,7 +130,7 @@ public class ChatActionTest {
     public void itIsDrawnAsTwitchDrawsIt() throws Exception {
         String live = Sources.main("LiveChat");
         String parse = Sources.method(live, "    private void parseAndPost(String line, int myGen) {");
-        assertTrue(parse.contains("shape[0], reply, t.action);"));
+        assertTrue(parse.contains("shape[0], reply, t.action, 0);"));
         assertTrue(live.contains("r.action = action;"));
         String emotes = Sources.main("Emotes");
         String draw = Sources.method(emotes, "    static SpannableStringBuilder spannable(Context c, String user, int color, Rendered m, Store store) {");

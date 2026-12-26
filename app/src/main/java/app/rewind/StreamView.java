@@ -197,11 +197,16 @@ abstract class StreamView {
 
     /** Asks the service whether {@code c} is still live; true too when it couldn't tell (asked again later). On a worker thread. */
     static boolean stillLive(Channel c) {
+        return !Boolean.FALSE.equals(liveNow(c));
+    }
+
+    /** What the service says of {@code c} now: live or not, or null when it couldn't tell. On a worker thread. */
+    static Boolean liveNow(Channel c) {
         try {
             Channel now = Provider.of(c.service).channel(c.id);
-            return now == null || now.live;
+            return now == null ? null : now.live;
         } catch (Exception e) {
-            return true;
+            return null;
         }
     }
 
@@ -221,6 +226,42 @@ abstract class StreamView {
         endSeen = true;
         main.removeCallbacks(endCheck);
         LiveEnd.offer(this, c);
+    }
+
+    /** Its live stream has ended, and hasn't come back since. */
+    final boolean over() {
+        return endSeen;
+    }
+
+    /** OK on a live stream that says it couldn't load tries again (true: it did): one that had ended may be back. */
+    final boolean retried() {
+        if (!retryOnOk()) return false;
+        triedAgain();
+        return true;
+    }
+
+    /**
+     * An ended live stream was tried again: when the service says the streamer is back, its next end counts like its
+     * first. Only then, and only when asked for like this: what was loaded can play on after an end, and a stream that
+     * ended in a raid stays ended, whatever still plays.
+     */
+    private void triedAgain() {
+        final Channel c = channel();
+        if (released || !endSeen || c == null || Raids.target(c) != null) return;
+        io.execute(() -> {
+            final boolean back = Boolean.TRUE.equals(liveNow(c));
+            main.post(() -> {
+                Channel now = channel();
+                if (back && !released && endSeen && now != null && now.key().equals(c.key())) liveAgain();
+            });
+        });
+    }
+
+    /** The streamer is back: this stream's next end is looked for, and acted on, like its first. */
+    private void liveAgain() {
+        endSeen = pendingEnd = false;
+        checks.change(false, LiveEnd.OFF, false); // starts over, from no "not live" answers
+        updateEndChecks();
     }
 
     // ---------------- what each kind of stream provides ----------------
@@ -589,6 +630,7 @@ abstract class StreamView {
             if (!channel.liveThumb.isEmpty() && liveRec.thumb.isEmpty()) liveRec.thumb = channel.liveThumb;
         }
         store.save(liveRec, pos, dur);
+        pictureFor(liveRec, pos, dur);
     }
 
     /** A live stream's keys: any key shows the channel bar; hold OK or Menu opens the options; Back hides the bar, then leaves. */
@@ -610,7 +652,7 @@ abstract class StreamView {
                     centerLongPressed = false;
                     return true;
                 }
-                if (retryOnOk()) return true;
+                if (retried()) return true;
                 if (channel != null && channel.live) {
                     toggleLive();
                     return true;
@@ -642,7 +684,7 @@ abstract class StreamView {
             return true;
         }
         if (k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_CHANNEL_DOWN) {
-            if (e.getRepeatCount() == 0) MultiView.zap(a, channel, k == KeyEvent.KEYCODE_CHANNEL_UP ? 1 : -1, store);
+            if (e.getRepeatCount() == 0) MultiView.zap(this, k == KeyEvent.KEYCODE_CHANNEL_UP ? 1 : -1);
             return true;
         }
         if (!visible && (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN
@@ -662,6 +704,31 @@ abstract class StreamView {
     static final long SEEK_APPLY_MS = 700;
     /** While playing (pausing, seeking and leaving save at once): each save rewrites the positions file. */
     static final long SAVE_EVERY_MS = 15_000;
+
+    /**
+     * When a past stream's place is saved again as it plays: every {@link #SAVE_EVERY_MS}, and only once it has moved
+     * since the last save. Paused or ended it stays put, so nothing is written; a spot chosen while paused still is.
+     */
+    static final class Autosave {
+        /** Less than this isn't moving: a pause saves at once, a moment past where the player was last seen. */
+        static final long MOVED_MS = 2000;
+        private long seen = -MOVED_MS, movedAt;
+
+        /** Asked as it goes, with where it is ({@code pos}); {@code lastSave}: when it was last saved, whatever for. */
+        boolean due(long pos, long now, long lastSave) {
+            if (Math.abs(pos - seen) >= MOVED_MS) {
+                seen = pos;
+                movedAt = now;
+            }
+            return movedAt > lastSave && now - lastSave > SAVE_EVERY_MS;
+        }
+    }
+
+    private final Autosave autosave = new Autosave();
+
+    final boolean autosaveDue(long posMs) {
+        return autosave.due(posMs, android.os.SystemClock.uptimeMillis(), lastSave);
+    }
 
     /**
      * How far one ◀ or ▶ moves ({@code repeat}: how long the key has been held, in repeats): the chosen step, then
@@ -808,6 +875,50 @@ abstract class StreamView {
 
     /** Where a past stream plays now (ms), for its link on the phone page. */
     abstract long playedMs();
+
+    /** Set while {@link #leaving} saves: the one save a picture is taken with. */
+    private boolean leaving;
+
+    /**
+     * The screen is about to go behind another, or close (its picture is still there to take; once it has stopped,
+     * it isn't): where the stream's service has no pictures of its own for the Continue watching tile
+     * ({@link LeftAt}), the place is saved now and the player's picture taken with it. Never as it plays: a copy
+     * every few seconds cost dropped frames, CPU and memory.
+     */
+    final void leaving() {
+        Video v = video() != null ? video() : liveRec;
+        if (released || v == null || !takesPictures() || Previews.has(v)) return;
+        leaving = true;
+        try {
+            save();
+        } finally {
+            leaving = false;
+        }
+    }
+
+    /** Whether this player can take {@link #takePicture its own picture}; a service's page can't. */
+    boolean takesPictures() {
+        return false;
+    }
+
+    /** {@code saved} was just saved at {@code ms} of {@code durationMs}: its picture is taken, if this is the time for one. */
+    final void pictureFor(Video saved, long ms, long durationMs) {
+        if (!leaving || released || Previews.has(saved) || !inContinue(saved.live, ms, durationMs)) return;
+        LeftAt.Ticket t = LeftAt.ticket(saved, ms);
+        if (t != null) takePicture(t);
+    }
+
+    /** Whether a stream left there is in Continue watching: not one barely begun, and not one as good as finished. */
+    static boolean inContinue(boolean live, long ms, long durationMs) {
+        return ms >= Store.MIN_RESUME_MS && (live || !Store.atEnd(ms, durationMs));
+    }
+
+    /** Takes the picture the player shows now, for {@code t}. */
+    void takePicture(LeftAt.Ticket t) {
+    }
+
+    /** Where a past stream carries on when it has to load again: where it plays, or where it was to start if it isn't there yet. */
+    abstract long resumeMs();
 
     /** Where a stream still going is now, by the clock (ms from its start). */
     abstract long liveEdgeMs();
@@ -1437,6 +1548,7 @@ abstract class StreamView {
         g.icon = r.icon;
         g.about = r.about;
         g.again = r.again;
+        g.key = r.key;
         return g;
     }
 

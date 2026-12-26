@@ -5,20 +5,23 @@ import android.os.Handler;
 
 import java.util.List;
 import java.util.concurrent.ExecutorService;
+import java.util.function.BooleanSupplier;
 
 /** When a past stream ends: offers the channel's next stream and starts it after a few seconds. */
 final class Next {
     private static final long AFTER_MS = 10_000;
 
-    static boolean eligible(boolean finished, boolean active, boolean focused) {
-        return !finished && active && focused;
+    /** {@code over}: the stream is still at its end (played again or moved back meanwhile, it isn't offered another). */
+    static boolean eligible(boolean finished, boolean active, boolean focused, boolean over) {
+        return !finished && active && focused && over;
     }
 
     private Next() {
     }
 
-    static void offer(StreamView source, Video done, Store store, ExecutorService io, Handler main) {
+    static void offer(StreamView source, Video done, BooleanSupplier over, Store store, ExecutorService io, Handler main) {
         Activity a = source.a;
+        final BooleanSupplier due = () -> eligible(source.isFinishing(), source.leads(), a.hasWindowFocus(), over.getAsBoolean());
         io.execute(() -> {
             Video chanNext = null;
             try {
@@ -47,17 +50,17 @@ final class Next {
             final boolean primaryFromWl = chanNext == null;
             if (primary == null) return;
             main.post(() -> {
-                if (!eligible(source.isFinishing(), source.leads(), a.hasWindowFocus()) || Sheet.isOpen(a)) return;
+                if (!due.getAsBoolean() || Sheet.isOpen(a)) return;
                 final boolean[] cancelled = {false};
                 java.util.function.Consumer<Video> open = v -> {
-                    if (!eligible(source.isFinishing(), source.leads(), a.hasWindowFocus())) return;
+                    if (!eligible(source.isFinishing(), source.leads(), a.hasWindowFocus(), true)) return; // chosen: it opens
                     cancelled[0] = true;
                     Sheet.close(a);
                     Store.Progress p = store.get(v);
                     Ui.startVideo(a, v, p != null && p.resumable() ? p.positionMs : 0);
                 };
                 Runnable autoPlay = () -> {
-                    if (cancelled[0] || !eligible(source.isFinishing(), source.leads(), a.hasWindowFocus())) return;
+                    if (cancelled[0] || !due.getAsBoolean()) return;
                     open.accept(primary);
                 };
                 String heading = primaryFromWl ? "Up next in Watch later" : I18n.f("Up next from %s", primary.channelName);

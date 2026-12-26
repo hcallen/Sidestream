@@ -126,18 +126,68 @@ public class ProviderCheckTest {
         assertEquals(Arrays.asList("live1", "c0", "c1"), new YouTubeProvider().pick(Arrays.asList("live1"), ids("c", 2))); // few enough: all of them
     }
 
-    /** More live channels than a check reads: they take turns too, and the others wait. */
+    /** More live channels than a check reads: they take turns too, and the others still get theirs beside them. */
     @Test
     public void manyLiveChannelsTakeTurns() {
         YouTubeProvider yt = new YouTubeProvider();
-        List<String> live = ids("live", 20);
+        List<String> live = ids("live", 20), all = ids("c", 5);
+        all.addAll(live);
         Set<String> read = new HashSet<>();
         for (int check = 0; check < 2; check++) {
             List<String> picked = yt.pick(live, ids("c", 5));
             assertEquals(15, picked.size());
             read.addAll(picked);
         }
-        assertEquals(new HashSet<>(live), read);
+        assertEquals("11 of the live ones and 4 of the others a check", new HashSet<>(all), read);
+        assertEquals("nobody else has a stream: every page is for the live ones", 15, new HashSet<>(yt.pick(live, new ArrayList<>())).size());
+    }
+
+    /** With as many channels live as a check reads pages for, one that goes live is still found by the next check. */
+    @Test(timeout = 30_000)
+    public void aChannelGoingLiveIsFoundHoweverManyAreLive() throws Exception {
+        YouTubeProvider yt = new YouTubeProvider();
+        FakeYouTube web = new FakeYouTube();
+        List<String> ids = ids("on", 15);
+        web.live.addAll(ids);
+        yt.savedLive = () -> new ArrayList<>(ids("on", 15));
+        yt.web = web;
+        ids.add("starts");
+        List<Store.Followed> follows = youTubeFollows(ids.toArray(new String[0]));
+        assertFalse(byId(yt.refresh(follows)).get("starts").live);
+        web.live.add("starts");
+        Channel starts = byId(yt.refresh(follows)).get("starts");
+        assertTrue("found by the very next check", starts != null && starts.live);
+    }
+
+    /** A channel deleted while live: its page isn't there any more, so it's gone and offline, and isn't asked for as live again. One that only failed stays unknown. */
+    @Test(timeout = 30_000)
+    public void aYouTubeChannelDeletedWhileLiveIsOffline() throws Exception {
+        YouTubeProvider yt = new YouTubeProvider();
+        yt.savedLive = () -> Arrays.asList("deleted", "slow", "lofi");
+        List<String> looked = java.util.Collections.synchronizedList(new ArrayList<>());
+        FakeYouTube web = new FakeYouTube();
+        yt.web = new YouTubeProvider.Web() {
+            @Override
+            public boolean hasStream(String id) {
+                looked.add(id);
+                return web.hasStream(id);
+            }
+
+            @Override
+            public YouTubeWeb.Page channel(String id, String tab) throws IOException {
+                if (id.equals("deleted")) throw new Http.HttpError(404, "");
+                if (id.equals("slow")) throw new Http.HttpError(503, "");
+                return web.channel(id, tab);
+            }
+        };
+        Map<String, Channel> got = byId(yt.refresh(youTubeFollows("deleted", "slow", "lofi")));
+        assertEquals("the one that failed is left out", new HashSet<>(Arrays.asList("deleted", "lofi")), got.keySet());
+        assertFalse(got.get("deleted").live);
+        assertTrue(got.get("deleted").gone);
+        assertTrue(got.get("lofi").live);
+        assertTrue(looked.isEmpty());
+        yt.refresh(youTubeFollows("deleted", "slow", "lofi"));
+        assertEquals("no longer among the live ones", Arrays.asList("deleted"), looked);
     }
 
     /**

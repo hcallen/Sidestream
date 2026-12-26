@@ -262,4 +262,153 @@ public class ServicesProvidersTest {
             assertEquals("Name of " + c.id, c.name);
         }
     }
+
+    private static JSONObject data(JSONArray list) {
+        return new JSONObject(Collections.singletonMap("data", list));
+    }
+
+    /** Runs with saved values of its own, as on a TV: a setting or key put in {@code app} is the one in use. */
+    private interface Work {
+        void run(FakePrefs.App app) throws Exception;
+    }
+
+    private static void onATv(Work work) throws Exception {
+        android.content.Context before = Provider.app;
+        FakePrefs.App app = new FakePrefs.App();
+        Provider.app = app;
+        try {
+            work.run(app);
+        } finally {
+            Provider.app = before;
+        }
+    }
+
+    /** A category's counts take Twitch's list alone; where its streams are shown, they are even when their pictures don't load. */
+    @Test(timeout = 20_000)
+    public void twitchsCategoryListStandsWithoutPictures() throws Exception {
+        onATv(app -> {
+            app.file("keys").edit().putString(Keys.TWITCH_CLIENT_ID, "id").putString(Keys.TWITCH_CLIENT_SECRET, "secret").apply();
+            TwitchProvider p = new TwitchProvider();
+            List<String> asked = new ArrayList<>();
+            p.web = path -> {
+                String what = path.substring(0, path.indexOf('?'));
+                asked.add(what);
+                if (what.equals("users")) throw new Http.HttpError(503, "");
+                if (what.equals("games")) return data((JSONArray) Http.parse("[{\"id\":\"9\"}]"));
+                return data((JSONArray) Http.parse("[{\"user_id\":\"111\",\"user_name\":\"Demo\",\"viewer_count\":40}]"));
+            };
+            List<Channel> counted = p.liveToCount("Chess");
+            assertEquals(40, counted.get(0).viewers);
+            assertEquals("no names or pictures asked for", Arrays.asList("games", "streams"), asked);
+            assertEquals("Demo", p.liveInCategory("Chess").get(0).name);
+            assertEquals("Demo", p.liveNow().get(0).name);
+            assertEquals(Arrays.asList("games", "streams", "streams", "users", "streams", "users"), asked);
+        });
+    }
+
+    // ---------------- Odysee ----------------
+
+    /** Odysee with {@code n} streams, the most watched first, every {@code nth} in Spanish and the others in English; counts the claim requests. */
+    private static OdyseeProvider odysee(int n, int nth, AtomicInteger requests) throws Exception {
+        JSONArray live = new JSONArray();
+        for (int i = 0; i < n; i++)
+            live.put(new JSONObject().put("Live", true).put("ViewerCount", 1000 - i).put("ActiveClaim", new JSONObject().put("ClaimID", "claim" + i)));
+        OdyseeProvider p = new OdyseeProvider();
+        p.web = new OdyseeProvider.Web() {
+            @Override
+            public Object get(String url) {
+                return data(live);
+            }
+
+            @Override
+            public JSONObject post(String url, JSONObject body) throws IOException {
+                requests.incrementAndGet();
+                JSONArray ids = body.optJSONObject("params").optJSONArray("claim_ids");
+                List<String> items = new ArrayList<>();
+                for (int i = 0; i < ids.length(); i++) {
+                    int k = Integer.parseInt(ids.optString(i).substring(5));
+                    items.add("{\"claim_id\":\"claim" + k + "\",\"name\":\"stream" + k + "\",\"value\":{\"languages\":[\"" + (k % nth == 0 ? "es" : "en")
+                            + "\"]},\"signing_channel\":{\"claim_id\":\"chan" + k + "\",\"name\":\"@demo" + k + "\"}}");
+                }
+                return Http.object(Http.parse("{\"result\":{\"items\":[" + String.join(",", items) + "]}}"));
+            }
+        };
+        return p;
+    }
+
+    /** With a stream language chosen, Odysee's list is read on past the most watched until there are enough, though not without end. */
+    @Test(timeout = 20_000)
+    public void odyseesStreamsInALanguageAreLookedForFurtherDown() throws Exception {
+        onATv(app -> {
+            AtomicInteger requests = new AtomicInteger();
+            assertEquals("any language: the 40 most watched", 40, odysee(400, 10, requests).liveNow().size());
+            assertEquals(1, requests.getAndSet(0));
+            Provider.setLanguage("es");
+            List<Channel> spanish = odysee(400, 10, requests).liveNow();
+            assertEquals("one in ten of the 150 looked at", 15, spanish.size());
+            assertEquals("chan0", spanish.get(0).id);
+            assertEquals("chan140", spanish.get(14).id);
+            assertEquals(3, requests.getAndSet(0));
+            assertEquals("every other one: enough after 100", 40, odysee(400, 2, requests).liveNow().size());
+            assertEquals(2, requests.get());
+        });
+    }
+
+    // ---------------- Kick ----------------
+
+    /** Kick's two lists of categories are asked for once an hour, and once a minute at most while one doesn't load. */
+    @Test(timeout = 20_000)
+    public void kicksCategoryListsAreKeptAnHour() throws Exception {
+        KickProvider p = new KickProvider();
+        long[] now = {1_800_000_000_000L};
+        p.clock = () -> now[0];
+        boolean[] down = {true};
+        AtomicInteger lists = new AtomicInteger();
+        List<String> streams = new ArrayList<>();
+        p.web = url -> {
+            if (url.contains("/subcategories")) {
+                lists.incrementAndGet();
+                if (down[0]) throw new Http.HttpError(503, "");
+                return data((JSONArray) Http.parse("[{\"name\":\"Slots & Casino\",\"slug\":\"slots\"}]"));
+            }
+            if (url.endsWith("/categories")) return Http.parse("[{\"name\":\"Games\",\"slug\":\"games\"}]");
+            if (url.contains("/search")) return new JSONObject();
+            streams.add(url.replaceFirst(".*&((sub)?category=[^&]*).*", "$1"));
+            return data(new JSONArray());
+        };
+        p.liveInCategory("Gaming");
+        p.liveInCategory("Slots & Casino");
+        assertEquals("didn't load: not asked again for the next category", 1, lists.get());
+        now[0] += 60_000;
+        down[0] = false;
+        p.liveInCategory("Slots & Casino");
+        assertEquals("a minute later it is", 2, lists.get());
+        assertEquals("category=games", streams.get(0));
+        assertEquals("the address name it lists", "subcategory=slots", streams.get(streams.size() - 1));
+        now[0] += 59 * 60_000;
+        p.liveInCategory("Gaming");
+        assertEquals("kept for an hour", 2, lists.get());
+        now[0] += 60_000;
+        p.liveInCategory("Gaming");
+        assertEquals(3, lists.get());
+    }
+
+    /** A channel's past streams are asked for by its number: the one the live check found, without asking about the channel again. */
+    @Test(timeout = 20_000)
+    public void kicksPastStreamsUseTheNumberAlreadyKnown() throws Exception {
+        onATv(app -> {
+            KickProvider p = new KickProvider();
+            List<String> asked = new ArrayList<>();
+            p.web = url -> {
+                asked.add(url.replaceFirst("https://[^/]+/api/", ""));
+                return url.endsWith("/videos") ? data(new JSONArray()) : Http.parse("{\"id\":77,\"slug\":\"demo\"}");
+            };
+            Channel c = new Channel();
+            c.service = Service.KICK;
+            c.id = "demo";
+            p.videos(c);
+            p.videos(c);
+            assertEquals(Arrays.asList("v2/channels/demo", "v1/channels/77/videos", "v1/channels/77/videos"), asked);
+        });
+    }
 }

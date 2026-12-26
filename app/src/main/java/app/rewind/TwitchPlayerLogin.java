@@ -201,6 +201,11 @@ public class TwitchPlayerLogin extends Activity {
         }
     }
 
+    /** Held down, the arrows (-1, 1) step on; OK (0) presses once, so nothing is sent to Twitch twice. */
+    static boolean acts(int dir, int repeat) {
+        return dir != 0 || repeat == 0;
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
@@ -215,7 +220,7 @@ public class TwitchPlayerLogin extends Activity {
                 : k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1
                 : k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER ? 0 : 2;
         if (dir != 2 && web != null) {
-            if (e.getAction() == KeyEvent.ACTION_DOWN) web.evaluateJavascript(NAV_JS + "(" + dir + ")", null);
+            if (e.getAction() == KeyEvent.ACTION_DOWN && acts(dir, e.getRepeatCount())) web.evaluateJavascript(NAV_JS + "(" + dir + ")", null);
             return true;
         }
         return super.dispatchKeyEvent(e);

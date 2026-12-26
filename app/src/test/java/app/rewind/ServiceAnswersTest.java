@@ -63,12 +63,7 @@ public class ServiceAnswersTest {
         assertNotNull(live.byChannel.get("slow"));
 
         List<Store.Followed> follows = new ArrayList<>();
-        for (String id : new String[]{"works", "silent", "slow"}) {
-            Store.Followed f = new Store.Followed();
-            f.service = Service.BITCHUTE;
-            f.id = f.name = id;
-            follows.add(f);
-        }
+        for (String id : new String[]{"works", "silent", "slow"}) follows.add(TestChannels.followed(Service.BITCHUTE, id));
         List<String> looked = Collections.synchronizedList(new ArrayList<>());
         List<Channel> got = BitChuteProvider.followed(live, follows, l -> {
             looked.add(l.id);
@@ -575,5 +570,104 @@ public class ServiceAnswersTest {
         assertTrue("each is told once", loads.ready(Service.KICK).isEmpty());
         java.lang.ref.Reference.reachabilityFence(first);
         java.lang.ref.Reference.reachabilityFence(second);
+    }
+
+    // ---------------- an answer without its list ----------------
+
+    /** A page that came without its list (blocked, or laid out anew) doesn't say the channel is offline; "No videos found" does. */
+    @Test(timeout = 20_000)
+    public void aRumblePageWithoutItsListIsNotOffline() throws Exception {
+        RumbleProvider p = new RumbleProvider();
+        p.pages = path -> path.startsWith("c/blocked") ? "<html>Just a moment…</html>"
+                : path.startsWith("c/broken") ? "<script type=\"application/json\">{\"items\":[{</script>"
+                : path.startsWith("c/none") ? "<html>No videos found</html>"
+                : rumblePage("{\"live\":true,\"title\":\"On\",\"by\":{\"name\":\"The Demo\"}}");
+        assertThrows(IOException.class, () -> p.channel("c/blocked"));
+        assertThrows(IOException.class, () -> p.channel("c/broken"));
+        assertFalse(p.channel("c/none").live);
+        assertTrue(p.channel("c/on").live);
+        List<Store.Followed> follows = new ArrayList<>();
+        for (String id : new String[]{"c/blocked", "c/none", "c/on"}) follows.add(TestChannels.followed(Service.RUMBLE, id));
+        assertEquals("left out, so it stays as it was", Arrays.asList("c/none", "c/on"), ids(p.refresh(follows)));
+    }
+
+    /** BitChute's and Odysee's list of everyone live, missing from an answer: a failure. An empty one is an answer. */
+    @Test(timeout = 20_000)
+    public void anAnswerWithoutTheLiveListIsAFailure() throws Exception {
+        BitChuteProvider b = new BitChuteProvider();
+        List<Store.Followed> follows = Arrays.asList(TestChannels.followed(Service.BITCHUTE, "demo"));
+        b.onNow = () -> null;
+        assertThrows(IOException.class, () -> b.refresh(follows));
+        assertThrows(IOException.class, b::liveNow);
+        b.onNow = JSONArray::new;
+        assertFalse(b.refresh(follows).get(0).live);
+
+        OdyseeProvider o = new OdyseeProvider();
+        for (String answer : new String[]{"{\"success\":false,\"data\":null}", "{\"error\":\"busy\"}"}) {
+            o.web = odysee(new JSONObject(answer));
+            assertThrows(answer, IOException.class, o::liveNow);
+        }
+        o.web = odysee(new JSONObject("{\"data\":[]}"));
+        assertTrue(o.liveNow().isEmpty());
+    }
+
+    private static OdyseeProvider.Web odysee(Object liveList) {
+        return new OdyseeProvider.Web() {
+            @Override
+            public JSONObject post(String url, JSONObject body) {
+                throw new AssertionError("nobody to look up");
+            }
+
+            @Override
+            public Object get(String url) {
+                return liveList;
+            }
+        };
+    }
+
+    // ---------------- Vaughn's text, Twitch's tokens ----------------
+
+    /** Vaughn writes an apostrophe as " #039 "; a number the streamer wrote after a # stays. */
+    @Test
+    public void aNumberInAVaughnTitleStays() {
+        assertEquals("Demo's stream", VaughnProvider.plain("Demo #039 s stream"));
+        assertEquals("Demo's stream", VaughnProvider.plain("Demo#039s stream"));
+        for (String title : new String[]{"Road to #50", "Episode #100 tonight", "#42"}) assertEquals(title, VaughnProvider.plain(title));
+        assertEquals("", VaughnProvider.plain("0"));
+    }
+
+    /** Only Twitch refusing the keys is told as wrong keys: its own trouble keeps its own failure. */
+    @Test
+    public void onlyARefusalBlamesTheTwitchKeys() {
+        for (int code : new int[]{400, 401, 403}) assertTrue("" + code, TwitchProvider.noToken(new Http.HttpError(code, "")).getMessage().contains("client ID and secret"));
+        for (int code : new int[]{429, 500, 503}) {
+            Http.HttpError e = new Http.HttpError(code, "");
+            assertSame("" + code, e, TwitchProvider.noToken(e));
+        }
+    }
+
+    /** Two requests refused with the same token: the sign-in is refreshed for the first, and the second takes that token. */
+    @Test
+    public void aRefusedSignInIsRefreshedOnce() throws Exception {
+        android.content.Context before = Provider.app;
+        Provider.app = new FakePrefs.App();
+        try {
+            OAuth.Config cfg = new OAuth.Config();
+            cfg.clientId = "id";
+            OAuth auth = new OAuth("test", cfg);
+            OAuth.DeviceCode d = new OAuth.DeviceCode();
+            d.generation = auth.generation();
+            assertTrue(auth.poll(d, (url, form) -> Http.object(Http.parse("{\"access_token\":\"old\",\"refresh_token\":\"r\"}"))));
+            AtomicInteger refreshes = new AtomicInteger();
+            OAuth.Ask service = (url, form) -> answer("new" + refreshes.incrementAndGet());
+            assertEquals("old", auth.token(null, service));
+            assertEquals("new1", auth.token("old", service));
+            assertEquals("another request refused with the old one", "new1", auth.token("old", service));
+            assertEquals("new1", auth.token(null, service));
+            assertEquals(1, refreshes.get());
+            assertEquals("the new one refused too", "new2", auth.token("new1", service));
+        } finally {
+            Provider.app = before;
+        }
     }
 }

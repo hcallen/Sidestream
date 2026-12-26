@@ -316,7 +316,8 @@ final class WebPage {
 
     private static final String TWITCH_GLYPH = "<svg width=18 height=18 viewBox='0 0 24 24' fill='currentColor' style='vertical-align:-3px'><path d='M4 2 2.5 6v14h5v2.5h3L13 20h4l5-5V2H4zm16 12-3 3h-5l-2.5 2.5V17H5.5V4H20v10zM15 7.5h2v5.5h-2zm-5 0h2v5.5h-2z'/></svg>";
 
-    static final String PAGE = """
+    /** The page: its looks and sections, then its script. Two texts, put together as the app runs: Java takes at most 64 KB in one. */
+    private static final String LOOKS = """
 <!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
 <meta name=theme-color content='#0e1012'><meta name=color-scheme content=dark><link rel=icon type='image/png' href='{{K}}/icon.png'><link rel=apple-touch-icon href='{{K}}/icon.png'><title>Sidestream · {{DEVICE}}</title><style>
 :root{--bg:#0e1012;--panel:#0a0c0d;--ink:#0b0d0e;--card:#1b1f22;--card2:#2a3035;--sel:#1e3224;--line:#262c31;--text:#f2f4f5;--muted:#9aa3a8;--acc:#5ee37a;--accd:#06210d;--warn:#f0b429;--tw:#9146ff;--bad:#ff6b6b}
@@ -541,7 +542,7 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 
 <section class=tab id=t_history><h1>History &amp; storage</h1><p class=desc>What Sidestream remembers about your watching, and the space its saved files take, kept only on this TV. Clear any of it here.</p><div id=histBody><p class=muted>Loading…</p></div></section>
 
-<section class=tab id=t_about><h1>About &amp; updates</h1><p class=desc>Sidestream {{VERSION}} · a lightweight TV app for BitChute, Kick, Odysee, Rumble, Twitch, Vaughn Live and YouTube.</p>
+<section class=tab id=t_about><h1>About &amp; updates</h1><p class=desc>Sidestream {{VERSION}}</p>
 <div class=grp>Updates</div>
 <div class=card><h2>Check for updates</h2><p class=sub>Looks for a newer Sidestream on GitHub; your follows, settings and keys stay when it updates.</p><div class=btns><button class=go onclick="go('update','','Checking for updates on the TV')">Check on the TV</button></div><div id=sAbout></div></div>
 <div id=diagBody></div>
@@ -559,9 +560,14 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <p class=muted id=offt></p><button class=go onclick='poll()'>Try now</button></div></div>
 <div id=toast><span id=tt></span><button id=tu class=go hidden>Undo</button></div>
 
+""";
+
+    private static final String SCRIPT = """
 <script>
 var K='{{K}}',DEV='{{DEVICE_JS}}';
 function $(i){return document.getElementById(i)}
+// Everything this page asks for carries a mark the TV looks for (PhoneGuard.MARK): another site's pictures and links can't send one.
+(function(f){window.fetch=function(u,o){o=o||{};o.headers={'X-Sidestream':'1'};return f.call(window,u,o)}})(window.fetch);
 function loadS(){fetch(K+'/settings',{cache:'no-store'}).then(function(r){return r.json()}).then(renderS).catch(lost)}
 function itemS(it){var id=esc(it.id),note=it.note?"<small class=snote>"+esc(it.note)+"</small>":"";
  if(it.type=='heading')return "<div class=shead>"+esc(it.label)+"</div>";
@@ -608,7 +614,11 @@ function clearCrashes(){if(!confirm('Delete all crash reports on the TV?'))retur
 function loadStats(){fetch(K+'/stats',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){$('statsBody').innerHTML=t}).catch(lost)}
 window.addEventListener('hashchange',tab);tab();
 function key(k){fetch(K+'/key',{method:'POST',body:k}).catch(lost)}
+// A button or link clicked with the mouse doesn't keep the keyboard: Enter and Space go to the TV again (a keyboard's own click has no detail).
+document.addEventListener('click',function(e){var b=e.detail&&e.target.closest('a,button,summary');if(b)b.blur()});
 document.addEventListener('keydown',function(e){var t=e.target.tagName;if(t=='INPUT'||t=='TEXTAREA'||t=='SELECT'||!$('t_home').classList.contains('on'))return;
+ // The browser's own keys (Alt+Left goes back a page), and a press of the button or link the keyboard is on, aren't for the TV.
+ if(e.ctrlKey||e.altKey||e.metaKey||(e.key=='Enter'||e.key==' ')&&e.target.closest('a,button,summary'))return;
  var m={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Enter:'ok',Backspace:'back',Escape:'back',' ':'play'}[e.key];if(m){e.preventDefault();key(m)}});
 function isLink(v){return /^https?:\\/\\//i.test(v)||/^(www\\.)?(kick\\.com|twitch\\.tv|youtube\\.com|youtu\\.be|rumble\\.com)\\//i.test(v)}
 function sendSmart(){var e=$('v'),v=e.value;if(!v.trim()){say('Type or paste something first');return}
@@ -656,7 +666,11 @@ document.addEventListener('visibilitychange',function(){if(!document.hidden&&wai
 var againF,rawF,waitF;function loadF(again){clearTimeout(againF);if(again===true&&document.hidden){waitF=1;return}waitF=0;fetch(K+'/follows',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var o=JSON.parse(t),e=document.activeElement,typing=again===true&&e&&e.type=='text'&&e.closest('#flist');
  if(!typing&&!(again===true&&t===rawF)){rawF=t;F=o;F.groups=F.groups||[];renderF()}
  if(o.checking&&location.hash=='#following')againF=setTimeout(function(){loadF(true)},4000)}).catch(lost)}
-function editF(body,done){return fetch(K+'/follows/edit',{method:'POST',body:JSON.stringify(body)}).then(function(r){return r.text()}).then(function(t){
+// One change, or a list of them sent one after another; the list is loaded again once, after the last. One that's refused
+// ends it, and what the TV said is shown; done isn't called then (what was ticked or typed stays).
+function editF(body,done){var all=[].concat(body),ok=true;
+ function send(i){return fetch(K+'/follows/edit',{method:'POST',body:JSON.stringify(all[i])}).then(function(r){ok=r.ok;return r.text()}).then(function(t){return ok&&i+1<all.length?send(i+1):t})}
+ return send(0).then(function(t){if(!ok)done=null;
  return fetch(K+'/follows',{cache:'no-store'}).then(function(r){return r.json()}).then(function(o){F=o;F.groups=F.groups||[];
   Object.keys(fsel).forEach(function(k){if(!F.follows.some(function(f){return f.key==k&&(fgrp!=NOGRP||inGrp(f))}))delete fsel[k]});renderF();if(done)done(t);else say(t)})}).catch(lost)}
 function setGrp(g){fgrp=g||'';renderF()}
@@ -711,7 +725,7 @@ function rowF(f){var on=!!fsel[f.key],open=fopen==f.key,gs=f.groups||[],ch=(f.na
   +"</div><div class=row><input type=text placeholder='New group name…' onkeydown='keyNewG(event,this)'><button onclick='addNewG(kOf(this),this.previousElementSibling)'>Add</button></div></div>":"";
  return "<div class='fr"+(on?" sel":"")+"' data-k=\\""+esc(f.key)+"\\"><label class=fc><input type=checkbox"+(on?" checked":"")+" onchange='selF(kOf(this),this.checked)'></label>"
  +(f.avatar?"<img class=av src=\\""+esc(f.avatar)+"\\" alt='' referrerpolicy=no-referrer loading=lazy data-ch=\\""+esc(ch)+"\\" onerror='avErr(this)'>":"<div class=av>"+esc(ch)+"</div>")
- +"<div class=fm><b>"+esc(f.name)+"</b><img class=sv-ic src='"+K+"/favicon/"+esc(f.service)+"' alt='"+esc(f.label)+"' title='"+esc(f.label)+"' data-l='"+esc(f.label)+"' data-c='"+esc(f.color)+"' data-t='"+esc(f.text)+"' onerror='svErr(this)'>"+(f.live?"<span class='tag on-air'>Live now</span>":"")+(f.hidden?"<span class=tag>hidden</span>":"")
+ +"<div class=fm><img class=sv-ic src='"+K+"/favicon/"+esc(f.service)+"' alt='"+esc(f.label)+"' title='"+esc(f.label)+"' data-l='"+esc(f.label)+"' data-c='"+esc(f.color)+"' data-t='"+esc(f.text)+"' onerror='svErr(this)'><b>"+esc(f.name)+"</b>"+(f.live?"<span class='tag on-air'>Live now</span>":"")+(f.hidden?"<span class=tag>hidden</span>":"")
  +gs.map(function(g){return "<span class=tag>{{I_FOLDER}} "+esc(g)+"</span>"}).join('')+(!f.live&&f.last?"<p class=fl>"+esc(f.last)+"</p>":"")+"</div>"
  +"<div class=fa><button class=ghost onclick='togOpen(this)'>Groups"+(gs.length?" ("+gs.length+")":"")+"</button>"
  +"<button class=ghost onclick=\\"editF({action:'open',keys:[kOf(this)]})\\">Open on TV</button><button class=ghost onclick=\\"editF({action:(F.follows.filter(function(f){return f.key==kOf(this)},this)[0]||{}).hidden?'unhide':'hide',keys:[kOf(this)]})\\">"+(f.hidden?"Show":"Hide")+"</button>"
@@ -726,12 +740,16 @@ function addSelToGroup(sel){var g=sel.value;sel.value='';if(!g)return;
 function selF(k,on){if(on)fsel[k]=1;else delete fsel[k];renderF()}
 function selAll(){(F.shown||[]).forEach(function(f){fsel[f.key]=1});renderF()}
 // Ticks the followed channels that haven't streamed for the time chosen (the TV asks their services): Unfollow, or untick the ones to keep.
-function findInactive(b){b.disabled=true;cleanSaid('Checking who has streamed live…');watchCheck(cleanSaid);fetch(K+'/follows/inactive',{cache:'no-store'}).then(function(r){return r.json()}).then(function(o){
+function findInactive(b){b.disabled=true;cleanSaid('Checking who has streamed live…');watchCheck(cleanSaid);fetch(K+'/follows/inactive',{method:'POST'}).then(function(r){return r.json()}).then(function(o){
  endCheck();b.disabled=false;var n=o.keys.length;fsel={};o.keys.forEach(function(k){fsel[k]=1});$('fq').value='';fsvc='';fgrp='';ftop=n>0;renderF();
  var m=o.said;say(m);cleanSaid(m+(n?', ticked. Unfollow them in the bar below, or untick the ones to keep.':'')+(o.untold?' '+o.untold:''))}).catch(function(){endCheck();cleanSaid('');b.disabled=false;lost()})}
 function unF(keys){if(!keys.length)return;var items=F.follows.filter(function(f){return keys.indexOf(f.key)>=0});
  if(keys.length>1&&!confirm('Unfollow '+keys.length+' channels?'))return;
- editF({action:'unfollow',keys:keys},function(t){keys.forEach(function(k){delete fsel[k]});renderF();sayUndo(t,function(){editF({action:'follow',items:items})})})}
+ editF({action:'unfollow',keys:keys},function(t){keys.forEach(function(k){delete fsel[k]});renderF();sayUndo(t,function(){undoUnF(items)})})}
+// Follows them again with only what that needs, some at a time: thousands in one go are more than the TV takes.
+function undoUnF(items){var parts=[];for(var i=0;i<items.length;i+=200)parts.push({action:'follow',items:items.slice(i,i+200).map(function(f){
+  return{service:f.service,id:f.id,name:f.name,avatar:f.avatar,groups:f.groups}})});
+ return editF(parts,parts.length>1?function(){say('Following '+items.length+' channels again')}:null)}
 function hideSel(){editF({action:'hide',keys:Object.keys(fsel)},bulkDone)}
 function loadKeys(){fetch(K+'/keys?show=1',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(o){
  keysLoaded=true;for(var n in o){var e=$('k_'+n);if(e&&e.dataset.dirty!='1'){e.value=o[n];e.dataset.orig=o[n]}}}).catch(function(){})}
@@ -741,9 +759,11 @@ function clearKey(n){if(!confirm('Remove this saved key from the TV?'))return;
  fetch(K+'/keys',{method:'POST',body:encodeURIComponent(n)+'=-'}).then(function(){say('Key removed');setTimeout(function(){location.reload()},700)}).catch(lost)}
 function saveId(){var v=$('twid').value.trim();if(!v){say('Paste your client ID first');return}
  fetch(K+'/keys',{method:'POST',body:'TWITCH_CLIENT_ID='+encodeURIComponent(v)}).then(function(){say('Client ID saved. Next: sign in.');setTimeout(function(){location.reload()},900)}).catch(lost)}
-function restore(){var file=$('f').files[0];if(!file){say('Choose a backup file first');return}var r=new FileReader();r.onload=function(){go('restore',r.result,'Restored')};r.readAsText(file)}
+// The most the TV takes in one go (PhoneLink.MAX_BODY_BYTES): more isn't sent at all, and is said here.
+function tooBig(d){if(new Blob([d]).size<=8388608)return false;say("That's too large (8 MB at most)");return true}
+function restore(){var file=$('f').files[0];if(!file){say('Choose a backup file first');return}if(tooBig(file))return;var r=new FileReader();r.onload=function(){go('restore',r.result,'Restored')};r.readAsText(file)}
 function findPeers(force){var el=$('peerList');if(!el)return;el.innerHTML="<p class=muted>Scanning your home network…</p>";
- fetch(K+'/peers'+(force?'?force=1':''),{method:force?'POST':'GET',cache:'no-store'}).then(function(r){return r.json()}).then(function(list){
+ fetch(K+'/peers'+(force?'?force=1':''),{method:'POST'}).then(function(r){return r.json()}).then(function(list){
   if(!list.length){el.innerHTML="<p class=muted>No other TVs running Sidestream found. Make sure the other TV is awake (not on its screensaver) with Sidestream open on screen, then try again.</p>";return}
   el.innerHTML=list.map(function(p){return "<div class=gl><span><b>{{I_TV}} "+esc(p.device)+"</b><br><small>"+esc(p.model)+" · "+esc(p.ip)+" · "+p.follows+(p.follows==1?" channel":" channels")+(p.groups?" · "+p.groups+(p.groups==1?" group":" groups"):"")+"</small></span>"
    +"<div class=fa><button class=go data-ip=\\""+esc(p.ip)+"\\" data-p=\\""+p.port+"\\" data-n=\\""+esc(p.device)+"\\" onclick='syncTv(this,true)'>Send →</button>"
@@ -757,19 +777,19 @@ function syncTv(btn,push){var ip=btn.dataset.ip,port=+btn.dataset.p||13390,name=
  say(push?'Sent to '+name+' — confirm on that TV screen…':'Copying from '+name+'…');
  fetch(K+'/sync',{method:'POST',body:JSON.stringify({dir:push?'push':'pull',ip:ip,port:port,keys:keys})}).then(function(r){return r.text().then(function(t){
   say(t);if(!push&&r.ok)setTimeout(function(){location.reload()},1200)})}).catch(lost)}
-function addNames(svc,out){out=out||addSaid;var e=$('n_'+svc),t=e.value.trim();if(!t){say('Type some names first');return}out('Adding…');importing(svc,t,out).then(function(){e.value='';if(isCats(svc))loadF()})}
+function addNames(svc,out){out=out||addSaid;var e=$('n_'+svc),t=e.value.trim();if(!t){say('Type some names first');return}out('Adding…');importing(svc,t,out).then(function(ok){if(!ok)return;e.value='';if(isCats(svc))loadF()})}
 // An import's source is categories: a saved page's ('categories'), or names for one service ('categories:twitch').
 function isCats(svc){return svc.indexOf('categories')==0}
 // What an import or a clean-up said stays under its button after the toast has gone.
 function keeps(id){return function(t,html){var o=$(id);o[html?'innerHTML':'textContent']=t||'';o.hidden=!t}}
 var impSaid=keeps('impOut'),addSaid=keeps('addOut'),twSaid=keeps('twOut'),cleanSaid=keeps('cleanOut'),catSaid=keeps('catOut'),catImpSaid=keeps('catImpOut');
 /* Adding channels, by name or from an import: how far it is shows under its button (out); at the end a short pop-up, and under the
-   button the counts as rows with the names they stand for. */
+   button the counts as rows with the names they stand for. Ends with whether it worked: if not, what was typed or chosen stays. */
 function importing(svc,body,out){var chk=!isCats(svc);if(chk)watchCheck(out);return fetch(K+'/import?service='+encodeURIComponent(svc),{method:'POST',body:body}).then(function(r){return r.text()}).then(function(t){
- if(chk)endCheck();var o;try{o=JSON.parse(t)}catch(e){o={text:t,brief:t,parts:[]}}
- say(o.brief);if(!o.parts.length){out(o.text);return}
+ if(chk)endCheck();var o;try{o=JSON.parse(t)}catch(e){o={ok:false,text:t,brief:t,parts:[]}}
+ say(o.brief);if(!o.parts.length){out(o.text);return o.ok}
  out(o.parts.map(function(p){return "<div class=hrow><div><b>"+esc(p.label)+"</b>"+(p.note?"<p class=sub>"+esc(p.note)+"</p>":'')+"</div><span>"+p.count+"</span></div>"
-  +(p.names.length?"<ul class=names>"+p.names.map(function(n){return "<li>"+esc(n)+"</li>"}).join('')+"</ul>":'')}).join(''),true)}).catch(function(){if(chk)endCheck();out('');lost()})}
+  +(p.names.length?"<ul class=names>"+p.names.map(function(n){return "<li>"+esc(n)+"</li>"}).join('')+"</ul>":'')}).join(''),true);return o.ok}).catch(function(){if(chk)endCheck();out('');lost();return false})}
 // While the TV checks who has streamed live (an import, or the clean-up), it's asked each second how far it is; `to` shows it.
 var chkT;function watchCheck(to){clearInterval(chkT);chkT=setInterval(function(){if(document.hidden)return;fetch(K+'/follows/checking',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){if(t&&chkT)to(t)}).catch(function(){})},1000)}
 function endCheck(){clearInterval(chkT);chkT=0}
@@ -777,7 +797,7 @@ function endCheck(){clearInterval(chkT);chkT=0}
 function slim(t){return t.indexOf('<ytd-app')<0?t:(t.match(/<\\/?ytd-(?:app|guide-section-renderer|expanded-shelf-contents-renderer|channel-renderer)\\b[^>]*>|<a\\b(?:[^<>"']|"[^"]*"|'[^']*')*>/g)||[]).join('\\n')}
 /* A file chosen (or a text pasted) goes to the TV as `svc`; what it said stays under the button (out). */
 function sendImport(svc,file,txt,out,none,done){
- function send(d){out('Importing…');importing(svc,slim(d),out).then(done)}
+ function send(d){d=slim(d);if(tooBig(d))return;out('Importing…');importing(svc,d,out).then(function(ok){if(ok)done()})}
  if(file){var r=new FileReader();r.onload=function(){send(r.result)};r.readAsText(file)}else if(txt)send(txt);else say(none)}
 function runImport(){sendImport($('impSvc').value,$('impFile').files[0],$('imp').value.trim(),impSaid,'Paste channels or choose a file first',function(){$('imp').value='';$('impFile').value=''})}
 function runCatImport(){sendImport('categories',$('catFile').files[0],'',catImpSaid,'Choose a saved page first',function(){$('catFile').value='';loadF()})}
@@ -835,4 +855,6 @@ if(window.MutationObserver)new MutationObserver(function(ms){ms.forEach(function
 keyState();poll();
 </script></body></html>
 """;
+
+    static final String PAGE = LOOKS.concat(SCRIPT);
 }

@@ -86,11 +86,14 @@ final class OdyseeProvider extends Provider {
         }
     }
 
+    /** Claims asked for in one request. */
+    private static final int CLAIMS_PAGE = 50;
+
     /** Claims by id (streams or channels), keyed by claim id. */
     private Map<String, JSONObject> claims(List<String> ids) throws IOException {
         Map<String, JSONObject> out = new HashMap<>();
-        for (int i = 0; i < ids.size(); i += 50) {
-            List<String> part = ids.subList(i, Math.min(ids.size(), i + 50));
+        for (int i = 0; i < ids.size(); i += CLAIMS_PAGE) {
+            List<String> part = ids.subList(i, Math.min(ids.size(), i + CLAIMS_PAGE));
             try {
                 JSONObject p = new JSONObject().put("claim_ids", new JSONArray(part)).put("page_size", part.size())
                         .put("no_totals", true);
@@ -112,11 +115,10 @@ final class OdyseeProvider extends Provider {
     }
 
     private List<JSONObject> fetchLive() throws IOException {
-        Object answer = web.get(LIVE_ALL);
-        if (!(answer instanceof JSONObject)) throw new IOException("Unexpected response");
-        JSONArray a = ((JSONObject) answer).optJSONArray("data");
+        JSONArray a = Http.object(web.get(LIVE_ALL)).optJSONArray("data");
+        if (a == null) throw new IOException("Odysee didn't answer"); // not "nobody is live"
         List<JSONObject> out = new ArrayList<>();
-        for (int i = 0; a != null && i < a.length(); i++) {
+        for (int i = 0; i < a.length(); i++) {
             JSONObject o = a.optJSONObject(i);
             JSONObject act = o == null ? null : o.optJSONObject("ActiveClaim");
             if (o == null || !o.optBoolean("Live") || act == null || act.optBoolean("Protected")) continue;
@@ -228,14 +230,27 @@ final class OdyseeProvider extends Provider {
         return liveChannels(null, 40);
     }
 
-    /** Live channels, the most watched first; only those tagged with `tag` when it's given. */
+    /** How many live streams are looked at, at most, for those with a tag or in the chosen language: only their claims say which are. */
+    static final int LOOKED_AT = 150;
+
+    /**
+     * Live channels, the most watched first; only those tagged with `tag` when it's given. With a tag or a language
+     * chosen, it goes on down the list ({@link #LOOKED_AT} at most) until there are enough.
+     */
     private List<Channel> liveChannels(String tag, int max) throws IOException {
         List<JSONObject> live = liveList();
-        List<JSONObject> some = live.subList(0, Math.min(live.size(), tag == null ? max + 10 : 150));
+        int most = Math.min(live.size(), tag == null && Provider.language().isEmpty() ? max + 10 : LOOKED_AT);
+        List<Channel> out = new ArrayList<>();
+        for (int from = 0; from < most && out.size() < max; from += CLAIMS_PAGE)
+            addLive(out, live.subList(from, Math.min(most, from + CLAIMS_PAGE)), tag, max);
+        return out;
+    }
+
+    /** Adds the channels of these live streams that are for everyone, tagged with `tag` (when given) and in the chosen language, until there are `max`. */
+    private void addLive(List<Channel> out, List<JSONObject> some, String tag, int max) throws IOException {
         List<String> ids = new ArrayList<>();
         for (JSONObject o : some) ids.add(J.str(o.optJSONObject("ActiveClaim"), "ClaimID"));
         Map<String, JSONObject> byId = claims(ids);
-        List<Channel> out = new ArrayList<>();
         for (JSONObject o : some) {
             JSONObject claim = byId.get(J.str(o.optJSONObject("ActiveClaim"), "ClaimID"));
             JSONObject ch = claim == null ? null : claim.optJSONObject("signing_channel");
@@ -250,7 +265,6 @@ final class OdyseeProvider extends Provider {
             if (speaks(c)) out.add(c);
             if (out.size() >= max) break;
         }
-        return out;
     }
 
     @Override

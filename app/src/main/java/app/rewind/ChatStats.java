@@ -39,6 +39,13 @@ final class ChatStats implements Support.Counter {
     static final int NOT_COUNTED = -1;
     private static final String[] ROLE_NAMES = {"Subscribers", "Moderators", "VIPs", "OG", "Founders", "Sub gifters",
             "Members", "Followers", "Verified", "Locals supporters"};
+    /** …as saved files name them, and the role each of those names is (made once: a saved session has them for every chatter). */
+    private static final String[] ROLE_KEYS = new String[ROLE_NAMES.length];
+    private static final Map<String, Integer> ROLE_OF = new HashMap<>();
+
+    static {
+        for (int i = 0; i < ROLE_NAMES.length; i++) ROLE_OF.put(ROLE_KEYS[i] = key(ROLE_NAMES[i]), 1 << i);
+    }
     /** Each service's support, in the order shown (Twitch's has its own fields). */
     private static final String[] YOUTUBE_SUPPORT = {"Super Chats", "Super Stickers", "Memberships", "Gifted memberships"},
             RUMBLE_SUPPORT = {"Rants"}, ODYSEE_SUPPORT = {"Tips"};
@@ -140,7 +147,12 @@ final class ChatStats implements Support.Counter {
     private static final ReplayJobs<Whole> jobs = new ReplayJobs<>();
     private Runnable cancelCrunch;
     private boolean crunching;
+    /** The past stream being counted, where its chat is read, and whether counting it has begun (not while the setting is off). */
     private Video crunchFor;
+    private ChatSource crunchFrom;
+    private boolean pastBegun;
+    /** The screen is away (Home, or another screen over this one): the panel isn't drawn. */
+    private boolean away;
     /** This view's chat is running (only then is the panel shown: in multi-view, the pane with chat). */
     private boolean active;
 
@@ -198,6 +210,8 @@ final class ChatStats implements Support.Counter {
     /** Held here: preferences keep listeners only weakly. */
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener prefs = (sp, key) -> {
         if ("chatStats".equals(key) || "chatStatsShown".equals(key)) main.post(() -> {
+            clock();
+            beginPast(); // a past stream opened with counting off: it's saved, and carried on, like the others
             sync();
             if (onSwitched != null) onSwitched.run();
         });
@@ -272,8 +286,13 @@ final class ChatStats implements Support.Counter {
         }
     }
 
-    /** The live channel whose chat this counts (for how many are watching). */
+    /**
+     * The live channel whose chat this counts (for how many are watching, and what's saved). One that's offline by now
+     * isn't taken: it no longer says what stream was counted. Another broadcast of the same channel starts over.
+     */
     synchronized void live(Channel c) {
+        if (c != null && !c.live) return;
+        if (!replay && c != null && channel != null && ChatStatsHistory.anotherBroadcast(channel, c)) reset(c.service, false);
         channel = c;
         if (!replay && c != null && c.liveStartedAt == 0 && c.liveVideoId.isEmpty()
                 && on() && store.chatStatsKeep() > 0) refreshViewers();
@@ -292,6 +311,8 @@ final class ChatStats implements Support.Counter {
 
     private void endSession() {
         main.removeCallbacks(checkpoint);
+        waiting = null; // not known yet whether they were counted before
+        unsure = false;
         checkpointPending = false;
         save(true, false);
         sessionStart = 0;
@@ -299,8 +320,21 @@ final class ChatStats implements Support.Counter {
 
     /** A past stream: its replay is counted as it plays; Kick's whole stream is worked out up front. */
     void past(Video v, ChatSource src) {
-        if (v == null || !on() || v == crunchFor) return;
-        crunchFor = v; // its views, even without a chat to work out up front
+        if (v == null) return;
+        if (v != crunchFor) {
+            crunchFor = v; // its views, even without a chat to work out up front
+            crunchFrom = src;
+            pastBegun = false;
+        }
+        beginPast();
+    }
+
+    /** Begins counting the past stream, once: when it opens, or when counting is switched on later. */
+    private void beginPast() {
+        final Video v = crunchFor;
+        final ChatSource src = crunchFrom;
+        if (v == null || pastBegun || !on()) return;
+        pastBegun = true;
         stitch(null, v);
         if (src == null || !Hype.possible(v, src)) return;
         crunching = true;
@@ -310,6 +344,20 @@ final class ChatStats implements Support.Counter {
             if (crunchFor == v) whole = w;
             render();
         });
+    }
+
+    /** The stream's screen went away: the panel's updates (and asking how many are watching) stop. Counting goes on. */
+    void pause() {
+        away = true;
+        main.removeCallbacks(tick);
+    }
+
+    /** …and is back: up to date at once. */
+    void resume() {
+        if (!away) return;
+        away = false;
+        main.removeCallbacks(tick);
+        tick.run();
     }
 
     /** Whether this view's chat runs (main thread). */
@@ -343,6 +391,8 @@ final class ChatStats implements Support.Counter {
         channel = null;
         if (cancelCrunch != null) cancelCrunch.run();
         crunchFor = null;
+        crunchFrom = null;
+        pastBegun = false;
         whole = null;
         crunching = false;
         service = s;
@@ -364,6 +414,8 @@ final class ChatStats implements Support.Counter {
         minutes.clear();
         spanFrom = spanTo = 0;
         reading = new Clock();
+        clock(); // still being read: another broadcast in the same chat
+        leastLag = Long.MAX_VALUE;
         Arrays.fill(subTier, 0);
         Arrays.fill(giftTier, 0);
         chatters.clear();
@@ -380,11 +432,15 @@ final class ChatStats implements Support.Counter {
         if (active) main.post(this::sync);
     }
 
-    /** A message. {@code at}: when it was sent in the stream (replay), or 0 for live chat. */
+    /**
+     * A message. {@code at}: when it was sent, or 0 when that isn't known. A replay's says where in the stream it is; a
+     * live one's puts it in its own minute when it comes late (read back after chat was away for a while).
+     */
     @Override
     public void message(String user, int roles, long at) {
         if (user == null || user.isEmpty() || !on()) return;
         synchronized (this) {
+            if (later(() -> message(user, roles, at))) return;
             repeat = false;
             if (!counts(at)) {
                 repeat = true; // counted the last time this part was watched
@@ -400,9 +456,7 @@ final class ChatStats implements Support.Counter {
             if (w != null) {
                 w.n++;
                 if (leader == null || w.n > leader.n) leader = w;
-                int fresh = roles & ~w.roles;
-                for (int i = 0; fresh != 0 && i < roleCount.length; i++) if ((fresh & (1 << i)) != 0) roleCount[i]++;
-                w.roles |= roles;
+                addRoles(w, roles);
             }
             long minute = at > 0 ? at / 60_000 : replay ? -1 : System.currentTimeMillis() / 60_000; // a replay without send times: none
             if (minute >= 0) {
@@ -410,19 +464,42 @@ final class ChatStats implements Support.Counter {
                 if (c == null && minutes.size() < MAX_MINUTES) minutes.put(minute, c = new int[1]);
                 if (c != null) c[0]++;
             }
-            if (at > 0) {
+            streamTime = replay && at > 0;
+            if (streamTime) {
                 spanFrom = spanFrom == 0 ? at : Math.min(spanFrom, at);
                 spanTo = Math.max(spanTo, at);
             }
-            long t = at > 0 ? at : SystemClock.uptimeMillis();
-            streamTime = at > 0;
+            long t = streamTime ? at : SystemClock.uptimeMillis();
             if (replay) { // a page's replay without send times (Twitch in multi-view) goes by the clock
                 if (lastAt > 0 && t > lastAt && t - lastAt < 120_000) covered += t - lastAt;
                 lastAt = t;
             }
             advance(t);
-            if (at > 0 || t - began >= BACKLOG_MS) perSec[(int) ((t / 1000) % 60)]++;
+            // A late line belongs to when it was said: a few minutes' chat read back at once is no busy minute.
+            long said = replay || at <= 0 ? t : t - late(SystemClock.elapsedRealtime() - at);
+            if (paceSec - said / 1000 < 60 && (streamTime || t - began >= BACKLOG_MS)) perSec[(int) Math.floorMod(said / 1000, 60L)]++;
         }
+    }
+
+    /** Roles a chatter is seen with, counted the first time (caller holds the lock). */
+    private void addRoles(Who w, int roles) {
+        int fresh = roles & ~w.roles;
+        for (int i = 0; fresh != 0 && i < roleCount.length; i++) if ((fresh & (1 << i)) != 0) roleCount[i]++;
+        w.roles |= roles;
+    }
+
+    /** A live line this much later than the quickest ones is late: the chat lists are read in batches up to this far apart. */
+    static final long LATE_MS = 15_000;
+    /**
+     * The least a live line's time was behind this device's own: the time since it started, which nothing sets and which
+     * goes on while it sleeps (what was said meanwhile is read back late). The two clocks needn't agree, only keep pace.
+     */
+    private long leastLag = Long.MAX_VALUE;
+
+    /** How late a live line {@code lag} behind this device's clock is, in ms; 0 for one that came as chat usually does. */
+    private long late(long lag) {
+        leastLag = Math.min(leastLag, lag);
+        return lag - leastLag < LATE_MS ? 0 : lag - leastLag;
     }
 
     /** The emotes in a message (each counted once per message, so spam in one line doesn't count twice). */
@@ -435,6 +512,7 @@ final class ChatStats implements Support.Counter {
     public void emotes(List<Emotes.Part> parts) {
         if (parts == null || !on()) return;
         synchronized (this) {
+            if (later(() -> emotes(parts))) return;
             if (repeat) return;
             // Every use counts: the same emote three times in a message is three.
             for (Emotes.Part p : parts) {
@@ -457,6 +535,7 @@ final class ChatStats implements Support.Counter {
 
     @Override
     public synchronized void bits(int n) {
+        if (notNow(() -> bits(n))) return;
         if (n > 0) scheduleCheckpoint();
         if (n > 0) bits += n;
     }
@@ -509,11 +588,18 @@ final class ChatStats implements Support.Counter {
     /** Whether what was said at {@code at} in the stream counts: not when that part of a replay was counted before (0: not known, it counts). */
     @Override
     public synchronized boolean counts(long at) {
+        unsure = waiting != null;
+        if (unsure) { // asked again once that's known (see notNow)
+            askedAt = at;
+            return true;
+        }
         return !replay || at <= 0 || watched.first(at);
     }
 
     /** A replay jumps to another moment: what comes next is another part of it. */
     synchronized void jumped() {
+        if (later(this::jumped)) return;
+        lastAt = 0; // what was jumped over wasn't watched
         watched.jump();
     }
 
@@ -598,10 +684,65 @@ final class ChatStats implements Support.Counter {
     }
 
     private Clock reading = new Clock();
+    private boolean read;
 
     /** Live chat is being read from now on, or isn't. */
     synchronized void reading(boolean on) {
-        reading.run(on, SystemClock.uptimeMillis());
+        read = on;
+        clock();
+    }
+
+    /** The time counts while live chat is read and collecting is on (chat can show with it off). */
+    private synchronized void clock() {
+        reading.run(read && on(), SystemClock.uptimeMillis());
+    }
+
+    /**
+     * A past stream's lines that came before the history said which parts were counted in earlier sessions: they're
+     * counted right after, in order (null: nothing to wait for).
+     */
+    private List<Runnable> waiting;
+    /** The moment last asked about while they wait: a page's notice or Bits come right after it. */
+    private long askedAt;
+    /** That question got a yes only because the history hadn't answered. */
+    private boolean unsure;
+
+    /**
+     * Whether a notice or Bits aren't counted now (caller holds the lock): they wait while the history hasn't answered,
+     * and what was asked about just before it answered is asked about again, now that it's known.
+     */
+    private boolean notNow(Runnable count) {
+        final long at = askedAt;
+        boolean asked = unsure;
+        unsure = false;
+        if (waiting == null) return asked && !counts(at);
+        waiting.add(() -> {
+            if (counts(at)) count.run();
+        });
+        return true;
+    }
+
+    /** Keeps this for when the history has answered (caller holds the lock); false when there's nothing to wait for. */
+    private boolean later(Runnable count) {
+        if (waiting == null) return false;
+        waiting.add(count);
+        return true;
+    }
+
+    /** The history answered ({@code found}: the earlier sessions, or null): they're added in, then what waited is counted. */
+    private synchronized boolean answered(long session, long generation, JSONObject[] found, SavedChatters who) {
+        if (sessionStart != session) return false; // another stream since
+        boolean merged = false;
+        if (found != null && generation == ChatStatsHistory.clearGeneration && stitchedId == 0) try { // (else already in)
+            merge(found[0], found[1], who);
+            merged = true;
+        } catch (Exception e) {
+            Crashes.warn("chat stats: earlier sessions not added", null);
+        }
+        List<Runnable> now = waiting;
+        waiting = null;
+        if (now != null) for (Runnable count : now) count.run();
+        return merged;
     }
 
     /** How long live chat was counted, earlier sessions too. */
@@ -616,7 +757,7 @@ final class ChatStats implements Support.Counter {
      * (0: live, or not known).
      */
     synchronized void youTube(JSONObject m, long place) {
-        if (m == null || !on() || sessionStart == 0 || service != Service.YOUTUBE || !counts(place)) return;
+        if (m == null || !on() || sessionStart == 0 || service != Service.YOUTUBE || later(() -> youTube(m, place)) || !counts(place)) return;
         String user = LiveChat.youTubeName(m), type = J.str(m, "t"), kind = J.str(m, "k");
         int roles = "moderator".equals(type) ? MOD : "member".equals(type) ? MEMBER : 0;
         boolean paid = m.optBoolean("paid") || !J.str(m, "a").isEmpty();
@@ -680,6 +821,7 @@ final class ChatStats implements Support.Counter {
     /** A Twitch USERNOTICE: sub, resub, subgift, raid … ; {@code plan}: the sub's tier. */
     @Override
     public synchronized void notice(String kind, int viewers, String plan) {
+        if (notNow(() -> notice(kind, viewers, plan))) return;
         scheduleCheckpoint();
         if ("sub".equals(kind) || "resub".equals(kind)) {
             subs++;
@@ -787,7 +929,7 @@ final class ChatStats implements Support.Counter {
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            if (!shown() || a.isFinishing()) return;
+            if (away || !shown() || a.isFinishing()) return;
             retryLive();
             refreshViewers();
             render();
@@ -1063,26 +1205,50 @@ final class ChatStats implements Support.Counter {
         final Service svc = service;
         final long session = sessionStart;
         long generation = ChatStatsHistory.clearGeneration;
-        try {
-            ChatStatsHistory.worker.execute(() -> {
-                JSONObject[] found = ChatStatsHistory.earlier(svc, c, v, session);
-                if (found == null) return;
-                synchronized (ChatStats.this) {
-                    if (generation != ChatStatsHistory.clearGeneration || sessionStart != session || stitchedId != 0) return; // another stream since, or already in
-                    try {
-                        merge(found[0], found[1]);
-                    } catch (Exception e) {
-                        return;
-                    }
+        if (v != null) synchronized (this) {
+            waiting = new ArrayList<>();
+        }
+        ChatStatsHistory.worker.execute(() -> {
+            JSONObject[] found = null;
+            SavedChatters who = null;
+            try {
+                found = ChatStatsHistory.earlier(svc, c, v, session);
+                if (found != null) who = new SavedChatters(found[1]);
+            } finally { // whatever happens, what waited is counted
+                if (answered(session, generation, found, who)) main.post(this::render);
+            }
+        });
+    }
+
+    /** A saved detail's chatters as plain values, made before the lock is taken: counting and the panel wait on it. */
+    static final class SavedChatters {
+        final String[] names, keys;
+        final int[] counts, roles;
+
+        SavedChatters(JSONObject detail) {
+            JSONObject who = detail == null ? null : detail.optJSONObject("chatters");
+            int most = who == null ? 0 : who.length(), i = 0;
+            names = new String[most];
+            keys = new String[most];
+            counts = new int[most];
+            roles = new int[most];
+            for (java.util.Iterator<String> it = who == null ? null : who.keys(); it != null && it.hasNext(); i++) {
+                names[i] = it.next();
+                keys[i] = names[i].toLowerCase(Locale.ROOT);
+                JSONObject x = who.optJSONObject(names[i]);
+                if (x == null) continue; // unreadable: left out (it has no messages)
+                counts[i] = x.optInt("messages");
+                JSONArray r = x.optJSONArray("roles");
+                for (int j = 0; r != null && j < r.length(); j++) {
+                    Integer role = ROLE_OF.get(r.optString(j));
+                    if (role != null) roles[i] |= role;
                 }
-                main.post(this::render);
-            });
-        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            }
         }
     }
 
     /** Adds a saved entry's counts into this session's (caller holds the lock). */
-    private void merge(JSONObject e, JSONObject detail) {
+    private void merge(JSONObject e, JSONObject detail, SavedChatters who) {
         JSONObject d = e.optJSONObject("data");
         if (d == null) return;
         stitchedId = e.optLong("id");
@@ -1150,27 +1316,17 @@ final class ChatStats implements Support.Counter {
         }
         if (detail == null) return;
         paidChat.restoreIds(detail.optJSONArray("support_ids"));
-        JSONObject who = detail.optJSONObject("chatters");
-        for (java.util.Iterator<String> it = who == null ? null : who.keys(); it != null && it.hasNext(); ) {
-            String name = it.next();
-            JSONObject x = who.optJSONObject(name);
-            if (x == null) continue;
-            String k = name.toLowerCase(Locale.ROOT);
-            Who w = chatters.get(k);
-            if (w == null && chatters.size() < MAX_CHATTERS) chatters.put(k, w = new Who(name));
+        for (int c = 0; c < who.names.length; c++) {
+            if (who.counts[c] == 0) continue;
+            Who w = chatters.get(who.keys[c]);
+            if (w == null && chatters.size() < MAX_CHATTERS) chatters.put(who.keys[c], w = new Who(who.names[c]));
             if (w == null) {
                 chattersFull = true;
                 continue;
             }
-            w.n += x.optInt("messages");
+            w.n += who.counts[c];
             if (leader == null || w.n > leader.n) leader = w;
-            int roles = 0;
-            JSONArray r = x.optJSONArray("roles");
-            for (int i = 0; r != null && i < r.length(); i++)
-                for (int b = 0; b < ROLE_NAMES.length; b++) if (key(ROLE_NAMES[b]).equals(r.optString(i))) roles |= 1 << b;
-            int fresh = roles & ~w.roles;
-            for (int i = 0; fresh != 0 && i < roleCount.length; i++) if ((fresh & (1 << i)) != 0) roleCount[i]++;
-            w.roles |= roles;
+            addRoles(w, who.roles[c]);
         }
         JSONObject em = detail.optJSONObject("emotes"), pics = detail.optJSONObject("emote_pictures");
         for (java.util.Iterator<String> it = em == null ? null : em.keys(); it != null && it.hasNext(); ) {
@@ -1225,7 +1381,7 @@ final class ChatStats implements Support.Counter {
     }
 
     /** Everything needed to add sessions of one stream together: each chatter (messages, roles), each emote's uses, and messages per minute. */
-    // Copy mutable counters under the lock. Build the much larger JSON tree on the history worker.
+    // Copy mutable counters under the lock. The much larger JSON is written on the history worker.
     static final class Snapshot {
         final String[] names;
         final int[] counts, roles;
@@ -1250,16 +1406,28 @@ final class ChatStats implements Support.Counter {
             this.supportIds = supportIds;
         }
 
-        JSONObject detail() throws org.json.JSONException {
-            JSONObject who = new JSONObject();
+        /**
+         * {chatters: {name: {messages, roles?}}, emotes, emote_pictures, minutes, support_ids}. A busy chat's chatters are
+         * written one by one: as a JSON tree, then text, then bytes, up to 50,000 of them were in memory three times over.
+         */
+        void write(java.io.Writer out) throws java.io.IOException, org.json.JSONException {
+            out.write("{\"chatters\":{");
             for (int n = 0; n < names.length; n++) {
-                JSONObject x = new JSONObject().put("messages", counts[n]);
+                if (n > 0) out.write(',');
+                out.write(JSONObject.quote(names[n]));
+                out.write(":{\"messages\":");
+                out.write(Integer.toString(counts[n]));
                 if (roles[n] != 0) {
-                    JSONArray r = new JSONArray();
-                    for (int i = 0; i < ROLE_NAMES.length; i++) if ((roles[n] & (1 << i)) != 0) r.put(key(ROLE_NAMES[i]));
-                    x.put("roles", r);
+                    String before = ",\"roles\":[\"";
+                    for (int i = 0; i < ROLE_KEYS.length; i++) {
+                        if ((roles[n] & (1 << i)) == 0) continue;
+                        out.write(before);
+                        out.write(ROLE_KEYS[i]);
+                        before = "\",\"";
+                    }
+                    out.write("\"]");
                 }
-                who.put(names[n], x);
+                out.write('}');
             }
             JSONObject min = new JSONObject();
             for (Map.Entry<Long, Integer> x : minutes.entrySet()) min.put(String.valueOf(x.getKey()), x.getValue());
@@ -1272,8 +1440,10 @@ final class ChatStats implements Support.Counter {
             }
             JSONObject pics = new JSONObject();
             for (String name : top) pics.put(name, pictures.get(name));
-            return new JSONObject().put("chatters", who).put("emotes", new JSONObject(uses))
-                    .put("emote_pictures", pics).put("minutes", min).put("support_ids", supportIds);
+            String rest = new JSONObject().put("emotes", new JSONObject(uses))
+                    .put("emote_pictures", pics).put("minutes", min).put("support_ids", supportIds).toString();
+            out.write("},");
+            out.write(rest, 1, rest.length() - 1); // the same object goes on
         }
     }
 
@@ -1373,15 +1543,11 @@ final class ChatStats implements Support.Counter {
             final long session = sessionStart;
             long replaces = stitchedId;
             ChatStatsHistory.worker.execute(() -> {
-                try {
-                    Snapshot snapshot = atEnd == null ? null : atEnd.get();
-                    if (snapshot == null && detail) synchronized (ChatStats.this) {
-                        if (sessionStart == session) snapshot = snapshot(false).get(); // else its last save follows
-                    }
-                    ChatStatsHistory.add(e, snapshot == null ? null : snapshot.detail(), keep, replaces, generation);
-                } catch (org.json.JSONException ex) {
-                    Crashes.warn("Could not encode chat stats", null);
+                Snapshot snapshot = atEnd == null ? null : atEnd.get();
+                if (snapshot == null && detail) synchronized (ChatStats.this) {
+                    if (sessionStart == session) snapshot = snapshot(false).get(); // else its last save follows
                 }
+                ChatStatsHistory.add(e, snapshot == null ? null : snapshot::write, keep, replaces, generation);
             });
         } catch (Exception e) {
             Crashes.warn("chat stats: not saved", e);

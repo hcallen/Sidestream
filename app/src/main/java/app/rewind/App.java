@@ -76,7 +76,7 @@ final class App implements Application.ActivityLifecycleCallbacks {
                     TwitchWarm.drop();
                     TwitchReady.trim();
                 }
-                if (level >= TRIM_MEMORY_RUNNING_LOW) ImageLoader.trim(level >= TRIM_MEMORY_RUNNING_CRITICAL);
+                if (level >= TRIM_MEMORY_RUNNING_LOW) ImageLoader.trim(level);
             }
         });
     }
@@ -84,6 +84,14 @@ final class App implements Application.ActivityLifecycleCallbacks {
     /** The activity on screen, or null. */
     static Activity current() {
         return current.get();
+    }
+
+    /** The Sidestream screen of this kind that is showing (also with another app's window over it, when none is {@link #current}), or null. */
+    static <T extends Activity> T showing(Class<T> kind) {
+        synchronized (shown) {
+            for (Activity a : shown) if (kind.isInstance(a)) return kind.cast(a);
+        }
+        return null;
     }
 
     @Override

@@ -71,11 +71,11 @@ final class RowKeys<R> {
 
     /**
      * Everything a channel's round tile shows ({@link Ui#channelCard}): its picture, name and live ring, the line
-     * under it ({@code status}, or the planned time where LIVE would be) and "In progress" ({@code started}). Its tag first.
+     * under it ({@code status}) and "In progress" ({@code started}). Its tag first.
      */
-    static List<Object> channelLook(Channel c, String status, String planned, boolean started) {
+    static List<Object> channelLook(Channel c, String status, boolean started) {
         List<Object> out = new ArrayList<>();
-        Collections.addAll(out, "c:" + c.key(), c.live ? "live" : "", c.avatar, c.name, status, planned, started ? "started" : "");
+        Collections.addAll(out, "c:" + c.key(), c.live ? "live" : "", c.avatar, c.name, status, started ? "started" : "");
         return out;
     }
 }

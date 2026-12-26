@@ -546,11 +546,14 @@ public class SettingsActivity extends Activity implements Screens.Told {
     private void title(String t, String sub) {
         TextView h = Ui.title(this, t);
         pane.addView(h);
-        if (sub != null) {
-            TextView s = Ui.text(this, sub, 14, Ui.MUTED, false);
-            s.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 6));
-            pane.addView(s);
-        }
+        if (sub != null) under(Ui.text(this, sub, 14, Ui.MUTED, false));
+    }
+
+    /** The line under a screen's title; made by the caller, so one that isn't put into the TV's language (a count, the version) can be given as it is. */
+    private TextView under(TextView line) {
+        line.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 6));
+        pane.addView(line);
+        return line;
     }
 
     private void group(String t) {
@@ -565,7 +568,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     /** The same with its name and the line under it as given: a channel's name isn't put into the TV's language. */
-    private View row(TextView label, TextView note, String value, Runnable run) {
+    private View row(View label, TextView note, String value, Runnable run) {
         final int my = idx++;
         LinearLayout r = new LinearLayout(this);
         r.setTag(my);
@@ -1170,9 +1173,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         followSorted = now.sort;
         followTotal = now.all.size();
         title("Following", null);
-        followCount = Ui.rawText(this, "", 14, Ui.MUTED, false);
-        followCount.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 6));
-        pane.addView(followCount);
+        followCount = under(Ui.rawText(this, "", 14, Ui.MUTED, false));
         link("Add channels", "By name, or from another app or site", () -> open(this, CHANNELS));
         // Right above the list they filter: Down from "Add channels" reaches them, and Down again the first channel.
         if (followTotal > 0) followPills(now.shows, now.sort);
@@ -1188,11 +1189,12 @@ public class SettingsActivity extends Activity implements Screens.Told {
             TextView line = Ui.rawText(this, "", 13, Ui.MUTED, false);
             followLine(line, now.live.get(e.key), e);
             followLines.put(e.key, line);
-            View row = row(Ui.rawText(this, e.name, 17, Ui.TEXT, true), line, "›",
+            // Whose channel it is, at a glance: its service's icon in front of the name, as on the page's Following tab.
+            View row = row(Ui.serviceNamed(this, e.service, Ui.rawText(this, e.name, 17, Ui.TEXT, true)), line, "›",
                     () -> Ui.channelSheet(this, store, c, this::followsNow, null, new Sheet.Row[0], false));
-            if (followRows.isEmpty() && followTotal > 0) row.setNextFocusUpId(followBar.getChildAt(0).getId());
             followRows.put(e.key, row);
         }
+        firstToPills();
         Ui.setText(followCount, followSaid(followRows.size(), followTotal));
         followCheck();
     }
@@ -1228,6 +1230,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
                     if (store.setFollowSort(FollowFilter.SORTS.get(i))) followsAgain(2);
                 }, null)));
         pane.addView(followBar);
+    }
+
+    /** Up from the first channel goes to the first pill, not to whichever is nearest its middle. */
+    private void firstToPills() {
+        if (!followRows.isEmpty()) followRows.values().iterator().next().setNextFocusUpId(followBar.getChildAt(0).getId());
     }
 
     /** A pill's choice was made: the list is drawn for it, and the highlight goes back to that pill (the one at {@code at} in the new bar). */
@@ -1305,6 +1312,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             if (focusAfter >= 0) focusAfter = lastPaneIdx; // OK on the row noted it as where to come back to
             if (!Sheet.isOpen(this)) next.requestFocus();
         }
+        if (!gone.isEmpty()) firstToPills();
         Ui.setText(followCount, followSaid(followRows.size(), followTotal));
         for (FollowFilter.Entry e : now.shown) followLine(followLines.get(e.key), now.live.get(e.key), e);
         return false;
@@ -1698,8 +1706,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 if (then != null) then.run();
                 if (isDestroyed() || isFinishing() || request != historyRequest || !HISTORY.equals(section)) return;
                 if (!historyRows.loaded(now)) return;
-                if (keepIdx < 0) build(false);
-                else rebuild(keepIdx);
+                if (keepIdx >= 0) rebuild(keepIdx);
+                else {
+                    build(false);
+                    if (!inNav && Ui.isInside(getCurrentFocus(), nav)) focusPane(); // ▶ was pressed before the first rows came
+                }
             });
         });
     }
@@ -1727,7 +1738,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     private void about() {
-        title("About & updates", I18n.f("Sidestream %s · a lightweight TV app for BitChute, Kick, Odysee, Rumble, Twitch, Vaughn Live and YouTube.", BuildConfig.VERSION_NAME));
+        title("About & updates", null);
+        under(Ui.rawText(this, "Sidestream " + BuildConfig.VERSION_NAME, 14, Ui.MUTED, false)); // which version this is, and nothing more
         final int my = idx;
         link("Check for updates", "Looks for a newer Sidestream on GitHub; your follows, settings and keys stay when it updates",
                 () -> Updater.checkAndOffer(this)); // the same check as from the phone page

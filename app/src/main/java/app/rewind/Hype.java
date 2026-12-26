@@ -1,8 +1,6 @@
 package app.rewind;
 
 import android.content.Context;
-import android.os.Handler;
-import android.os.Looper;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -61,10 +59,6 @@ final class Hype {
     /** How far back a moment's build-up is followed, in slices. */
     private static final int MAX_BUILD_UP = 3;
     private static final long SLICE_TARGET_MS = 60_000, MIN_STREAM_MS = 10 * 60_000L, MIN_VIDEO_MS = 2 * 60_000L;
-    /** Made when first needed (unit tests have no main thread). */
-    private static final class Main {
-        static final Handler H = new Handler(Looper.getMainLooper());
-    }
     private static final ReplayJobs<Map> jobs = new ReplayJobs<>();
     private static ExecutorService pool;
 
@@ -102,7 +96,7 @@ final class Hype {
     private static final long REPLAYS_KEPT_MS = 24 * 3600_000L;
 
     private static File fileFor(Context c, Video v, String suffix) {
-        return new File(new File(c.getCacheDir(), "hype"), (v.service.name() + "_" + v.id).replaceAll("[^A-Za-z0-9_-]", "_") + suffix + ".txt");
+        return new File(new File(c.getCacheDir(), "hype"), CacheLimit.nameOf(v) + suffix + ".txt");
     }
 
     /**
@@ -115,7 +109,7 @@ final class Hype {
         final long dur = v.durationMs, start = v.startedAt;
         final String id = v.id;
         final boolean yt = v.service == Service.YOUTUBE;
-        return jobs.join(f, Main.H::post, () -> {
+        return jobs.join(f, r -> App.MAIN.post(r), () -> {
             Map m = null;
             try {
                 int[] counts = read(f);
@@ -141,7 +135,7 @@ final class Hype {
         if (!replaysPossible(v)) return () -> {};
         File f = fileFor(c, v, "_r");
         final String id = v.id;
-        return jobs.join(f, Main.H::post, () -> {
+        return jobs.join(f, r -> App.MAIN.post(r), () -> {
             Map m = null;
             try {
                 int[] heat = System.currentTimeMillis() - f.lastModified() < REPLAYS_KEPT_MS ? read(f) : null;

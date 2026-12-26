@@ -194,6 +194,8 @@ final class WebStream extends StreamView {
                     + "if(root!==c&&root.matches&&root.matches('a,button,span,div'))ts.push(root);for(var k=0;k<ts.length;k++){var el=ts[k];"
                     + "if(!el.classList.contains('__tw_ts')&&el.children.length<=1&&/^\\d+:\\d{2}(:\\d{2})?$/.test((el.textContent||'').trim())){"
                     + "el.classList.add('__tw_ts');if(el.parentElement&&el.parentElement!==c&&el.parentElement.children.length===1)el.parentElement.classList.add('__tw_ts');}}}"
+                    // Its chat not shown (any more): nothing to keep up with. Shown again, it's gone over anew.
+                    + "if(!hasChat&&c&&c.__twObs){c.__twObs.disconnect();c.__twObs=null;}"
                     // The whole chat is gone over once, as its watcher starts; after that only what's added (not every poll).
                     + "if(hasChat&&!c.__twObs){hideTs(c);if(w.MutationObserver){c.__twObs=new MutationObserver(function(ms){"
                     + "for(var j=0;j<ms.length;j++){var ns=ms[j].addedNodes;for(var q=0;q<ns.length;q++)hideTs(ns[q]);}"
@@ -202,16 +204,14 @@ final class WebStream extends StreamView {
                     + "if(w.__rwFix)w.__rwFix();"
                     + "if(c.scrollHeight>c.clientHeight)c.scrollTop=c.scrollHeight;});c.__twObs.observe(c,{childList:true,subtree:true});}}"
                     + "R.classList.toggle('__rw_nobadges',!badges);R.classList.toggle('__tw_on',on);R.classList.toggle('__tw_showchat',on&&hasChat);"
-                    + "R.style.setProperty('--tw-vl',hasChat?vl:'0');R.style.setProperty('--tw-vw',hasChat?vw:'100vw');"
                     // A video box taller than the picture shows black on some TVs (a tall multi-view tile): it gets the picture's shape.
                     + "var aw=w.innerWidth*(hasChat?parseFloat(vw)/100:1),ah=w.innerHeight,ar=a&&a.videoWidth&&a.videoHeight?a.videoWidth/a.videoHeight:16/9;"
                     + "var bh=aw/ah<ar?aw/ar:ah,sz=aw+'x'+ah+'x'+bh;if(K.sz!==sz){K.sz=sz;K.nudge=4;}"
                     // After the tile changes size the picture can stay black until its box changes: so it changes, by a pixel, a few times.
                     + "if(K.nudge>0){K.nudge--;bh-=K.nudge%2;}"
-                    + "R.style.setProperty('--tw-vh',bh+'px');R.style.setProperty('--tw-vt',((ah-bh)/2)+'px');"
-                    + "R.style.setProperty('--tw-cl',cl);R.style.setProperty('--tw-cr',cr);R.style.setProperty('--tw-ct',ct);R.style.setProperty('--tw-cb',cb);"
-                    + "R.style.setProperty('--tw-cw',cw);R.style.setProperty('--tw-ch',ch);R.style.setProperty('--tw-co',co);"
-                    + "R.style.setProperty('--tw-cbg',cbg);R.style.setProperty('--tw-cfs',cfs);R.style.setProperty('--tw-csh',csh);"
+                    // Set only when one of them changed: a change to the page's root can restyle the whole page.
+                    + "var vars={vl:hasChat?vl:'0',vw:hasChat?vw:'100vw',vh:bh+'px',vt:((ah-bh)/2)+'px',cl:cl,cr:cr,ct:ct,cb:cb,cw:cw,ch:ch,co:co,cbg:cbg,cfs:cfs,csh:csh},"
+                    + "vj=JSON.stringify(vars);if(K.vars!==vj){K.vars=vj;for(var vk in vars)R.style.setProperty('--tw-'+vk,vars[vk]);}"
                     + "function clearAnc(el){for(var e=el&&el.parentElement;e&&e!==d.body&&e!==R;e=e.parentElement){if(!e.__ktvm){e.__ktvm=1;K.mod.push(e);"
                     + "for(var j=0;j<P.length;j++)e.style.setProperty(P[j],P[j]==='will-change'?'auto':'none','important');}}}"
                     + "if(on){if(a)clearAnc(a);if(hasChat){clearAnc(c);if(c.scrollHeight>c.clientHeight)c.scrollTop=c.scrollHeight;}}"
@@ -257,6 +257,18 @@ final class WebStream extends StreamView {
     /** The start spot counts once the page plays there (within 15 s of it, with enough loaded to play). */
     static boolean startTrusted(long nowMs, long startMs, int readyState) {
         return Math.abs(nowMs - startMs) < 15000 && readyState >= 3;
+    }
+
+    /**
+     * Where to load the stream again: where it plays, or, until the start spot has landed, still that spot (a page
+     * still starting says 0:00, and loading there would lose your place).
+     */
+    static long resumeSpot(boolean trusted, long posMs, long startMs) {
+        return trusted ? posMs : startMs;
+    }
+
+    private long resumeSpot() {
+        return resumeSpot(positionTrusted, posMs, startMs);
     }
 
     /** {@code words} is null until they're loaded: lines are hidden from the start, and get their emotes and cheers then. */
@@ -436,9 +448,10 @@ final class WebStream extends StreamView {
             + "if(gone||(nosup&&supportOnly(e)))e.setAttribute('data-rw-hidden','');else e.removeAttribute('data-rw-hidden');"
             + "if(!gone&&nosup&&e.tagName.toLowerCase()!=='yt-live-chat-text-message-renderer'&&!supportOnly(e))e.setAttribute('data-rw-plain','');else e.removeAttribute('data-rw-plain');}"
             + "d.querySelectorAll(selector).forEach(check);"
-            + "w.__rwHiddenObserver=new MutationObserver(function(ms){ms.forEach(function(m){"
-            + "var e=m.target.nodeType===1?m.target:m.target.parentElement;if(e){var row=e.closest(selector);if(row)check(row);}"
-            + "m.addedNodes.forEach(function(n){if(n.nodeType!==1)return;if(n.matches(selector))check(n);else n.querySelectorAll(selector).forEach(check);});});});"
+            // One new row comes as several changes: each row is checked once for all of them.
+            + "w.__rwHiddenObserver=new MutationObserver(function(ms){var rows=new Set(),note=function(e){rows.add(e);};ms.forEach(function(m){"
+            + "var e=m.target.nodeType===1?m.target:m.target.parentElement;if(e){var row=e.closest(selector);if(row)note(row);}"
+            + "m.addedNodes.forEach(function(n){if(n.nodeType!==1)return;if(n.matches(selector))note(n);else n.querySelectorAll(selector).forEach(note);});});rows.forEach(check);});"
             + "w.__rwHiddenObserver.observe(d.body,{childList:true,subtree:true,characterData:true});})";
 
     /**
@@ -1244,7 +1257,7 @@ final class WebStream extends StreamView {
     void recover() {
         if (web == null) return;
         if (video != null) {
-            reloadAt(posMs);
+            reloadAt(resumeSpot());
             return;
         }
         found = false;
@@ -1281,32 +1294,27 @@ final class WebStream extends StreamView {
 
     /**
      * Twitch's full VOD page (chat replay) has its own player: picks the closest quality at or below the
-     * chosen height from that player's settings menu (highest for 0).
+     * chosen height from that player's settings menu (highest for 0). On a slow device the menu can come later than
+     * it's looked for, so the page tries again (ten times at most, 2 s apart) until an option was picked. It keeps
+     * what was asked for itself: asked for the same again, it leaves the menu alone, and a fresh page starts anew.
      */
-    private static final String TWITCH_QUALITY_JS =
-            "(function(h){var d=document,q=function(s){return d.querySelector(s);};"
-                    + "var b=q('[data-a-target=\"player-settings-button\"]');if(!b)return false;b.click();"
-                    + "setTimeout(function(){var it=q('[data-a-target=\"player-settings-menu-item-quality\"]');if(!it){b.click();return;}it.click();"
-                    + "setTimeout(function(){var os=[].slice.call(d.querySelectorAll('input[name=\"player-settings-submenu-quality-option\"]')),best=null,bh=-1,lo=null,lh=1e9;"
+    static final String TWITCH_QUALITY_JS =
+            "(function(h){var d=document,w=window,q=function(s){return d.querySelector(s);},Q=w.__rwQ||(w.__rwQ={});"
+                    + "if(Q.want===h&&Q.done)return;Q.want=h;Q.done=false;Q.left=10;if(Q.busy)return;Q.busy=true;"
+                    + "function next(){if(!Q.done&&--Q.left>0)setTimeout(go,2000);else Q.busy=false;}"
+                    + "function go(){var b=q('[data-a-target=\"player-settings-button\"]');if(!b){next();return;}b.click();"
+                    + "setTimeout(function(){var it=q('[data-a-target=\"player-settings-menu-item-quality\"]');if(!it){b.click();next();return;}it.click();"
+                    + "setTimeout(function(){var h=Q.want,os=[].slice.call(d.querySelectorAll('input[name=\"player-settings-submenu-quality-option\"]')),best=null,bh=-1,lo=null,lh=1e9;"
                     + "os.forEach(function(o){var l=d.querySelector('label[for=\"'+o.id+'\"]'),t=(l?l.textContent:'')||'',m=t.match(/(\\d{3,4})p/),oh=m?+m[1]:0;"
                     + "if(oh&&!/auto/i.test(t)){if((!h||oh<=h)&&oh>bh){bh=oh;best=o;}if(oh<lh){lh=oh;lo=o;}}});"
-                    + "if(!best)best=lo;if(best)best.click();setTimeout(function(){var bb=q('[data-a-target=\"player-settings-button\"]');"
-                    + "if(q('[data-a-target=\"player-settings-menu\"]')&&bb)bb.click();},250);},350);},350);return true;})(%d)";
-
-    /** The quality last set on Twitch's past-stream page (-1: none yet on this page): its menu is opened only to change it. */
-    private int vodQuality = -1;
+                    + "if(!best)best=lo;if(best){best.click();Q.done=true;}setTimeout(function(){var bb=q('[data-a-target=\"player-settings-button\"]');"
+                    + "if(q('[data-a-target=\"player-settings-menu\"]')&&bb)bb.click();next();},250);},350);},350);}go();})(%d)";
 
     @Override
     void applyQuality() {
         if (web == null) return;
-        if (twitchVodPage) {
-            int q = quality();
-            if (q == vodQuality) return;
-            int g = loadGeneration;
-            web.evaluateJavascript(String.format(java.util.Locale.ROOT, TWITCH_QUALITY_JS, q), r -> {
-                if (loadGeneration == g && "true".equals(r)) vodQuality = q;
-            });
-        } else js("", "r.quality&&r.quality(" + quality() + ");");
+        if (twitchVodPage) web.evaluateJavascript(String.format(java.util.Locale.ROOT, TWITCH_QUALITY_JS, quality()), null);
+        else js("", "r.quality&&r.quality(" + quality() + ");");
     }
 
     /** A past stream's page on Twitch, from a spot. */
@@ -1326,7 +1334,6 @@ final class WebStream extends StreamView {
         embedPolls = 0;
         seekRetries = 0;
         sentEmoteWords = null; // a fresh page has none
-        vodQuality = -1; // a fresh page plays its own default
         if (twitchVodPage) {
             if (prepared) {
                 WebView w = web;
@@ -1478,10 +1485,8 @@ final class WebStream extends StreamView {
         root.addView(ytChat, root.indexOfChild(overlay) + 1, new FrameLayout.LayoutParams(Ui.dp(a, CHAT_W), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
         if (!resumed) ytChat.onPause(); // made while the screen is away: it starts with the others in resume()
         ytChat.loadUrl(url);
-        final WebView page = ytChat;
-        main.postDelayed(() -> {
-            if (ytChat == page) lookForYtChat(20);
-        }, 1000);
+        ytLooks = 0;
+        main.postDelayed(ytLook, 1000);
     }
 
     /** The chat replay page lost its renderer (it's freed already): the stream plays on without it. */
@@ -1495,6 +1500,7 @@ final class WebStream extends StreamView {
     private void forgetYtChat() {
         ytChat = null;
         ytChatOk = false;
+        main.removeCallbacks(ytLook);
         main.removeCallbacks(ytCount);
         ytCounting = false;
         feedYtChat(); // its hidden feed into the merged chat goes too
@@ -1502,11 +1508,30 @@ final class WebStream extends StreamView {
         barClearOfChat(false);
     }
 
-    /** Shows the chat replay (and offers its options) once the page has one; videos that were never live have none. */
-    private void lookForYtChat(int tries) {
-        if (ytChat == null || ytChatOk || tries <= 0) return;
-        ytChat.evaluateJavascript("(function(){return document.querySelector('yt-live-chat-item-list-renderer')?'1':'0';})()", r -> {
-            if (ytChat == null) return;
+    /** Looks at the chat replay page since it was made or the screen came back, while its chat hasn't come. */
+    private int ytLooks;
+    private final Runnable ytLook = this::lookForYtChat;
+    private static final int YT_QUICK_LOOKS = 20;
+
+    /**
+     * How long until the chat replay page is looked at again: a second at first, then (a slow page) every 10 s, till the
+     * last loading has had its minute too. 0 after that: a video that was never live has no chat to wait for.
+     */
+    static long ytLookDelay(int looks) {
+        return looks < YT_QUICK_LOOKS ? 1000 : looks < YT_QUICK_LOOKS + 18 ? 10_000 : 0;
+    }
+
+    /** Whether the page is loaded again at this look: it may never have arrived. Three times at most, a minute apart. */
+    static boolean ytLoadsAgain(int looks) {
+        return looks == YT_QUICK_LOOKS || looks == YT_QUICK_LOOKS + 6 || looks == YT_QUICK_LOOKS + 12;
+    }
+
+    /** Shows the chat replay (and offers its options) once the page has one; looks on for a few minutes while the page and the screen are there. */
+    private void lookForYtChat() {
+        if (ytChat == null || ytChatOk || !resumed) return;
+        final WebView page = ytChat;
+        page.evaluateJavascript("(function(){return document.querySelector('yt-live-chat-item-list-renderer')?'1':'0';})()", r -> {
+            if (ytChat != page || ytChatOk) return;
             if (r != null && r.contains("1")) {
                 ytChatOk = true;
                 applyChatLayout();
@@ -1518,7 +1543,12 @@ final class WebStream extends StreamView {
                     ytStatsBegun = true;
                 }
                 readYtChat();
-            } else main.postDelayed(() -> lookForYtChat(tries - 1), 1000);
+            } else if (resumed) {
+                if (ytLoadsAgain(++ytLooks)) page.loadUrl(ytChatUrl);
+                main.removeCallbacks(ytLook);
+                long wait = ytLookDelay(ytLooks);
+                if (wait > 0) main.postDelayed(ytLook, wait);
+            }
         });
     }
 
@@ -1732,7 +1762,7 @@ final class WebStream extends StreamView {
         }
         if (o.optBoolean("noembed") && !youTubePage) {
             youTubePage = true;
-            load(video != null ? (positionTrusted ? posMs : startMs) : 0);
+            load(video != null ? resumeSpot() : 0);
             return;
         }
         double d = o.optDouble("d", 0);
@@ -1806,10 +1836,10 @@ final class WebStream extends StreamView {
         ad = o.optBoolean("ad") || (twitchVodPage && o.optBoolean("f") && d > 0 && !isStream);
         readyState = isStream ? o.optInt("r") : 0;
         boolean wasEnded = ended;
-        ended = isStream && o.optBoolean("e");
+        ended = isStream && endCounts(o.optBoolean("e"), jumpTo, Math.round(t * 1000));
         if (ended && !wasEnded && video != null && !video.live && leads()) {
             if (SleepTimer.onVideoEnded(a)) return;
-            if (store.autoNext()) Next.offer(this, video, store, io, main);
+            if (store.autoNext()) Next.offer(this, video, () -> (ended || !found) && pendingSeekMs < 0 && jumpTo < 0, store, io, main); // a page may drop its ended player
         }
         boolean wasPaused = paused;
         if (isStream) paused = o.optBoolean("p", true);
@@ -1904,13 +1934,13 @@ final class WebStream extends StreamView {
             }
             if (jumpTo >= 0) {
                 long waited = SystemClock.uptimeMillis() - jumpAt;
-                if ((Math.abs(now - jumpTo) < 5000 && (paused || !o.optBoolean("p", true)) && readyState >= 3) || waited > 20_000) jumpLanded();
+                if ((jumpNear(jumpTo, now) && (paused || !o.optBoolean("p", true)) && readyState >= 3) || waited > 20_000) jumpLanded();
                 else if (jumpPillDue(waited)) {
                     if (jumpPill == null) jumpPill = new ProgressPill(a, root);
                     jumpPill.begin("jump", I18n.f("Jumping to %s…", Ui.clock(jumpTo)));
                 }
             }
-            if (positionTrusted && SystemClock.uptimeMillis() - lastSave > SAVE_EVERY_MS) save();
+            if (positionTrusted && autosaveDue(posMs)) save();
             if (chat != null && positionTrusted && (replayRuns() || statsCount())) chat.update(video.startedAt + posMs);
             if (ytChat != null && positionTrusted && (replayRuns() || statsCount() || ytRead())) ytChat.evaluateJavascript("window.postMessage({'yt-player-video-progress':" + (posMs / 1000.0)
                     + ",'yt-player-video-id':" + org.json.JSONObject.quote(video.id) + "},'*')", null);
@@ -2045,6 +2075,19 @@ final class WebStream extends StreamView {
         return pendingMs < 0 && jumpToMs < 0;
     }
 
+    /**
+     * Whether a page that says it ended has: not while a jump away from the end is still loading (played again, the page
+     * goes on saying so for a moment, which would offer the next stream over the replay).
+     */
+    static boolean endCounts(boolean pageSays, long jumpToMs, long nowMs) {
+        return pageSays && (jumpToMs < 0 || jumpNear(jumpToMs, nowMs));
+    }
+
+    /** The page's time is where the jump was going. */
+    private static boolean jumpNear(long jumpToMs, long nowMs) {
+        return Math.abs(nowMs - jumpToMs) < 5000;
+    }
+
     private void jumpLanded() {
         jumpTo = -1;
         if (jumpPill != null) jumpPill.end("jump");
@@ -2072,14 +2115,14 @@ final class WebStream extends StreamView {
         if (twitchVodPage || web == null) return;
         twitchVodPage = true;
         twitchChatFound = false;
-        startMs = posMs;
+        startMs = resumeSpot();
         startApplied = false;
         positionTrusted = false;
         found = false;
         cover.setVisibility(View.VISIBLE);
         coverSays(I18n.t("Loading…"));
         openedAt = SystemClock.uptimeMillis();
-        load(posMs);
+        load(startMs);
     }
 
     /** How far the live stream has got, measured from when it started. */
@@ -2188,7 +2231,7 @@ final class WebStream extends StreamView {
 
     @Override
     void toggleLive() {
-        if (retryOnOk()) return; // as in togglePlay: a pause under the words would hold the page it loads next on its first picture
+        if (retried()) return; // as in togglePlay: a pause under the words would hold the page it loads next on its first picture
         if (livePaused) playLive();
         else pauseLive();
     }
@@ -2378,7 +2421,7 @@ final class WebStream extends StreamView {
     }
 
     private void togglePlay() {
-        if (retryOnOk()) return; // it said it stopped: OK, or a play or pause key, tries again (nothing to pause)
+        if (retried()) return; // it said it stopped: OK, or a play or pause key, tries again (nothing to pause)
         if (video == null) {
             toggleLive();
             return;
@@ -2397,6 +2440,7 @@ final class WebStream extends StreamView {
         }
         if (ended && video != null) {
             seekTo(0);
+            posMs = 0;
             userPaused = false;
             play();
             ended = false;
@@ -2427,7 +2471,7 @@ final class WebStream extends StreamView {
 
     private void nudge(long deltaMs) {
         if (!found || durMs <= 0) return;
-        long base = stepFrom(pendingSeekMs, jumpTo, posMs);
+        long base = stepFrom(pendingSeekMs, jumpTo, resumeSpot());
         long max = seekMax();
         pendingSeekMs = Math.max(0, Math.min(max, base + deltaMs));
         if (maps != null) pendingSeekMs = Math.min(max, maps.seekOver(base, pendingSeekMs)); // Skip muted portions: over them
@@ -2638,11 +2682,20 @@ final class WebStream extends StreamView {
         return posMs;
     }
 
+    @Override
+    long resumeMs() {
+        return leftBeyond >= 0 ? leftBeyond : resumeSpot();
+    }
+
+    /** A spot chosen past what was loaded, as the screen went away (-1: none): it was only saved, so that is where to load it again. */
+    private long leftBeyond = -1;
+
     // ---------------- lifecycle ----------------
 
     @Override
     void pause() {
         health.suspend();
+        chatStats.pause();
         if (!resumed) return;
         resumed = false;
         cancelLiveSwitch();
@@ -2651,8 +2704,10 @@ final class WebStream extends StreamView {
         long at = stepFrom(pendingSeekMs, -1, posMs); // a spot still being chosen is where you are
         if (pendingSeekMs >= 0) {
             main.removeCallbacks(applySeek);
-            if (beyondLoaded()) pendingSeekMs = -1; // a newer copy isn't loaded now: only saved
-            else applySeek.run();
+            if (beyondLoaded()) { // a newer copy isn't loaded now: only saved
+                pendingSeekMs = -1;
+                leftBeyond = at;
+            } else applySeek.run();
         }
         save(at);
         playOnResume = video != null && !paused && !userPaused && !ended;
@@ -2661,6 +2716,7 @@ final class WebStream extends StreamView {
         paused = true;
         main.removeCallbacks(poll);
         main.removeCallbacks(switchDeadline);
+        main.removeCallbacks(ytLook);
         main.removeCallbacks(ytCount);
         ytCounting = false;
         dropReady();
@@ -2673,14 +2729,18 @@ final class WebStream extends StreamView {
     void resume() {
         if (resumed) return;
         resumed = true;
+        leftBeyond = -1;
         stats.start();
         reportNow();
+        chatStats.resume();
         if (web == null) return;
         web.onResume();
         loadWaitFromNow(); // the time away isn't time it took to start
         if (waitingForSwitch) main.postDelayed(switchDeadline, 10_000);
         if (ytChat != null) {
             ytChat.onResume();
+            ytLooks = 0;
+            lookForYtChat();
             readYtChat();
         }
         if (liveChat != null) liveChat.pause(false);

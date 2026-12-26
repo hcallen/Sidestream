@@ -96,20 +96,19 @@ public class HomeTileLooksTest {
     @Test public void everythingARoundTileShowsCounts() {
         Channel a = live("a", 10);
         a.live = false;
-        List<Object> base = RowKeys.channelLook(a, "Offline", "", false);
-        assertEquals(base, RowKeys.channelLook(a.copy(), "Offline", "", false));
+        List<Object> base = RowKeys.channelLook(a, "Offline", false);
+        assertEquals(base, RowKeys.channelLook(a.copy(), "Offline", false));
         Channel x = a.copy();
         x.live = true;
-        assertNotEquals("the live ring", base, RowKeys.channelLook(x, "Offline", "", false));
+        assertNotEquals("the live ring", base, RowKeys.channelLook(x, "Offline", false));
         x = a.copy();
         x.avatar = "https://pic/new";
-        assertNotEquals(base, RowKeys.channelLook(x, "Offline", "", false));
+        assertNotEquals(base, RowKeys.channelLook(x, "Offline", false));
         x = a.copy();
         x.name = "Renamed";
-        assertNotEquals(base, RowKeys.channelLook(x, "Offline", "", false));
-        assertNotEquals(base, RowKeys.channelLook(a, "LIVE · 10", "", false));
-        assertNotEquals("a planned time", base, RowKeys.channelLook(a, "Offline", "Today 9:00 PM", false));
-        assertNotEquals("In progress", base, RowKeys.channelLook(a, "Offline", "", true));
+        assertNotEquals(base, RowKeys.channelLook(x, "Offline", false));
+        assertNotEquals(base, RowKeys.channelLook(a, "LIVE · 10", false));
+        assertNotEquals("In progress", base, RowKeys.channelLook(a, "Offline", true));
     }
 
     /**
@@ -123,11 +122,11 @@ public class HomeTileLooksTest {
         assertCovered(liveCard, liveLook);
         assertCovered(channelCard, channelLook);
         assertTrue(liveCard.contains("liveDetails(ch)") && liveCard.contains("liveStarted(store, ch)"));
-        assertTrue(channelCard.contains("planned(ch)") && channelCard.contains("liveStarted(store, ch)") && channelCard.contains("status"));
+        assertTrue(channelCard.contains("liveStarted(store, ch)") && channelCard.contains("status"));
         String home = Sources.main("MainActivity");
         assertTrue(Sources.method(home, "    private Tile liveTileOf(Channel c)").contains("RowKeys.liveLook(c, Ui.liveDetails(c), Ui.liveStarted(store, c))"));
         String round = Sources.method(home, "    private Tile channelTileOf(Channel c, String status, Runnable hold)");
-        assertTrue(round.contains("RowKeys.channelLook(c, status, Ui.planned(c), Ui.liveStarted(store, c))"));
+        assertTrue(round.contains("RowKeys.channelLook(c, status, Ui.liveStarted(store, c))"));
         assertTrue("drawn with the status compared", round.contains("Ui.channelCard(this, images, c, status, store)"));
     }
 
@@ -146,9 +145,9 @@ public class HomeTileLooksTest {
     /** Home's channel rows go through the tile looks; a kept tile acts on the newest channel the last check gave. */
     @Test public void homeComparesTilesNotChannelObjects() throws Exception {
         String home = Sources.main("MainActivity");
-        String following = Sources.method(home, "    private void fillFollowing(boolean liveOnly)");
-        assertTrue(following.contains("tiles.add(liveTileOf(c));"));
-        assertTrue(following.contains("drawTiles(liveRow, Collections.singletonList(togetherLook(filteredLive)), tiles,"));
+        String following = Sources.method(home, "    private void fillFollowing(boolean liveOnly)"), live = Sources.method(home, "    private void fillLive(");
+        assertTrue(live.contains("tiles.add(liveTileOf(c));"));
+        assertTrue(live.contains("drawTiles(liveRow, Collections.singletonList(togetherLook(filteredLive)), tiles,"));
         assertTrue(following.contains("tiles.add(channelTileOf(c, channelStatus(c), null));"));
         assertTrue(following.contains("drawTiles(followRow, Collections.emptyList(), tiles, null);"));
         assertTrue(Sources.method(home, "    private void fillRecent()").contains("drawTiles(recentRow,"));
@@ -165,8 +164,8 @@ public class HomeTileLooksTest {
         assertTrue(round.contains("ChannelActivity.open(this, latest(c))"));
         assertTrue(Sources.method(home, "    private void addWatchTogetherCard(").contains("MultiView.openChannels(this, latest(pick), store.multiFocus())"));
         // Only the tiles that changed are replaced, the highlighted one put in first and already grown.
-        ScreensTest.inOrder(Sources.method(home, "    private void swapTiles("), "boolean focused = old.hasFocus();", "if (focused) grown(old, now);",
-                "row.addView(now, before + i,", "if (focused) now.requestFocus();", "row.removeView(old);");
+        ScreensTest.inOrder(Sources.method(home, "    private void swapTile("), "boolean focused = old.hasFocus();", "if (focused) grown(old, now);",
+                "row.addView(now, at,", "if (focused) now.requestFocus();", "row.removeView(old);");
     }
 
     /** Owner, 2026-12-23: "Watch together in Live now and groups" is off until it's switched on; off, there's no tile. */

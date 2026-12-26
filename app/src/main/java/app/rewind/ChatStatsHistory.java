@@ -108,7 +108,7 @@ final class ChatStatsHistory {
      * {@code replaces}: the entry this one was stitched from (it now holds that one's sessions too), or 0.
      * {@code detail} null: only the index is saved (a checkpoint between the full ones); its detail stays as last written.
      */
-    static synchronized void add(JSONObject entry, JSONObject detail, int keep, long replaces, long generation) {
+    static synchronized void add(JSONObject entry, Text detail, int keep, long replaces, long generation) {
         if (keep <= 0 || generation != clearGeneration) return;
         //noinspection ResultOfMethodCallIgnored
         details().mkdirs();
@@ -127,7 +127,7 @@ final class ChatStatsHistory {
                 break;
             }
         }
-        if (detail != null && !write(detail(entry), detail.toString())) return;
+        if (detail != null && !write(detail(entry), detail, 32 << 20)) return;
         for (int i = 0; i < old.length() && out.length() < keep; i++) {
             JSONObject o = old.optJSONObject(i);
             if (o != null && o.optLong("id") != entry.optLong("id") && (replaces == 0 || o.optLong("id") != replaces)) out.put(o);
@@ -151,15 +151,29 @@ final class ChatStatsHistory {
                 String mine = J.first(c.login, c.id).toLowerCase(java.util.Locale.ROOT);
                 long start = e.optLong("streamStart");
                 String video = J.str(e, "videoId");
-                boolean byId = (service == Service.TWITCH || service == Service.YOUTUBE)
-                        && !video.isEmpty() && !c.liveVideoId.isEmpty();
                 same = e.optBoolean("live") && !mine.isEmpty() && mine.equals(channel(e))
-                        && (byId ? video.equals(c.liveVideoId)
-                        : c.liveStartedAt > 0 && start > 0 && Math.abs(start - c.liveStartedAt) <= SAME_STREAM_MS);
+                        && (byId(service, video, c.liveVideoId) ? video.equals(c.liveVideoId) : sameStart(start, c.liveStartedAt));
             }
             if (same) return new JSONObject[]{e, read(detail(e))};
         }
         return null;
+    }
+
+    /** Whether live streams are told apart by these ids: Twitch's and YouTube's, when both are known. */
+    private static boolean byId(Service service, String video, String other) {
+        return (service == Service.TWITCH || service == Service.YOUTUBE) && !video.isEmpty() && !other.isEmpty();
+    }
+
+    private static boolean sameStart(long start, long other) {
+        return start > 0 && other > 0 && Math.abs(start - other) <= SAME_STREAM_MS;
+    }
+
+    /** Two answers about one live channel are of different broadcasts (when that can't be told: of the same one). */
+    static boolean anotherBroadcast(Channel was, Channel now) {
+        if (byId(was.service, was.liveVideoId, now.liveVideoId)) return !was.liveVideoId.equals(now.liveVideoId);
+        // Vaughn's id is the channel's name; elsewhere the same video is the same stream, whatever start it's given.
+        if (was.service != Service.VAUGHN && !was.liveVideoId.isEmpty() && was.liveVideoId.equals(now.liveVideoId)) return false;
+        return was.liveStartedAt > 0 && now.liveStartedAt > 0 && !sameStart(was.liveStartedAt, now.liveStartedAt);
     }
 
     /** Keeps only the newest {@code keep} (the setting was lowered). */
@@ -197,7 +211,7 @@ final class ChatStatsHistory {
     private static void save(JSONArray a) {
         String text = a.toString();
         if (!text.equals(written)) {
-            if (!write(file(), text)) return;
+            if (!write(file(), out -> out.write(text), 8 << 20)) return;
             written = text;
         }
         index = a;
@@ -220,17 +234,37 @@ final class ChatStatsHistory {
         named = keep;
     }
 
-    private static boolean write(File f, String text) {
+    /** What a file is to hold, written out bit by bit (a busy chat's detail is megabytes). */
+    interface Text {
+        void to(java.io.Writer out) throws Exception;
+    }
+
+    /** Writes beside the file, then takes its place; over {@code most} bytes (more than is read back) it's left as it was. */
+    private static boolean write(File f, Text text, int most) {
         File tmp = new File(f.getPath() + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(tmp)) {
-            byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-            if (bytes.length > (f.equals(file()) ? 8 << 20 : 32 << 20)) return false;
-            out.write(bytes);
-            out.getFD().sync();
+        boolean ok = false;
+        try (FileOutputStream file = new FileOutputStream(tmp)) {
+            java.io.OutputStream bytes = new java.io.BufferedOutputStream(file, 1 << 16) {
+                private long n;
+
+                @Override
+                public synchronized void write(byte[] b, int off, int len) throws java.io.IOException {
+                    if ((n += len) > most) throw new java.io.IOException("Too long to keep");
+                    super.write(b, off, len);
+                }
+            };
+            java.io.Writer out = new java.io.BufferedWriter(new java.io.OutputStreamWriter(bytes, StandardCharsets.UTF_8)); // hands on whole arrays only
+            text.to(out);
+            out.flush();
+            file.getFD().sync();
+            ok = true;
         } catch (Exception e) {
-            return false;
+            // the file stays as it was
         }
-        return tmp.renameTo(f);
+        if (ok) return tmp.renameTo(f);
+        //noinspection ResultOfMethodCallIgnored
+        tmp.delete();
+        return false;
     }
 
     private static JSONObject read(File f) {
@@ -294,8 +328,7 @@ final class ChatStatsHistory {
         if (!va.isEmpty() && !vb.isEmpty() && a.optBoolean("live") == b.optBoolean("live")
                 && (!a.optBoolean("live") || Service.TWITCH.label.equals(J.str(a, "service"))
                 || Service.YOUTUBE.label.equals(J.str(a, "service")))) return va.equals(vb);
-        long sa = a.optLong("streamStart"), sb = b.optLong("streamStart");
-        return sa > 0 && sb > 0 && Math.abs(sa - sb) <= SAME_STREAM_MS;
+        return sameStart(a.optLong("streamStart"), b.optLong("streamStart"));
     }
 
     /** One broadcast: what it was, its sessions, and them added together. */

@@ -119,12 +119,13 @@ final class TwitchProvider extends Provider {
         }
     }
 
-    private String token(boolean renew) throws IOException {
-        if (!hasSecret()) return auth().token(renew);
+    /** {@code refused}: the token Twitch just refused, to be replaced (null: none was). */
+    private String token(String refused) throws IOException {
+        if (!hasSecret()) return auth().token(refused);
         String id = Keys.get(Keys.TWITCH_CLIENT_ID), secret = Keys.get(Keys.TWITCH_CLIENT_SECRET);
         if (id.isEmpty() || secret.isEmpty()) throw new IOException(notReadyReason());
         try {
-            return appToken.get(id + "\n" + secret, renew, () -> {
+            return appToken.get(id + "\n" + secret, refused != null, () -> {
                 Map<String, String> f = new java.util.LinkedHashMap<>();
                 f.put("client_id", id);
                 f.put("client_secret", secret);
@@ -132,8 +133,14 @@ final class TwitchProvider extends Provider {
                 return Http.postFormObject("https://id.twitch.tv/oauth2/token", f);
             });
         } catch (Http.HttpError e) {
-            throw new IOException("Twitch didn't accept the client ID and secret. Check them in Settings ▶ Twitch.");
+            throw noToken(e);
         }
+    }
+
+    /** Why there's no app token: the keys only when Twitch says so; its own trouble, or being asked too often, says nothing about them. */
+    static IOException noToken(Http.HttpError e) {
+        if (e.code != 400 && e.code != 401 && e.code != 403) return e;
+        return new IOException("Twitch didn't accept the client ID and secret. Check them in Settings ▶ Twitch.");
     }
 
     /** Twitch's API, for other parts of the app (chat emotes). */
@@ -154,14 +161,17 @@ final class TwitchProvider extends Provider {
 
     /** {@code own}: with the signed-in account's own token (needed for its follows) rather than the app's. */
     private JSONObject helix(String path, boolean own) throws IOException {
-        for (int attempt = 0; ; attempt++) {
+        String refused = null;
+        while (true) {
             Map<String, String> h = new HashMap<>();
             h.put("Client-Id", Keys.get(Keys.TWITCH_CLIENT_ID));
-            h.put("Authorization", "Bearer " + (own ? auth().token(attempt > 0) : token(attempt > 0)));
+            String t = own ? auth().token(refused) : token(refused);
+            h.put("Authorization", "Bearer " + t);
             try {
                 return Http.getJsonObject("https://api.twitch.tv/helix/" + path, h);
             } catch (Http.HttpError e) {
-                if (e.code != 401 || attempt > 0) throw e;
+                if (e.code != 401 || refused != null) throw e;
+                refused = t;
             }
         }
     }
@@ -349,6 +359,14 @@ final class TwitchProvider extends Provider {
         }
     }
 
+    /** {@link #addUsers} for channels whose live status has arrived: names and pictures only, so it stands without them. */
+    private void tryUsers(List<Channel> list, boolean keep) {
+        try {
+            addUsers(list, keep);
+        } catch (IOException namesOnly) { // each keeps the name it has
+        }
+    }
+
     /** The live channels in a "streams" answer. */
     private static List<Channel> streams(JSONObject answer) {
         JSONArray a = answer.optJSONArray("data");
@@ -363,7 +381,7 @@ final class TwitchProvider extends Provider {
     @Override
     List<Channel> liveNow() throws IOException {
         List<Channel> out = streams(helix("streams?first=24" + lang()));
-        addUsers(out);
+        tryUsers(out, false);
         return out;
     }
 
@@ -406,12 +424,18 @@ final class TwitchProvider extends Provider {
 
     @Override
     List<Channel> liveInCategory(String category) throws IOException {
+        List<Channel> out = liveToCount(category);
+        tryUsers(out, false);
+        return out;
+    }
+
+    /** One request (and one for the category's id, the first time): a stream's own entry says all but the picture. */
+    @Override
+    List<Channel> liveToCount(String category) throws IOException {
         if (!ready() || category == null || category.trim().isEmpty()) return new ArrayList<>();
         String gid = gameId(category.trim());
         if (gid.isEmpty()) return new ArrayList<>();
-        List<Channel> out = streams(helix("streams?first=" + PAGE + "&game_id=" + Http.enc(gid) + lang()));
-        addUsers(out);
-        return out;
+        return streams(helix("streams?first=" + PAGE + "&game_id=" + Http.enc(gid) + lang()));
     }
 
     /** A game's id by its name, kept once found: a followed category is listed at every check of who's live, and its id never changes. */
@@ -655,11 +679,7 @@ final class TwitchProvider extends Provider {
             out.add(c);
         }
         StreamCategories.seen(out); // their recordings say what they were in (videoOf)
-        try {
-            addUsers(known.fill(out, System.currentTimeMillis()), true); // only the ones not asked about lately
-        } catch (IOException namesOnly) {
-            // Names and pictures only: who's live arrived all the same, and an offline channel keeps its followed name.
-        }
+        tryUsers(known.fill(out, System.currentTimeMillis()), true); // only the ones not asked about lately
         return out;
     }
 }

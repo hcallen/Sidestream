@@ -87,7 +87,6 @@ final class Raids {
                         }
                     }
                     String message = ws.receive();
-                    Stats.chatBytes(message.length());
                     org.json.JSONObject o = new org.json.JSONObject(message);
                     org.json.JSONObject meta = o.optJSONObject("metadata"), pay = o.optJSONObject("payload");
                     String type = meta == null ? "" : J.str(meta, "message_type");
@@ -119,7 +118,7 @@ final class Raids {
             TwitchProvider tp = (TwitchProvider) Provider.of(Service.TWITCH);
             Map<String, String> h = new HashMap<>();
             h.put("Client-Id", Keys.get(Keys.TWITCH_CLIENT_ID));
-            h.put("Authorization", "Bearer " + tp.auth().token(false));
+            h.put("Authorization", "Bearer " + tp.auth().token(null));
             org.json.JSONObject body = new org.json.JSONObject()
                     .put("type", "channel.raid").put("version", "1")
                     .put("condition", new org.json.JSONObject().put("from_broadcaster_user_id", broadcasterId))

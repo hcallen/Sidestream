@@ -313,7 +313,7 @@ public class TranslationsTest {
             // the page's own words and plumbing
             "built in", "Bad request", "Twitch client secret", " · Android "));
 
-    /** Names, the same in every language. */
+    /** Names, the same in every language (also with a space before what follows: "Sidestream " + the version). */
     private static final Set<String> NAMES = new HashSet<>(Arrays.asList("Sidestream", "Twitch"));
 
     /** Calls that put what they're given on the screen, translating it themselves (Sheet, Ui.text and what's built on it) or not. */
@@ -345,7 +345,7 @@ public class TranslationsTest {
         for (File f : Sources.mainFiles()) {
             String[] lines = Sources.main(f.getName()).split("\n", -1);
             for (Text t : texts(f)) {
-                if (!hasWord(t.said) || !onScreen(t, lines) || ENGLISH_ANSWERS.contains(t.said) || NAMES.contains(t.said)) continue;
+                if (!hasWord(t.said) || !onScreen(t, lines) || ENGLISH_ANSWERS.contains(t.said) || NAMES.contains(t.said.trim())) continue;
                 Matcher shows = SHOWS.matcher(t.line);
                 boolean phrase = phrase(t.said), label = !phrase && label(t.said) && shows.find() && shows.start() < t.from;
                 if (!phrase && !label) continue;
@@ -450,7 +450,7 @@ public class TranslationsTest {
                 Matcher shows = SHOWS_AS_GIVEN.matcher(t.line);
                 if (!shows.find() || shows.start() > t.from || !hasWord(t.said) || !onScreen(t, lines)) continue;
                 if (!phrase(t.said) && !label(t.said)) continue; // "channel", "import": the pill's own keys
-                if (ENGLISH_ANSWERS.contains(t.said) || NAMES.contains(t.said)) continue;
+                if (ENGLISH_ANSWERS.contains(t.said) || NAMES.contains(t.said.trim())) continue;
                 seen++;
                 if (!t.translated()) raw.append(t.at());
             }

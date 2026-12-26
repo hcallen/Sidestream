@@ -49,7 +49,8 @@ public class PlaybackFixesTest {
         // whileOpen copies a row field by field: a field added to Row must be copied there too
         int fields = 0;
         for (java.lang.reflect.Field f : Sheet.Row.class.getDeclaredFields()) if (!f.isSynthetic() && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) fields++;
-        assertEquals("Sheet.Row has a new field: copy it in StreamView.whileOpen", 13, fields);
+        assertEquals("Sheet.Row has a new field: copy it in StreamView.whileOpen", 14, fields);
+        assertEquals("what it stands for is copied too", "kick:a", StreamView.whileOpen(new Sheet.Row("X", null, () -> {}, false).key("kick:a"), () -> false).key);
         assertTrue("a ticked choice that still does something stays one", StreamView.whileOpen(new Sheet.Row("X", null, () -> {}, false).again(), () -> false).again);
         Sheet.Row told = new Sheet.Row("X", null, () -> {}, false);
         told.about = "what it is";

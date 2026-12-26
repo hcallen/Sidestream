@@ -31,8 +31,9 @@ import java.util.regex.Pattern;
 
 /**
  * Small pictures of a recording for the seek bar, from the thumbnail sheets the services publish for their own.
- * Nothing is fetched until the first seek; then one sheet at a time on a low-priority thread, always for where
- * the marker is now, with only a few kept in memory. Used from the main thread.
+ * For the bar nothing is fetched until the first seek; then one sheet at a time on a low-priority thread, always
+ * for where the marker is now, with only a few kept in memory: used from the main thread. {@link #pictureAt} is
+ * the one picture of a place, for a Continue watching tile, fetched on the caller's (background) thread.
  */
 final class Previews {
     /** One set of pictures, {@code stepMs} apart, {@code cols × rows} to a sheet. */
@@ -88,20 +89,64 @@ final class Previews {
         this.live = live;
     }
 
-    /** Null when the service has none. */
-    static Previews of(Video v) {
+    /** Where a recording's pictures are listed; null when the service has none. Only Kick has them while the stream goes on. */
+    private static Source source(Video v) {
         if (v.id.isEmpty()) return null;
         switch (v.service) {
             case KICK:
-                return new Previews(() -> kick(v.id), v.live);
+                return () -> kick(v.id);
             case TWITCH:
-                return v.live ? null : new Previews(() -> twitch(v), false); // made once the stream has ended
+                return v.live ? null : () -> twitch(v); // made once the stream has ended
             case YOUTUBE:
-                return v.live ? null : new Previews(() -> youtube(v.id), false);
+                return v.live ? null : () -> youtube(v.id);
             case RUMBLE:
-                return v.live ? null : new Previews(() -> rumble(v.id), false);
+                return v.live ? null : () -> rumble(v.id);
             default:
                 return null;
+        }
+    }
+
+    /** Null when the service has none. */
+    static Previews of(Video v) {
+        Source s = source(v);
+        return s == null ? null : new Previews(s, v.live);
+    }
+
+    /** Whether the service publishes pictures of this recording. */
+    static boolean has(Video v) {
+        return source(v) != null;
+    }
+
+    /**
+     * The recording's picture nearest to {@code ms}, the finest there is, as a bitmap of its own; null when it has
+     * none. Asks the service and downloads one sheet: on a worker thread.
+     */
+    static Bitmap pictureAt(Video v, long ms) throws Exception {
+        Source s = source(v);
+        if (s == null) return null;
+        List<Level> levels = s.load();
+        try {
+            Rect src = new Rect();
+            for (int i = levels.size() - 1; i >= 0; i--) {
+                Level l = levels.get(i);
+                if (!reaches(l.count, l.stepMs, ms)) continue; // its last picture isn't of there
+                int n = index(l, ms);
+                Bitmap sheet = null;
+                try {
+                    sheet = l.sheet(n / (l.cols * l.rows));
+                } catch (Exception coarser) {
+                    if (i == 0) throw coarser; // none could be had
+                }
+                if (sheet == null) continue;
+                place(l, sheet, n, src);
+                Bitmap one = Bitmap.createBitmap(sheet, src.left, src.top, src.width(), src.height());
+                if (one != sheet) sheet.recycle();
+                return one;
+            }
+            if (v.live) throw new java.io.IOException("no picture of there yet"); // still being recorded: asked again later
+            return null;
+        } finally {
+            close(levels);
         }
     }
 
@@ -118,7 +163,12 @@ final class Previews {
     boolean covers(long ms) {
         if (levels == null || levels.isEmpty()) return false;
         Level l = levels.get(0);
-        return ms < (l.count + 1) * l.stepMs && !failed.contains(key(0, index(l, ms) / (l.cols * l.rows)));
+        return reaches(l.count, l.stepMs, ms) && !failed.contains(key(0, index(l, ms) / (l.cols * l.rows)));
+    }
+
+    /** Whether {@code count} pictures {@code stepMs} apart go as far as {@code ms}: a recording still being made has them only up to a while ago. */
+    static boolean reaches(int count, long stepMs, long ms) {
+        return ms < (count + 1) * stepMs;
     }
 
     /** The sheet with the picture nearest to {@code ms}, its place in {@code src}; null until it's here. Starts fetching it. */
@@ -134,13 +184,18 @@ final class Previews {
             int n = index(l, ms), per = l.cols * l.rows;
             Bitmap b = sheets.get(key(i, n / per));
             if (b == null) continue;
-            int at = n % per, left = l.count - (n - at); // the last sheet can have fewer rows
-            int rows = l.cols > 1 && left < per ? sheetRows(b, l, left) : l.rows;
-            int w = b.getWidth() / l.cols, h = b.getHeight() / rows;
-            src.set(at % l.cols * w, at / l.cols * h, (at % l.cols + 1) * w, (at / l.cols + 1) * h);
+            place(l, b, n, src);
             return b;
         }
         return null;
+    }
+
+    /** Where picture {@code n} of the level is on its sheet {@code b}. */
+    private static void place(Level l, Bitmap b, int n, Rect src) {
+        int per = l.cols * l.rows, at = n % per, left = l.count - (n - at); // the last sheet can have fewer rows
+        int rows = l.cols > 1 && left < per ? sheetRows(b, l, left) : l.rows;
+        int w = b.getWidth() / l.cols, h = b.getHeight() / rows;
+        src.set(at % l.cols * w, at / l.cols * h, (at % l.cols + 1) * w, (at / l.cols + 1) * h);
     }
 
     /** A part-filled last sheet is either full size with empty places, or only as tall as its pictures. */

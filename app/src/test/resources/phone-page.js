@@ -102,3 +102,118 @@ assert.equal(yt.slim('<!-- saved --><ytd-app class="a"><script>var a="' + 'x'.re
     show(false);
     assert.equal(asked.length, 3, 'signed in: no more questions');
 })().catch(e => { console.error(e); process.exitCode = 1; });
+
+// Following, imports and the remote's keys: the page's own functions, over a TV that answers as told.
+(async () => {
+    const from = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); assert.ok(i >= 0 && j > i, a); return src.slice(i, j); };
+    const sent = [], said = [], els = {};
+    let status = () => 200, reply = () => 'ok', gone = false, keyed, clicked;
+    const c = vm.createContext({
+        window: {}, K: '', F: {follows: [], groups: []}, fsel: {}, fgrp: '', NOGRP: ' none', location: {hash: ''}, Blob,
+        $: id => els[id] = els[id] || {value: '', files: [], classList: {contains: () => true}},
+        say: t => said.push(t), sayUndo: (t, fn) => { c.undo = fn; }, confirm: () => true, renderF() {}, loadF() {}, lost: () => said.push('lost'),
+        isCats: s => s.startsWith('categories'), esc: String, watchCheck() {}, endCheck() {}, key: k => said.push('key ' + k),
+        document: {addEventListener: (name, fn) => { if (name === 'keydown') keyed = fn; else if (name === 'click') clicked = fn; }},
+        FileReader: class { readAsText(f) { this.result = f.text; this.onload(); } },
+    });
+    c.window.fetch = async (path, o) => {
+        if (gone) throw new Error('no network');
+        sent.push({path, o});
+        const n = sent.length, st = status(n);
+        return {ok: st === 200, text: async () => reply(n), json: async () => ({follows: [], groups: []})};
+    };
+    vm.runInContext(from('(function(f){window.fetch=', 'function loadS()') + 'var fetch=window.fetch;' + from('function editF(', 'function setGrp(')
+        + from('function unF(', 'function hideSel(') + from('function tooBig(', 'function findPeers(') + from('function addNames(', '// An import')
+        + from('function importing(', '// While the TV checks') + from('function slim(', 'function runImport(')
+        + 'function go(a,x){return fetch(K+"/"+a,{method:"POST",body:x})}' + from("document.addEventListener('click'", 'function isLink('), c);
+    const settle = () => new Promise(done => setTimeout(done, 20));
+
+    // Undo of a big unfollow: in parts the TV takes, with only what following again needs, and the list loaded once after.
+    const follows = [...Array(1234)].map((x, i) => ({key: 'k' + i, service: 'KICK', id: 'id' + i, name: 'Name ' + i, avatar: 'https://example.com/' + 'a'.repeat(150),
+        groups: ['Evening'], label: 'Kick', in: ['all'], rank: [1, 2, 3], last: 'Live 3 days ago'}));
+    c.F.follows = follows;
+    c.unF(follows.map(f => f.key));
+    await settle();
+    sent.length = 0;
+    c.undo();
+    await settle();
+    const edits = sent.filter(s => s.path === '/follows/edit').map(s => JSON.parse(s.o.body));
+    assert.equal(sent.length, edits.length + 1, 'the list is loaded once, at the end');
+    for (const s of sent) {
+        assert.ok(!s.o.body || Buffer.byteLength(s.o.body) < 256 * 1024, 'each part is one the TV takes');
+        assert.equal(s.o.headers['X-Sidestream'], '1');
+    }
+    const back = edits.flatMap(e => { assert.equal(e.action, 'follow'); return e.items; });
+    assert.deepEqual(back.map(f => f.id), follows.map(f => f.id));
+    assert.deepEqual(back[0], {service: 'KICK', id: 'id0', name: 'Name 0', avatar: follows[0].avatar, groups: ['Evening']});
+    assert.equal(said.pop(), 'Following 1234 channels again');
+    // One part refused: the rest isn't sent, what the TV said is shown, and it isn't taken for done.
+    sent.length = 0;
+    status = n => n === 2 ? 413 : 200;
+    reply = n => n === 2 ? 'Too large' : 'ok';
+    let done = 0;
+    await c.editF([{action: 'a'}, {action: 'b'}, {action: 'c'}], () => done++);
+    assert.deepEqual(sent.map(s => s.path), ['/follows/edit', '/follows/edit', '/follows']);
+    assert.equal(done, 0);
+    assert.equal(said.pop(), 'Too large');
+    status = () => 200;
+
+    // What was typed or chosen is only cleared once it worked.
+    const out = () => {};
+    const answers = {worked: JSON.stringify({ok: true, text: 't', brief: 'b', parts: []}), failed: JSON.stringify({ok: false, text: 't', brief: 'b', parts: []}), busy: 'Busy with another file.'};
+    for (const [how, cleared] of [['worked', true], ['failed', false], ['busy', false], ['gone', false]]) {
+        gone = how === 'gone';
+        reply = () => answers[how];
+        c.$('n_kick').value = 'someone';
+        c.addNames('kick', out);
+        let emptied = false;
+        c.sendImport('kick', null, 'someone', out, '', () => { emptied = true; });
+        await settle();
+        assert.equal(c.$('n_kick').value, cleared ? '' : 'someone', how);
+        assert.equal(emptied, cleared, how);
+    }
+    gone = false;
+
+    // A file over the TV's limit isn't sent, and that's what is said; a saved YouTube page counts by what is sent of it.
+    sent.length = 0;
+    c.sendImport('auto', {text: 'x'.repeat(8388609)}, '', out, '', out);
+    assert.equal(said.pop(), "That's too large (8 MB at most)");
+    c.$('f').files = [new Blob(['x'.repeat(8388609)])];
+    c.restore();
+    assert.equal(said.pop(), "That's too large (8 MB at most)");
+    await settle();
+    assert.equal(sent.length, 0);
+    c.sendImport('auto', {text: '<ytd-app><a href="/@demo">' + 'x'.repeat(9000000)}, '', out, '', out);
+    c.sendImport('auto', {text: 'x'.repeat(8388608)}, '', out, '', out);
+    await settle();
+    assert.equal(sent.length, 2);
+
+    // Keys on the Home tab: the TV's, except the browser's own and a press of what the keyboard is on.
+    said.length = 0;
+    const press = (key, on, held) => {
+        let stopped = false;
+        keyed({key, target: {tagName: on || 'BODY', closest: q => q.split(',').includes((on || 'BODY').toLowerCase()) ? {} : null}, preventDefault() { stopped = true; }, ...held});
+        const k = said.pop();
+        assert.equal(stopped, !!k, 'kept from the browser only when it goes to the TV');
+        return k;
+    };
+    assert.equal(press('Enter'), 'key ok');
+    assert.equal(press(' '), 'key play');
+    assert.equal(press('ArrowLeft'), 'key left');
+    assert.equal(press('ArrowLeft', 'A'), 'key left', 'arrows still steer the TV');
+    for (const on of ['A', 'BUTTON', 'SUMMARY']) for (const k of ['Enter', ' ']) assert.equal(press(k, on), undefined, k + ' on ' + on);
+    for (const held of ['altKey', 'ctrlKey', 'metaKey']) assert.equal(press('ArrowLeft', 'BODY', {[held]: true}), undefined, held);
+    assert.equal(press('Enter', 'INPUT'), undefined);
+
+    // A mouse click on a button or link (anywhere on the page) gives the keyboard back to the TV; a keyboard's click keeps its place.
+    const click = (on, detail) => {
+        let blurred = 0;
+        const el = {blur() { blurred++; }};
+        clicked({detail, target: {closest: q => q.split(',').includes(on) ? el : null}});
+        return blurred;
+    };
+    for (const on of ['a', 'button', 'summary']) assert.equal(click(on, 1), 1, on);
+    assert.equal(click('button', 0), 0, 'pressed with the keyboard');
+    assert.equal(click('div', 1), 0);
+    assert.ok(!html.includes('activeElement.blur()'), 'one listener for the whole page, not one per card');
+})().catch(e => { console.error(e); process.exitCode = 1; });

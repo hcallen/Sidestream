@@ -171,8 +171,7 @@ final class NativeStream extends StreamView {
         if (!started || isFinishing() || isDestroyed()) return;
         if (video == null) loadLive();
         else {
-            long at = startApplied ? streamPos() : startMs;
-            startMs = at;
+            startMs = resumeMs();
             startApplied = false;
             exactStart = true; // carry on where it was
             playVideo();
@@ -239,7 +238,7 @@ final class NativeStream extends StreamView {
                 if (liveRec != null && livePlayStartMs > 0 && SystemClock.uptimeMillis() - lastSave > SAVE_EVERY_MS) saveLive();
                 return;
             }
-            if (startApplied && SystemClock.uptimeMillis() - lastSave > SAVE_EVERY_MS) save();
+            if (startApplied && autosaveDue(streamPos())) save();
             if (chat != null && startApplied && (chat.getVisibility() == View.VISIBLE || (chatWanted(false) && chatHere()) || statsCount())) chat.update(video.startedAt + streamPos());
             if (catchUp && video.live && reachedLive()) {
                 catchUp = false;
@@ -258,9 +257,7 @@ final class NativeStream extends StreamView {
         this.startMs = startMs;
 
         outer = new FrameLayout(a);
-        outer.setBackgroundColor(0xFF000000);
-        root = new FrameLayout(a);
-        root.setBackgroundColor(0xFF000000);
+        root = new FrameLayout(a); // no black of their own: the window's shows around the picture (MultiView.onCreate)
         root.addOnLayoutChangeListener((vw, l, t, r, bot, ol, ot, or, ob) -> {
             if (lastSize != null && (r - l != or - ol || bot - t != ob - ot)) fitVideo(lastSize);
         });
@@ -954,7 +951,7 @@ final class NativeStream extends StreamView {
         showOverlay();
         if (!leads()) return;
         if (SleepTimer.onVideoEnded(a)) return;
-        if (store.autoNext()) Next.offer(this, video, store, io, main);
+        if (store.autoNext()) Next.offer(this, video, () -> player != null && pendingSeekMs < 0 && player.getPlaybackState() == Player.STATE_ENDED, store, io, main);
     }
 
     /** A snapshot of a stream that was still going has played to its end. */
@@ -1187,7 +1184,22 @@ final class NativeStream extends StreamView {
         video.durationMs = dur;
         boolean done = player.getPlaybackState() == Player.STATE_ENDED && !video.live;
         if (snapshot && video.live && done) done = false;
-        store.save(video, done ? dur : streamPos(), dur);
+        long at = done ? dur : streamPos();
+        store.save(video, at, dur);
+        if (!done) pictureFor(video, at, dur);
+    }
+
+    @Override
+    boolean takesPictures() {
+        return true;
+    }
+
+    /** The player's own picture, copied small from where it's drawn: only when it shows the place it was sent to. */
+    @Override
+    void takePicture(LeftAt.Ticket t) {
+        if (surface == null || player == null || player.getPlaybackState() != Player.STATE_READY || pendingSeekMs >= 0) return;
+        android.view.Surface from = surface.getHolder().getSurface();
+        if (from != null && from.isValid()) LeftAt.copy(from, surface.getWidth(), surface.getHeight(), t);
     }
 
     private void updateSeekBar() {
@@ -1495,6 +1507,11 @@ final class NativeStream extends StreamView {
         return streamPos();
     }
 
+    @Override
+    long resumeMs() {
+        return startApplied ? streamPos() : startMs;
+    }
+
     // ---------------- lifecycle ----------------
 
     /**
@@ -1518,6 +1535,7 @@ final class NativeStream extends StreamView {
         main.postDelayed(tick, 1000);
         stats.start();
         reportNow();
+        chatStats.resume();
         if (liveChat != null) liveChat.pause(false);
         if (livePaused) {
             showOverlay(); // still paused, where you left it
@@ -1527,6 +1545,7 @@ final class NativeStream extends StreamView {
             caughtUpOrEnded(); // it ran out as the screen went away: that was left for now
             return;
         }
+        if (goingLive) caughtUpOrEnded(); // Kick's answer came while the screen was away and was left: asked again
         if (player != null && reloadOnResume(player.getPlaybackState() == Player.STATE_IDLE && player.getPlayerError() != null, message.getVisibility() == View.VISIBLE)) {
             if (back && atLive) decode();
             main.removeCallbacks(retryLoad);
@@ -1548,6 +1567,7 @@ final class NativeStream extends StreamView {
     @Override
     void pause() {
         health.suspend();
+        chatStats.pause();
         started = false;
         recovery.second(false);
         main.removeCallbacks(tick);

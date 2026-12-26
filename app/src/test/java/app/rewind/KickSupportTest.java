@@ -57,6 +57,42 @@ public class KickSupportTest {
         assertNull(ev("App\\Events\\ChatMessageEvent", "{\"type\":\"message\",\"content\":\"subscription_renewed\"}"));
     }
 
+    /** Words written with a shared renewal are shown, whichever of its two events comes first, and it counts as one sub. */
+    @Test
+    public void wordsSharedWithARenewalAreKept() {
+        String shared = "{\"type\":\"celebration\",\"content\":\" still here [emote:1:hey] \",\"sender\":{\"username\":\"Demo\"},"
+                + "\"metadata\":{\"celebration\":{\"type\":\"subscription_renewed\",\"total_months\":3}}}";
+        String plain = "{\"username\":\"demo\",\"months\":3}";
+        // shared first: all in one line, and nothing for the plain one after it
+        Seen seen = new Seen(KickSupport.SEEN);
+        KickSupport.Event e = KickSupport.fresh(ev("App\\Events\\ChatMessageEvent", shared), seen);
+        assertEquals("still here [emote:1:hey]", e.said);
+        assertFalse(e.wordsOnly);
+        assertNull(KickSupport.fresh(ev("App\\Events\\SubscriptionEvent", plain), seen));
+        assertNull("sent again", KickSupport.fresh(ev("App\\Events\\ChatMessageEvent", shared), seen));
+        // the plain one first: the words follow on their own, once
+        seen = new Seen(KickSupport.SEEN);
+        e = KickSupport.fresh(ev("App\\Events\\SubscriptionEvent", plain), seen);
+        assertEquals("", e.said);
+        assertFalse(e.wordsOnly);
+        e = KickSupport.fresh(ev("App\\Events\\ChatMessageEvent", shared), seen);
+        assertEquals("still here [emote:1:hey]", e.said);
+        assertTrue("counted and announced already", e.wordsOnly);
+        assertNull(KickSupport.fresh(ev("App\\Events\\ChatMessageEvent", shared), seen));
+        // shared without a word: as before
+        assertNull(KickSupport.fresh(ev("App\\Events\\ChatMessageEvent", shared.replace(" still here [emote:1:hey] ", "")), seen));
+        assertNull(KickSupport.fresh(null, seen));
+    }
+
+    /** …the count and the label are left out where only the words are new. */
+    @Test
+    public void wordsAloneAreNeitherCountedNorLabelled() throws Exception {
+        String feed = Sources.main("KickSupport");
+        assertTrue(feed.contains("Event e = fresh(parse(event, data), seen);"));
+        assertTrue(feed.contains("if (stats != null && !e.wordsOnly) stats.kick("));
+        assertTrue(Sources.main("LiveChat").contains("Support.line(e.wordsOnly ? null : Support.kick(e), e.said.isEmpty() ? null : Emotes.kickParts(e.said), kind)"));
+    }
+
     @Test
     public void ignoresEverythingElse() {
         assertNull(ev("App\\Events\\UserBannedEvent", "{}"));

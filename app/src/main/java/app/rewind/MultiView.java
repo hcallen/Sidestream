@@ -146,7 +146,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             shown++;
             String rowTitle = "★  " + c.name;
             String value = c.live ? liveValue(c) : "Following";
-            rows.add(new Sheet.Row(rowTitle, value, () -> onPickLive.accept(c), false).badge(c.service, c.live));
+            rows.add(new Sheet.Row(rowTitle, value, () -> onPickLive.accept(c), false).badge(c.service, c.live).key(LiveState.key(c)));
         }
         if (past == null || cat != null || !kind.past()) return shown; // a past stream isn't in a category
         List<Video> pool = past;
@@ -175,7 +175,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 when = pr != null && pr.resumable() ? I18n.f("%s left", Ui.clock(pr.durationMs - pr.positionMs))
                         : Ui.join(v.durationMs > 0 ? Ui.clock(v.durationMs) : null, Ui.when(a, v.startedAt));
             }
-            rows.add(new Sheet.Row(rowTitle, Ui.join("Past", when, v.title), () -> onPickVideo.accept(v), false).badge(v.service, false));
+            rows.add(new Sheet.Row(rowTitle, Ui.join("Past", when, v.title), () -> onPickVideo.accept(v), false).badge(v.service, false).key(v.key()));
         }
         return shown;
     }
@@ -312,7 +312,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 Ui.notice(a, I18n.f("%s doesn't seem to be live; trying anyway…", c.name));
             }
             onPickLive.accept(c);
-        }, false).badge(c.service, c.live);
+        }, false).badge(c.service, c.live).key(LiveState.key(c));
     }
 
     /** What the picker says when it has nothing to list (nothing typed, or a group chosen). {@code unreachable}: everyone's live streams were asked for and no service answered. */
@@ -757,25 +757,31 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         c.startActivity(i);
     }
 
-    /** Zaps the highlighted stream to the next (+1) or previous (-1) followed live channel (or opens the picker). */
-    static void zap(Activity a, Channel current, int dir, Store store) {
-        if (current == null || zapChecking) return;
-        List<Channel> saved = LiveState.due() ? null : savedFollowedLive(store);
+    /** Zaps this stream to the next (+1) or previous (-1) followed live channel (or opens the picker). */
+    static void zap(StreamView s, int dir) {
+        if (s.channel() == null || zapChecking) return;
+        List<Channel> saved = LiveState.due() ? null : savedFollowedLive(s.store);
         if (saved != null) {
-            zapTo(a, current, dir, store, saved);
+            zapTo(s, dir, saved);
             return;
         }
         // Who's live is due: this press is a reason to check (said as Home says it), then it zaps.
         zapChecking = true;
-        ProgressPill pill = ProgressPill.of(a);
-        String key = ProgressPill.key("zap", a);
+        ProgressPill pill = ProgressPill.of(s.a);
+        String key = ProgressPill.key("zap", s.a);
         pill.begin(key, I18n.t("Checking who's live…"));
         pickerPool.execute(() -> {
-            List<Channel> fresh = loadFollowedLive(store);
+            List<Channel> found = new ArrayList<>();
+            try {
+                found = loadFollowedLive(s.store);
+            } catch (RuntimeException e) { // else no press would zap again until Sidestream restarts
+                Crashes.warn("zap: who's live couldn't be checked", e);
+            }
+            final List<Channel> fresh = found;
             App.MAIN.post(() -> {
                 zapChecking = false;
                 pill.end(key);
-                if (!a.isFinishing() && !a.isDestroyed()) zapTo(a, current, dir, store, fresh);
+                zapTo(s, dir, fresh);
             });
         });
     }
@@ -783,19 +789,22 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     /** A check for a zap is on its way: more presses meanwhile don't start more, or zap again when it answers. */
     private static boolean zapChecking;
 
-    private static void zapTo(Activity a, Channel current, int dir, Store store, List<Channel> followedLive) {
-        Set<String> showing = a instanceof MultiView ? ((MultiView) a).showing() : Collections.emptySet();
+    /** The check can take a few seconds: it is the stream that was zapped that changes, wherever the highlight is by then, or none once that one has gone. */
+    private static void zapTo(StreamView s, int dir, List<Channel> followedLive) {
+        if (s.isFinishing() || s.isDestroyed() || s.channel() == null) return;
+        MultiView on = (MultiView) s.a;
         List<Channel> live = new ArrayList<>();
         for (Channel c : followedLive) {
-            if (c.live && Provider.shown(c.service) && !store.isHidden(c)) live.add(c);
+            if (c.live && Provider.shown(c.service) && !s.store.isHidden(c)) live.add(c);
         }
-        Channel target = zapTarget(live, current, showing, dir);
+        Channel target = zapTarget(live, s.channel(), on.showing(), dir);
         if (target == null) {
-            if (a instanceof MultiView) ((MultiView) a).pick(false);
+            if (on.isActive(s)) on.pick(false); // the picker changes the highlighted stream
             return;
         }
-        Ui.notice(a, target.name + " · " + target.service.label);
-        Ui.openLive(a, target);
+        Ui.notice(on, target.name + " · " + target.service.label);
+        Ui.CHECKING.forget(on); // a stream still being checked for this screen isn't opened over this one
+        on.switchTo(s, target);
     }
 
     /**
@@ -1095,7 +1104,9 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         store = new Store(this);
         root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF000000);
+        // The one black behind everything here, in place of the theme's grey, which every frame drew only to be covered:
+        // the window's own fills it whatever the layout, so the screen and its streams have none of their own.
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF000000));
         hint = Ui.keys(this, HINT_LEAVE, 13, 0xFFD0D7DE, false);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(Ui.dp(this, 24), Ui.dp(this, 16), Ui.dp(this, 24), Ui.dp(this, 16));
@@ -1118,6 +1129,11 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         });
         focusLayout = getIntent().getBooleanExtra(EXTRA_FOCUS, store.multiFocus());
 
+        Kept kept = b == null ? null : (Kept) b.getSerializable(KEPT);
+        if (kept != null) {
+            reopen(kept);
+            return;
+        }
         @SuppressWarnings("unchecked")
         List<Channel> lineup = (List<Channel>) getIntent().getSerializableExtra(EXTRA_CHANNELS);
         if (lineup != null && !lineup.isEmpty()) {
@@ -1135,6 +1151,47 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         p.s.begin();
     }
 
+    /**
+     * The streams on the screen and where each is. Android makes this screen again after a restore or a sync, for another
+     * menu language, or when it had closed Sidestream in the background: it then opens these, not what it was first
+     * opened with.
+     */
+    static final class Kept implements java.io.Serializable {
+        final ArrayList<Channel> channels = new ArrayList<>(); // null for a past stream
+        final ArrayList<Video> videos = new ArrayList<>();     // null for a live one
+        final ArrayList<Long> at = new ArrayList<>();
+        int active, mainPane;
+        boolean focus;
+
+        void add(Channel c, Video v, long resumeMs) {
+            channels.add(v == null ? c : null);
+            videos.add(v);
+            at.add(v == null ? 0 : resumeMs);
+        }
+    }
+
+    private static final String KEPT = "kept";
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (panes.isEmpty()) return;
+        Kept k = new Kept();
+        for (Pane p : panes) k.add(p.s.channel(), p.s.video(), p.s.video() == null ? 0 : p.s.resumeMs());
+        k.active = active;
+        k.mainPane = mainPane;
+        k.focus = focusLayout;
+        out.putSerializable(KEPT, k);
+    }
+
+    private void reopen(Kept k) {
+        for (int i = 0; i < k.at.size(); i++) newPane(k.channels.get(i), k.videos.get(i), k.at.get(i), false);
+        active = k.active;
+        mainPane = k.mainPane;
+        focusLayout = k.focus;
+        beginAll();
+    }
+
     /** Opened as a multi-view (Watch together, a line-up): Back leaves it. Streams added to one stream: Back keeps one. */
     private static final String HINT_LEAVE = "◀ ▲ ▼ ▶  pick stream      OK  pause      Hold OK  options      BACK  leave";
 
@@ -1146,7 +1203,6 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         StreamView s;
 
         Pane() {
-            box.setBackgroundColor(0xFF000000);
             // settle() routes chat immediately. Only changed pane dimensions need a second pass.
             box.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
                 if (PaneUpdates.resized(r - l, b - t, or - ol, ob - ot)) box.post(() -> {
@@ -1222,7 +1278,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         else hideHud.run();
     }
 
-    /** Opens a line-up (replacing what's on); web players start one after another. */
+    /** Opens a line-up (replacing what's on). */
     private void openAll(List<Channel> channels) {
         leaving(null);
         for (Pane p : panes) {
@@ -1233,6 +1289,11 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         active = 0;
         mainPane = 0;
         for (int i = 0; i < channels.size() && panes.size() < MAX; i++) newPane(channels.get(i), null, 0, false);
+        beginAll();
+    }
+
+    /** Starts the streams of a screen just filled; web players start one after another. */
+    private void beginAll() {
         settle();
         long delay = 0;
         for (Pane p : panes) {
@@ -2022,10 +2083,15 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
 
     private int lineupIdx = -1;
 
+    /** The line-up {@code dir} on from {@code at} among {@code n}, round the end; with none opened yet (-1), CH+ starts at the first and CH− at the last. */
+    static int nextLineup(int at, int dir, int n) {
+        return at < 0 && dir < 0 ? n - 1 : (at + dir + n) % n;
+    }
+
     private void cycleLineup(int dir) {
         List<Store.Lineup> all = store.lineups();
         if (all.isEmpty()) return;
-        lineupIdx = (lineupIdx + dir + all.size()) % all.size();
+        lineupIdx = nextLineup(lineupIdx, dir, all.size());
         Store.Lineup l = all.get(lineupIdx);
         Ui.notice(this, I18n.f("Line-up: %s", l.name));
         loadLineup(l);
@@ -2219,6 +2285,13 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         });
         main.removeCallbacks(watchdog);
         main.postDelayed(watchdog, WATCH_EVERY_MS);
+    }
+
+    /** Going behind another screen, or closing: each player may still take its picture for Continue watching (once stopped, it has none). */
+    @Override
+    protected void onPause() {
+        super.onPause();
+        for (Pane p : panes) p.s.leaving();
     }
 
     @Override

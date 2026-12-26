@@ -327,13 +327,238 @@ public class StoragePhonePageTest {
             assertFalse(closed, PhoneGuard.openToLinks(closed));
     }
 
-    /** The server asks both checks, and reads both headers, before answering anything. */
+    /** What the server answers to one request, and what it handed on to be answered (null: turned away before that). */
+    private static String[] ask(String request, String... headers) throws Exception {
+        StringBuilder b = new StringBuilder(request).append(" HTTP/1.1\r\nHost: ").append(HOST).append("\r\n");
+        for (String h : headers) b.append(h).append("\r\n");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        String[] asked = {null, null, null};
+        PhoneGuard.serve(new ByteArrayInputStream(b.append("\r\n").toString().getBytes(StandardCharsets.UTF_8)), out, () -> 0, () -> TV,
+                (method, path, query, body, o) -> {
+                    asked[1] = path + "?" + query;
+                    PhoneGuard.send(o, "200 OK", "text/plain", "yes");
+                });
+        String all = out.toString("UTF-8");
+        asked[0] = all.split("\r\n")[0];
+        asked[2] = all.substring(all.indexOf("\r\n\r\n") + 4);
+        return asked;
+    }
+
+    private static final String BROWSER = "User-Agent: Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36";
+    private static final String REFUSED = "HTTP/1.1 403 Forbidden", ANSWERED = "HTTP/1.1 200 OK";
+
+    /**
+     * Browsers send Sec-Fetch-Site only to https and localhost, not to a home address, and a page can keep its Referer
+     * to itself: a picture there could still have the TV make a backup's worth of work. Now a browser that says nothing
+     * about where it asks from is answered only when the page's own mark comes with it.
+     */
     @Test
-    public void theServerTurnsAwayOtherSitesBeforeAnswering() throws Exception {
-        String handle = Sources.method(Sources.main("PhoneLink"), "private static void handle(Socket c)");
-        ScreensTest.inOrder(handle, "low.startsWith(\"sec-fetch-site:\")", "low.startsWith(\"referer:\")",
-                "PhoneGuard.openToLinks(PhoneGuard.route(path)) && PhoneGuard.fromAnotherSite(fetchSite, referer, hostHeader, self)",
-                "\"403 Forbidden\"", "PhoneGuard.readText(", "answer(");
+    public void aBrowserThatDoesntSayWhereFromNeedsThePagesMark() throws Exception {
+        for (String path : new String[]{"/peers", "/follows", "/follows/inactive", "/hello", "/keys", "/stats", "/history", "/settings", "/crashes"}) {
+            String[] picture = ask("GET /rewind" + path, BROWSER);
+            assertEquals(path, REFUSED, picture[0]);
+            assertNull(path, picture[1]);
+            assertEquals("the page itself: " + path, ANSWERED, ask("GET /sidestream" + path, BROWSER, "X-Sidestream: 1")[0]);
+            // Another TV (any version: Android's own name for itself, or none) and curl send no mark.
+            assertEquals(ANSWERED, ask("GET /rewind" + path, "User-Agent: Dalvik/2.1.0 (Linux; U; Android 12; AFTMM Build/X)")[0]);
+            assertEquals(ANSWERED, ask("GET /rewind" + path, "User-Agent: curl/8.5.0")[0]);
+            assertEquals(ANSWERED, ask("GET /rewind" + path)[0]);
+        }
+        // The page, its pictures and its downloads are links; an open page of the version before must hear the TV is there.
+        for (String path : new String[]{"", "/icon.png", "/favicon/KICK", "/backup?keys=1", "/chatstats.json", "/now", "/status"})
+            assertEquals(path, ANSWERED, ask("GET /sidestream" + path, BROWSER)[0]);
+        // Where a browser does say, that decides, mark or not; and a POST from elsewhere says so in its Origin.
+        assertEquals(REFUSED, ask("GET /sidestream/backup", BROWSER, "Sec-Fetch-Site: cross-site")[0]);
+        assertEquals(REFUSED, ask("GET /sidestream/backup", BROWSER, "Referer: https://evil.example/")[0]);
+        assertEquals(ANSWERED, ask("GET /sidestream/stats", BROWSER, "Sec-Fetch-Site: none")[0]);
+        assertEquals(REFUSED, ask("POST /sidestream/peers", BROWSER, "Origin: https://evil.example")[0]);
+        assertEquals("a page open since before the update", ANSWERED, ask("POST /sidestream/key", BROWSER, "Origin: http://" + HOST)[0]);
+        // A page left open through the update shows what it's told where a list goes: it says what to do, not "Forbidden".
+        assertEquals("Sidestream was updated. Reload this page.", ask("GET /sidestream/stats", BROWSER)[2]);
+        assertEquals("Forbidden", ask("GET /sidestream/stats", BROWSER, "Referer: https://evil.example/")[2]);
+        assertEquals("Forbidden", ask("POST /sidestream/peers", BROWSER, "Origin: https://evil.example")[2]);
+        assertEquals("the mark the page sends is the one looked for", 1, Sources.count(WebPage.PAGE.toLowerCase(java.util.Locale.ROOT), "'" + PhoneGuard.MARK + "':"));
+    }
+
+    /** What makes the TV ask the services or knock on every address at home is only done for a POST. */
+    @Test
+    public void scansAndChecksAreStartedByPostOnly() throws Exception {
+        String respond = Sources.method(Sources.main("PhoneLink"), "    private static void respond(");
+        ScreensTest.inOrder(respond, "case \"/peers\":", "if (!post) break;", "TvSync.discoverJson(");
+        ScreensTest.inOrder(respond, "case \"/follows/inactive\":", "if (!post) break;", "WebFollows.inactive()");
+        assertTrue(WebPage.PAGE.contains("fetch(K+'/follows/inactive',{method:'POST'})"));
+        assertTrue(WebPage.PAGE.contains("fetch(K+'/peers'+(force?'?force=1':''),{method:'POST'})"));
+    }
+
+    // ---------------- requests over a real connection ----------------
+
+    /** The server on a free port of this computer, for one caller; {@code then} answers it. */
+    private static ServerSocket serveOne(PhoneGuard.Answerer then) throws Exception {
+        ServerSocket server = new ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress());
+        Thread t = new Thread(() -> {
+            try (Socket c = server.accept()) {
+                c.setSoTimeout(5000);
+                PhoneGuard.serve(c.getInputStream(), c.getOutputStream(), () -> System.nanoTime() / 1_000_000, () -> "127.0.0.1", then);
+            } catch (Exception ignored) {
+            }
+        });
+        t.setDaemon(true);
+        t.start();
+        return server;
+    }
+
+    /** Sends a whole body, as a browser does, and only then reads the answer. */
+    private static String post(ServerSocket server, String path, int bytes) throws Exception {
+        try (Socket c = new Socket(server.getInetAddress(), server.getLocalPort())) {
+            c.setSoTimeout(5000);
+            java.io.OutputStream out = c.getOutputStream();
+            out.write(("POST " + path + " HTTP/1.1\r\nHost: localhost\r\nContent-Length: " + bytes + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            byte[] piece = new byte[65536];
+            for (int left = bytes; left > 0; left -= piece.length) out.write(piece, 0, Math.min(left, piece.length));
+            ByteArrayOutputStream got = new ByteArrayOutputStream();
+            byte[] b = new byte[4096];
+            for (int n; (n = c.getInputStream().read(b)) > 0; ) got.write(b, 0, n);
+            return got.toString("UTF-8");
+        }
+    }
+
+    /**
+     * A file too big, or a second one at once, was answered and the connection closed with the file still coming: the
+     * browser saw it cut off, and the page said the TV wasn't answering instead of why.
+     */
+    @Test
+    public void aBodyTurnedAwayIsStillToldWhy() throws Exception {
+        PhoneGuard.Answerer never = (method, path, query, body, out) -> PhoneGuard.send(out, "200 OK", "text/plain", "taken");
+        try (ServerSocket server = serveOne(never)) {
+            String said = post(server, "/sidestream/restore", 12 << 20);
+            assertTrue(said, said.startsWith("HTTP/1.1 413 ") && said.endsWith("That's too large (8 MB at most)"));
+        }
+        try (ServerSocket server = serveOne(never)) {
+            String said = post(server, "/sidestream/follows/edit", 6 << 20);
+            assertTrue(said, said.startsWith("HTTP/1.1 413 ") && said.endsWith("Too large"));
+        }
+        CountDownLatch working = new CountDownLatch(1), finish = new CountDownLatch(1);
+        try (ServerSocket first = serveOne((method, path, query, body, out) -> {
+            working.countDown();
+            finish.await(10, TimeUnit.SECONDS);
+            PhoneGuard.send(out, "200 OK", "text/plain", body.length() + " taken");
+        }); ServerSocket second = serveOne(never)) {
+            String[] firstSaid = {""};
+            Thread t = new Thread(() -> {
+                try {
+                    firstSaid[0] = post(first, "/sidestream/import", 1 << 20);
+                } catch (Exception e) {
+                    firstSaid[0] = e.toString();
+                }
+            });
+            t.start();
+            assertTrue(working.await(5, TimeUnit.SECONDS));
+            String said = post(second, "/sidestream/import", 7 << 20);
+            finish.countDown();
+            t.join(5000);
+            assertTrue(said, said.startsWith("HTTP/1.1 503 ") && said.contains("Busy with another file."));
+            assertTrue("the first one is taken whole", firstSaid[0].endsWith((1 << 20) + " taken"));
+        }
+    }
+
+    /** The headers were read from the connection a byte at a time, a call into the system for each, at every 5 s poll too. */
+    @Test
+    public void theHeadersAreReadInOneGo() throws Exception {
+        int[] calls = {0};
+        String[] body = {null};
+        InputStream in = new java.io.FilterInputStream(new ByteArrayInputStream(("POST /sidestream/key HTTP/1.1\r\nHost: " + HOST
+                + "\r\nAccept: */*\r\nContent-Length: 5\r\n\r\nright").getBytes(StandardCharsets.UTF_8))) {
+            @Override
+            public int read() throws IOException {
+                calls[0]++;
+                return super.read();
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                calls[0]++;
+                return super.read(b, off, len);
+            }
+        };
+        PhoneGuard.serve(in, new ByteArrayOutputStream(), () -> 0, () -> TV, (method, path, query, text, out) -> body[0] = text);
+        assertEquals("the body that came along with them isn't lost", "right", body[0]);
+        assertEquals(1, calls[0]);
+    }
+
+    /** A phone that takes nothing of its answer (gone part-way through a download) kept its thread for good; twelve were all of them. */
+    @Test
+    public void aCallerThatTakesNothingIsLetGo() throws Exception {
+        java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong(1000);
+        PhoneGuard.Callers callers = new PhoneGuard.Callers(now::get);
+        try (ServerSocket server = new ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress());
+             Socket phone = new Socket(server.getInetAddress(), server.getLocalPort()); Socket c = server.accept();
+             Socket other = new Socket(server.getInetAddress(), server.getLocalPort()); Socket working = server.accept()) {
+            callers.add(c);
+            callers.add(working); // still being worked on, nothing written yet: never closed for that
+            CountDownLatch ended = new CountDownLatch(1);
+            AtomicInteger wrote = new AtomicInteger();
+            Thread t = new Thread(() -> {
+                try {
+                    java.io.OutputStream out = callers.out(c);
+                    while (true) {
+                        out.write(new byte[200_000]);
+                        wrote.incrementAndGet();
+                    }
+                } catch (IOException closed) {
+                    ended.countDown();
+                }
+            });
+            t.setDaemon(true);
+            t.start();
+            int before;
+            do { // until the connection holds all it can and the write waits
+                before = wrote.get();
+                Thread.sleep(300);
+            } while (wrote.get() != before);
+            now.set(1000 + 60_000);
+            callers.closeStuck(60_000);
+            assertFalse("not yet: it has had just the time allowed", c.isClosed());
+            now.set(1000 + 60_001);
+            callers.closeStuck(60_000);
+            assertTrue(c.isClosed());
+            assertTrue("the thread writing to it is free", ended.await(5, TimeUnit.SECONDS));
+            assertFalse(working.isClosed());
+            callers.done(c);
+            callers.closeAll();
+            assertTrue("the page stopped: everyone is let go", working.isClosed());
+        }
+        String src = Sources.main("PhoneLink");
+        assertTrue(Sources.method(src, "    static synchronized void stopGlobal() {").contains("CALLERS.closeAll();"));
+        ScreensTest.inOrder(Sources.method(src, "    static synchronized void startGlobal() {"), "CALLERS.closeStuck(WRITE_TIMEOUT_MS);", "if (up()) return;");
+        ScreensTest.inOrder(Sources.method(src, "    private static void serve() {"), "CALLERS.add(c);", "CALLERS.out(cc)", "CALLERS.done(c);", "CALLERS.done(c);");
+    }
+
+    /** What's in a slow phone's answer arrives whole and in order, however it's cut into pieces. */
+    @Test
+    public void aLongAnswerArrivesWhole() throws Exception {
+        PhoneGuard.Callers callers = new PhoneGuard.Callers(() -> 1);
+        byte[] sent = new byte[200_001];
+        new java.util.Random(7).nextBytes(sent);
+        try (ServerSocket server = new ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress());
+             Socket phone = new Socket(server.getInetAddress(), server.getLocalPort()); Socket c = server.accept()) {
+            callers.add(c);
+            Thread t = new Thread(() -> {
+                try {
+                    callers.out(c).write(sent, 1, sent.length - 1);
+                    c.close();
+                } catch (IOException ignored) {
+                }
+            });
+            t.start();
+            assertArrayEquals(java.util.Arrays.copyOfRange(sent, 1, sent.length), PhoneGuard.readBody(phone.getInputStream(), sent.length - 1, 10, () -> 0));
+            t.join(5000);
+        }
+    }
+
+    /** The page turns away a file the TV wouldn't take by the TV's own limit. */
+    @Test
+    public void thePageKnowsTheTvsLimit() {
+        assertTrue(WebPage.PAGE.contains("new Blob([d]).size<=" + PhoneLink.MAX_BODY_BYTES + ")"));
     }
 
     /**

@@ -19,8 +19,48 @@ public class SheetRowTest {
         assertEquals("two alike: the one pressed", 2, Sheet.returnIndex(java.util.Arrays.asList(show, collect, show), "Show chat stats", 2));
         assertEquals("no row asked for", 1, Sheet.returnIndex(java.util.Arrays.asList(show, collect), null, 1));
         String sheet = Sources.main("Sheet");
-        assertTrue(Sources.method(sheet, "    private void choose(int i)").contains("refill(i, r.title, true, true);"));
-        assertTrue(sheet.contains("Math.min(returnIndex(rows, title, focusIndex), rows.size() - 1)"));
+        assertTrue(Sources.method(sheet, "    private void choose(int i)").contains("refill(i, now -> returnIndex(now, r.title, i), true, true);"));
+        assertTrue(sheet.contains("Math.min(place == null ? focusIndex : place.applyAsInt(rows), rows.size() - 1)"));
+    }
+
+    private static Sheet.Row past(String channel, String title, String key) {
+        return new Sheet.Row("🎞  " + channel, title, null, false).badge(Service.KICK, false).key(key);
+    }
+
+    /** New rows come in above the highlighted one (who's live answered): it stays on the same stream, which OK then opens. */
+    @Test public void theHighlightStaysOnItsStreamWhenTheListIsRefreshed() throws Exception {
+        Sheet.Row on = past("Ann", "Monday", "v1");
+        java.util.List<Sheet.Row> now = java.util.Arrays.asList(past("Bea", "Friday", "v3"), past("Ann", "Sunday", "v2"), past("Ann", "Monday", "v1"));
+        assertEquals("not the channel's other past stream, which reads the same", 2, Sheet.find(now, on::sameChoice, 0));
+        assertEquals("gone", -1, Sheet.find(now.subList(0, 2), on::sameChoice, 0));
+        assertTrue("its viewers changed, not the choice", new Sheet.Row("★  Ann", "10 watching", null, false).key("kick:ann")
+                .sameChoice(new Sheet.Row("Ann", "12 watching", null, false).key("kick:ann")));
+        Sheet.Row plain = new Sheet.Row("Ann", null, null, false).badge(Service.KICK, true);
+        assertTrue("with no key: its words and service", plain.sameChoice(new Sheet.Row("Ann", "live", null, false).badge(Service.KICK, true)));
+        assertFalse(plain.sameChoice(new Sheet.Row("Ann", null, null, false).badge(Service.TWITCH, true)));
+        assertFalse(plain.sameChoice(new Sheet.Row("Ann", null, null, false).badge(Service.KICK, true).key("kick:ann")));
+        ScreensTest.inOrder(Sources.method(Sources.main("Sheet"), "    void refresh() {"), "rows.get(focus)", "find(now, on::sameChoice, focus)", "if (at < 0) ok.reset();");
+        String mv = Sources.main("MultiView");
+        assertEquals("yours, and any streamer's", 2, Sources.count(mv, ".badge(c.service, c.live).key(LiveState.key(c))"));
+        assertEquals(1, Sources.count(mv, ".badge(v.service, false).key(v.key())"));
+    }
+
+    private static java.util.List<Sheet.Row> rows(String... titles) {
+        java.util.List<Sheet.Row> out = new java.util.ArrayList<>();
+        for (String t : titles) out.add(new Sheet.Row(t, null, null, false));
+        return out;
+    }
+
+    /** Only what came in is drawn; the rows around it keep their views. */
+    @Test public void aRowThatComesInLeavesTheOthersAlone() {
+        assertArrayEquals("one in at the top", new int[]{-1, 0, 1, 2}, Sheet.keeps(rows("a", "b", "c"), rows("x", "a", "b", "c")));
+        assertArrayEquals("one gone", new int[]{0, 2}, Sheet.keeps(rows("a", "b", "c"), rows("a", "c")));
+        assertArrayEquals("one changed", new int[]{0, -1, 2}, Sheet.keeps(rows("a", "b", "c"), rows("a", "B", "c")));
+        assertArrayEquals("the first moved to the end", new int[]{1, 2, 3, -1}, Sheet.keeps(rows("a", "b", "c", "d"), rows("b", "c", "d", "a")));
+        assertArrayEquals("the last moved to the top", new int[]{-1, 0, 1, 2}, Sheet.keeps(rows("a", "b", "c", "d"), rows("d", "a", "b", "c")));
+        assertArrayEquals("changed, with one in above it", new int[]{-1, -1, 1}, Sheet.keeps(rows("a", "b"), rows("x", "A", "b")));
+        assertArrayEquals("the first fill", new int[]{-1, -1}, Sheet.keeps(rows(), rows("a", "b")));
+        assertArrayEquals(new int[0], Sheet.keeps(rows("a"), rows()));
     }
 
     @Test public void backReturnsOneLevelAtATimeToTheOpeningRow() {
