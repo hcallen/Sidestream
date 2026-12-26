@@ -130,7 +130,7 @@ public class MergedChatTest {
         assertTrue(menu.contains("if (c.live && lc != null && !v.merging()) rows.add(optionsRow(true));"));
         assertTrue(menu.contains("if (!v.merging()) rows.add(optionsRow(false));"));
         assertTrue(menu.contains("Sheet.show(v.a, several ? \"Merged chat options\" : \"Chat options\", rows -> {"));
-        assertTrue(menu.contains("if (several || live || v.ownReplayPanel()) lookRows(rows, all, again);"));
+        ScreensTest.inOrder(menu, "if (several || live || v.ownReplayPanel()) {", "lookRows(rows, all, again);");
         assertTrue(menu.contains("if (hasBadges(all)) rows.add(badgesRow(all));"));
         assertTrue(menu.contains("for (StreamView s : all) s.refreshChatFilters();"));
         assertTrue(menu.contains("description(ChatLayout.overVideo(v.store),"));

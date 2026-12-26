@@ -85,10 +85,10 @@ const ctx = {window: {}, document, MutationObserver: class { observe() {} }};
 function run(o) {
     // Until the words are loaded it sends null for them, and no cheer names.
     const args = [o.early ? 'null' : JSON.stringify({Kappa: 'https://e/kappa', ...o.words}), o.hide, o.bots, JSON.stringify(['nightbot']),
-        JSON.stringify(o.users || []), o.nosup, JSON.stringify(o.early ? [] : ['Cheer']), JSON.stringify('💎 1 Bit'), JSON.stringify('💎 %s Bits'), process.argv[3], process.argv[4], process.argv[5]];
+        JSON.stringify(o.users || []), o.nosup, JSON.stringify(o.early ? [] : ['Cheer']), JSON.stringify('💎 1 Bit'), JSON.stringify('💎 %s Bits'), process.argv[3], process.argv[4], process.argv[5], true];
     let js = process.argv[2], i = 0;
     js = js.replace(/%%|%s/g, m => (m === '%%' ? '%' : args[i++])); // as Java's String.format reads it
-    assert.equal(i, 12, 'twelve values');
+    assert.equal(i, 13, 'thirteen values');
     return require('node:vm').runInNewContext(js, ctx);
 }
 const shown = l => l.style.display !== 'none';

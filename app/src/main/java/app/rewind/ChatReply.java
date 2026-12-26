@@ -103,6 +103,21 @@ final class ChatReply {
         return !streamer.isEmpty() && streamer.contains(plain(name));
     }
 
+    /**
+     * Whom a line is about, as written: the chatter it answers ({@code answers}; null: nobody) and every name
+     * {@code said} @mentions (Odysee's without its ":5"). Null for most lines. A line about a chatter you hid goes with
+     * them while replies and mentions are hidden too ({@link LiveChat#replyFlag}).
+     */
+    static String[] about(String answers, String said) {
+        boolean answered = answers != null && !answers.isEmpty();
+        List<int[]> at = said == null ? Collections.<int[]>emptyList() : mentions(said);
+        if (at.isEmpty()) return answered ? new String[]{answers} : null;
+        List<String> out = new ArrayList<>();
+        if (answered) out.add(answers);
+        for (int[] m : at) out.add(ODYSEE_END.matcher(said.substring(m[0] + 1, m[1])).replaceFirst(""));
+        return out.toArray(new String[0]);
+    }
+
     /** Takes the quote of a chatter you hid out of a line, new or already shown: their words leave the line that answers them. */
     static void dropHidden(TextView line, Store store, Service service) {
         CharSequence text = line.getText();

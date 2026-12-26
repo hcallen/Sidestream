@@ -521,6 +521,17 @@ final class Store {
 
     static final String ALL_CHATTERS = "hiddenChatters";
 
+    /** Whether a message that answers a hidden chatter is hidden too (owner, 2026-12-25: on unless switched off). */
+    static final String HIDE_HIDDEN_REPLIES = "hideHiddenReplies";
+
+    boolean hideHiddenReplies() {
+        return settings.getBoolean(HIDE_HIDDEN_REPLIES, true);
+    }
+
+    void setHideHiddenReplies(boolean on) {
+        if (hideHiddenReplies() != on) settings.edit().putBoolean(HIDE_HIDDEN_REPLIES, on).apply();
+    }
+
     /**
      * A chatter's name as it is saved and compared: no "@" in front, lower case, and a space where it had a comma
      * (commas part the saved names; a channel's name on YouTube or Rumble can have one). The page scripts do the same
@@ -541,7 +552,8 @@ final class Store {
 
     /** The names in a saved list, parted by commas (or lines); names keep their spaces. */
     static java.util.Set<String> chatterNames(String text) {
-        java.util.Set<String> set = new java.util.LinkedHashSet<>();
+        // In alphabetical order (owner, 2026-12-25), wherever the names are listed and as they are saved.
+        java.util.Set<String> set = new java.util.TreeSet<>();
         for (String name : text.split("[,\\r\\n]+")) {
             String key = chatterName(name);
             if (!key.isEmpty()) set.add(key);
@@ -567,7 +579,7 @@ final class Store {
         String text = hiddenChattersText(service);
         int i = service.ordinal();
         if (!text.equals(chattersText[i])) {
-            chatters[i] = Collections.unmodifiableSet(chatterNames(text));
+            chatters[i] = Collections.unmodifiableSet(new java.util.LinkedHashSet<>(chatterNames(text))); // looked up for every chat line: hashed, in the same order
             chattersText[i] = text;
         }
         return chatters[i];

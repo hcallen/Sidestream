@@ -47,6 +47,20 @@ public class ChatMenuTest {
         assertEquals(2, menus.split("optionsRow\\(", -1).length - 1);
     }
 
+    /**
+     * One stream's Chat options list each row once (review, 2026-12-25: the merged chat's Hidden chatters row was put
+     * between the look rows and their "else", so a live stream's options had Badges and Support twice).
+     */
+    @Test
+    public void oneStreamsChatOptionsListEachRowOnce() throws Exception {
+        String s = DriftTest.src("ChatMenu.java");
+        String options = s.substring(s.indexOf("private void options("), s.indexOf("private Runnable back("));
+        ScreensTest.inOrder(options, "if (several || live || v.ownReplayPanel()) {", "lookRows(rows, all, again);",
+                "if (several) mergedHiddenChattersRow(rows, all, again);", "} else {", "rows.add(badgesRow(all));", "supportRow(rows, all);", "}).onBack(onBack);");
+        assertEquals("the page's own rows only where the look rows are not", 1, options.split("\\} else \\{", -1).length - 1);
+        assertEquals(1, options.split("rows.add\\(badgesRow\\(all\\)\\);", -1).length - 1);
+    }
+
     /** Back from each choice returns to Chat options on its row, and from Chat options to the Chat menu on its row. */
     @Test
     public void backReturnsToTheRowItCameFrom() throws Exception {
@@ -61,7 +75,10 @@ public class ChatMenuTest {
         // Each choice sheet in the menu says where Back goes: the options sheet it came from, on its row.
         int sheets = s.split("Ui.choiceSheet\\(", -1).length - 1;
         int backs = s.split(", back\\(again, ", -1).length - 1;
-        assertEquals(sheets, backs);
+        // …and so does the merged chat's Hidden chatters pop-up, which is a menu of its own, not a choice sheet.
+        int popUps = s.split("hiddenChatters\\(services, back\\(again, \"🙈\"\\)\\)", -1).length - 1;
+        assertEquals(1, popUps);
+        assertEquals(sheets, backs - popUps);
     }
 
     /** A row's leading icon is found up to its two-space gap; titles without one are left alone. */

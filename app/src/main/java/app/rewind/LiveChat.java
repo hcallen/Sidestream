@@ -273,7 +273,7 @@ final class LiveChat {
     // ---------------- native Twitch live chat (official TLS IRC) ----------------
 
     /** A chat line's tag (flags): only emotes, and/or from a bot or a !command. */
-    static final int EMOTE_ONLY = 1, BOT = 2, HIDDEN_USER = 4, REMOVED = 8, SUPPORT = 16;
+    static final int EMOTE_ONLY = 1, BOT = 2, HIDDEN_USER = 4, REMOVED = 8, SUPPORT = 16, HIDDEN_REPLY = 32;
 
     /** Well-known chat bots on Twitch and Kick (lower case). */
     private static final java.util.Set<String> BOTS = new java.util.HashSet<>(java.util.Arrays.asList(
@@ -303,24 +303,19 @@ final class LiveChat {
         return t.length() > 1 && t.charAt(0) == '!' && Character.isLetterOrDigit(t.codePointAt(1));
     }
 
-    /** The first words said in a line made of pieces. */
+    /**
+     * What a line made of pieces says, all of it (a name mentioned at its end is still found): an emote by its name,
+     * with a space on each side, so the words around a picture stay words of their own.
+     */
     static String textOf(java.util.List<Emotes.Part> parts) {
         if (parts == null) return "";
         StringBuilder b = new StringBuilder();
         for (Emotes.Part p : parts) {
-            if (p.text != null && !p.support) b.append(p.text);
-            if (b.length() > 40) break;
+            if (p.text == null || p.support) continue;
+            boolean apart = p.emote() && b.length() > 0 && b.charAt(b.length() - 1) != ' ';
+            b.append(apart ? " " : "").append(p.text).append(p.emote() ? " " : "");
         }
         return b.toString();
-    }
-
-    /** Tags a new line and hides it when a filter that's on matches. */
-    static void tag(View line, String user, boolean emoteOnly, boolean bot, Store store, Service service) {
-        tag(line, user, emoteOnly, bot, false, store, service);
-    }
-
-    static void tag(View line, String user, boolean emoteOnly, boolean bot, boolean support, Store store, Service service) {
-        tag(line, user, emoteOnly, bot, support ? SUPPORT_ONLY : NO_SUPPORT, store, service);
     }
 
     /** The red of a removed message: its "Deleted" label, and the box around it while those are highlighted. */
@@ -352,14 +347,17 @@ final class LiveChat {
     /** A line's support: none, shown beside what was said, or nothing else (hidden while support isn't shown). */
     static final int NO_SUPPORT = 0, WITH_SUPPORT = 1, SUPPORT_ONLY = 2;
 
-    static void tag(View line, String user, boolean emoteOnly, boolean bot, int support, Store store, Service service) {
+    /**
+     * Tags a new line and hides it when a filter that's on matches. {@code answers}: the chatter the line answers (null:
+     * nobody), {@code said}: its words; a line that answers or @mentions a hidden chatter goes with them ({@link #replyFlag}).
+     */
+    static void tag(View line, String user, boolean emoteOnly, boolean bot, int support, Store store, Service service, String answers, String said) {
         line.setTag(R.id.chat_sender, user);
-        if (line instanceof TextView) {
-            ChatReply.dropHidden((TextView) line, store, service);
-            boxLine((TextView) line, store);
-        }
+        line.setTag(R.id.chat_reply_to, ChatReply.about(answers, said));
+        int answersHidden = replyFlag(line, store, service);
+        if (line instanceof TextView) boxLine((TextView) line, store);
         line.setTag(R.id.chat_service, service); // in the merged chat, lines of several services sit together
-        int f = flags(emoteOnly, bot, support, store.chatterHidden(service, user));
+        int f = flags(emoteOnly, bot, support, store.chatterHidden(service, user)) | answersHidden;
         line.setTag(f == 0 ? null : f);
         line.setVisibility(hidden(f, store) ? View.GONE : View.VISIBLE);
         if (support == WITH_SUPPORT && line instanceof TextView) Support.show((TextView) line, store.showSupport());
@@ -370,12 +368,28 @@ final class LiveChat {
         return (emoteOnly && support == NO_SUPPORT ? EMOTE_ONLY : 0) | (bot ? BOT : 0) | (support == SUPPORT_ONLY ? SUPPORT : 0) | (hiddenUser ? HIDDEN_USER : 0);
     }
 
+    /**
+     * A line that answers or @mentions a chatter you hid: {@link #HIDDEN_REPLY} while replies and mentions are hidden
+     * too (owner, 2026-12-25), so the whole line goes and comes back as it was when they're shown again. With that
+     * switched off the line stays and only the quote of their words leaves it. 0 for every other line.
+     */
+    static int replyFlag(View line, Store store, Service service) {
+        Object about = line.getTag(R.id.chat_reply_to);
+        if (!(about instanceof String[])) return 0; // most lines: about nobody
+        boolean theirs = false;
+        for (String name : (String[]) about) if (theirs = store.chatterHidden(service, name)) break;
+        if (!theirs) return 0;
+        if (store.hideHiddenReplies()) return HIDDEN_REPLY;
+        if (line instanceof TextView) ChatReply.dropHidden((TextView) line, store, service);
+        return 0;
+    }
+
     private static boolean hidden(int f, Store store) {
         return hidden(f, store.hideEmoteOnly(), store.hideBots(), store.showSupport(), store.showRemoved());
     }
 
     static boolean hidden(int f, boolean hideEmoteOnly, boolean hideBots, boolean showSupport, boolean showRemoved) {
-        return (f & HIDDEN_USER) != 0 || ((f & EMOTE_ONLY) != 0 && hideEmoteOnly) || ((f & BOT) != 0 && hideBots)
+        return (f & (HIDDEN_USER | HIDDEN_REPLY)) != 0 || ((f & EMOTE_ONLY) != 0 && hideEmoteOnly) || ((f & BOT) != 0 && hideBots)
                 || ((f & SUPPORT) != 0 && !showSupport)
                 || ((f & REMOVED) != 0 && !showRemoved);
     }
@@ -395,12 +409,10 @@ final class LiveChat {
             Object sender = v.getTag(R.id.chat_sender);
             if (!(sender instanceof String)) continue;
             Service service = v.getTag(R.id.chat_service) instanceof Service ? (Service) v.getTag(R.id.chat_service) : defaultService;
-            if (v instanceof TextView) {
-                ChatReply.dropHidden((TextView) v, store, service);
-                boxLine((TextView) v, store);
-            }
+            int answersHidden = replyFlag(v, store, service);
+            if (v instanceof TextView) boxLine((TextView) v, store);
             int flags = v.getTag() instanceof Integer ? (Integer) v.getTag() : 0;
-            flags &= ~HIDDEN_USER;
+            flags = (flags & ~(HIDDEN_USER | HIDDEN_REPLY)) | answersHidden;
             if (store.chatterHidden(service, (String) sender)) flags |= HIDDEN_USER;
             v.setTag(flags == 0 ? null : flags);
             v.setVisibility(hidden(flags, store) ? View.GONE : View.VISIBLE);
@@ -420,7 +432,7 @@ final class LiveChat {
         StringBuilder hidden = new StringBuilder();
         for (Service s : Service.values()) hidden.append('\n').append(s).append(' ').append(store.hiddenChattersText(s));
         return java.util.Arrays.asList(clear + " " + store.chatSize() + " " + store.hideEmoteOnly() + " " + store.hideBots() + " " + store.showSupport()
-                + " " + store.showRemoved() + " " + store.highlightRemoved() + " " + store.chatBadges() + " " + store.chatAvatars() + " " + store.streamerMentions(), hidden.toString());
+                + " " + store.showRemoved() + " " + store.highlightRemoved() + " " + store.chatBadges() + " " + store.chatAvatars() + " " + store.streamerMentions() + " " + store.hideHiddenReplies(), hidden.toString());
     }
 
     /** Lines on screen take on the settings as they are now; those that have them already are left alone. */
@@ -955,9 +967,9 @@ final class LiveChat {
     static final String YT_READ = "(function(){var d=document,out=[],Q=window.__rwQ||{},wait=0;" + WebStream.YT_AUTHOR
             // Who and what a line answers: YouTube names the person on a button, and gives their message (a Super Chat:
             // only those can be answered) when asked for the thread. The line waits for it, the others go on.
+            + WebStream.YT_ANSWERS
             + "function answers(e,id){if(e.__rrId===id)return e.__rr;e.__rrId=id;e.__rr=null;"
-            + "var D=e.data||(e.polymerController||{}).data||{},bs=D.beforeContentButtons||[],b=null;"
-            + "for(var k=0;k<bs.length;k++){var v=bs[k].buttonViewModel;if(v&&v.iconName=='MESSAGE')b=v;}if(!b||!b.title)return null;"
+            + "var b=answerButton(e);if(!b)return null;"
             + "var r=e.__rr={u:b.title,p:[],at:Date.now()};"
             + "try{var ep=b.onTap.innertubeCommand.showEngagementPanelEndpoint;"
             + "fetch('/youtubei/v1/get_panel?prettyPrint=false',{method:'POST',headers:{'Content-Type':'application/json'},"
@@ -1774,6 +1786,8 @@ final class LiveChat {
         if (cs != null && cs.on() && t.bits > 0) cs.bits((int) Math.min(Integer.MAX_VALUE, t.bits));
         // A cheer on its own is support, not chat (its bits count under Support); with words beside it, it's a message too.
         ChatReply reply = t.reply();
+        // The one answered is known by both names too: hiding either hides what answers them.
+        if (reply != null && !t.replyLogin.equalsIgnoreCase(reply.to)) Store.alsoKnownAs(Service.TWITCH, reply.to, t.replyLogin);
         java.util.List<Emotes.Part> said = t.text.isEmpty() ? null : Support.withoutCheers(
                 ChatReply.withoutName(Emotes.twitchParts(t.text, t.emotes), reply, t.replyLogin), t.bits);
         boolean counted = said != null && !said.isEmpty();
@@ -1946,7 +1960,8 @@ final class LiveChat {
         SpannableStringBuilder b = Emotes.spannable(a, line.user, ChatLines.readable(line.color), r, store);
         TextView t = ChatLines.line(a, b, store.chatSize(), ChatLayout.seeThrough(store));
         // Filtered lines stay in the list, hidden, so switching a setting applies at once both ways.
-        tag(t, line.user, r.emoteOnly, isBot(line.user, textOf(r.parts)), line.support, store, currentChannel == null ? null : currentChannel.service);
+        String said = textOf(r.parts);
+        tag(t, line.user, r.emoteOnly, isBot(line.user, said), line.support, store, currentChannel == null ? null : currentChannel.service, line.reply == null ? null : line.reply.to, said);
         if (line.twitch != null) {
             t.setTag(R.id.chat_msg, line.twitch);
             String why = removedWhy(line.twitch);

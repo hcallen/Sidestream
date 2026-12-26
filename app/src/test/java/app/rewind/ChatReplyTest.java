@@ -202,7 +202,7 @@ public class ChatReplyTest {
         assertEquals("green while the setting is on", Ui.ACCENT, LiveChat.boxColor(false, false, true, true));
         assertEquals("none while it's off", 0, LiveChat.boxColor(false, true, true, false));
         assertEquals("none without a mention", 0, LiveChat.boxColor(false, true, false, true));
-        assertTrue("a new line", Sources.method(live, "static void tag(View line, String user, boolean emoteOnly, boolean bot, int support").contains("boxLine((TextView) line, store);"));
+        assertTrue("a new line", Sources.method(live, "static void tag(View line, String user, boolean emoteOnly, boolean bot, int support, Store store, Service service, String answers, String said) {").contains("boxLine((TextView) line, store);"));
         assertTrue("switched while it's shown", Sources.method(live, "static void applyFilters(").contains("boxLine((TextView) v, store);"));
         assertTrue("a line that's already so isn't laid out again", Sources.method(Sources.main("ChatLines"), "static void box(").contains("if (color == (has instanceof Integer ? (Integer) has : 0)) return;"));
     }
@@ -360,12 +360,20 @@ public class ChatReplyTest {
         assertTrue("Kick, live, over its feed", live.contains("counted(false, x.roles), NO_SUPPORT, x.reply);"));
     }
 
-    /** A chatter you hid isn't read in someone else's quote, on new lines and on those already shown. */
+    /**
+     * A chatter you hid isn't read in someone else's quote, on new lines and on those already shown: the line that
+     * answers them is hidden whole, or (replies to them shown) their words are taken out of it.
+     */
     @Test
     public void aHiddenChatterIsntQuoted() throws Exception {
         String live = Sources.main("LiveChat");
-        assertTrue(Sources.method(live, "static void tag(View line, String user, boolean emoteOnly, boolean bot, int support").contains("ChatReply.dropHidden((TextView) line, store, service);"));
-        assertTrue(Sources.method(live, "static void applyFilters(").contains("ChatReply.dropHidden((TextView) v, store, service);"));
+        assertTrue(Sources.method(live, "static void tag(View line, String user, boolean emoteOnly, boolean bot, int support, Store store, Service service, String answers, String said) {")
+                .contains("int answersHidden = replyFlag(line, store, service);"));
+        assertTrue(Sources.method(live, "static void applyFilters(").contains("int answersHidden = replyFlag(v, store, service);"));
+        ScreensTest.inOrder(Sources.method(live, "    static int replyFlag(View line, Store store, Service service) {"),
+                "if (!(about instanceof String[])) return 0;", "for (String name : (String[]) about) if (theirs = store.chatterHidden(service, name)) break;",
+                "if (!theirs) return 0;", "if (store.hideHiddenReplies()) return HIDDEN_REPLY;",
+                "if (line instanceof TextView) ChatReply.dropHidden((TextView) line, store, service);", "return 0;");
         String drop = Sources.method(Sources.main("ChatReply"), "static void dropHidden(");
         assertTrue(drop.contains("if (all.length == 0 || !store.chatterHidden(service, all[0].to)) return;"));
         assertTrue("taken-out support goes back in its place", drop.contains("Support.shift(line, from - to);"));

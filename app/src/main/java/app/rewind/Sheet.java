@@ -358,9 +358,105 @@ final class Sheet extends FrameLayout {
 
     /** ▲ ▼ on the last row move through the note first; false when there's nothing more that way. */
     private boolean scrollNote(int dir) {
-        if (note == null || focus < rows.size() - 1 || !note.canScrollVertically(dir)) return false;
+        if (note == null || focus < rows.size() - 1) return false;
+        boolean can = note.canScrollVertically(dir);
+        if (noteRolls && (dir > 0 || can)) { // the reader has taken over, even while the last lines are held
+            noteRolls = false;
+            stopNote();
+        }
+        if (!can) return false;
         note.smoothScrollBy(0, dir * note.getHeight() / 2);
         return true;
+    }
+
+    /** How often a note that rolls goes through its text before it stays still (owner, 2026-12-25: "scroll max of three times"). */
+    static final int NOTE_PASSES = 3;
+    /** The first lines, and then the last, stay this long to be read. */
+    static final int NOTE_HOLD_MS = 3500;
+    /** Slow enough to read on the way: about a line every second and a half. */
+    static final int NOTE_DP_PER_SECOND = 14;
+
+    /** How long one pass over {@code px} of hidden text takes on a screen of that {@code density}. */
+    static long notePassMs(int px, float density) {
+        return Math.round(px / density * 1000.0 / NOTE_DP_PER_SECOND);
+    }
+
+    /** Whether the note goes through its text once more after {@code done} whole passes. */
+    static boolean notePassAgain(int done) {
+        return done < NOTE_PASSES;
+    }
+
+    private boolean noteRolls;
+    private int notePasses;
+    private android.animation.Animator noteMove;
+    private final Runnable notePass = this::startNotePass, noteTop = this::noteToTop;
+
+    /**
+     * The note moves up by itself when it is too long for the panel (owner, 2026-12-25: the release notes in the update
+     * prompt): from its first lines to its last, back to the top, {@link #NOTE_PASSES} times at most, then it stays
+     * at the top. A note that fits never moves, ▲ ▼ on the last row take over for good, nothing runs while the menu is
+     * closed or out of sight, and nothing moves on a TV whose animations are switched off.
+     */
+    Sheet noteRolls() {
+        // With the TV's animations switched off a pass would end as it starts: the text would jump, not move.
+        noteRolls = note != null && android.provider.Settings.Global.getFloat(a.getContentResolver(), android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0;
+        if (noteRolls && getWindowVisibility() == View.VISIBLE) note.postDelayed(notePass, NOTE_HOLD_MS);
+        return this;
+    }
+
+    private void startNotePass() {
+        if (!noteRolls || note == null || note.getChildCount() == 0) return;
+        int hidden = note.getChildAt(0).getHeight() - note.getHeight();
+        if (hidden <= 0) return; // it all fits: nothing to move
+        android.animation.ObjectAnimator move = android.animation.ObjectAnimator.ofInt(note, "scrollY", 0, hidden);
+        move.setInterpolator(new android.view.animation.LinearInterpolator());
+        move.setDuration(notePassMs(hidden, getResources().getDisplayMetrics().density));
+        move.addListener(new android.animation.AnimatorListenerAdapter() {
+            private boolean cancelled;
+
+            @Override
+            public void onAnimationCancel(android.animation.Animator animation) {
+                cancelled = true;
+            }
+
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                if (cancelled || noteMove != animation) return;
+                noteMove = null;
+                notePasses++;
+                note.postDelayed(noteTop, NOTE_HOLD_MS);
+            }
+        });
+        noteMove = move;
+        move.start();
+    }
+
+    private void noteToTop() {
+        note.scrollTo(0, 0);
+        if (noteRolls && notePassAgain(notePasses)) note.postDelayed(notePass, NOTE_HOLD_MS);
+    }
+
+    /** Whatever the note was doing by itself stops: nothing waits and nothing moves. */
+    private void stopNote() {
+        if (note == null) return;
+        note.removeCallbacks(notePass);
+        note.removeCallbacks(noteTop);
+        if (noteMove != null) {
+            android.animation.Animator move = noteMove;
+            noteMove = null;
+            move.cancel();
+        }
+    }
+
+    /** Out of sight (closed, or the app left): the note stops. Back in sight it starts its pass over, while it has passes left. */
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (!noteRolls) return;
+        stopNote();
+        if (visibility != View.VISIBLE) return;
+        note.scrollTo(0, 0);
+        if (notePassAgain(notePasses)) note.postDelayed(notePass, NOTE_HOLD_MS);
     }
 
     /** The rows as they are now (to read, not to change). */

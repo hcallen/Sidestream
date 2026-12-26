@@ -974,7 +974,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     static boolean chatFilterKey(String key) {
         if (key == null) return false;
         switch (key) {
-            case "chatBadges": case "chatAvatars": case "streamerMentions": case "hideEmoteOnly": case "hideBots": case "showSupport": case "showRemoved": case "highlightRemoved":
+            case "chatBadges": case "chatAvatars": case "streamerMentions": case "hideEmoteOnly": case "hideBots": case "showSupport": case "showRemoved": case "highlightRemoved": case Store.HIDE_HIDDEN_REPLIES:
                 return true;
             default:
                 return key.startsWith("hiddenChatters");

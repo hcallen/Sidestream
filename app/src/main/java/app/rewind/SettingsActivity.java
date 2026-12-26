@@ -645,6 +645,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 {"streamerMentions", "Highlight streamer mentions", "A green box around messages that @mention the streamer · all chats"},
                 {"emoteOnly", "Show emote-only messages", "Messages with only emotes or emoji · Kick, Odysee, Twitch, Vaughn and YouTube chat"},
                 {"showSupport", "Show support", "Subs, gifts, raids, Bits, Kicks, Super Chats, rants and tips · live chat, and Twitch and YouTube chat replay"},
+                {"hiddenReplies", "Hide replies and mentions of hidden chatters", "Messages that answer or @mention a hidden chatter never show either"},
                 {"bots", "Show bots & !commands", "Chat bots like Nightbot and StreamElements, and messages starting with ! · Kick, Odysee, Twitch, Vaughn and YouTube chat"},
                 {"removedMessages", "Messages moderators remove", "Twitch chat: shown, they're dimmed and labelled Deleted, Timed out or Banned; highlighted, each has a red box and stays bright"},
                 {"chatStats", "Collect chat stats", "Counts chat in the background while it runs: messages, chatters, top emotes, moderator actions and more"},
@@ -1055,6 +1056,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 TextView hiddenNote = Ui.text(this, HIDDEN_CHATTERS_NOTE, 13, Ui.MUTED, false);
                 hiddenNote.setPadding(Ui.dp(this, 4), 0, 0, Ui.dp(this, 6));
                 pane.addView(hiddenNote);
+                // In every chat: any of them can @mention a chatter.
+                toggle(label("hiddenReplies"), note("hiddenReplies"), store.hideHiddenReplies(), store::setHideHiddenReplies);
                 for (Service service : ChatMetric.services()) hiddenChattersRow(service);
         }
     }

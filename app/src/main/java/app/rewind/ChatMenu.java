@@ -54,8 +54,10 @@ final class ChatMenu {
                     ChatLayout.sizeLabels(), ChatLayout.sizeIcons(), v.store.chatArea(), v.store::setChatArea, back(again, "↔")), false));
             if (ChatLayout.overVideo(v.store)) rows.add(choiceRow("🎨", "Chat background", Options.CHAT_BACKGROUNDS, Options::chatBackgroundName,
                     v.store.chatBackground(), v.store::setChatBackground, again));
-            if (several || live || v.ownReplayPanel()) lookRows(rows, all, again);
-            else { // a page's own chat replay (YouTube): only its badges, profile pictures and support
+            if (several || live || v.ownReplayPanel()) {
+                lookRows(rows, all, again);
+                if (several) mergedHiddenChattersRow(rows, all, again);
+            } else { // a page's own chat replay (YouTube): only its badges, profile pictures and support
                 rows.add(badgesRow(all));
                 if (v.hasAvatars()) rows.add(avatarsRow(all));
                 supportRow(rows, all);
@@ -102,7 +104,7 @@ final class ChatMenu {
         ChatStats stats = v.chatStatsView();
         if (lc != null && stats != null && c.live && c.service.liveChat())
             rows.add(stats.row(c.service, false, back(true, false, "📈"), () -> stats.live(c)));
-        if (c.live && c.service.liveChat()) rows.add(hiddenChattersRow(true));
+        if (hidesChatters()) rows.add(hiddenChattersRow(true));
         rows.add(new Sheet.Row("📱  Chat on your phone", "A QR code to open the channel and chat there",
                 () -> Sheet.qr(v.a, "Chat on your phone", c.name, SiteLinks.link(c), back(true, false, "📱")), false));
     }
@@ -118,37 +120,60 @@ final class ChatMenu {
         rows.add(hiddenChattersRow(false));
     }
 
+    /** Whether this stream has a chat that hidden chatters are kept out of: a live one, or a past stream's replay shown here. */
+    private boolean hidesChatters() {
+        return v.video() == null ? v.channel().live && v.channel().service.liveChat() : v.replayChatHere();
+    }
+
     /** "Hidden chatters": how many usernames are hidden in this stream's service, and the pop-up that hides one more. */
     private Sheet.Row hiddenChattersRow(boolean live) {
-        int hidden = v.store.hiddenChatters(v.service()).size();
-        return new Sheet.Row("🙈  Hidden chatters", hidden == 0 ? I18n.t("Hide a username's messages") : I18n.f("%d hidden", hidden),
-                () -> hiddenChatters(live), false);
+        java.util.Set<Service> own = java.util.Collections.singleton(v.service());
+        return hiddenChattersRow(v.store, own, () -> hiddenChatters(own, back(live, false, "🙈")));
+    }
+
+    /** The row itself, for one chat's service or for all those in a merged chat: how many usernames are hidden in them. */
+    static Sheet.Row hiddenChattersRow(Store store, java.util.Collection<Service> services, Runnable open) {
+        int hidden = 0;
+        for (Service s : services) hidden += store.hiddenChatters(s).size();
+        return new Sheet.Row("🙈  Hidden chatters", hidden == 0 ? I18n.t("Hide a username's messages") : I18n.f("%d hidden", hidden), open, false);
     }
 
     /**
-     * A box to type a username in and hide it in this stream's service (the keyboard's Done hides it, as OK on the
-     * row under the box does); under it every name hidden there, each shown again with OK. Lines already in chat
-     * follow at once ({@link MultiView#chatFilterKey}).
+     * The merged chat's hidden chatters (owner, 2026-12-25: its options had none), for every service in it: lists are
+     * kept by service, so the one pop-up says under the box which chat each name is hidden in. No row when none of
+     * the streams has a chat.
      */
-    private void hiddenChatters(boolean live) {
-        Service service = v.service();
+    private void mergedHiddenChattersRow(List<Sheet.Row> rows, List<StreamView> all, Runnable again) {
+        java.util.Set<Service> services = java.util.EnumSet.noneOf(Service.class);
+        for (StreamView s : all) if (s.chatMenu.hidesChatters()) services.add(s.service());
+        if (!services.isEmpty()) rows.add(hiddenChattersRow(v.store, services, () -> hiddenChatters(services, back(again, "🙈"))));
+    }
+
+    /**
+     * A box to type a username in and hide it in a chat's service (the keyboard's Done hides it, as OK on the row
+     * under the box does); under it every name hidden there, each shown again with OK. Lines already in chat follow
+     * at once ({@link MultiView#chatFilterKey}). A merged chat of several {@code services} has a row for each under
+     * the box, so the keyboard's Done goes to those rows, and the name stays in the box until it is hidden in all of them.
+     */
+    private void hiddenChatters(java.util.Collection<Service> services, Runnable onBack) {
         String[] typed = {""};
         Sheet[] sheet = {null};
         boolean[] clearing = {false};
         java.util.function.BiConsumer<String, Boolean> changed = (name, hidden) -> {
             Ui.saysHidden(v.a, name, hidden);
-            if (!hidden) return;
+            if (!hidden || !hiddenInAll(v.store, services, name)) return;
             clearing[0] = true; // the rows are drawn again once, by whoever hid the name
             sheet[0].searchBox().setText("");
             clearing[0] = false;
             sheet[0].focusSearch(); // ready for the next name, and off the names a second OK would show again
         };
-        sheet[0] = Sheet.show(v.a, "Hidden chatters", rows -> hiddenChatterRows(rows, v.store, service, typed[0], changed)).entry("Username", text -> {
+        sheet[0] = Sheet.show(v.a, "Hidden chatters", rows -> hiddenChatterRows(rows, v.store, services, typed[0], changed)).entry("Username", text -> {
             typed[0] = text;
             if (!clearing[0] && sheet[0] != null) sheet[0].refresh();
         }, () -> {
-            if (hideTyped(v.store, service, typed[0], changed)) sheet[0].refresh();
-        }).onBack(back(live, false, "🙈"));
+            if (services.size() > 1) sheet[0].focusRow("🙈"); // which chat: the rows under the box say
+            else if (hideTyped(v.store, services.iterator().next(), typed[0], changed)) sheet[0].refresh();
+        }).onBack(onBack);
         sheet[0].focusSearch(); // it opens on the box: OK on a name underneath would show that chatter again
     }
 
@@ -159,22 +184,40 @@ final class ChatMenu {
         return hidden != null;
     }
 
+    /** Whether {@code name} (as saved) is hidden in every one of {@code services}: nothing is left to hide it in. */
+    static boolean hiddenInAll(Store store, java.util.Collection<Service> services, String name) {
+        for (Service s : services) if (!store.hiddenChatters(s).contains(name)) return false;
+        return true;
+    }
+
     /**
-     * The Hidden chatters pop-up's rows: the name {@code typed}, to hide in {@code service}'s chat, unless it is hidden
-     * there already; then every name hidden there, to show again. {@code changed} hears the name hidden (true) or
-     * shown again.
+     * The Hidden chatters pop-up's rows, for one chat's service or every service of a merged chat: the name
+     * {@code typed}, to hide in each service's chat where it isn't hidden yet (the row says which chat); whether
+     * what answers or mentions hidden chatters goes too; then every name hidden there, shown again with OK
+     * (with several services, each says whose list it is on). {@code changed} is told each name hidden or shown.
      */
-    static void hiddenChatterRows(List<Sheet.Row> rows, Store store, Service service, String typed, java.util.function.BiConsumer<String, Boolean> changed) {
-        java.util.Set<String> listed = store.hiddenChatters(service);
+    static void hiddenChatterRows(List<Sheet.Row> rows, Store store, java.util.Collection<Service> services, String typed, java.util.function.BiConsumer<String, Boolean> changed) {
         String fresh = Store.chatterName(typed);
-        if (!fresh.isEmpty() && !listed.contains(fresh))
-            rows.add(new Sheet.Row(I18n.f("🙈  Hide \"%s\"", fresh), I18n.f("Their messages never show in %s chat", service.label),
-                    () -> hideTyped(store, service, typed, changed), true));
-        for (String hidden : listed)
-            rows.add(new Sheet.Row("👁  " + hidden, "Show again", () -> {
-                if (store.setChatterHidden(service, hidden, false) != null) changed.accept(hidden, false);
-            }, true));
-        if (rows.isEmpty())
+        for (Service service : services) {
+            if (!fresh.isEmpty() && !store.hiddenChatters(service).contains(fresh))
+                rows.add(new Sheet.Row(I18n.f("🙈  Hide \"%s\"", fresh), I18n.f("Their messages never show in %s chat", service.label),
+                        () -> hideTyped(store, service, typed, changed), true));
+        }
+        // Above the names, as in Settings: whether what answers or mentions them goes too.
+        boolean hides = store.hideHiddenReplies();
+        rows.add(new Sheet.Row("💬  Replies and mentions of hidden chatters", hides ? "Hidden" : "Shown", () -> store.setHideHiddenReplies(!hides), true));
+        // One alphabetical list (owner, 2026-12-25): a name hidden in two of the chats has its rows together.
+        java.util.Map<String, List<Service>> names = new java.util.TreeMap<>();
+        for (Service service : services)
+            for (String hidden : store.hiddenChatters(service)) names.computeIfAbsent(hidden, n -> new ArrayList<>()).add(service);
+        for (java.util.Map.Entry<String, List<Service>> name : names.entrySet())
+            for (Service service : name.getValue()) {
+                String hidden = name.getKey();
+                rows.add(new Sheet.Row("👁  " + hidden, services.size() > 1 ? Ui.dots(service.label, I18n.t("Show again")) : "Show again", () -> {
+                    if (store.setChatterHidden(service, hidden, false) != null) changed.accept(hidden, false);
+                }, true));
+            }
+        if (names.isEmpty() && fresh.isEmpty())
             rows.add(new Sheet.Row("🙈  No hidden chatters", "Type a username above to hide their messages", () -> {
             }, true));
     }

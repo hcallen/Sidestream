@@ -117,9 +117,9 @@ public class SettingsPagesTest {
         ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static void onEntered(TextView field, Runnable entered) {"),
                 "onKeyboardAction(field, null, (v, id, e) -> {", "hideKeyboard(v);", "entered.run();", "return true;");
         assertTrue(Sources.method(Sources.main("Sheet"), "    Sheet search(String hint, java.util.function.Consumer<String> onChange) {").contains("IME_ACTION_SEARCH"));
-        String popUp = Sources.method(Sources.main("ChatMenu"), "    private void hiddenChatters(boolean live) {");
-        ScreensTest.inOrder(popUp, ".entry(\"Username\", text -> {", "if (hideTyped(v.store, service, typed[0], changed)) sheet[0].refresh();",
-                ".onBack(back(live, false, \"🙈\"));", "sheet[0].focusSearch();");
+        String popUp = Sources.method(Sources.main("ChatMenu"), "    private void hiddenChatters(java.util.Collection<Service> services, Runnable onBack) {");
+        ScreensTest.inOrder(popUp, ".entry(\"Username\", text -> {", "else if (hideTyped(v.store, services.iterator().next(), typed[0], changed)) sheet[0].refresh();",
+                ".onBack(onBack);", "sheet[0].focusSearch();");
         assertTrue(Sources.main("Ui").contains("}).entry(\"New group name (or type from phone)\", text -> {"));
         assertTrue(Sources.main("MultiView").contains("}).entry(\"Name (optional — or type from phone)\", text -> {"));
 

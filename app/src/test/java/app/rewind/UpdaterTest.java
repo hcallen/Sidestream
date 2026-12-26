@@ -116,4 +116,46 @@ public class UpdaterTest {
             Provider.app = before;
         }
     }
+
+    /**
+     * Owner, 2026-12-25: "have the release notes scroll up if they are too long for the update prompt", "scroll max
+     * of three times". Notes that fit never move; longer ones go from their first lines to their last at reading
+     * speed, three times at most, then stay at the top; nothing runs once the prompt is closed or out of sight.
+     */
+    @Test
+    public void longReleaseNotesMoveUpThreeTimesAtMost() throws Exception {
+        assertEquals("three passes", 3, Sheet.NOTE_PASSES);
+        assertTrue(Sheet.notePassAgain(0));
+        assertTrue(Sheet.notePassAgain(1));
+        assertTrue(Sheet.notePassAgain(2));
+        assertFalse("after the third it stays still", Sheet.notePassAgain(3));
+        assertFalse(Sheet.notePassAgain(4));
+        // Reading speed: 140 dp of hidden text (about seven lines) takes ten seconds, on any screen density.
+        assertEquals(10_000, Sheet.notePassMs(280, 2f));
+        assertEquals(10_000, Sheet.notePassMs(140, 1f));
+        assertEquals(20_000, Sheet.notePassMs(560, 2f));
+        assertTrue("long enough to read the first and last lines", Sheet.NOTE_HOLD_MS >= 3000);
+        String sheet = Sources.main("Sheet");
+        // The update prompt asks for it; the Twitch guide's steps, read while following them, stay put.
+        assertTrue(Sources.method(Sources.main("Updater"), "    static void offer(Activity a, Release r, java.util.concurrent.ExecutorService io) {")
+                .contains("if (notes.length() > 0) s.note(\"What's new\", notes).noteRolls();"));
+        assertEquals(1, Sources.count(Sources.allMain(), ".noteRolls()"));
+        // One pass: nothing when it all fits, else from the top to the last line, counted only when it got there.
+        ScreensTest.inOrder(Sources.method(sheet, "    private void startNotePass() {"), "if (!noteRolls || note == null || note.getChildCount() == 0) return;",
+                "int hidden = note.getChildAt(0).getHeight() - note.getHeight();", "if (hidden <= 0) return;",
+                "ObjectAnimator.ofInt(note, \"scrollY\", 0, hidden);", "move.setDuration(notePassMs(hidden, getResources().getDisplayMetrics().density));",
+                "if (cancelled || noteMove != animation) return;", "notePasses++;", "note.postDelayed(noteTop, NOTE_HOLD_MS);", "move.start();");
+        ScreensTest.inOrder(Sources.method(sheet, "    private void noteToTop() {"), "note.scrollTo(0, 0);",
+                "if (noteRolls && notePassAgain(notePasses)) note.postDelayed(notePass, NOTE_HOLD_MS);");
+        assertFalse("no animation that repeats by itself", sheet.contains("setRepeatCount") || sheet.contains("INFINITE"));
+        // The remote takes over for good; closed or out of sight, nothing waits and nothing moves.
+        // …even while the last lines are held (▼ can go no further there), though ▲ at the top only leaves the row.
+        ScreensTest.inOrder(Sources.method(sheet, "    private boolean scrollNote(int dir) {"), "if (note == null || focus < rows.size() - 1) return false;",
+                "boolean can = note.canScrollVertically(dir);", "if (noteRolls && (dir > 0 || can)) {", "noteRolls = false;", "stopNote();", "if (!can) return false;", "note.smoothScrollBy(");
+        // On a TV with animations switched off a pass would jump from the first lines to the last: it doesn't start.
+        assertTrue(Sources.method(sheet, "    Sheet noteRolls() {").contains("noteRolls = note != null && android.provider.Settings.Global.getFloat(a.getContentResolver(), android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0;"));
+        ScreensTest.inOrder(Sources.method(sheet, "    private void stopNote() {"), "note.removeCallbacks(notePass);", "note.removeCallbacks(noteTop);", "move.cancel();");
+        ScreensTest.inOrder(Sources.method(sheet, "    protected void onWindowVisibilityChanged(int visibility) {"), "if (!noteRolls) return;", "stopNote();",
+                "if (visibility != View.VISIBLE) return;", "if (notePassAgain(notePasses)) note.postDelayed(notePass, NOTE_HOLD_MS);");
+    }
 }

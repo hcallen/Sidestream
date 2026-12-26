@@ -175,7 +175,7 @@ final class Updater {
             rows.add(new Sheet.Row("✕  Not now", null, () -> {
             }, false));
         });
-        if (notes.length() > 0) s.note("What's new", notes);
+        if (notes.length() > 0) s.note("What's new", notes).noteRolls(); // too long for the panel: they move up by themselves
     }
 
     /** GitHub's release notes as text for the TV: bold and bullets shown, without the title and how to install. */

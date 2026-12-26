@@ -422,7 +422,7 @@ final class ChatPanel extends ChatLines {
         }
         TextView t = line(getContext(), b, store.chatSize(), clear);
         // Filtered lines stay in the list, hidden, so switching a setting applies at once both ways.
-        LiveChat.tag(t, m.user, m.emoteOnly, LiveChat.isBot(m.user, m.text), m.support, store, emoteService);
+        LiveChat.tag(t, m.user, m.emoteOnly, LiveChat.isBot(m.user, m.text), m.support, store, emoteService, m.reply == null ? null : m.reply.to, m.text);
         return t;
     }
 
@@ -508,7 +508,7 @@ final class ChatPanel extends ChatLines {
 
     private int filters() {
         return (store.hideEmoteOnly() ? 1 : 0) | (store.hideBots() ? 2 : 0) | (store.chatBadges() ? 4 : 0) | (store.showSupport() ? 8 : 0)
-                | (store.chatAvatars() ? 16 : 0) | (store.streamerMentions() ? 32 : 0);
+                | (store.chatAvatars() ? 16 : 0) | (store.streamerMentions() ? 32 : 0) | (store.hideHiddenReplies() ? 64 : 0);
     }
 
     /** Shows or hides the filtered lines already on screen (after a filter setting changes). */

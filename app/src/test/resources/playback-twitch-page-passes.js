@@ -20,13 +20,13 @@ function line() {
 }
 const ul = (...lines) => ({children: lines});
 
-// The script is a format string: its twelve %s filled as WebStream.sendTwitchEmotes does.
+// The script is a format string: its thirteen %s filled as WebStream.sendTwitchEmotes does.
 function sendEmotes() {
     const args = ['{}', false, false, '[]', '[]', false, '[]', JSON.stringify('1 Bit'), JSON.stringify('%s Bits'),
-        process.argv[4], process.argv[5], process.argv[6]];
+        process.argv[4], process.argv[5], process.argv[6], true];
     let i = 0;
     const js = process.argv[2].replace(/%%|%s/g, m => (m === '%%' ? '%' : args[i++]));
-    assert.equal(i, 12);
+    assert.equal(i, 13);
     return vm.runInNewContext(js, ctx);
 }
 const poll = () => vm.runInNewContext('window.__rwFix&&window.__rwFix()', ctx); // as WebStream's poll asks

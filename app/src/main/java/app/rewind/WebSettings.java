@@ -279,6 +279,7 @@ final class WebSettings {
                     metric -> chat.bool(metric.key(), metric.settingLabel(), metric.servicesNote(), () -> s.chatMetricShown(metric), on -> s.setChatMetricShown(metric, on)));
         }
         chat.heading("Hidden chatters", SettingsActivity.HIDDEN_CHATTERS_NOTE); // said once, above the services' boxes
+        chat.bool(Store.HIDE_HIDDEN_REPLIES, SettingsActivity.label("hiddenReplies"), SettingsActivity.note("hiddenReplies"), s::hideHiddenReplies, s::setHideHiddenReplies);
         for (Service service : ChatMetric.services()) chat.names(s, service);
         out.add(chat);
 

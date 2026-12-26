@@ -8,6 +8,8 @@
     <!-- Multi-view with chats merged: the chat a line came from, and its service (for hidden chatters). -->
     <item name="chat_owner" type="id" />
     <item name="chat_service" type="id" />
+    <!-- Who a chat line answers (ChatReply.to), for hiding replies to hidden chatters. -->
+    <item name="chat_reply_to" type="id" />
     <!-- A chat line's support label while "Show support" is off (Support.show). -->
     <item name="chat_support" type="id" />
     <!-- A player bar's own side padding, before it makes room for chat (ChatLayout.keepBarClear). -->

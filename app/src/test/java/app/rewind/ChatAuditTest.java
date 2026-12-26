@@ -291,7 +291,7 @@ public class ChatAuditTest {
         store.setRemovedMessages(Options.REMOVED_HIDDEN);
         List<Object> now = LiveChat.styleKey(store, false);
         assertNotEquals(was, now);
-        for (String key : new String[]{"chatBadges", "chatAvatars", "streamerMentions", "hideEmoteOnly", "hideBots", "showSupport"}) {
+        for (String key : new String[]{"chatBadges", "chatAvatars", "streamerMentions", "hideEmoteOnly", "hideBots", "hideHiddenReplies", "showSupport"}) {
             boolean on = read(store, key);
             app.file("settings").edit().putBoolean(key, !on).apply();
             List<Object> next = LiveChat.styleKey(store, false);
@@ -309,6 +309,7 @@ public class ChatAuditTest {
             case "streamerMentions": return s.streamerMentions();
             case "hideEmoteOnly": return s.hideEmoteOnly();
             case "hideBots": return s.hideBots();
+            case "hideHiddenReplies": return s.hideHiddenReplies();
             default: return s.showSupport();
         }
     }
