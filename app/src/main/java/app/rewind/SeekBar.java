@@ -164,6 +164,13 @@ final class SeekBar extends LinearLayout {
     /** The stream's title, when it is too long for its lines ({@link TitleRoll}). */
     final TitleRoll roll = new TitleRoll();
 
+    /** As on a live stream's bar ({@link LiveBar#onWindowFocusChanged}). */
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        roll.focus(has);
+    }
+
     private int px(Context c, float dp) {
         return Ui.dp(c, BarSize.dp(dp, scale));
     }
@@ -221,7 +228,7 @@ final class SeekBar extends LinearLayout {
         boolean on = at >= 0 && previews != null && lastTotal > 0 && w >= Ui.dp(getContext(), PREVIEW_MIN_W) && previews.covers(at);
         if ((title.getVisibility() != VISIBLE) != on) {
             title.setVisibility(on ? INVISIBLE : VISIBLE);
-            roll.again(); // hidden behind the preview, nothing moves (and the bar doesn't wait for it); back in view, it goes by once
+            roll.again(); // hidden behind the preview nothing moves (and the bar doesn't wait for it); back in view it goes by, unless it has
         }
         who.setVisibility(on ? INVISIBLE : VISIBLE);
         if (on) {

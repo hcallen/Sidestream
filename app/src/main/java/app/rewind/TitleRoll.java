@@ -18,6 +18,10 @@ final class TitleRoll {
 
     private TextView title;
     private boolean shown;
+    /** The title has gone by in full since its bar came into view: once is all (a seek's preview, a new size or the window's focus don't send it round again). */
+    private boolean passed;
+    /** This time in view the bar came up by itself (a stream loading on): its title stays put, until a key asks for the bar. */
+    private boolean sat;
     /** When a pass is to start (uptime ms; 0: none is waiting), and when the one under way is over (0: nothing moves). */
     private long startsAt, endsAt;
     /** The lines the title had before it became one moving line. */
@@ -27,11 +31,36 @@ final class TitleRoll {
      * 2026-12-28: a bar drawn again mid-pass left the old title's end to cut the new title's pass short).
      */
     private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
-    private final Runnable start = this::start, end = this::end;
-    /** Wider or narrower mid-pass (chat came or went beside it): Android starts its marquee over, and so does the count. */
-    private final android.view.View.OnLayoutChangeListener resized = (v, l, t, r, b, ol, ot, or, ob) -> {
-        if (endsAt != 0 && r - l != or - ol) again();
+    private final Runnable start = this::start, end = () -> {
+        passed = true;
+        end();
     };
+    /**
+     * Wider or narrower (chat came or went beside it): mid-pass Android starts its marquee over, and so does the
+     * count; and a title that fitted until now may be cut short. Not its first layout, which {@link #again} waits for.
+     */
+    private final android.view.View.OnLayoutChangeListener resized = (v, l, t, r, b, ol, ot, or, ob) -> {
+        if (changed(r - l, or - ol)) again();
+    };
+
+    /**
+     * The title as the one line it becomes: its line breaks are spaces there. (Measured with them, only its longest
+     * paragraph counted and the bar went before the rest had gone by.)
+     */
+    static CharSequence oneLine(CharSequence title) {
+        String s = title.toString();
+        return s.indexOf('\n') < 0 ? title : s.replace('\n', ' ');
+    }
+
+    /** Whether a title laid out {@code was} wide before is another width now. */
+    static boolean changed(int width, int was) {
+        return was > 0 && width != was;
+    }
+
+    /** Whether a pass may start: the bar is in view, was asked for, and its title hasn't gone by since it came. */
+    static boolean due(boolean shown, boolean passed, boolean sat) {
+        return shown && !passed && !sat;
+    }
 
     /**
      * How long one pass takes for a line {@code linePx} wide in {@code roomPx} of room: the marquee's wait, then the
@@ -62,6 +91,7 @@ final class TitleRoll {
         if (title != null) title.removeOnLayoutChangeListener(resized);
         title = t;
         if (t != null) t.addOnLayoutChangeListener(resized);
+        passed = sat = false;
         again();
     }
 
@@ -69,13 +99,36 @@ final class TitleRoll {
     void shown(boolean on) {
         if (on == shown) return;
         shown = on;
+        passed = sat = false;
         again();
     }
 
-    /** From the start once more (the bar was sized anew, its title is back in view), if the bar shows; nothing moves until then. */
+    /** Something else has the window's focus (the TV's own panel over the app), or gave it back: a pass cut short starts over. */
+    void focus(boolean has) {
+        if (has) again();
+        else stop();
+    }
+
+    /** This time in view the title stays put: the bar came up by itself (a stream loading on), not to be read. */
+    void sit() {
+        stop();
+        sat = true;
+    }
+
+    /** A key asked for the bar: a title kept put because the bar had come up by itself goes by now. */
+    void asked() {
+        if (!sat) return;
+        sat = false;
+        again();
+    }
+
+    /**
+     * From the start (the bar was sized anew, its title is back in view or another width), if the bar shows and the
+     * title hasn't gone by yet this time; nothing moves until then.
+     */
     void again() {
         stop();
-        if (!shown || title == null) return;
+        if (!due(shown, passed, sat) || title == null) return;
         startsAt = android.os.SystemClock.uptimeMillis() + LAID_OUT_MS;
         main.postDelayed(start, LAID_OUT_MS);
     }
@@ -96,7 +149,7 @@ final class TitleRoll {
         if (!cut(n, n > 0 ? layout.getEllipsisCount(n - 1) : 0, t.getMaxLines())) return; // all of it shows: nothing moves
         lines = t.getMaxLines();
         int height = t.getHeight();
-        long ms = passMs(Layout.getDesiredWidth(t.getText(), t.getPaint()), room, t.getResources().getDisplayMetrics().density);
+        long ms = passMs(Layout.getDesiredWidth(oneLine(t.getText()), t.getPaint()), room, t.getResources().getDisplayMetrics().density);
         t.setSingleLine(true); // a marquee is one line
         if (lines > 1) t.setMinHeight(height); // as tall as its lines were: the bar doesn't jump
         t.setMarqueeRepeatLimit(1);
@@ -110,11 +163,10 @@ final class TitleRoll {
         TextView t = title;
         if (t == null) return;
         Ui.marquee(t, false);
-        if (lines > 1) {
-            t.setSingleLine(false);
-            t.setMaxLines(lines);
-            t.setMinHeight(0);
-        }
+        // as it was, a title of one line too: left a single line it would stay one when its bar is given two (review, 2026-12-28)
+        t.setSingleLine(false);
+        if (lines > 0) t.setMaxLines(lines);
+        if (lines > 1) t.setMinHeight(0);
     }
 
     /** Nothing waits and nothing moves; a title on its way is cut short with "…" again. */

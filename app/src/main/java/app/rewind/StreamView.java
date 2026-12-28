@@ -491,7 +491,17 @@ abstract class StreamView {
             if (!chat) rows.add(phoneRow(null));
             rows.add(health().row(a, backTo(true, "📊")));
             if (!several()) rows.add(sleepRow(a, backTo(true, "🌙")));
-        })).options(this::reopenMenu);
+        })).options(this::reopenMenu).onClose(this::liveMenuClosed);
+    }
+
+    /**
+     * The live options closed: a bar that was up when they opened goes after its usual time, as a past stream's does.
+     * (It stayed until the next key, its clock drawn every second; review, 2026-12-28.) An offline channel's bar,
+     * which has the buttons, stays.
+     */
+    private void liveMenuClosed() {
+        Channel c = channel();
+        if (!released && c != null && c.live) scheduleHide(LIVE_OVERLAY_MS);
     }
 
     /** Rows only this player's live streams have (YouTube's closed captions). */
@@ -582,6 +592,7 @@ abstract class StreamView {
     private boolean eatDimUp;
 
     final void audioOnlyOn() {
+        hideOverlays(); // under the black screen a bar would go on drawing its clock and its title unseen
         dimOverlay.setVisibility(View.VISIBLE);
         setAudioOnly(true);
     }
@@ -636,15 +647,20 @@ abstract class StreamView {
         else overlayTimedOut();
     }
 
-    /** How long this stream's bar still has to stay for its title (0: the title isn't moving). */
-    private long titleRollLeft() {
+    /** How long this stream's bar still has to stay for its title (0: the title isn't moving); multi-view's Rewind & fast-forward waits for it too. */
+    final long titleRollLeft() {
         SeekBar bar = seekBar();
         return Math.max(liveBar == null ? 0 : liveBar.roll.leftMs(), bar == null ? 0 : bar.roll.leftMs());
     }
 
     final void scheduleHide() {
+        scheduleHide(OVERLAY_MS);
+    }
+
+    /** The bar's time starts over: {@code ms} from now it is up (a past stream's bar {@link #OVERLAY_MS}, a live stream's {@link #LIVE_OVERLAY_MS}). */
+    final void scheduleHide(long ms) {
         main.removeCallbacks(hideOverlay);
-        main.postDelayed(hideOverlay, OVERLAY_MS);
+        main.postDelayed(hideOverlay, ms);
     }
 
     /** Pauses the live stream, or plays on from the pause. */

@@ -197,6 +197,13 @@ final class LiveBar extends LinearLayout {
     /** The stream's title, when it is too long for its line ({@link TitleRoll}). */
     final TitleRoll roll = new TitleRoll();
 
+    /** Android stops a moving title while something else has the window's focus and starts it over afterwards: so does its count. */
+    @Override
+    public void onWindowFocusChanged(boolean has) {
+        super.onWindowFocusChanged(has);
+        roll.focus(has);
+    }
+
     @Override
     protected void onDetachedFromWindow() {
         clock.visible(false);

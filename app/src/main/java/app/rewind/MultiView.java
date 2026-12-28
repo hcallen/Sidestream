@@ -1114,6 +1114,10 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         hint.setVisibility(View.GONE);
         onHudLayer(hint);
         root.addView(hint, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        // Its words can run to a second line (how to dismiss a pinned message, in the longer languages): the streams' bars above it follow.
+        hint.addOnLayoutChangeListener((v, left, top, right, bottom, wasLeft, wasTop, wasRight, wasBottom) -> {
+            if (wasBottom - wasTop > 0 && bottom - top != wasBottom - wasTop) liftBars();
+        });
         chatColumn = new FrameLayout(this);
         chatColumn.setVisibility(View.GONE);
         TextView empty = columnNote = Ui.text(this, COLUMN_NOTE, 13, Ui.MUTED, false);
@@ -1266,12 +1270,14 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         if (mainPane >= panes.size()) mainPane = 0;
         layout();
         applySound();
+        placingChats = true;
         for (Pane p : panes) {
             p.s.applyQuality();
             p.s.relayout();
             p.s.rehint(); // one stream or several: what ◀ ▶ do
         }
-        pinSeenChanged(); // a stream that left took its pinned message with it
+        placingChats = false;
+        pinSeenChanged(); // once for all of them; a stream that left took its pinned message with it
         Pane a = activePane();
         if (a != null && started) a.s.reportNow();
         store.setLastMulti(panes.size() > 1 ? lineupNow("") : null); // for "When Sidestream starts: last live channel"
@@ -1456,7 +1462,19 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     private TextView seekBanner;
     /** OK ends seeking when it's let go, but only an OK pressed while seeking (not the one that chose it). */
     private boolean seekOkDown;
-    private final Runnable endSeek = this::endSeek;
+    private final Runnable seekIdle = this::seekLeftAlone;
+
+    /**
+     * Rewind & fast-forward was left alone for a while: it ends, but not while a long title is still going by on the
+     * stream's bar, which is waited for. OK, Back and any other key end it at once, bar and all, as ever (review,
+     * 2026-12-28: the bar went mid-title after 15 s; and Back must always put it away).
+     */
+    private void seekLeftAlone() {
+        Pane p = seekPane;
+        long left = p == null || !panes.contains(p) ? 0 : p.s.titleRollLeft();
+        if (left > 0) main.postDelayed(seekIdle, left);
+        else endSeek();
+    }
 
     /**
      * A stream is about to leave its pane ({@code p}; null: any of them may): what was up for it goes first. An open
@@ -1495,12 +1513,12 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         flashOutline();
         if (p.s.video() != null) p.s.showOverlay();
         else p.s.hideOverlays(); // live: ◀ starts going back through the stream
-        main.removeCallbacks(endSeek);
-        main.postDelayed(endSeek, SEEK_IDLE_MS);
+        main.removeCallbacks(seekIdle);
+        main.postDelayed(seekIdle, SEEK_IDLE_MS);
     }
 
     private void endSeek() {
-        main.removeCallbacks(endSeek);
+        main.removeCallbacks(seekIdle);
         if (seekBanner != null) seekBanner.setVisibility(View.GONE);
         Pane p = seekPane;
         seekPane = null;
@@ -1519,8 +1537,8 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         }
         int k = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
-        main.removeCallbacks(endSeek);
-        main.postDelayed(endSeek, SEEK_IDLE_MS);
+        main.removeCallbacks(seekIdle);
+        main.postDelayed(seekIdle, SEEK_IDLE_MS);
         switch (k) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_DPAD_RIGHT:
@@ -1970,10 +1988,13 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         for (int i : moved) applySound(i);
         styleBadges();
         noteColumn();
+        placingChats = true; // the chat it left hides its pinned message and the one it reached shows its own: the key bar is told once
         for (int i : moved) {
             StreamView s = panes.get(i).s;
             if (!s.released) s.relayout();
         }
+        placingChats = false;
+        pinSeenChanged();
         placePanels(rects());
         Pane a = activePane();
         if (a != null && started) a.s.reportNow();
@@ -2241,6 +2262,8 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
 
     /** The pinned messages the key bar's words were last written for (0: it doesn't say how to dismiss any). */
     private int hintPins;
+    /** Several chats are being placed in one go: each says its pinned message came or went, and the key bar is written once, afterwards. */
+    private boolean placingChats;
 
     /**
      * With several streams the screen's key bar says what the keys do: how to dismiss a pinned message too, only while
@@ -2248,6 +2271,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
      */
     @Override
     public void pinSeenChanged() {
+        if (placingChats) return;
         int seen = chats(LiveChat::pinSeen);
         if (java.util.Objects.equals(StreamView.pinHint(seen), StreamView.pinHint(hintPins))) return; // the same words: three for two changes nothing
         hintPins = seen;
@@ -2280,20 +2304,32 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         return streams > 1 && pinsSeen > 0 && !seeking;
     }
 
+    /**
+     * Whether this ▲ press only turns Audio only off ({@code dim}: the picked stream's black screen takes keys). With
+     * several streams an arrow that picks a stream never gets that far, so there ▲ stays what it is, hold and all
+     * (review, 2026-12-28: the key bar said to hold ▲ and nothing came of it).
+     */
+    static boolean upEndsAudioOnly(int streams, boolean dim, boolean picks) {
+        return dim && !(streams > 1 && picks);
+    }
+
     // ---------------- keys & lifecycle ----------------
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
-        if (Sheet.key(this, e)) return true;
-        if (alertKey(e)) return true;
+        if (Sheet.key(this, e) || alertKey(e)) {
+            upHeld.reset(); // a ▲ press that goes to a menu isn't one begun here any more
+            return true;
+        }
         Pane p = activePane();
         StreamView s = p == null ? null : p.s;
         int k = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         // ▲ does what it does anyway (the bar, the next stream); held, it closes the pinned messages in chat and the
-        // rest of that press does nothing more. Not the press that turns Audio only off, which does nothing else.
-        if (k == KeyEvent.KEYCODE_DPAD_UP && (s == null || !s.dimTakesKeys())) {
-            int up = upHeld.key(down, e.getRepeatCount(), e.getEventTime(), e.isCanceled(), upWaits(s), this::closePins);
+        // rest of that press does nothing more: only those in view as the press began. Not the press that turns Audio
+        // only off, which does nothing else.
+        if (k == KeyEvent.KEYCODE_DPAD_UP && !upEndsAudioOnly(panes.size(), s != null && s.dimTakesKeys(), arrowPicks(k, s))) {
+            int up = upHeld.key(down, e.getRepeatCount(), e.getEventTime(), e.isCanceled(), hintPins > 0, upWaits(s), this::closePins);
             if (up == Press.Hold.PRESSED) pick(k);
             if (up != Press.Hold.PASS) return true;
         }

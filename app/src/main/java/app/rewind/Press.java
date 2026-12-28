@@ -129,27 +129,32 @@ final class Press {
      * Where what the key does would get in the hold's way (▲ picking another stream, whose chat then replaces the one
      * on show), the press can wait instead: nothing passes on, and let go before it became a hold it counts as
      * {@link #PRESSED}, for its owner to do then what the key does.
+     *
+     * The hold is only for a press that began with something for it to do: a ▲ held to go up through the streams
+     * mustn't close a pinned message it only then brought into view (review, 2026-12-28).
      */
     static final class Hold {
         /** The event goes on to whoever has the key; it is taken here and does nothing more; the key was pressed and let go (a press that waited). */
         static final int PASS = 0, TAKEN = 1, PRESSED = 2;
         private final Press key = new Press();
-        private boolean taken, waits;
+        private boolean taken, waits, may;
 
         /**
-         * What becomes of this event of the key. {@code wait}: asked at the press's first down, whether it waits for
-         * its release; {@code act} runs once, as the press becomes a hold, and says whether it did anything.
+         * What becomes of this event of the key. Asked at the press's first down: {@code can}, whether a hold has
+         * anything to do, and {@code wait}, whether the press then waits for its release. {@code act} runs once, as
+         * such a press becomes a hold, and says whether it did anything.
          */
-        int key(boolean down, int repeat, long at, boolean canceled, boolean wait, java.util.function.BooleanSupplier act) {
+        int key(boolean down, int repeat, long at, boolean canceled, boolean can, boolean wait, java.util.function.BooleanSupplier act) {
             if (down && repeat == 0) {
                 taken = false;
-                waits = wait;
+                may = can;
+                waits = can && wait;
             }
             if (taken) {
                 if (!down) taken = false;
                 return TAKEN;
             }
-            if (key.held(down, repeat, at) && act.getAsBoolean()) {
+            if (key.held(down, repeat, at) && may && act.getAsBoolean()) {
                 taken = true;
                 waits = false;
                 return TAKEN;
@@ -159,6 +164,11 @@ final class Press {
             if (down) return TAKEN;
             waits = false;
             return canceled ? TAKEN : PRESSED;
+        }
+
+        /** The key went to something else (a menu that opened): what is left of the press isn't one begun here. */
+        void reset() {
+            taken = waits = may = false; // with nothing a hold may do, what the key itself remembers no longer counts
         }
     }
 

@@ -324,10 +324,95 @@ public class PinnedMessagesTest {
 
     /** The same for a press that may wait for its release ({@code wait}): what becomes of the event. */
     private static int waiting(Press.Hold k, boolean down, int repeat, long at, boolean canceled, boolean wait, boolean closes, int[] ran) {
-        return k.key(down, repeat, at, canceled, wait, () -> {
+        return k.key(down, repeat, at, canceled, true, wait, () -> {
             ran[0]++;
             return closes;
         });
+    }
+
+    /** The same, saying whether a pinned message is in view ({@code can}), which counts at the press's first down. */
+    private static int began(Press.Hold k, boolean down, int repeat, long at, boolean can, boolean wait, boolean closes, int[] ran) {
+        return k.key(down, repeat, at, false, can, wait, () -> { // never canceled
+            ran[0]++;
+            return closes;
+        });
+    }
+
+    /**
+     * Review, 2026-12-28: with several streams and no pinned message in view, ▲ picks the stream above at once, and
+     * its chat may bring a pinned message up. A ▲ kept down to go on up through the streams mustn't close that one:
+     * a hold closes only what was in view as the press began.
+     */
+    @Test
+    public void aHoldClosesOnlyWhatWasInViewAsThePressBegan() {
+        final int PASS = Press.Hold.PASS, TAKEN = Press.Hold.TAKEN;
+        Press.Hold k = new Press.Hold();
+        int[] ran = {0};
+        assertEquals("nothing pinned in view: the press picks the stream above", PASS, began(k, true, 0, 1000, false, true, true, ran));
+        assertEquals("that stream's pinned message shows now, and the press is a hold: it stays", PASS, began(k, true, 1, 1400, true, true, true, ran));
+        assertEquals(PASS, began(k, true, 2, 1450, true, true, true, ran));
+        assertEquals("its release too is the player's", PASS, began(k, false, 0, 1500, true, true, true, ran));
+        assertEquals("nothing was closed", 0, ran[0]);
+        // the next press begins with it in view: held, it closes
+        assertEquals(TAKEN, began(k, true, 0, 3000, true, true, true, ran));
+        assertEquals(TAKEN, began(k, true, 1, 3400, true, true, true, ran));
+        assertEquals(1, ran[0]);
+        assertEquals(TAKEN, began(k, false, 0, 3500, true, true, true, ran));
+    }
+
+    /**
+     * A ▲ press whose later events go to a menu (it opened mid-press) is over as far as the player goes: what it had
+     * begun mustn't be finished by another press, begun in a menu that then closed (review, 2026-12-28: its first
+     * repeat here counted as a hold as long as the time since the old press, and closed at once).
+     */
+    @Test
+    public void aPressThatWentToAMenuIsOver() throws Exception {
+        final int PASS = Press.Hold.PASS, TAKEN = Press.Hold.TAKEN;
+        Press.Hold k = new Press.Hold();
+        int[] ran = {0};
+        assertEquals(PASS, began(k, true, 0, 1000, true, false, true, ran));
+        k.reset(); // the menu took its repeats and its release
+        assertEquals("a press begun in the menu, which has closed: its repeats are no hold", PASS, began(k, true, 3, 9000, true, false, true, ran));
+        assertEquals(PASS, began(k, false, 0, 9100, true, false, true, ran));
+        assertEquals(0, ran[0]);
+        // the same for a press that was waiting for its release: it never picks a stream afterwards
+        assertEquals(TAKEN, began(k, true, 0, 20_000, true, true, true, ran));
+        k.reset();
+        assertEquals("not handed back as pressed", PASS, began(k, false, 0, 20_100, true, true, true, ran));
+        assertEquals(PASS, began(k, true, 2, 30_000, true, true, true, ran));
+        assertEquals(0, ran[0]);
+        String keys = Sources.method(Sources.main("MultiView"), "    public boolean dispatchKeyEvent(KeyEvent e) {");
+        ScreensTest.inOrder(keys, "if (Sheet.key(this, e) || alertKey(e)) {", "upHeld.reset();", "return true;", "Pane p = activePane();");
+    }
+
+    /**
+     * When the highlight goes from one stream to another, the chat it left hides its pinned message and the one it
+     * reached shows its own: the key bar's words are worked out once, afterwards, not written twice to end as they
+     * were (review, 2026-12-28). The same when every stream is placed anew. And when its words run to a second line,
+     * the streams' bars above it follow.
+     */
+    @Test
+    public void theKeyBarIsWrittenOnceWhenSeveralChatsArePlaced() throws Exception {
+        String player = Sources.main("MultiView");
+        ScreensTest.inOrder(Sources.method(player, "    private void highlightMoved(int was) {"), "placingChats = true;", "if (!s.released) s.relayout();", "placingChats = false;", "pinSeenChanged();", "placePanels(rects());");
+        ScreensTest.inOrder(Sources.method(player, "    private void settle() {"), "placingChats = true;", "p.s.relayout();", "placingChats = false;", "pinSeenChanged();");
+        ScreensTest.inOrder(Sources.method(player, "    public void pinSeenChanged() {"), "if (placingChats) return;", "int seen = chats(LiveChat::pinSeen);", "hint.setText(");
+        assertEquals("never left set", Sources.count(player, "placingChats = true;"), Sources.count(player, "placingChats = false;"));
+        ScreensTest.inOrder(player, "hint.addOnLayoutChangeListener(", "if (wasBottom - wasTop > 0 && bottom - top != wasBottom - wasTop) liftBars();");
+    }
+
+    /**
+     * Audio only: the key that turns it off does nothing else, a held ▲ included. With several streams ▲ picks a
+     * stream and never reaches the black screen, so there it stays what it is and its hold still dismisses (review,
+     * 2026-12-28: the key bar said to hold ▲ and holding it only went up through the streams).
+     */
+    @Test
+    public void upStillDismissesBesideAStreamInAudioOnly() {
+        assertTrue("one stream in Audio only: ▲ only turns it off", MultiView.upEndsAudioOnly(1, true, true));
+        assertFalse("several streams: ▲ picks, the hold is read", MultiView.upEndsAudioOnly(2, true, true));
+        assertTrue("several, but its bar has the arrows: the press reaches the black screen", MultiView.upEndsAudioOnly(2, true, false));
+        assertFalse("no Audio only", MultiView.upEndsAudioOnly(1, false, false));
+        assertFalse(MultiView.upEndsAudioOnly(3, false, true));
     }
 
     /**
@@ -438,7 +523,7 @@ public class PinnedMessagesTest {
         closed.pinned("m1"); // the chat started again and its reader says once more what is pinned
         assertTrue("the same message again: still closed", closed.is("m1"));
         closed.pinned(""); // a reader that says nothing is pinned for a moment
-        assertFalse("nothing pinned is nothing closed", closed.is(""));
+        assertFalse(closed.is(""));
         closed.pinned("m1");
         assertTrue("back after a moment: still closed", closed.is("m1"));
         closed.pinned("m2");
@@ -448,6 +533,8 @@ public class PinnedMessagesTest {
         closed.close("m1");
         closed.forget();
         assertFalse("forgotten (switched off, another chat)", closed.is("m1"));
+        closed.close(""); // closing with nothing pinned closes nothing: no pinned message of a service without ids is hidden for it
+        assertFalse("nothing pinned is nothing closed", closed.is(""));
         // closed, the box doesn't show though everything else holds
         assertTrue(LiveChat.pinShows(true, true, true, true, false, false));
         assertFalse(LiveChat.pinShows(true, true, true, true, false, true));
@@ -458,9 +545,10 @@ public class PinnedMessagesTest {
     public void upHeldClosesEveryPinnedMessageThatCanBeSeen() throws Exception {
         String player = Sources.main("MultiView");
         // a menu or the go-live card in front has the keys first; then ▲, before anything that would take its repeats
-        ScreensTest.inOrder(Sources.method(player, "    public boolean dispatchKeyEvent(KeyEvent e) {"), "if (Sheet.key(this, e)) return true;", "if (alertKey(e)) return true;",
-                "if (k == KeyEvent.KEYCODE_DPAD_UP && (s == null || !s.dimTakesKeys())) {",
-                "int up = upHeld.key(down, e.getRepeatCount(), e.getEventTime(), e.isCanceled(), upWaits(s), this::closePins);",
+        ScreensTest.inOrder(Sources.method(player, "    public boolean dispatchKeyEvent(KeyEvent e) {"), "if (Sheet.key(this, e) || alertKey(e)) {",
+                "if (k == KeyEvent.KEYCODE_DPAD_UP && !upEndsAudioOnly(panes.size(), s != null && s.dimTakesKeys(), arrowPicks(k, s))) {",
+                // only the pinned messages in view as the press began: the key bar's count, which is 0 exactly when none shows
+                "int up = upHeld.key(down, e.getRepeatCount(), e.getEventTime(), e.isCanceled(), hintPins > 0, upWaits(s), this::closePins);",
                 "if (up == Press.Hold.PRESSED) pick(k);", "if (up != Press.Hold.PASS) return true;",
                 "if (seekKey(e)) return true;", "if (panes.size() > 1) {", "if (down) pick(k);", "if (s != null && s.key(e)) return true;");
         assertTrue(Sources.method(player, "    private boolean upWaits(StreamView s) {").contains("return upWaits(panes.size(), hintPins, seekPane != null) && arrowPicks(KeyEvent.KEYCODE_DPAD_UP, s);"));

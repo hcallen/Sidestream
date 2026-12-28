@@ -477,7 +477,10 @@ final class NativeStream extends StreamView {
                 stats.changed();
                 if (seekBar == null) return;
                 if (!playing) {
+                    boolean wasUp = seekBar.getVisibility() == View.VISIBLE;
                     seekBar.setVisibility(View.VISIBLE);
+                    // up by itself while the stream loads on: not to be read, so a long title doesn't hold it up for a pass
+                    if (!wasUp && player != null && player.getPlayWhenReady()) seekBar.roll.sit();
                     main.removeCallbacks(hideOverlay);
                     updateSeekBar();
                 } else scheduleHide();
@@ -1347,6 +1350,7 @@ final class NativeStream extends StreamView {
         }
         seekBar.hint(seekHint());
         seekBar.setVisibility(View.VISIBLE);
+        seekBar.roll.asked();
         updateSeekBar();
         scheduleHide();
     }
@@ -1439,6 +1443,7 @@ final class NativeStream extends StreamView {
     private boolean videoKey(KeyEvent e) {
         int k = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        if (down && e.getRepeatCount() == 0) seekBar.roll.asked(); // a bar that came up by itself is being used now: its title goes by
         switch (k) {
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:

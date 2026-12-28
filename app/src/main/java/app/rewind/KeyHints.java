@@ -25,7 +25,7 @@ final class KeyHints {
     /** A line of hints, each translated, with their keys as keycaps; one that's null is left out. */
     static CharSequence of(String... texts) {
         SpannableStringBuilder b = new SpannableStringBuilder();
-        for (String text : texts) if (text != null) for (String[] item : parse(I18n.t(text))) {
+        for (String[] item : items(texts)) {
             if (b.length() > 0) b.append("    ");
             if (item[0] != null) {
                 int at = b.length();
@@ -36,6 +36,13 @@ final class KeyHints {
             b.append(item[1]);
         }
         return b;
+    }
+
+    /** The {key, description} pairs of several hints in a row, each translated; a hint that's null is left out. */
+    static List<String[]> items(String... texts) {
+        List<String[]> out = new ArrayList<>();
+        for (String text : texts) if (text != null) out.addAll(parse(I18n.t(text)));
+        return out;
     }
 
     /** The {key, description} pairs in a text; the key is null for a plain remark. */
