@@ -52,8 +52,9 @@ public class MergedChatTest {
             assertTrue(player, src.contains("if (chat != null) out.add(chat);"));
             assertTrue(player, src.contains("        if (released) return;\n        leaveMergedChat();"));
             assertTrue(player, Sources.method(src, "    void relayout() {").contains("routeChat();")); // inside relayout itself
-            assertTrue(player, src.contains("liveChat.wanted = () -> chatWanted(true);"));
+            assertTrue(player, src.contains("liveChat = newLiveChat(this::syncLiveBarMargin);"));
         }
+        assertTrue(Sources.method(DriftTest.src("StreamView.java"), "    final LiveChat newLiveChat(Runnable onVisibilityChanged) {").contains("chat.wanted = () -> chatWanted(true);"));
         String web = DriftTest.src("WebStream.java");
         assertTrue(web.contains("if (feed != null) out.add(feed);")); // Twitch past streams, read off the page
         assertTrue(web.contains("if (ytFeed != null) out.add(ytFeed);")); // YouTube past streams, read off its chat page

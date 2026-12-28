@@ -47,7 +47,8 @@ public class MultiSeekTest {
         assertTrue(DriftTest.src("NativeStream.java").contains("seekBar.hint(seekHint());"));
         assertTrue(DriftTest.src("WebStream.java").contains("overlay.hint(seekHint());"));
         String mv = DriftTest.src("MultiView.java");
-        assertTrue(mv.contains("if (arrow && (s == null || StreamView.arrowMovesBetween(k, s.usesArrow(k), s.video() != null))) {"));
+        assertTrue(mv.contains("if (arrow && arrowPicks(k, s)) {"));
+        assertTrue(Sources.method(mv, "    private static boolean arrowPicks(int k, StreamView s) {").contains("return s == null || StreamView.arrowMovesBetween(k, s.usesArrow(k), s.video() != null);"));
         assertTrue(mv.contains("if (s.canSeek() && p != null) rows.add(new Sheet.Row(\"⏩  Rewind & fast-forward\""));
         assertTrue(mv.contains("if (seekKey(e)) return true;")); // seeking from the options comes before moving
     }

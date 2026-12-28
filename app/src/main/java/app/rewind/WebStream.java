@@ -905,10 +905,7 @@ final class WebStream extends StreamView {
                 root.addView(feed, new FrameLayout.LayoutParams(Ui.dp(a, CHAT_W), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
             }
         } else {
-            liveChat = new LiveChat(a, io, main);
-            liveChat.onVisibilityChanged = this::syncLiveBarMargin;
-            liveChat.wanted = () -> chatWanted(true);
-            liveChat.several = this::several;
+            liveChat = newLiveChat(this::syncLiveBarMargin);
             liveChat.attach(root, web);
         }
 

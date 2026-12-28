@@ -78,11 +78,20 @@ final class LiveBar extends LinearLayout {
 
     private boolean several;
 
+    /** A pinned message can be seen in chat (this stream's own: one at most): only then does the hint say how to dismiss it. */
+    void setPin(boolean seen) {
+        if (pin == seen) return;
+        pin = seen;
+        showHint();
+    }
+
+    private boolean pin;
+
     private void showHint() {
         if (hint == null) return;
         String h = hint(paused, several);
         hint.setVisibility(h == null ? GONE : VISIBLE);
-        if (h != null) hint.setText(KeyHints.of(h));
+        if (h != null) hint.setText(KeyHints.of(h, StreamView.pinHint(pin ? 1 : 0)));
     }
 
     /** What the keys do on a live stream's bar; null with several streams (multi-view's own bar says it). */
@@ -93,6 +102,8 @@ final class LiveBar extends LinearLayout {
     void show(Channel c) {
         shown = c;
         hint = null;
+        TextView title = null;
+        roll.stop(); // the title on its way is about to be taken away
         removeAllViews();
         LinearLayout top = new LinearLayout(a);
         top.setOrientation(HORIZONTAL);
@@ -132,7 +143,9 @@ final class LiveBar extends LinearLayout {
             t.setMaxLines(1);
             t.setEllipsize(TextUtils.TruncateAt.END);
             info.addView(t);
+            title = t;
         }
+        roll.of(title); // too long for its line: it goes by once, each time the bar comes into view
         TextView status = Ui.rawText(a, status(c), sp(13), c.live ? Ui.LIVE : Ui.MUTED, false);
         info.addView(status);
         top.addView(info, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -141,10 +154,10 @@ final class LiveBar extends LinearLayout {
         first = null;
         // While a stream plays, hold OK / Menu has all of these (and more), so the bar only says what's on.
         if (c.live) {
-            hint = Ui.keys(a, hint(paused, false), sp(13), Ui.MUTED, false);
+            hint = Ui.rawText(a, "", sp(13), Ui.MUTED, false);
             hint.setPadding(0, px(10), 0, 0);
             addView(hint);
-            showHint();
+            showHint(); // its words, as things are now
             return;
         }
 
@@ -178,7 +191,11 @@ final class LiveBar extends LinearLayout {
     public void onVisibilityAggregated(boolean isVisible) {
         super.onVisibilityAggregated(isVisible);
         clock.visible(isVisible);
+        roll.shown(isVisible);
     }
+
+    /** The stream's title, when it is too long for its line ({@link TitleRoll}). */
+    final TitleRoll roll = new TitleRoll();
 
     @Override
     protected void onDetachedFromWindow() {

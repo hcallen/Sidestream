@@ -97,7 +97,7 @@ public class BarSizeTest {
         assertTrue(resize.contains("scale = k;\n        pad();"));
         assertTrue(Sources.method(live, "LiveBar(Activity a, ImageLoader images, Store store, Runnable fromStart, Runnable multi, Runnable touched)").contains("pad();"));
         assertTrue(size.contains("setPadding(px(c, 48), px(c, 48), px(c, 48), px(c, 28));\n        ChatLayout.ownPadding(this);"));
-        for (String sp : new String[]{"c.name, sp(22)", "c.liveTitle, sp(15)", "status(c), sp(13)", "hint(paused, false), sp(13)"}) assertTrue(sp, show.contains(sp));
+        for (String sp : new String[]{"c.name, sp(22)", "c.liveTitle, sp(15)", "status(c), sp(13)", "hint = Ui.rawText(a, \"\", sp(13)"}) assertTrue(sp, show.contains(sp));
         assertEquals("no text left at a fixed size", 0, Sources.count(show, ", 22, Ui.TEXT") + Sources.count(show, ", 15, Ui.TEXT") + Sources.count(show, ", 13, "));
     }
 }

@@ -260,14 +260,19 @@ final class Ui {
         if (android.os.Build.VERSION.SDK_INT >= 28) t.setFallbackLineSpacing(false);
     }
 
+    /** A one-line text moves sideways (Android's marquee), or is cut short with "…" again. */
+    static void marquee(TextView t, boolean on) {
+        t.setEllipsize(on ? TextUtils.TruncateAt.MARQUEE : TextUtils.TruncateAt.END);
+        t.setSelected(on); // a marquee runs while selected
+    }
+
     private static void scrollLines(View v, boolean on) {
         if (v.getTag() == SCROLLS && v instanceof TextView) {
             TextView t = (TextView) v;
             android.text.Layout layout = t.getLayout();
             if (on && layout != null && layout.getLineCount() == 1 && layout.getEllipsisCount(0) == 0
                     && layout.getLineWidth(0) <= t.getWidth() - t.getCompoundPaddingLeft() - t.getCompoundPaddingRight()) return;
-            t.setEllipsize(on ? TextUtils.TruncateAt.MARQUEE : TextUtils.TruncateAt.END);
-            t.setSelected(on); // a marquee runs while selected
+            marquee(t, on);
         } else if (v instanceof ViewGroup) {
             ViewGroup g = (ViewGroup) v;
             for (int i = 0; i < g.getChildCount(); i++) scrollLines(g.getChildAt(i), on);

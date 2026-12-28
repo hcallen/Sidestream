@@ -1271,6 +1271,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             p.s.relayout();
             p.s.rehint(); // one stream or several: what ◀ ▶ do
         }
+        pinSeenChanged(); // a stream that left took its pinned message with it
         Pane a = activePane();
         if (a != null && started) a.s.reportNow();
         store.setLastMulti(panes.size() > 1 ? lineupNow("") : null); // for "When Sidestream starts: last live channel"
@@ -2220,28 +2221,88 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         return true;
     }
 
+    /** ▲ held down closes the pinned messages ({@link #closePins}). */
+    private final Press.Hold upHeld = new Press.Hold();
+
+    /** Every pinned message that can be seen in chat is closed, each until its chat pins another; false when there was none. */
+    private boolean closePins() {
+        return chats(LiveChat::closePin) > 0;
+    }
+
+    /** For how many streams' live chats {@code does} holds; every one of them is asked. */
+    private int chats(java.util.function.Predicate<LiveChat> does) {
+        int n = 0;
+        for (Pane p : panes) {
+            LiveChat chat = p.s == null || p.s.released ? null : p.s.liveChatView();
+            if (chat != null && does.test(chat)) n++;
+        }
+        return n;
+    }
+
+    /** The pinned messages the key bar's words were last written for (0: it doesn't say how to dismiss any). */
+    private int hintPins;
+
+    /**
+     * With several streams the screen's key bar says what the keys do: how to dismiss a pinned message too, only while
+     * one can be seen, and "messages" while a merged chat shows several.
+     */
+    @Override
+    public void pinSeenChanged() {
+        int seen = chats(LiveChat::pinSeen);
+        if (java.util.Objects.equals(StreamView.pinHint(seen), StreamView.pinHint(hintPins))) return; // the same words: three for two changes nothing
+        hintPins = seen;
+        hint.setText(KeyHints.of(HINT_LEAVE, StreamView.pinHint(seen)));
+    }
+
+    /** With several streams, whether this arrow picks another stream now (its own bar isn't using it). */
+    private static boolean arrowPicks(int k, StreamView s) {
+        return s == null || StreamView.arrowMovesBetween(k, s.usesArrow(k), s.video() != null);
+    }
+
+    /** An arrow that picks a stream. With no outline showing you can't see which stream is picked: the first press only shows it. */
+    private void pick(int k) {
+        if (!outlineShowing()) {
+            showHud();
+            flashOutline();
+        } else move(k == KeyEvent.KEYCODE_DPAD_UP ? 0 : k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : k == KeyEvent.KEYCODE_DPAD_DOWN ? 2 : 3);
+    }
+
+    /**
+     * Whether a ▲ press waits for its release before it picks a stream: with several streams while a pinned message
+     * can be seen (the key bar says to hold ▲ then). Picked at once, the stream above would bring its own chat in
+     * place of the one whose pinned message was to be dismissed (review, 2026-12-28).
+     */
+    private boolean upWaits(StreamView s) {
+        return upWaits(panes.size(), hintPins, seekPane != null) && arrowPicks(KeyEvent.KEYCODE_DPAD_UP, s);
+    }
+
+    static boolean upWaits(int streams, int pinsSeen, boolean seeking) {
+        return streams > 1 && pinsSeen > 0 && !seeking;
+    }
+
     // ---------------- keys & lifecycle ----------------
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
         if (Sheet.key(this, e)) return true;
         if (alertKey(e)) return true;
-        if (seekKey(e)) return true;
         Pane p = activePane();
         StreamView s = p == null ? null : p.s;
         int k = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        // ▲ does what it does anyway (the bar, the next stream); held, it closes the pinned messages in chat and the
+        // rest of that press does nothing more. Not the press that turns Audio only off, which does nothing else.
+        if (k == KeyEvent.KEYCODE_DPAD_UP && (s == null || !s.dimTakesKeys())) {
+            int up = upHeld.key(down, e.getRepeatCount(), e.getEventTime(), e.isCanceled(), upWaits(s), this::closePins);
+            if (up == Press.Hold.PRESSED) pick(k);
+            if (up != Press.Hold.PASS) return true;
+        }
+        if (seekKey(e)) return true;
         if (panes.size() > 1) {
             boolean arrow = k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN
                     || k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT;
-            if (arrow && (s == null || StreamView.arrowMovesBetween(k, s.usesArrow(k), s.video() != null))) {
-                if (down) {
-                    // With no outline showing you can't see which stream is picked: the first press only shows it.
-                    if (!outlineShowing()) {
-                        showHud();
-                        flashOutline();
-                    } else move(k == KeyEvent.KEYCODE_DPAD_UP ? 0 : k == KeyEvent.KEYCODE_DPAD_RIGHT ? 1 : k == KeyEvent.KEYCODE_DPAD_DOWN ? 2 : 3);
-                }
+            if (arrow && arrowPicks(k, s)) {
+                if (down) pick(k);
                 return true;
             }
             if (k == KeyEvent.KEYCODE_VOLUME_MUTE) {

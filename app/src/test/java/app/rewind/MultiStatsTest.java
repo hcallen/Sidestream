@@ -28,7 +28,8 @@ public class MultiStatsTest {
     @Test
     public void wiredInEveryPlayer() throws Exception {
         for (String player : new String[]{"NativeStream.java", "WebStream.java"})
-            assertTrue(player, DriftTest.src(player).contains("liveChat.several = this::several;"));
+            assertTrue(player, DriftTest.src(player).contains("liveChat = newLiveChat(this::syncLiveBarMargin);"));
+        assertTrue(Sources.method(DriftTest.src("StreamView.java"), "    final LiveChat newLiveChat(Runnable onVisibilityChanged) {").contains("chat.several = this::several;"));
         assertTrue(DriftTest.src("LiveChat.java").contains(
                 "boolean on = runs(lines, here, stats != null, several != null && several.getAsBoolean(), store.chatStats(), store.chatStatsPanel());"));
         assertTrue(DriftTest.src("NativeStream.java").contains("|| (chatWanted(false) && chatHere()) || statsCount())) chat.update("));

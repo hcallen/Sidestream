@@ -52,6 +52,9 @@ abstract class StreamView {
         /** Several streams with their chats merged into one: that chat, which every stream's lines go to; else null. */
         ChatLines mergedChat();
 
+        /** A pinned message came into view in a stream's chat, or left it. */
+        void pinSeenChanged();
+
         /** In the merged chat, the start of this stream's handle that tells it from the others ({@link ChatLines#shortHandles}). */
         String chatLetters(StreamView s);
 
@@ -335,6 +338,36 @@ abstract class StreamView {
     /** Paused: OK plays (also a live stream's bar, {@link LiveBar#hint}). */
     static final String PAUSED_HINT = "OK  play  ·  Hold OK  options", PAUSED_SEEK_HINT = "OK  play  ·  ◀ ▶  seek  ·  Hold OK  options";
     static final String SEEKING_HINT = "◀ ▶  move"; // the banner above says OK finishes
+    /** ▲ held down closes the pinned message in chat, or with chats merged every stream's (owner's words, 2026-12-28). */
+    static final String PIN_HINT = "Hold ▲  Dismiss pinned message", PINS_HINT = "Hold ▲  Dismiss pinned messages";
+
+    /**
+     * How to dismiss a pinned message, said only while one can be seen ({@code seen}: how many show in chat, which
+     * takes pinned messages being switched on; owner, 2026-12-28): one, or several in a merged chat; null with none,
+     * for {@link KeyHints#of} to leave out.
+     */
+    static String pinHint(int seen) {
+        return seen <= 0 ? null : seen == 1 ? PIN_HINT : PINS_HINT;
+    }
+
+    /** Whether a pinned message can be seen in this stream's chat. */
+    final boolean pinSeen() {
+        LiveChat chat = liveChatView();
+        return chat != null && chat.pinSeen();
+    }
+
+    /** A live stream's chat, set up the same in every player: it asks this stream whether chat is wanted and how many streams there are. */
+    final LiveChat newLiveChat(Runnable onVisibilityChanged) {
+        LiveChat chat = new LiveChat(a, io, main);
+        chat.onVisibilityChanged = onVisibilityChanged;
+        chat.wanted = () -> chatWanted(true);
+        chat.several = this::several;
+        chat.onPinSeen = () -> { // its bar says how to dismiss one only while it can be seen; so does the screen's, with several streams
+            if (liveBar != null) liveBar.setPin(chat.pinSeen());
+            host.pinSeenChanged();
+        };
+        return chat;
+    }
 
     /** The keys under this past stream's bar, as things are now. */
     String seekHint() {
@@ -555,7 +588,7 @@ abstract class StreamView {
 
     /** While Audio only is on, any key turns it off and does nothing else (its release too); true when the key was taken. */
     final boolean dimKey(KeyEvent e) {
-        if (dimOverlay != null && dimOverlay.getVisibility() == View.VISIBLE) {
+        if (audioOnlyShows()) {
             if (e.getAction() == KeyEvent.ACTION_DOWN) {
                 dimOverlay.setVisibility(View.GONE);
                 setAudioOnly(false);
@@ -570,6 +603,15 @@ abstract class StreamView {
         return false;
     }
 
+    /** Whether a key now only turns Audio only off, or belongs to the press that just did: such a press does nothing else. */
+    final boolean dimTakesKeys() {
+        return eatDimUp || audioOnlyShows();
+    }
+
+    private boolean audioOnlyShows() {
+        return dimOverlay != null && dimOverlay.getVisibility() == View.VISIBLE;
+    }
+
     // ---------------- a live stream's bar, keys and saved spot ----------------
 
     /** A live stream's channel bar (null for a past stream). */
@@ -582,7 +624,23 @@ abstract class StreamView {
     /** The bar's time is up: hides what should hide now (a paused stream keeps its bar). */
     abstract void overlayTimedOut();
 
-    final Runnable hideOverlay = this::overlayTimedOut;
+    final Runnable hideOverlay = this::overlayTimeUp;
+
+    /**
+     * The bar's time is up: it goes, unless its title is still going by, which is waited for (owner, 2026-12-28: the
+     * bar stays "until the scrolling completes once or the user presses the return key"; Back hides it as ever).
+     */
+    private void overlayTimeUp() {
+        long left = titleRollLeft();
+        if (left > 0) main.postDelayed(hideOverlay, left);
+        else overlayTimedOut();
+    }
+
+    /** How long this stream's bar still has to stay for its title (0: the title isn't moving). */
+    private long titleRollLeft() {
+        SeekBar bar = seekBar();
+        return Math.max(liveBar == null ? 0 : liveBar.roll.leftMs(), bar == null ? 0 : bar.roll.leftMs());
+    }
 
     final void scheduleHide() {
         main.removeCallbacks(hideOverlay);

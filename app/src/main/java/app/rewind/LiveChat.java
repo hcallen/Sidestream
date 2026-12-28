@@ -89,6 +89,8 @@ final class LiveChat {
     private final Seen seen = new Seen(SEEN_LINES);
     static final int SEEN_LINES = 500;
     Runnable onVisibilityChanged;
+    /** Told when its pinned message comes into view or leaves it ({@link #pinSeen}). */
+    Runnable onPinSeen;
     /** Whether its lines are wanted (set by the stream: in multi-view with merged chats, each stream's own choice). */
     java.util.function.BooleanSupplier wanted;
     /** One of several streams (set by the stream): its chat is counted for Chat stats even while another is highlighted. */
@@ -193,7 +195,8 @@ final class LiveChat {
             synchronized (held) {
                 held.clear();
             }
-            setPinned(null); // the chat before's
+            pinClosed.forget();
+            setPinned(null, ""); // the chat before's
         }
         if (stats != null && on && c != null && !sk.equals(statsKey)) { // another channel's chat: its stats start over
             statsKey = sk;
@@ -292,6 +295,54 @@ final class LiveChat {
 
     /** The chat's pinned message as its reader last found it (null: none). Main thread. */
     private Held pinned;
+    /** What its reader calls it ("": nothing is pinned). Main thread. */
+    private String pinnedId = "";
+    /** The pinned message its viewer closed (hold ▲). Main thread. */
+    private final ClosedPin pinClosed = new ClosedPin();
+
+    /**
+     * The pinned message a viewer closed, by its id: it stays closed, also when the chat starts again or its reader
+     * says for a moment that nothing is pinned, until another message is pinned, pinned messages are switched off, or
+     * another chat opens.
+     */
+    static final class ClosedPin {
+        private String id;
+
+        /** The one on show, {@code shown}, is closed. */
+        void close(String shown) {
+            id = shown;
+        }
+
+        /** The reader says {@code now} is pinned ("": nothing): another message, and the closed one is forgotten. */
+        void pinned(String now) {
+            if (!now.isEmpty() && !now.equals(id)) id = null;
+        }
+
+        void forget() {
+            id = null;
+        }
+
+        /** Whether {@code pinned} ("": nothing) is the message that was closed. */
+        boolean is(String pinned) {
+            return !pinned.isEmpty() && pinned.equals(id);
+        }
+    }
+
+    /** Whether its pinned message can be seen now: one is drawn (so pinned messages are wanted and it isn't closed), in a column that shows. */
+    boolean pinSeen() {
+        return nativePanel != null && nativePanel.pinSeen();
+    }
+
+    /** What {@link #onPinSeen} was last told. */
+    private boolean pinSeenTold;
+
+    /** Hold ▲: this chat's pinned message, if it can be seen, is closed; false when there was none to close. */
+    boolean closePin() {
+        if (!pinSeen()) return false;
+        pinClosed.close(pinnedId);
+        drawPin();
+        return true;
+    }
     /** What it was drawn with ({@link #pinKey}); null: it isn't on show. */
     private java.util.List<Object> pinDrawn;
     /** The id of what the reader last said is pinned ("": nothing; null: it hasn't said yet). Under {@link #seen}'s lock. */
@@ -315,7 +366,7 @@ final class LiveChat {
                 Held line = id.isEmpty() || parts == null || parts.isEmpty() ? null : new Held(user == null ? "" : user, color,
                         Emotes.withWords(parts, wordsOf(service, channelId)), badges, channelId, null, NO_SUPPORT, null, false);
                 main.post(() -> {
-                    if (myGen == gen) setPinned(line);
+                    if (myGen == gen) setPinned(line, line == null ? "" : id);
                 });
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
@@ -362,8 +413,10 @@ final class LiveChat {
         return !id.equals(last);
     }
 
-    private void setPinned(Held line) {
+    private void setPinned(Held line, String id) {
         pinned = line;
+        pinnedId = id;
+        pinClosed.pinned(id);
         drawPin();
     }
 
@@ -372,21 +425,31 @@ final class LiveChat {
         return java.util.Arrays.asList(message, column, mark, size, seeThrough, color, avatars, badges);
     }
 
-    /** Whether a pinned message shows: the chat's lines do, pinned messages are wanted, and its chatter isn't hidden. */
-    static boolean pinShows(boolean running, boolean lines, boolean wanted, boolean has, boolean chatterHidden) {
-        return running && lines && wanted && has && !chatterHidden;
+    /** Whether a pinned message shows: the chat's lines do, pinned messages are wanted, its chatter isn't hidden, and its viewer hasn't closed it. */
+    static boolean pinShows(boolean running, boolean lines, boolean wanted, boolean has, boolean chatterHidden, boolean closed) {
+        return running && lines && wanted && has && !chatterHidden && !closed;
     }
 
     /**
      * The pinned message at the top of where this chat's lines are, as the settings say now: a little pin in its top
      * left corner and a box around it ({@link Highlight#PINNED}), its stream's mark first in the merged chat. One
-     * that's drawn so already is left alone.
+     * that's drawn so already is left alone. Whoever shows how to dismiss it is told when it comes into view or leaves.
      */
     private void drawPin() {
         if (nativePanel == null) return;
+        placePin();
+        boolean seen = pinSeen();
+        if (seen == pinSeenTold) return;
+        pinSeenTold = seen;
+        if (onPinSeen != null) onPinSeen.run();
+    }
+
+    private void placePin() {
         Held p = pinned;
         Service service = currentChannel == null ? null : currentChannel.service;
-        boolean shows = pinShows(running, lines, store.pinnedMessages(), p != null, p != null && service != null && store.chatterHidden(service, p.user));
+        boolean wanted = store.pinnedMessages();
+        if (!wanted) pinClosed.forget(); // switched off: on again, it shows whatever is pinned
+        boolean shows = pinShows(running, lines, wanted, p != null, p != null && service != null && store.chatterHidden(service, p.user), pinClosed.is(pinnedId));
         boolean avatars = store.chatAvatars(), clear = ChatLayout.seeThrough(store);
         int color = store.highlightColor(Highlight.PINNED);
         CharSequence mark = nativePanel.mark();

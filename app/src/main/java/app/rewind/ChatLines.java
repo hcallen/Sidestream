@@ -188,6 +188,25 @@ class ChatLines extends LinearLayout {
         return pin != null;
     }
 
+    /** Whether it can be seen too: the column its lines are in shows (with several streams, only the picked one's does). */
+    boolean pinSeen() {
+        return pin != null && showsInScreen(lines());
+    }
+
+    /**
+     * Whether a view shows in its screen: it and everything it is in, up to the screen's own content. Not
+     * {@link View#isShown}, which also counts the window: Android hides that while its screen is stopped and shows it
+     * again after the screen has started, without telling anyone (review, 2026-12-28: the hint that goes by this
+     * would be gone after coming back to the player).
+     */
+    static boolean showsInScreen(View v) {
+        for (View here = v; here != null; here = here.getParent() instanceof View ? (View) here.getParent() : null) {
+            if (here.getId() == android.R.id.content) return true;
+            if (here.getVisibility() != VISIBLE) return false;
+        }
+        return false; // in no screen
+    }
+
     /** The pinned messages of a column. A view in an overlay has no parent to pass a layout request to: it asks the column itself. */
     private static final class PinBar extends LinearLayout {
         private final ChatLines column;

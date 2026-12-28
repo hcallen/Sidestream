@@ -121,6 +121,47 @@ final class Press {
         }
     }
 
+    /**
+     * A key that goes on doing what it does and does one thing more when it's held: every event passes on until the
+     * press has lasted long enough ({@link #HOLD_MS}); if the hold then did something, the rest of that press (its
+     * repeats and its release) is taken here. Only for a press whose first down came here.
+     *
+     * Where what the key does would get in the hold's way (▲ picking another stream, whose chat then replaces the one
+     * on show), the press can wait instead: nothing passes on, and let go before it became a hold it counts as
+     * {@link #PRESSED}, for its owner to do then what the key does.
+     */
+    static final class Hold {
+        /** The event goes on to whoever has the key; it is taken here and does nothing more; the key was pressed and let go (a press that waited). */
+        static final int PASS = 0, TAKEN = 1, PRESSED = 2;
+        private final Press key = new Press();
+        private boolean taken, waits;
+
+        /**
+         * What becomes of this event of the key. {@code wait}: asked at the press's first down, whether it waits for
+         * its release; {@code act} runs once, as the press becomes a hold, and says whether it did anything.
+         */
+        int key(boolean down, int repeat, long at, boolean canceled, boolean wait, java.util.function.BooleanSupplier act) {
+            if (down && repeat == 0) {
+                taken = false;
+                waits = wait;
+            }
+            if (taken) {
+                if (!down) taken = false;
+                return TAKEN;
+            }
+            if (key.held(down, repeat, at) && act.getAsBoolean()) {
+                taken = true;
+                waits = false;
+                return TAKEN;
+            }
+            key.released(down, repeat, canceled, at); // begun at its first down, over as it's let go
+            if (!waits) return PASS;
+            if (down) return TAKEN;
+            waits = false;
+            return canceled ? TAKEN : PRESSED;
+        }
+    }
+
     void reset() {
         armed = false;
     }

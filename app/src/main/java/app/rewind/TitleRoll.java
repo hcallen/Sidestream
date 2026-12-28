@@ -1,0 +1,127 @@
+package app.rewind;
+
+import android.text.Layout;
+import android.widget.TextView;
+
+/**
+ * A stream bar's title that is too long for its place goes by once, sideways, so all of it can be read, and its bar
+ * stays up until it has (owner, 2026-12-28: "if the title is too long scroll the title and don't close the overlay
+ * until the scrolling completes once or the user presses the return key"). It moves the way a tile's long title does
+ * (Android's own marquee, {@link Ui#marquee}): once for each time the bar comes into view, never while the bar is out
+ * of sight, and a title that fits never moves.
+ */
+final class TitleRoll {
+    /** Android's marquee (TextView.Marquee, the same since Android 5): it waits this long, then moves at this speed. */
+    static final int WAIT_MS = 1200, DP_PER_SECOND = 30;
+    /** A bar that has just come into view is laid out by then; and the title, back at its start, stays this long before the bar may go. */
+    static final int LAID_OUT_MS = 250, AFTER_MS = 500;
+
+    private TextView title;
+    private boolean shown;
+    /** When a pass is to start (uptime ms; 0: none is waiting), and when the one under way is over (0: nothing moves). */
+    private long startsAt, endsAt;
+    /** The lines the title had before it became one moving line. */
+    private int lines;
+    /**
+     * Its own, not the title's: a view taken off the screen can no longer take back what it posted (review,
+     * 2026-12-28: a bar drawn again mid-pass left the old title's end to cut the new title's pass short).
+     */
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable start = this::start, end = this::end;
+    /** Wider or narrower mid-pass (chat came or went beside it): Android starts its marquee over, and so does the count. */
+    private final android.view.View.OnLayoutChangeListener resized = (v, l, t, r, b, ol, ot, or, ob) -> {
+        if (endsAt != 0 && r - l != or - ol) again();
+    };
+
+    /**
+     * How long one pass takes for a line {@code linePx} wide in {@code roomPx} of room: the marquee's wait, then the
+     * line and the gap that follows it (a third of the room) going by, and the moment it stays afterwards.
+     */
+    static long passMs(float linePx, int roomPx, float density) {
+        return WAIT_MS + Math.round((linePx + roomPx / 3f) * 1000.0 / (DP_PER_SECOND * density)) + AFTER_MS;
+    }
+
+    /** Whether a title is cut short: its last line ends in "…", or it has more lines than it may show. */
+    static boolean cut(int lineCount, int lastLineEllipsis, int maxLines) {
+        return lineCount > 0 && (lastLineEllipsis > 0 || (maxLines > 0 && lineCount > maxLines));
+    }
+
+    /**
+     * How long a bar still stays for its title at {@code now}: until a pass about to start ({@code startsAt}; 0: none)
+     * has had its chance, or the one that ends at {@code endsAt} (0: none) is over.
+     */
+    static long left(long startsAt, long endsAt, long now) {
+        if (startsAt != 0) return Math.max(1, startsAt - now + 1);
+        return endsAt == 0 ? 0 : Math.max(0, endsAt - now);
+    }
+
+    /** The bar's title (null: it has none); another one than before starts over, if the bar shows. */
+    void of(TextView t) {
+        if (t == title) return;
+        stop();
+        if (title != null) title.removeOnLayoutChangeListener(resized);
+        title = t;
+        if (t != null) t.addOnLayoutChangeListener(resized);
+        again();
+    }
+
+    /** The bar came into view, or left it. */
+    void shown(boolean on) {
+        if (on == shown) return;
+        shown = on;
+        again();
+    }
+
+    /** From the start once more (the bar was sized anew, its title is back in view), if the bar shows; nothing moves until then. */
+    void again() {
+        stop();
+        if (!shown || title == null) return;
+        startsAt = android.os.SystemClock.uptimeMillis() + LAID_OUT_MS;
+        main.postDelayed(start, LAID_OUT_MS);
+    }
+
+    /** How long the bar should still stay for its title (0: it isn't moving, and isn't about to). */
+    long leftMs() {
+        return left(startsAt, endsAt, android.os.SystemClock.uptimeMillis());
+    }
+
+    private void start() {
+        startsAt = 0;
+        TextView t = title;
+        if (t == null || !t.isShown()) return;
+        Layout layout = t.getLayout();
+        int room = t.getWidth() - t.getCompoundPaddingLeft() - t.getCompoundPaddingRight();
+        if (layout == null || room <= 0) return;
+        int n = layout.getLineCount();
+        if (!cut(n, n > 0 ? layout.getEllipsisCount(n - 1) : 0, t.getMaxLines())) return; // all of it shows: nothing moves
+        lines = t.getMaxLines();
+        int height = t.getHeight();
+        long ms = passMs(Layout.getDesiredWidth(t.getText(), t.getPaint()), room, t.getResources().getDisplayMetrics().density);
+        t.setSingleLine(true); // a marquee is one line
+        if (lines > 1) t.setMinHeight(height); // as tall as its lines were: the bar doesn't jump
+        t.setMarqueeRepeatLimit(1);
+        Ui.marquee(t, true);
+        endsAt = android.os.SystemClock.uptimeMillis() + ms;
+        main.postDelayed(end, ms);
+    }
+
+    private void end() {
+        endsAt = 0;
+        TextView t = title;
+        if (t == null) return;
+        Ui.marquee(t, false);
+        if (lines > 1) {
+            t.setSingleLine(false);
+            t.setMaxLines(lines);
+            t.setMinHeight(0);
+        }
+    }
+
+    /** Nothing waits and nothing moves; a title on its way is cut short with "…" again. */
+    void stop() {
+        main.removeCallbacks(start);
+        main.removeCallbacks(end);
+        startsAt = 0;
+        if (endsAt != 0) end();
+    }
+}

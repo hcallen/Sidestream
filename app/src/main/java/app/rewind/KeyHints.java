@@ -22,10 +22,10 @@ final class KeyHints {
     private KeyHints() {
     }
 
-    /** A hint, translated, with its keys as keycaps. */
-    static CharSequence of(String text) {
+    /** A line of hints, each translated, with their keys as keycaps; one that's null is left out. */
+    static CharSequence of(String... texts) {
         SpannableStringBuilder b = new SpannableStringBuilder();
-        for (String[] item : parse(I18n.t(text))) {
+        for (String text : texts) if (text != null) for (String[] item : parse(I18n.t(text))) {
             if (b.length() > 0) b.append("    ");
             if (item[0] != null) {
                 int at = b.length();

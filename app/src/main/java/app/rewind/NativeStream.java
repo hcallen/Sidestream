@@ -283,10 +283,7 @@ final class NativeStream extends StreamView {
 
         FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         if (video == null) {
-            liveChat = new LiveChat(a, io, main);
-            liveChat.onVisibilityChanged = this::syncLiveBarMargin;
-            liveChat.wanted = () -> chatWanted(true);
-            liveChat.several = this::several;
+            liveChat = newLiveChat(this::syncLiveBarMargin);
             liveChat.attach(outer, root);
             liveBar = new LiveBar(a, images, store, this::watchFromStart, () -> host.addStream(this), this::showOverlay);
             sizeBars();

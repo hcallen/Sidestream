@@ -137,7 +137,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **Profile pictures:** In YouTube and Rumble chat.
 - **Filters:** Hide bots, commands, emote-only lines, support or chatters you name, in Settings or while you watch.
 - **Removed messages:** In Twitch chat, keep the messages moderators remove in view, with a box around them if you like.
-- **Pinned messages:** The message a streamer or moderator pinned stays at the top of chat, in a box with a pin (Kick, Odysee, Rumble and YouTube).
+- **Pinned messages:** The message a streamer or moderator pinned stays at the top of chat, in a box with a pin (Kick, Odysee, Rumble and YouTube). Hold ▲ to dismiss it.
 - **Highlighted words:** List words or phrases for each service; a message with one of them gets a box around it.
 - **Highlight colors:** Pick the color of each box: Pinned messages, streamer mentions, removed messages and highlighted words.
 - **Chat from your phone:** Hold OK while you watch, open **Chat**, choose **Chat on your phone** and scan the QR code.
@@ -150,6 +150,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 ### Made for a remote
 - **Key hints:** What each button does, on screen.
 - **Hold OK** for options, on a tile or while you watch.
+- **Long titles:** A stream title too long for its bar scrolls by once, and the bar stays until it has.
 - **Pause live streams:** Carry on from where you paused.
 - **Quick and steady:** Who's live is checked only while you're looking, with a count of how far along the check is, and a stream that freezes reloads by itself.
 - **Low memory mode:** Lighter on older TVs and sticks.

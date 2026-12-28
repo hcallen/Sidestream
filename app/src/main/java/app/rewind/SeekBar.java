@@ -63,6 +63,7 @@ final class SeekBar extends LinearLayout {
         title = Ui.text(c, v.title, TITLE_SP, Ui.TEXT, true);
         title.setEllipsize(TextUtils.TruncateAt.END);
         addView(title);
+        roll.of(title);
         who = new LinearLayout(c);
         who.setGravity(Gravity.CENTER_VERTICAL);
         sub = Ui.text(c, described(c, v), TEXT_SP, Ui.MUTED, false);
@@ -133,6 +134,7 @@ final class SeekBar extends LinearLayout {
     void size(float k) {
         if (k == scale) return;
         scale = k;
+        roll.stop(); // its title gets another size and other lines
         Context c = getContext();
         setPadding(px(c, 48), px(c, 48), px(c, 48), px(c, 28));
         ChatLayout.ownPadding(this);
@@ -156,7 +158,11 @@ final class SeekBar extends LinearLayout {
         hint.setTextSize(BarSize.sp(HINT_SP, k));
         hint.setPadding(px(c, 12), 0, px(c, 12), 0);
         if (getVisibility() == VISIBLE && onShown != null) post(onShown); // as tall as it is now
+        roll.again();
     }
+
+    /** The stream's title, when it is too long for its lines ({@link TitleRoll}). */
+    final TitleRoll roll = new TitleRoll();
 
     private int px(Context c, float dp) {
         return Ui.dp(c, BarSize.dp(dp, scale));
@@ -193,6 +199,7 @@ final class SeekBar extends LinearLayout {
     @Override
     public void onVisibilityAggregated(boolean isVisible) {
         super.onVisibilityAggregated(isVisible);
+        roll.shown(isVisible);
         removeCallbacks(trimPreviews);
         if (!isVisible) postDelayed(trimPreviews, TRIM_AFTER_MS);
     }
@@ -212,7 +219,10 @@ final class SeekBar extends LinearLayout {
         int gap = Ui.dp(getContext(), 8), above = graph.getVisibility() == VISIBLE ? graph.getTop() : bar.getTop();
         int w = previewWidth(Ui.dp(getContext(), PREVIEW_W), bar.getWidth(), above - gap), h = w * PREVIEW_H / PREVIEW_W;
         boolean on = at >= 0 && previews != null && lastTotal > 0 && w >= Ui.dp(getContext(), PREVIEW_MIN_W) && previews.covers(at);
-        title.setVisibility(on ? INVISIBLE : VISIBLE);
+        if ((title.getVisibility() != VISIBLE) != on) {
+            title.setVisibility(on ? INVISIBLE : VISIBLE);
+            roll.again(); // hidden behind the preview, nothing moves (and the bar doesn't wait for it); back in view, it goes by once
+        }
         who.setVisibility(on ? INVISIBLE : VISIBLE);
         if (on) {
             float x = bar.getLeft() + bar.getWidth() * Math.min(1f, at / (float) lastTotal) - w / 2f;
