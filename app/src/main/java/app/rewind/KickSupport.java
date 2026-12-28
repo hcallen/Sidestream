@@ -33,12 +33,13 @@ final class KickSupport implements AutoCloseable {
      * {@code lines}: where each chat message goes as it's said (as Kick's chat list has it), or null.
      */
     KickSupport(String slug, ChatStats stats, BooleanSupplier wanted, java.util.function.Consumer<Event> chat,
-                java.util.function.Consumer<JSONObject> lines) {
+                java.util.function.Consumer<JSONObject> lines, java.util.function.Consumer<JSONObject> pins) {
         this.slug = slug;
         this.stats = stats;
         this.wanted = wanted;
         this.chat = chat;
         this.lines = lines;
+        this.pins = pins;
         thread = new Thread(this::run, "kick-support");
         thread.setDaemon(true);
         thread.start();
@@ -54,6 +55,8 @@ final class KickSupport implements AutoCloseable {
 
     private final java.util.function.Consumer<Event> chat;
     private final java.util.function.Consumer<JSONObject> lines;
+    /** Told each time a message is pinned (as Kick's chat list has it) or the pinned one is taken down (null); may be null. */
+    private final java.util.function.Consumer<JSONObject> pins;
     /** The connection whose chat messages come now (counted from 1; a new one after each reconnect), 0 while none do. */
     private volatile int chatFeed;
     private int connections;
@@ -140,6 +143,11 @@ final class KickSupport implements AutoCloseable {
                     if (lines != null && ("chatrooms." + room + ".v2").equals(J.str(o, "channel"))) chatFeed = ++connections;
                 } else {
                     Object data = o.opt("data");
+                    int pin = pins == null ? 0 : pinEvent(event);
+                    if (pin != 0) {
+                        pins.accept(pin == PINNED ? KickProvider.pinned(json(data)) : null);
+                        continue;
+                    }
                     JSONObject said = lines == null ? null : chatMessage(event, data);
                     if (said != null) {
                         lines.accept(said);
@@ -167,13 +175,25 @@ final class KickSupport implements AutoCloseable {
      */
     static JSONObject chatMessage(String event, Object data) {
         if (!event.endsWith("\\ChatMessageEvent") && !event.equals("ChatMessageEvent")) return null;
-        JSONObject d;
+        JSONObject d = json(data);
+        return d == null || J.str(d, "id").isEmpty() || d.optJSONObject("sender") == null ? null : d;
+    }
+
+    /** An event's data, which the feed sends as JSON inside a string; null when it can't be read. */
+    static JSONObject json(Object data) {
         try {
-            d = data instanceof JSONObject ? (JSONObject) data : new JSONObject(String.valueOf(data));
+            return data instanceof JSONObject ? (JSONObject) data : new JSONObject(String.valueOf(data));
         } catch (JSONException e) {
             return null;
         }
-        return J.str(d, "id").isEmpty() || d.optJSONObject("sender") == null ? null : d;
+    }
+
+    static final int PINNED = 1, UNPINNED = 2;
+
+    /** Whether an event of the feed says a message was pinned ({@link #PINNED}) or the pinned one taken down ({@link #UNPINNED}); 0 for any other. */
+    static int pinEvent(String event) {
+        String name = event.substring(event.lastIndexOf('\\') + 1);
+        return name.equals("PinnedMessageCreatedEvent") ? PINNED : name.equals("PinnedMessageDeletedEvent") ? UNPINNED : 0;
     }
 
     /** One message of the feed as JSON; null for one that can't be read (it's skipped, the connection kept). */

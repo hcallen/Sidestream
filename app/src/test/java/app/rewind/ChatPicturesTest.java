@@ -112,12 +112,12 @@ public class ChatPicturesTest {
         String page = Sources.main("WebSettings");
         assertTrue(page.contains("new String[]{ChatLayout.PLACES[i], posLabels[i], posIcons[i]}"));
         assertTrue(page.contains("new String[]{String.valueOf(i), sizeLabels[i], sizeIcons[i]}"));
-        assertTrue(page.contains("if (op.length > 2) one.put(Icons.svg(op[2]));"));
+        assertTrue(page.contains("if (op.length > 2) one.put(op.length > 3 ? Icons.svg(op[2], op[3]) : Icons.svg(op[2]));"));
         String js = Sources.main("WebPage");
         assertTrue("the picture follows the choice", js.contains("p.innerHTML=op.getAttribute('data-ic')"));
         // One choice list draws them: its rows put the picture after the tick.
-        String ui = Sources.method(DriftTest.src("Ui.java"), "    static void choiceSheet(Activity a, View anchor,");
-        assertTrue(ui.contains("rows.add(icons == null ? r : r.iconFirst(icons[i]));"));
+        String ui = Sources.method(DriftTest.src("Ui.java"), "    private static void choiceSheet(Activity a, View anchor,");
+        assertTrue(ui.contains("rows.add(swatches != null ? r.iconFirst(Icons.DOT).tint(swatches[i]) : icons == null ? r : r.iconFirst(icons[i]));"));
         assertEquals(ChatLayout.menuLabels().length, ChatLayout.menuIcons().length);
     }
 

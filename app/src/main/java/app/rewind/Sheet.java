@@ -66,7 +66,7 @@ final class Sheet extends FrameLayout {
         boolean sameView(Row other) {
             return heading == other.heading && (off == null) == (other.off == null)
                     && (hold == null) == (other.hold == null)
-                    && service == other.service && live == other.live && iconFirst == other.iconFirst
+                    && service == other.service && live == other.live && iconFirst == other.iconFirst && tint == other.tint
                     && java.util.Objects.equals(icon, other.icon) && java.util.Objects.equals(about, other.about) && java.util.Objects.equals(title, other.title)
                     && java.util.Objects.equals(value, other.value);
         }
@@ -87,6 +87,14 @@ final class Sheet extends FrameLayout {
         Row iconFirst(String icon) {
             this.icon = icon;
             iconFirst = true;
+            return this;
+        }
+
+        /** The colour its {@link #iconFirst} icon is drawn in (a colour's swatch); 0: white like the words. */
+        int tint;
+
+        Row tint(int color) {
+            tint = color;
             return this;
         }
 
@@ -1128,7 +1136,7 @@ final class Sheet extends FrameLayout {
             LinearLayout top = new LinearLayout(a);
             top.setGravity(Gravity.CENTER_VERTICAL);
             top.addView(ticked(title) ? Ui.icon(a, Icons.DONE, 18, Ui.TEXT) : new View(a), new LinearLayout.LayoutParams(Ui.dp(a, 24), Ui.dp(a, 18)));
-            top.addView(r.service != null ? Ui.serviceIcon(a, r.service) : Ui.icon(a, r.icon != null ? r.icon : Icons.TV, 20, Ui.TEXT),
+            top.addView(r.service != null ? Ui.serviceIcon(a, r.service) : Ui.icon(a, r.icon != null ? r.icon : Icons.TV, 20, r.tint != 0 ? r.tint : Ui.TEXT),
                     new LinearLayout.LayoutParams(Ui.dp(a, 20), Ui.dp(a, 20)));
             LinearLayout.LayoutParams name = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
             name.setMarginStart(Ui.dp(a, 10));

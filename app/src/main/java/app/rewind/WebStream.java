@@ -874,6 +874,8 @@ final class WebStream extends StreamView {
         }
 
         root = new FrameLayout(a);
+        // Its first layout and every new size: a page taken over from another player is laid out at the bounds it
+        // had there, which its own listener (pageLaid) doesn't count as a change.
         root.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) main.post(this::placePanels); // after the web view has its new size
         });
@@ -1005,6 +1007,16 @@ final class WebStream extends StreamView {
         applyChatLayout();
     }
 
+    /**
+     * The page's place or size changed (the screen's, or a chat beside the video came, went or changed sides): the
+     * panels follow where its video is now. It listens to the page itself as well as to the view around it, whose size
+     * a chat beside the video doesn't change; and it is taken off a page this player lets go (a Twitch page is kept for
+     * the next player, which mustn't hold on to this one).
+     */
+    private final View.OnLayoutChangeListener pageLaid = (view, l, t, r, b, ol, ot, or, ob) -> {
+        if (view == web && (l != ol || t != ot || r != or || b != ob)) main.post(this::placePanels);
+    };
+
     /** Puts a player's WebView on screen, behind everything else: filling it, or placed as {@code lp} says. */
     private void show(WebView w, ViewGroup.LayoutParams lp) {
         volumePage.reset();
@@ -1040,6 +1052,7 @@ final class WebStream extends StreamView {
             }
         });
         w.setFocusable(false);
+        w.addOnLayoutChangeListener(pageLaid);
         root.addView(w, 0, lp != null ? lp : new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
@@ -1061,6 +1074,7 @@ final class WebStream extends StreamView {
     /** The player's page lost its renderer (it crashed, or was closed for memory; it's freed already): a new page takes its place. */
     private void playerGone(WebView dead) {
         if (isFinishing() || dead != web) return; // the screen closed meanwhile: release() lets the page go
+        dead.removeOnLayoutChangeListener(pageLaid);
         web = TwitchWarm.make(a);
         show(web, dead.getLayoutParams()); // the same place, chat beside it and all
         if (liveChat != null) liveChat.video(web);
@@ -2807,6 +2821,7 @@ final class WebStream extends StreamView {
         ytChat = null;
         if (liveChat != null) liveChat.release();
         if (web != null) {
+            web.removeOnLayoutChangeListener(pageLaid);
             boolean kept = video == null && !liveGone && !twitchVodPage && channel != null && channel.service == Service.TWITCH && embedUp && everPlayed && !waitingForSwitch && !ended
                     && TwitchWarm.keep(web, store.lowMemory());
             if (!kept) WebContext.destroy(web);

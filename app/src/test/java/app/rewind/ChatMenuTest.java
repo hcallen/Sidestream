@@ -56,7 +56,7 @@ public class ChatMenuTest {
         String s = DriftTest.src("ChatMenu.java");
         String options = s.substring(s.indexOf("private void options("), s.indexOf("private Runnable back("));
         ScreensTest.inOrder(options, "if (several || live || v.ownReplayPanel()) {", "lookRows(rows, all, again);",
-                "if (several) mergedHiddenChattersRow(rows, all, again);", "} else {", "rows.add(badgesRow(all));", "supportRow(rows, all);", "}).onBack(onBack);");
+                "if (several) namesRow(rows, NameList.HIDDEN, all, again);", "} else {", "rows.add(badgesRow(all));", "supportRow(rows, all);", "}).onBack(onBack);");
         assertEquals("the page's own rows only where the look rows are not", 1, options.split("\\} else \\{", -1).length - 1);
         assertEquals(1, options.split("rows.add\\(badgesRow\\(all\\)\\);", -1).length - 1);
     }
@@ -68,16 +68,20 @@ public class ChatMenuTest {
         String options = s.substring(s.indexOf("private void options("), s.indexOf("private Runnable back("));
         assertTrue(options.contains("back(again, \"📍\")"));
         assertTrue(options.contains("back(again, \"↔\")"));
-        assertTrue(options.contains("options(live, one, back(live, false, \"⚙\"));")); // a stream's own: to its Chat menu
+        assertTrue(options.contains("options(live, only(), back(live, false, \"⚙\"));")); // a stream's own: to its Chat menu
         assertTrue(options.contains("}).onBack(onBack);"));
         assertTrue(s.contains("i -> pick.accept(values[i]), back(again, icon)), false);")); // text size and background
         assertTrue(s.contains(".onBack(() -> v.reopenMenu(\"💬  Chat\"))"));
         // Each choice sheet in the menu says where Back goes: the options sheet it came from, on its row.
-        int sheets = s.split("Ui.choiceSheet\\(", -1).length - 1;
+        int sheets = s.split("Ui.(choice|color)Sheet\\(", -1).length - 1;
         int backs = s.split(", back\\(again, ", -1).length - 1;
-        // …and so does the merged chat's Hidden chatters pop-up, which is a menu of its own, not a choice sheet.
-        int popUps = s.split("hiddenChatters\\(services, back\\(again, \"🙈\"\\)\\)", -1).length - 1;
-        assertEquals(1, popUps);
+        // …and so do the pop-up of a list of names (hidden chatters, highlighted words) and Chat options' Highlights,
+        // which are menus of their own, not choice sheets.
+        assertEquals(1, Sources.count(s, "names(list, services, back(again, list.symbol))"));
+        assertEquals(1, Sources.count(s, "highlightsRow(all, back(again, HIGHLIGHTS))"));
+        // …and each highlight's own menu, from Highlights' list.
+        assertEquals(1, Sources.count(s, "highlight(h, all, back(again, h.symbol))"));
+        int popUps = 3;
         assertEquals(sheets, backs - popUps);
     }
 

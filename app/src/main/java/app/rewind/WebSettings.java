@@ -21,12 +21,14 @@ final class WebSettings {
     private WebSettings() {
     }
 
-    /** One setting: a switch, a list of choices, or a line of text. */
+    /** One setting: a switch, a list of choices, or a list of names. */
     private static final class Item {
         final String id, label, note, type;
         final Supplier<String> get;
         final Consumer<String> set;
-        final String[][] options; // {value, label} or {value, label, icon path}
+        /** The list of names it is one service's part of, for the page's words; null for every other setting. */
+        NameList list;
+        final String[][] options; // {value, label}, {value, label, icon path} or {value, label, icon path, the icon's colour}
 
         Item(String id, String label, String note, String type, Supplier<String> get, Consumer<String> set, String[][] options) {
             this.id = id;
@@ -111,19 +113,30 @@ final class WebSettings {
         }
 
         /**
-         * The usernames hidden in one service's chat, like the TV's: the page lists them, each with Show again, under a
-         * box that hides one more. It sends "+name" to hide and "-name" to show again.
+         * One service's part of a list of names, like the TV's: the page lists its entries, each with a button that takes
+         * it off, under a box that adds one more. It sends "+name" to add and "-name" to take off.
          */
-        Group names(Store s, Service service) {
-            items.add(new Item(Store.hiddenChattersKey(service), service.label, null, "names",
-                    () -> new JSONArray(s.hiddenChatters(service)).toString(), v -> hideOrShow(s, service, v), null));
+        Group names(Store s, NameList list, Service service) {
+            Item it = new Item(list.key(service), service.label, null, "names",
+                    () -> new JSONArray(s.names(list, service)).toString(), v -> addOrRemove(s, list, service, v), null);
+            it.list = list;
+            items.add(it);
             return this;
         }
     }
 
-    /** What the page sends for a service's hidden chatters: "+name" hides it, "-name" shows it again; anything else is left alone. */
-    static void hideOrShow(Store s, Service service, String sent) {
-        if (sent.startsWith("+") || sent.startsWith("-")) s.setChatterHidden(service, sent.substring(1), sent.charAt(0) == '+');
+    /** What the page sends for a service's list: "+name" adds it, "-name" takes it off; anything else is left alone. */
+    static void addOrRemove(Store s, NameList list, Service service, String sent) {
+        if (sent.startsWith("+") || sent.startsWith("-")) s.setName(list, service, sent.substring(1), sent.charAt(0) == '+');
+    }
+
+    /** A highlight's colour, like the TV: where its service is shown, also while that highlight is switched off; a swatch before each colour's name. */
+    private static void color(Group chat, Store s, Highlight h) {
+        if (!SettingGates.offered(h.key)) return;
+        String[][] o = new String[Highlight.COLORS.length][];
+        for (int i = 0; i < o.length; i++)
+            o[i] = new String[]{String.valueOf(Highlight.COLORS[i]), Highlight.colorName(Highlight.COLORS[i]), Icons.DOT, String.format("#%06X", Highlight.COLORS[i] & 0xFFFFFF)};
+        chat.choice(h.key, SettingsActivity.label(h.key), SettingsActivity.note(h.key), o, () -> String.valueOf(s.highlightColor(h)), v -> s.setHighlightColor(h, Integer.parseInt(v)));
     }
 
     /** The corners Stream health and Chat stats can sit in. */
@@ -257,14 +270,33 @@ final class WebSettings {
         // Like the TV: only when a chat that shows profile pictures is in use.
         if (StreamView.avatarsShown())
             chat.bool("chatAvatars", SettingsActivity.label("chatAvatars"), SettingsActivity.note("chatAvatars"), s::chatAvatars, s::setChatAvatars);
-        chat.bool("streamerMentions", SettingsActivity.label("streamerMentions"), SettingsActivity.note("streamerMentions"), s::streamerMentions, s::setStreamerMentions);
         chat.bool("emoteOnly", SettingsActivity.label("emoteOnly"), SettingsActivity.note("emoteOnly"), () -> !s.hideEmoteOnly(), on -> s.setHideEmoteOnly(!on))
                 .bool("bots", SettingsActivity.label("bots"), SettingsActivity.note("bots"), () -> !s.hideBots(), on -> s.setHideBots(!on));
         // Like the TV: only when a service that's shown can put support in its chat.
         if (Support.anyShown()) chat.bool("showSupport", SettingsActivity.label("showSupport"), SettingsActivity.note("showSupport"), s::showSupport, s::setShowSupport);
-        // Only Twitch says when a moderator removes a message.
-        if (SettingGates.offered("removedMessages")) chat.ints("removedMessages", SettingsActivity.label("removedMessages"), SettingsActivity.note("removedMessages"),
-                Options.REMOVED, Options::removedName, s::removedMessages, s::setRemovedMessages);
+        // Like the TV's Highlights page: a part for each highlight (there a menu of its own), with its switch and, while
+        // it's on, the colour of its box; for the words, the colour and each service's list.
+        chat.heading("Highlights");
+        List<Service> chatServices = ChatMetric.services();
+        for (Highlight h : Highlight.values()) {
+            if (!h.offered(Provider::shown)) continue;
+            chat.sub(h.title);
+            switch (h) {
+                case PINNED:
+                    chat.bool(Store.PINNED_MESSAGES, SettingsActivity.label(Store.PINNED_MESSAGES), SettingsActivity.note(Store.PINNED_MESSAGES), s::pinnedMessages, s::setPinnedMessages);
+                    break;
+                case MENTION:
+                    chat.bool("streamerMentions", SettingsActivity.label("streamerMentions"), SettingsActivity.note("streamerMentions"), s::streamerMentions, s::setStreamerMentions);
+                    break;
+                case REMOVED: // only Twitch says when a moderator removes a message
+                    chat.ints("removedMessages", SettingsActivity.label("removedMessages"), SettingsActivity.note("removedMessages"),
+                            Options.REMOVED, Options::removedName, s::removedMessages, s::setRemovedMessages);
+                    break;
+                default:
+            }
+            color(chat, s, h);
+            if (h == Highlight.WORD) for (Service service : chatServices) chat.names(s, NameList.WORDS, service);
+        }
         chat.heading("Chat stats")
                 .bool("chatStats", SettingsActivity.label("chatStats"), SettingsActivity.note("chatStats"), s::chatStats, s::setChatStats);
         // Like the TV: its other option only while collecting is on.
@@ -278,9 +310,9 @@ final class WebSettings {
             ChatMetric.grouped(metric -> !metric.shownIn().isEmpty(), chat::sub,
                     metric -> chat.bool(metric.key(), metric.settingLabel(), metric.servicesNote(), () -> s.chatMetricShown(metric), on -> s.setChatMetricShown(metric, on)));
         }
-        chat.heading("Hidden chatters", SettingsActivity.HIDDEN_CHATTERS_NOTE); // said once, above the services' boxes
+        chat.heading(NameList.HIDDEN.title, NameList.HIDDEN.note); // said once, above the services' boxes
         chat.bool(Store.HIDE_HIDDEN_REPLIES, SettingsActivity.label("hiddenReplies"), SettingsActivity.note("hiddenReplies"), s::hideHiddenReplies, s::setHideHiddenReplies);
-        for (Service service : ChatMetric.services()) chat.names(s, service);
+        for (Service service : chatServices) chat.names(s, NameList.HIDDEN, service);
         out.add(chat);
 
         // Shown in the About tab, like About & updates on the TV.
@@ -308,11 +340,12 @@ final class WebSettings {
             for (Item it : g.items) {
                 JSONObject o = new JSONObject().put("id", it.id).put("label", I18n.t(it.label)).put("type", it.type).put("value", it.get.get());
                 if (it.note != null) o.put("note", I18n.t(it.note));
+                if (it.list != null) o.put("hint", I18n.t(it.list.hint)).put("add", I18n.t(it.list.add)).put("remove", I18n.t(it.list.remove));
                 if (it.options != null) {
                     JSONArray opts = new JSONArray();
                     for (String[] op : it.options) { // a third part: the choice's picture, as on the TV
                         JSONArray one = new JSONArray().put(op[0]).put(I18n.t(op[1]));
-                        if (op.length > 2) one.put(Icons.svg(op[2]));
+                        if (op.length > 2) one.put(op.length > 3 ? Icons.svg(op[2], op[3]) : Icons.svg(op[2]));
                         opts.put(one);
                     }
                     o.put("options", opts);

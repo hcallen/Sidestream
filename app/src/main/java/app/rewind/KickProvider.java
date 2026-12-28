@@ -450,6 +450,15 @@ class KickProvider extends Provider { // not final: a test answers its searches 
     }
 
     /**
+     * The message pinned in a chat, as Kick's chat list has its lines: from what holds it, the list's
+     * {@code data.pinned_message} or the feed's pin event (both {@code {message, duration, …}}); null: nothing is pinned.
+     */
+    static JSONObject pinned(JSONObject holder) {
+        JSONObject m = holder == null ? null : holder.optJSONObject("message");
+        return m == null || J.str(m, "id").isEmpty() ? null : m;
+    }
+
+    /**
      * One Kick chat message, live or replayed, read the same way for both: null for what isn't a chat line (no sender,
      * or a type other than a message or a reply).
      */

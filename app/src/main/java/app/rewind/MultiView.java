@@ -978,15 +978,15 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         }
     }
 
-    /** Settings that change what chat lines already shown look like (changed on the phone page, say): hidden chatters,
+    /** Settings that change what chat lines already shown look like (changed on the phone page, say): hidden chatters, highlighted words, the boxes' colours,
      *  badges, profile pictures, mentions and the filters. */
     static boolean chatFilterKey(String key) {
         if (key == null) return false;
         switch (key) {
-            case "chatBadges": case "chatAvatars": case "streamerMentions": case "hideEmoteOnly": case "hideBots": case "showSupport": case "showRemoved": case "highlightRemoved": case Store.HIDE_HIDDEN_REPLIES:
+            case "chatBadges": case "chatAvatars": case "streamerMentions": case "hideEmoteOnly": case "hideBots": case "showSupport": case "showRemoved": case "highlightRemoved": case Store.HIDE_HIDDEN_REPLIES: case Store.PINNED_MESSAGES:
                 return true;
             default:
-                return key.startsWith("hiddenChatters");
+                return NameList.isKey(key) || Highlight.isKey(key);
         }
     }
 

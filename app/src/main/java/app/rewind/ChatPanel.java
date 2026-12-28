@@ -214,7 +214,7 @@ final class ChatPanel extends ChatLines {
         if (nowMs <= 0) return;
         if (read.startsOver(nowMs)) reset(nowMs - CONTEXT_MS);
         read.now = nowMs;
-        if (filters() != shownFilters) applyEmoteOnly();
+        applyEmoteOnly();
         showAll(read.due(), UPDATE_MS);
         if (read.until >= nowMs) joining = false; // read up to here: from now on, lines come as they're said
         if (!fetching && read.wantsMore() && android.os.SystemClock.uptimeMillis() >= retryAt) fetch();
@@ -461,7 +461,7 @@ final class ChatPanel extends ChatLines {
                 }
                 main.post(() -> {
                     if (gen != generation) return;
-                    if (filters() != shownFilters) applyEmoteOnly();
+                    applyEmoteOnly();
                     showAll(list, everyMs);
                     joining = false;
                 });
@@ -510,16 +510,14 @@ final class ChatPanel extends ChatLines {
                 Badges.resolve(m.badges, emoteChannel, how == Emotes.Load.ALL), store.chatAvatars(), ChatReply.withWords(m.reply, words));
     }
 
-    private int shownFilters;
+    /** The settings the lines on screen were last filtered and boxed with ({@link LiveChat#filterKey}). */
+    private List<Object> shownFilters;
 
-    private int filters() {
-        return (store.hideEmoteOnly() ? 1 : 0) | (store.hideBots() ? 2 : 0) | (store.chatBadges() ? 4 : 0) | (store.showSupport() ? 8 : 0)
-                | (store.chatAvatars() ? 16 : 0) | (store.streamerMentions() ? 32 : 0) | (store.hideHiddenReplies() ? 64 : 0);
-    }
-
-    /** Shows or hides the filtered lines already on screen (after a filter setting changes). */
+    /** Shows, hides and boxes the lines already on screen as the settings say now: gone over only when one they go by changed. */
     void applyEmoteOnly() {
-        shownFilters = filters();
+        List<Object> now = LiveChat.filterKey(store);
+        if (now.equals(shownFilters)) return;
+        shownFilters = now;
         LiveChat.applyFilters(lines(), store, emoteService);
     }
 

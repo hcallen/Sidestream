@@ -81,7 +81,7 @@ public class ChatAvatarsTest {
         String live = DriftTest.src("LiveChat.java");
         assertTrue(live.contains("String picture = J.first(as == null ? \"\" : J.str(as, \"image.1\"), user == null ? \"\" : J.str(user, \"image.1\"));"));
         assertTrue(live.contains("Badges.withAvatar(picture, Badges.rumble("));
-        assertTrue(live.contains("badges), name, color), Service.RUMBLE,")); // no picture: their initial
+        assertTrue(live.contains("Badges.rumble(user == null ? null : user.optJSONArray(\"badges\"), known), name, color);")); // no picture: their initial
         assertTrue(DriftTest.src("WebStream.java").contains("(store.chatAvatars() ? \"\" : \"#author-photo{display:none!important}"));
         // In the chat options of live chat and of chat replay, YouTube's own replay page included
         String menu = DriftTest.src("ChatMenu.java");
@@ -99,7 +99,8 @@ public class ChatAvatarsTest {
         String em = DriftTest.src("Emotes.java");
         assertTrue(em.contains("r.setCircular(true);"));
         assertTrue(em.contains("avatar ? store::chatAvatars : store::chatBadges"));
-        assertTrue(DriftTest.src("ChatPanel.java").contains("| (store.chatAvatars() ? 16 : 0)"));
+        assertTrue("a past stream's lines follow a change too", DriftTest.src("ChatPanel.java").contains("List<Object> now = LiveChat.filterKey(store);")
+                && DriftTest.src("LiveChat.java").contains("store.chatBadges(), store.chatAvatars(), store.streamerMentions(),"));
         // On the TV's settings and the phone page alike
         assertTrue(DriftTest.src("SettingsActivity.java").contains("toggle(label(\"chatAvatars\"), note(\"chatAvatars\"), store.chatAvatars(), store::setChatAvatars);"));
         assertTrue(DriftTest.src("WebSettings.java").contains("chat.bool(\"chatAvatars\", SettingsActivity.label(\"chatAvatars\"), SettingsActivity.note(\"chatAvatars\"), s::chatAvatars, s::setChatAvatars);"));

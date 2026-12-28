@@ -8,7 +8,8 @@ import java.util.WeakHashMap;
 
 /**
  * What each row on the home screen was last drawn from, so a row that would come out the same isn't built again.
- * Text is compared by what it says; anything else has to be the very same object. A channel's tile is compared by
+ * Text, numbers and yes/no are compared by what they say (a colour is a new object each time it is asked for);
+ * anything else has to be the very same object. A channel's tile is compared by
  * what it shows ({@link #liveLook}, {@link #channelLook}), never by the channel object: every live check brings new
  * ones, and comparing those would build every row again after each check.
  */
@@ -55,8 +56,8 @@ final class RowKeys<R> {
         return true;
     }
 
-    private static boolean sameItem(Object a, Object b) {
-        return a == b || a instanceof String && a.equals(b);
+    static boolean sameItem(Object a, Object b) {
+        return a == b || (a instanceof String || a instanceof Number || a instanceof Boolean) && a.equals(b);
     }
 
     /**

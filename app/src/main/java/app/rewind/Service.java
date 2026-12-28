@@ -31,6 +31,11 @@ enum Service {
         return this != BITCHUTE;
     }
 
+    /** Whether a live chat here says which message is pinned, in what Sidestream reads of it (Twitch tells only moderators). */
+    boolean pins() {
+        return this == KICK || this == ODYSEE || this == RUMBLE || this == YOUTUBE;
+    }
+
     /** Whether Search's language choice means anything here: only these say what language a stream is in. */
     boolean languages() {
         return this == KICK || this == ODYSEE || this == TWITCH;

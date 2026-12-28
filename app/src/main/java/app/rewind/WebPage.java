@@ -575,7 +575,7 @@ function itemS(it){var id=esc(it.id),note=it.note?"<small class=snote>"+esc(it.n
  if(it.type=='hidden'){var l=JSON.parse(it.value||'[]');return "<div class=sitem><label class=lbl>"+esc(it.label)+" ("+l.length+")</label>"+note+l.map(function(c){return "<div class=hrow><div><b>"+svIcon(c.service)+esc(c.name)+"</b><p class=sub>"+esc(c.service)+"</p></div><button class=ghost data-k='"+esc(c.key)+"' onclick='unhideS(this)'>Show again</button></div>"}).join('')+"</div>"}
  if(it.type=='bool'){var ic=it.id.indexOf('svc_')==0?svIcon(it.id.slice(4)):'';return "<label class='check sitem'><input type=checkbox data-id='"+id+"'"+(it.value=='true'?' checked':'')+" onchange='setB(this)'><span><div>"+ic+esc(it.label)+"</div>"+note+"</span></label>"}
  if(it.type=='choice')return "<div class=sitem><label class=lbl>"+esc(it.label)+"</label>"+note+(it.options.some(function(o){return o[2]})?"<div class=pick><i class=ic id='pi_"+id+"'>"+((it.options.filter(function(o){return o[0]==it.value})[0]||it.options[0])[2]||'')+"</i>":"<div>")+"<select data-id='"+id+"' onchange='setC(this)'>"+it.options.map(function(o){return "<option value='"+esc(o[0])+"'"+(o[2]?" data-ic='"+esc(o[2])+"'":'')+(o[0]==it.value?' selected':'')+">"+esc(o[1])+"</option>"}).join('')+"</select></div></div>";
- var l=JSON.parse(it.value||'[]');return "<div class=sitem><label class=lbl>"+svIcon(it.label)+esc(it.label)+"</label><div class=addn><input type=text id='si_"+id+"' autocomplete=off autocapitalize=none spellcheck=false placeholder='username' onkeydown='enterN(event,this)'><button class=go data-id='"+id+"' onclick='hideN(this)'>Hide</button></div>"+l.map(function(n){return "<div class=addn><div class=nm>"+esc(n)+"</div><button class=ghost data-id='"+id+"' data-n='"+esc(n)+"' onclick='showN(this)'>Show again</button></div>"}).join('')+"</div>"}
+ var l=JSON.parse(it.value||'[]');return "<div class=sitem><label class=lbl>"+svIcon(it.label)+esc(it.label)+"</label><div class=addn><input type=text id='si_"+id+"' autocomplete=off autocapitalize=none spellcheck=false placeholder='"+esc(it.hint)+"' onkeydown='enterN(event,this)'><button class=go data-id='"+id+"' onclick='addN(this)'>"+esc(it.add)+"</button></div>"+l.map(function(n){return "<div class=addn><div class=nm>"+esc(n)+"</div><button class=ghost data-id='"+id+"' data-n='"+esc(n)+"' onclick='removeN(this)'>"+esc(it.remove)+"</button></div>"}).join('')+"</div>"}
 /* A section's settings in boxes: each sub-heading (like the TV's) starts a new box under it. */
 function cardsS(items,desc){var h='',cur=desc?"<p class=sub>"+esc(desc)+"</p>":'';
  function flush(){if(cur)h+="<div class=card>"+cur+"</div>";cur=''}
@@ -593,8 +593,8 @@ function unhideS(el){saveS({unhide:el.getAttribute('data-k')})}
 function goS(el){var g=$('sg_'+el.getAttribute('data-g'));if(g)g.scrollIntoView({behavior:'smooth'})}
 function setB(el){var o={};o[el.getAttribute('data-id')]=el.checked;saveS(o)}
 function setC(el){var o={};o[el.getAttribute('data-id')]=el.value;var p=document.getElementById('pi_'+el.getAttribute('data-id')),op=el.options[el.selectedIndex];if(p&&op)p.innerHTML=op.getAttribute('data-ic')||'';saveS(o)}
-function hideN(el){var id=el.getAttribute('data-id'),b=$('si_'+id),o={};if(!b.value.trim()){b.focus();return}o[id]='+'+b.value;el.focus();saveS(o)}
-function showN(el){var o={};o[el.getAttribute('data-id')]='-'+el.getAttribute('data-n');saveS(o)}
+function addN(el){var id=el.getAttribute('data-id'),b=$('si_'+id),o={};if(!b.value.trim()){b.focus();return}o[id]='+'+b.value;el.focus();saveS(o)}
+function removeN(el){var o={};o[el.getAttribute('data-id')]='-'+el.getAttribute('data-n');saveS(o)}
 function enterN(e,el){if(e.key=='Enter')el.nextSibling.click()}
 function saveS(b){return fetch(K+'/settings',{method:'POST',body:JSON.stringify(b)}).then(function(r){return r.text().then(function(t){
  if(!r.ok){say(t||'Not saved');loadS();return}renderS(JSON.parse(t));say('Saved on the TV')})}).catch(lost)}

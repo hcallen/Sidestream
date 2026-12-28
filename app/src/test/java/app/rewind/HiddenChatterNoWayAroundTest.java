@@ -21,6 +21,7 @@ import java.util.Map;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -33,7 +34,7 @@ public class HiddenChatterNoWayAroundTest {
     private static final String TROLL = "TrollName";
 
     /** A chat line's view as far as the filters use it: its tags, its text, whether it shows. */
-    private static final class Line extends TextView {
+    static class Line extends TextView {
         private final Map<Integer, Object> tags = new HashMap<>();
         private final String text;
         private Object flags;
@@ -43,6 +44,12 @@ public class HiddenChatterNoWayAroundTest {
         Line(String text) {
             super(null);
             this.text = text;
+        }
+
+        /** The colour of the box around it; 0: none. */
+        int box() {
+            Object c = tags.get(R.id.chat_box);
+            return c == null ? 0 : (Integer) c;
         }
 
         @Override public void setTag(int key, Object v) { tags.put(key, v); }
@@ -66,7 +73,7 @@ public class HiddenChatterNoWayAroundTest {
         }
     }
 
-    private static ViewGroup column(Line... lines) {
+    static ViewGroup column(Line... lines) {
         return new FrameLayout(null) {
             @Override public int getChildCount() { return lines.length; }
             @Override public View getChildAt(int i) { return lines[i]; }
@@ -208,7 +215,7 @@ public class HiddenChatterNoWayAroundTest {
         String live = Sources.main("LiveChat"), lines = Sources.main("ChatLines"), emotes = Sources.main("Emotes"), panel = Sources.main("ChatPanel");
         String mark = Sources.method(live, "    private void markRemoved(TextView t, String label) {");
         ScreensTest.inOrder(mark, "int f = (t.getTag() instanceof Integer ? (Integer) t.getTag() : 0) | REMOVED;", "if (hidden(f, store)) t.setVisibility(View.GONE);");
-        for (String after : new String[]{mark, Sources.method(live, "    private static void boxLine(TextView line, Store store) {"),
+        for (String after : new String[]{mark, Sources.method(live, "    private static void boxLine(TextView line, Store store, Service service) {"),
                 Sources.method(Sources.main("Support"), "    static void show(TextView line, boolean on) {"),
                 Sources.method(Sources.main("ChatReply"), "    static void dropHidden(TextView line, Store store, Service service) {"),
                 Sources.method(emotes, "    private static void arrived(String url, Pic pic) {"),
@@ -218,7 +225,7 @@ public class HiddenChatterNoWayAroundTest {
         // Every line is made in one place for each kind of chat, kept ones (chat was off) too, and tagged there.
         assertTrue(Sources.method(live, "    private TextView lineView(Held line, Emotes.Rendered r) {").contains("tag(t, line.user,"));
         assertTrue(Sources.method(panel, "    private TextView lineView(ChatSource.Message m) {").contains("LiveChat.tag(t, m.user,"));
-        assertEquals(1, Sources.count(live, "ChatLines.line("));
+        assertEquals("a chat line's one place, and the pinned message's", 2, Sources.count(live, "ChatLines.line("));
         assertTrue(Sources.method(live, "    private void drawHeld(java.util.List<Held> back) {").contains("this::lineView"));
         assertTrue(Sources.method(panel, "    private void checkShown() {").contains("(m, r) -> lineView(m)"));
     }
@@ -394,17 +401,17 @@ public class HiddenChatterNoWayAroundTest {
         String chat = Sources.method(Sources.main("SettingsActivity"), "    private void chat() {");
         ScreensTest.inOrder(chat, "default: // \"hidden\"",
                 "toggle(label(\"hiddenReplies\"), note(\"hiddenReplies\"), store.hideHiddenReplies(), store::setHideHiddenReplies);",
-                "for (Service service : ChatMetric.services()) hiddenChattersRow(service);");
-        ScreensTest.inOrder(Sources.main("WebSettings"), "chat.heading(\"Hidden chatters\"",
+                "for (Service service : ChatMetric.services()) listRow(NameList.HIDDEN, service);");
+        ScreensTest.inOrder(Sources.main("WebSettings"), "chat.heading(NameList.HIDDEN.title",
                 "chat.bool(Store.HIDE_HIDDEN_REPLIES, SettingsActivity.label(\"hiddenReplies\"), SettingsActivity.note(\"hiddenReplies\"), s::hideHiddenReplies, s::setHideHiddenReplies);",
-                "for (Service service : ChatMetric.services()) chat.names(s, service);");
+                "for (Service service : chatServices) chat.names(s, NameList.HIDDEN, service);");
         assertEquals("Hide replies and mentions of hidden chatters", SettingsActivity.label("hiddenReplies"));
         assertEquals("Messages that answer or @mention a hidden chatter never show either", SettingsActivity.note("hiddenReplies"));
         // The player's pop-up: the row under the box says how it stands and turns it over, in every chat.
         Store store = FakePrefs.store(new FakePrefs.App());
         for (Service s : ChatMetric.services()) {
             java.util.List<Sheet.Row> rows = new java.util.ArrayList<>();
-            ChatMenu.hiddenChatterRows(rows, store, Collections.singleton(s), "", (name, hidden) -> { });
+            ChatMenu.nameRows(rows, store, NameList.HIDDEN, Collections.singleton(s), "", (name, hidden) -> { });
             assertEquals(s.name(), 2, rows.size());
             assertEquals("the empty list still says so", "🙈  No hidden chatters", rows.get(1).title);
             assertEquals("💬  Replies and mentions of hidden chatters", rows.get(0).title);
@@ -413,7 +420,7 @@ public class HiddenChatterNoWayAroundTest {
             assertFalse(store.hideHiddenReplies());
             rows.clear();
             store.setChatterHidden(s, TROLL, true);
-            ChatMenu.hiddenChatterRows(rows, store, Collections.singleton(s), "", (name, hidden) -> { });
+            ChatMenu.nameRows(rows, store, NameList.HIDDEN, Collections.singleton(s), "", (name, hidden) -> { });
             assertEquals("Shown", rows.get(0).value);
             assertEquals("then the names, and no empty-list row", 2, rows.size());
             assertEquals("👁  trollname", rows.get(1).title);
@@ -457,7 +464,11 @@ public class HiddenChatterNoWayAroundTest {
         assertEquals("written once", 1, Sources.count(Sources.allMain(), "function loginOf("));
         assertEquals("written once", 1, Sources.count(Sources.allMain(), "function mentioned("));
         assertTrue("the app finds the names in the words itself", WebStream.TWITCH_VOD_POLL_JS.contains("l:loginOf(li)});}") && !WebStream.TWITCH_VOD_POLL_JS.contains("answersTo"));
-        assertTrue(Sources.method(Sources.main("ChatPanel"), "    private int filters() {").contains("| (store.hideHiddenReplies() ? 64 : 0);"));
+        List<Object> watched = LiveChat.filterKey(store);
+        store.setHideHiddenReplies(!store.hideHiddenReplies());
+        assertNotEquals(watched, LiveChat.filterKey(store));
+        assertEquals("on each update and on each batch of lines", 2, Sources.count(Sources.main("ChatPanel"), "applyEmoteOnly();"));
+        assertTrue(Sources.method(Sources.main("ChatPanel"), "    void applyEmoteOnly() {").contains("List<Object> now = LiveChat.filterKey(store);"));
     }
 
     /** YouTube's replay page names who a row answers on a button, and whom it mentions in its words: the row goes with a hidden chatter while the switch is on. */
@@ -614,7 +625,7 @@ public class HiddenChatterNoWayAroundTest {
         ScreensTest.inOrder(Sources.method(panel, "    private void show(ChatSource.Message m) {"), "count(m);", "held.keep(m)", "lineView(m)");
         assertEquals("live: one place", 1, Sources.count(live, "cs.message("));
         assertEquals("replays: one place", 1, Sources.count(panel, "cs.message("));
-        assertEquals("live: who is hidden is asked only for a line's view (new, and gone over again) and for whom it answers", 3, Sources.count(live, "chatterHidden("));
+        assertEquals("live: who is hidden is asked only for a line's view (new, and gone over again), for whom it answers and for the pinned message", 4, Sources.count(live, "chatterHidden("));
         assertEquals("…and that one is asked from those two places only", 3, Sources.count(live, "replyFlag("));
         assertFalse(panel.contains("chatterHidden("));
         for (String f : new String[]{"ChatStats", "Support", "KickSupport"})

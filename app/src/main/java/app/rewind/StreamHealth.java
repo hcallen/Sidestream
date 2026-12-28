@@ -155,8 +155,11 @@ final class StreamHealth {
         View in = onScreen ? screen : root;
         if (in == null || in.getWidth() == 0) return 0;
         Context c = in.getContext();
+        String pos = store.chatPosition();
+        int chatW = onScreen || !chatInView() ? 0 : ChatLayout.widthIn(root, store);
+        if (ChatLayout.isSide(pos)) chatW = offChat(chatW, given(pos.endsWith("right"))); // as in margins()
         int full = onScreen ? room(in.getWidth() - insetL - insetR, 0, pad(c), 0, Ui.dp(c, 160))
-                : room(in.getWidth(), left, pad(c), chatInView() ? ChatLayout.widthIn(root, store) : 0, Ui.dp(c, 160));
+                : room(in.getWidth(), inside(chatBeside(), left), pad(c), chatW, Ui.dp(c, 160));
         java.util.List<String> shown = new java.util.ArrayList<>();
         if (store.healthShown()) shown.add(store.healthPosition());
         if (store.chatStatsPanel()) shown.add(store.chatStatsPosition());
@@ -454,6 +457,37 @@ final class StreamHealth {
         return bar.getHeight() + (lp instanceof android.view.ViewGroup.MarginLayoutParams ? ((android.view.ViewGroup.MarginLayoutParams) lp).bottomMargin : 0);
     }
 
+    /**
+     * The black bar the panels stay inside of at one edge of a stream's own view: the video's, so they sit on the
+     * picture's corners. With chat beside the video (one stream) the picture is smaller than the room it has, and the
+     * panels go in that room's corners instead, outside the video frame (owner, 2026-12-28): no bar to stay inside of.
+     */
+    static int inside(boolean chatBeside, int bar) {
+        return chatBeside ? 0 : bar;
+    }
+
+    /**
+     * How far a corner at the chat's side moves off a chat {@code chatW} wide: nothing where the view itself already
+     * ends at the chat ({@code given}: the room it leaves there, as the app's own player does for a chat beside the
+     * video; a page's player keeps its whole view and only its video makes room).
+     */
+    static int offChat(int chatW, int given) {
+        return given > 0 ? 0 : chatW;
+    }
+
+    /** One stream with its chat beside the video, not over it: the picture is smaller than the room it has. */
+    private boolean chatBeside() {
+        return (screen == null || pane == null) && chatInView() && !ChatLayout.placedOver(store);
+    }
+
+    /** The room this view itself leaves at a side (for a chat beside the video, in the app's own player); 0: it keeps its whole width. */
+    private int given(boolean right) {
+        android.view.ViewGroup.LayoutParams own = root.getLayoutParams();
+        if (!(own instanceof android.view.ViewGroup.MarginLayoutParams)) return 0;
+        android.view.ViewGroup.MarginLayoutParams m = (android.view.ViewGroup.MarginLayoutParams) own;
+        return right ? m.rightMargin : m.leftMargin;
+    }
+
     /** Each column at its corner, moved sideways off the chat when they'd overlap. */
     private void margins() {
         Context c = root.getContext();
@@ -461,10 +495,11 @@ final class StreamHealth {
         int pad = pad(c), edge = Ui.dp(c, gaps(onScreen, small)[1]), h = onScreen ? screen.getHeight() : root.getHeight();
         int w = onScreen ? screen.getWidth() : root.getWidth();
         // On the screen the corners are the screen's: no black bars to keep inside; the stream's chat is at its place.
-        int vl = onScreen ? 0 : left, vt = onScreen ? 0 : top, py = onScreen ? pane[1] : 0, ph = onScreen ? pane[3] : h;
         boolean chat = chatInView() && h > 0;
         String pos = store.chatPosition();
         boolean chatRight = pos.endsWith("right"), chatSide = ChatLayout.isSide(pos);
+        boolean beside = chatBeside();
+        int vl = onScreen ? 0 : inside(beside, left), vt = onScreen ? 0 : inside(beside, top), py = onScreen ? pane[1] : 0, ph = onScreen ? pane[3] : h;
         int chatW = chat ? ChatLayout.widthIn(root, store) : 0;
         int chatH = Math.round(ph * ChatLayout.CORNER_HEIGHT);
         int chatTop = py + (pos.startsWith("top") ? 0 : ph - chatH);
@@ -485,7 +520,7 @@ final class StreamHealth {
             int t = topCorner ? topT : 0, bm = topCorner ? 0 : bottomGap(vt + edge, barsHere + edge, h, col.getMeasuredHeight(), aboveEnd);
             int away = 0; // how far to move off the chat
             if (chat && chatRight == right && (!onScreen || atSide(pane, w, insetL, insetR, right))) {
-                if (chatSide) away = chatW;
+                if (chatSide) away = offChat(chatW, onScreen ? 0 : given(right));
                 else {
                     int ch = col.getMeasuredHeight(), y = topCorner ? t : h - bm - ch;
                     if (ch == 0 || (y < chatTop + chatH && y + ch > chatTop)) away = chatW;

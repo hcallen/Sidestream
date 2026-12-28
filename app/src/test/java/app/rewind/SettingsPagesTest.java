@@ -12,6 +12,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -27,7 +28,7 @@ public class SettingsPagesTest {
             ids.add(p[0]);
             names.add(p[1]);
         }
-        assertEquals("the groups Chat had, in their order", Arrays.asList("When to show", "Position & size", "Appearance", "Chat stats", "Stats to display", "Hidden chatters"), names);
+        assertEquals("each group of Chat's settings, in order", Arrays.asList("When to show", "Position & size", "Appearance", "Highlights", "Chat stats", "Stats to display", "Hidden chatters"), names);
         assertEquals("no id twice", ids.size(), new HashSet<>(ids).size());
         Set<String> rows = new HashSet<>();
         for (String row : Sources.i18n().split("\n")) rows.add(row.split("\t", -1)[0]);
@@ -42,7 +43,7 @@ public class SettingsPagesTest {
     /** A page with nothing on it isn't listed: the stats rows while stats aren't collected, hidden chatters with no chat service shown. */
     @Test
     public void onlyPagesWithSomethingOnThem() {
-        for (String id : new String[]{"show", "place", "look", "stats"}) {
+        for (String id : new String[]{"show", "place", "look", "highlights", "stats"}) {
             assertTrue(id, SettingsActivity.chatPageOffered(id, false, false));
             assertTrue(id, SettingsActivity.chatPageOffered(id, true, true));
         }
@@ -61,14 +62,25 @@ public class SettingsPagesTest {
                 "for (String[] p : CHAT_PAGES) if (chatPageOffered(p[0], stats, chatServices)) {", "link(p[1], p[2], () -> openPage(p[0], my));", "return;");
         ScreensTest.inOrder(chat, "case \"show\":", "label(\"liveChat\")", "label(\"chatReplay\")",
                 "case \"place\":", "label(\"chatPosition\")", "label(\"chatWidth\")", "label(\"chatSize\")",
-                "case \"look\":", "label(\"chatBackground\")", "label(\"chatBadges\")", "label(\"chatAvatars\")", "label(\"streamerMentions\")", "label(\"emoteOnly\")",
-                "label(\"bots\")", "label(\"showSupport\")", "label(\"removedMessages\")",
+                "case \"look\":", "label(\"chatBackground\")", "label(\"chatBadges\")", "label(\"chatAvatars\")", "label(\"emoteOnly\")",
+                "label(\"bots\")", "label(\"showSupport\")",
+                "case \"highlights\":", "if (menu != null) highlight(menu);", "else for (Highlight h : Highlight.values()) if (h.offered(Provider::shown)) {",
+                "row(h.title, highlightNote(h), h.state(store, ChatMetric.services()) + \" ›\", () -> openSub(h.id, my));",
                 "case \"stats\":", "label(\"chatStats\")", "label(\"chatStatsShown\")", "cornerRow(\"chatStatsPosition\"", "label(\"chatStatsKeep\")",
                 "case \"statRows\":", "toggle(metric.settingLabel(), metric.servicesNote(),",
-                "default: // \"hidden\"", "for (Service service : ChatMetric.services()) hiddenChattersRow(service);");
+                "default: // \"hidden\"", "listNote(NameList.HIDDEN);", "for (Service service : ChatMetric.services()) listRow(NameList.HIDDEN, service);");
         for (String id : new String[]{"liveChat", "chatReplay", "chatPosition", "chatWidth", "chatSize", "chatBackground", "chatBadges", "chatAvatars",
-                "streamerMentions", "emoteOnly", "bots", "showSupport", "removedMessages", "chatStats", "chatStatsShown", "chatStatsKeep"})
+                "emoteOnly", "bots", "showSupport", "chatStats", "chatStatsShown", "chatStatsKeep"})
             assertEquals(id + " once", 2, chat.split("\\(label\\(\"" + id + "\"\\), note\\(\"" + id + "\"\\)", -1).length);
+        // The highlights' own settings are in the menu each of them opens, once, and nowhere on Chat's pages.
+        String menu = Sources.method(Sources.main("SettingsActivity"), "    private void highlight(Highlight h) {");
+        for (String id : new String[]{"streamerMentions", "removedMessages"}) {
+            assertEquals(id + " once", 2, menu.split("\\(label\\(\"" + id + "\"\\), note\\(\"" + id + "\"\\)", -1).length);
+            assertFalse(id, chat.contains("label(\"" + id + "\")"));
+        }
+        ScreensTest.inOrder(menu, "case PINNED:", "toggle(label(Store.PINNED_MESSAGES), note(Store.PINNED_MESSAGES), store.pinnedMessages(), store::setPinnedMessages);",
+                "case MENTION:", "store.streamerMentions(), store::setStreamerMentions);", "case REMOVED:", "i -> store.setRemovedMessages(Options.REMOVED[i]));",
+                "default:", "listNote(NameList.WORDS);", "colorRow(h);");
         assertFalse("no group headings left on one long page", chat.contains("group(\""));
         for (String[] p : SettingsActivity.CHAT_PAGES)
             assertTrue(p[0], "hidden".equals(p[0]) || chat.contains("case \"" + p[0] + "\":"));
@@ -87,6 +99,44 @@ public class SettingsPagesTest {
         assertEquals("the pane's Left and Back; ▶ into it and the Twitch link stay as they were", 2, keys.split("leavePane\\(\\)", -1).length - 1);
         ScreensTest.inOrder(Sources.method(src, "    private View navItem(String id, String icon, String label) {"), "if (has && !id.equals(section)) {", "section = id;", "page = null;");
         assertTrue("the same page after the TV makes the screen again", src.contains("out.putString(EXTRA_PAGE, page);") && src.contains("page = b.getString(EXTRA_PAGE);"));
+    }
+
+    /**
+     * Highlights lists the highlights; OK on one opens its own menu, with its switch and its color (owner,
+     * 2026-12-28: "when I select pinned messages, I should be brought to a sub-menu that I can turn pinned messages off
+     * and on and select the color"). Back returns one step at a time, each on the row it came from.
+     */
+    @Test
+    public void eachHighlightOpensAMenuOfItsOwn() throws Exception {
+        String src = Sources.main("SettingsActivity");
+        ScreensTest.inOrder(Sources.method(src, "    private void openSub(String id, int from) {"), "sub = id;", "subRow = from;", "focusAfter = 0;", "build(true);", "focusPane();");
+        ScreensTest.inOrder(Sources.method(src, "    private void closePage() {"), "if (sub != null) {", "sub = null;", "focusAfter = subRow;", "} else {", "page = null;", "focusAfter = pageRow;");
+        ScreensTest.inOrder(Sources.method(src, "    private void openPage(String id, int from) {"), "page = id;", "sub = null;");
+        String chat = Sources.method(src, "    private void chat() {");
+        ScreensTest.inOrder(chat, "Highlight menu = \"highlights\".equals(page) ? Highlight.of(sub) : null;", "if (menu != null && !menu.offered(Provider::shown)) menu = null;",
+                "if (menu == null) sub = null;", "(menu == null ? \"\" : \"  ▶  \" + I18n.t(menu.title))");
+        assertTrue("the same menu after the TV makes the screen again", src.contains("out.putString(EXTRA_SUB, sub);") && src.contains("sub = b.getString(EXTRA_SUB);"));
+        // One menu each, found by its id; no two alike.
+        Set<String> ids = new HashSet<>();
+        for (Highlight h : Highlight.values()) {
+            assertTrue(h.id, ids.add(h.id));
+            assertSame(h, Highlight.of(h.id));
+        }
+        assertNull(Highlight.of(null));
+        assertNull(Highlight.of("gone"));
+        // The player's menu does the same: a row each, which opens that highlight's menu.
+        String menu = Sources.main("ChatMenu");
+        ScreensTest.inOrder(Sources.method(menu, "    private void highlights(List<StreamView> all, Runnable onBack) {"), "for (Highlight h : Highlight.values())",
+                "if (offered(h, all)) rows.add(new Sheet.Row(h.row(), h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false));");
+        ScreensTest.inOrder(Sources.method(menu, "    private void highlight(Highlight h, List<StreamView> all, Runnable onBack) {"), "Sheet.show(v.a, h.title, rows -> {",
+                "case PINNED:", "switchRow(\"📌  Pinned messages\"", "case MENTION:", "case REMOVED:", "default:", "colorRow(rows, h, all, again);", "}).onBack(onBack);");
+        // Every text of it is in the TV's languages.
+        Set<String> rows = new HashSet<>();
+        for (String row : Sources.i18n().split("\n")) rows.add(row.split("\t", -1)[0]);
+        for (Highlight h : Highlight.values()) {
+            assertTrue(h.title, rows.contains(h.title));
+            assertTrue(SettingsActivity.highlightNote(h), rows.contains(SettingsActivity.highlightNote(h)));
+        }
     }
 
     /** The section list shrinks to its icons when the highlight goes into the settings and opens out when it comes back: once per side, not per key press. */
@@ -117,8 +167,8 @@ public class SettingsPagesTest {
         ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static void onEntered(TextView field, Runnable entered) {"),
                 "onKeyboardAction(field, null, (v, id, e) -> {", "hideKeyboard(v);", "entered.run();", "return true;");
         assertTrue(Sources.method(Sources.main("Sheet"), "    Sheet search(String hint, java.util.function.Consumer<String> onChange) {").contains("IME_ACTION_SEARCH"));
-        String popUp = Sources.method(Sources.main("ChatMenu"), "    private void hiddenChatters(java.util.Collection<Service> services, Runnable onBack) {");
-        ScreensTest.inOrder(popUp, ".entry(\"Username\", text -> {", "else if (hideTyped(v.store, services.iterator().next(), typed[0], changed)) sheet[0].refresh();",
+        String popUp = Sources.method(Sources.main("ChatMenu"), "    private void names(NameList list, java.util.Collection<Service> services, Runnable onBack) {");
+        ScreensTest.inOrder(popUp, ".entry(list.hint, text -> {", "else if (addTyped(v.store, list, services.iterator().next(), typed[0], changed)) sheet[0].refresh();",
                 ".onBack(onBack);", "sheet[0].focusSearch();");
         assertTrue(Sources.main("Ui").contains("}).entry(\"New group name (or type from phone)\", text -> {"));
         assertTrue(Sources.main("MultiView").contains("}).entry(\"Name (optional — or type from phone)\", text -> {"));
@@ -126,11 +176,11 @@ public class SettingsPagesTest {
         FakePrefs.App app = new FakePrefs.App();
         Store store = FakePrefs.store(app);
         List<String> heard = new ArrayList<>();
-        assertTrue(ChatMenu.hideTyped(store, Service.KICK, " @One ", (name, hidden) -> heard.add(name + " " + hidden)));
+        assertTrue(ChatMenu.addTyped(store, NameList.HIDDEN, Service.KICK, " @One ", (name, hidden) -> heard.add(name + " " + hidden)));
         assertEquals(Arrays.asList("one true"), heard);
         assertTrue(store.chatterHidden(Service.KICK, "one"));
-        assertFalse("nothing new typed: nothing said", ChatMenu.hideTyped(store, Service.KICK, "one", (names, hidden) -> heard.add("again")));
-        assertFalse(ChatMenu.hideTyped(store, Service.KICK, "", (names, hidden) -> heard.add("again")));
+        assertFalse("nothing new typed: nothing said", ChatMenu.addTyped(store, NameList.HIDDEN, Service.KICK, "one", (names, hidden) -> heard.add("again")));
+        assertFalse(ChatMenu.addTyped(store, NameList.HIDDEN, Service.KICK, "", (names, hidden) -> heard.add("again")));
         assertEquals(1, heard.size());
     }
 

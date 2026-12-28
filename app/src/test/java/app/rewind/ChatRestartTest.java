@@ -106,7 +106,7 @@ public class ChatRestartTest {
     @Test
     public void theSameChatStartedAgainKeepsWhatWasRead() throws Exception {
         String live = Sources.main("LiveChat");
-        String post = live.substring(live.indexOf("render.execute(() -> {"), live.indexOf("static final class Waiting<T>"));
+        String post = live.substring(live.indexOf("render.execute(() -> {", live.indexOf("    private void post(String user,")), live.indexOf("static final class Waiting<T>"));
         assertEquals("on the render thread, as it's kept, and as it shows", 3, Sources.count(post, "myGen < chatGen"));
         assertEquals("a stopped reader's line only doesn't wait", 1, Sources.count(post, "myGen == gen"));
         assertFalse(post.contains("myGen != gen"));

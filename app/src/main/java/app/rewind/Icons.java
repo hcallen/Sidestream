@@ -106,6 +106,11 @@ final class Icons {
     static final String TO_BOTTOM = "M16 13h-3V3h-2v10H8l4 4 4-4zM4 19v2h16v-2H4z";
     static final String PLAY_PAUSE = "M3 5v14l8-7zM13 19h3V5h-3zM18 5v14h3V5z";
     static final String BACK = "M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z";
+    static final String PIN = "M16,9V4l1,0c0.55,0,1-0.45,1-1v0c0-0.55-0.45-1-1-1H7C6.45,2,6,2.45,6,3v0 c0,0.55,0.45,1,1,1l1,0v5c0,1.66-1.34,3-3,3h0v2h5.97v7l1,1l1-1v-7H19v-2h0C17.34,12,16,10.66,16,9z";
+    static final String HIGHLIGHT = "M6 14l3 3v5h6v-5l3-3V9H6v5zm5-12h2v3h-2V2zM3.5 5.88l1.41-1.41 2.12 2.12L5.62 8 3.5 5.88zm13.46.71l2.12-2.12 1.41 1.41L18.38 8l-1.42-1.41z";
+    /** A filled circle: a colour's swatch, drawn in that colour ({@link Sheet.Row#tint}). */
+    static final String DOT = "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z";
+    static final String QUOTE = "M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z";
     static final String MENU = "M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z";
 
     /**
@@ -170,7 +175,7 @@ final class Icons {
             {"📐", LAYOUT}, {"🎚", SLIDERS}, {"🔊", SOUND}, {"🔇", MUTED}, {"🌙", MOON}, {"💾", SAVE}, {"📋", LIST}, {"🏃", RUN}, {"⏮", TO_START},
             {"📑", BOOKMARKS}, {"🔖", BOOKMARK}, {"🕒", CLOCK}, {"✓", DONE}, {"🔗", LINK}, {"⌨", KEYBOARD}, {"📥", DOWNLOAD}, {"⬇", DOWNLOAD},
             {"📤", UPLOAD}, {"🔥", FIRE}, {"🎬", CLIP}, {"🔁", REPEAT}, {"⏳", HOURGLASS}, {"👁", SHOW}, {"🙈", HIDE},
-            {"💡", BULB}, {"🎧", HEADPHONES},
+            {"💡", BULB}, {"🎧", HEADPHONES}, {"📌", PIN}, {"🖍", HIGHLIGHT}, {"❝", QUOTE},
             {"🔤", CAPTIONS}, {"🚫", BLOCK}, {"☑", TICKED}, {"☐", UNTICKED}, {"↕", SORT}, {"▲", UP}, {"▼", DOWN},
             {"⏫", TO_TOP}, {"⏬", TO_BOTTOM}, {"📺", TV}, {"📊", STATS}, {"💬", CHAT}, {"⚙", SETTINGS}, {"📱", PHONE}, {"✕", CLEAR}, {"🔴", LIVE},
             {"🔎", SEARCH}, {"🔑", KEY}, {"🔄", REFRESH}, {"▶", PLAY}};
@@ -292,6 +297,11 @@ final class Icons {
 
     /** The icon for a web page: an inline SVG drawn in the text's colour. */
     static String svg(String icon) {
-        return "<svg viewBox='0 0 24 24' aria-hidden='true'><path fill='currentColor' d='" + icon + "'/></svg>";
+        return svg(icon, "currentColor");
+    }
+
+    /** …or in a colour of its own ({@code fill}, as CSS writes it): a colour's swatch. */
+    static String svg(String icon, String fill) {
+        return "<svg viewBox='0 0 24 24' aria-hidden='true'><path fill='" + fill + "' d='" + icon + "'/></svg>";
     }
 }

@@ -44,7 +44,15 @@ final class SettingGates {
                 return false;
             case "skipMuted": // only Twitch mutes parts of past streams, and says where
             case "removedMessages": // only Twitch says when a moderator removes a message
+            case "removedColor":
                 return shown.test(Service.TWITCH);
+            case Store.PINNED_MESSAGES: // where a chat says what is pinned ({@link Service#pins})
+            case "pinnedColor":
+                for (Service s : Service.values()) if (s.pins() && shown.test(s)) return true;
+                return false;
+            case "wordColor": // where there is a chat to find words in
+                for (Service s : Service.values()) if (s.liveChat() && shown.test(s)) return true;
+                return false;
             default:
                 return true;
         }

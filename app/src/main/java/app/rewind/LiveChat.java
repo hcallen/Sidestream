@@ -112,6 +112,7 @@ final class LiveChat {
         nativePanel.setPadding(Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 12));
         nativePanel.setFocusable(false);
         nativePanel.setVisibility(View.GONE);
+        nativePanel.onMoved(this::drawPin); // its lines go to the merged chat, or come back: its pinned message with them
         nativeEmpty = Ui.text(a, "Live chat", 13, Ui.MUTED, true);
         nativePanel.addView(nativeEmpty);
         outer.addView(nativePanel, new FrameLayout.LayoutParams(Ui.dp(a, WIDTH_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
@@ -192,6 +193,7 @@ final class LiveChat {
             synchronized (held) {
                 held.clear();
             }
+            setPinned(null); // the chat before's
         }
         if (stats != null && on && c != null && !sk.equals(statsKey)) { // another channel's chat: its stats start over
             statsKey = sk;
@@ -270,6 +272,7 @@ final class LiveChat {
             boolean shown = on && lines && !nativePanel.merged(); // merged: its lines show in the one chat for all streams
             nativePanel.setVisibility(shown ? View.VISIBLE : View.GONE);
             ChatLayout.place(nativePanel, video, shown, ChatLayout.overVideo(store), store);
+            drawPin();
         }
         if (onVisibilityChanged != null) onVisibilityChanged.run();
     }
@@ -283,6 +286,132 @@ final class LiveChat {
     void relayout() {
         applyNativeStyle();
         setVisible(running);
+    }
+
+    // ---------------- the pinned message ----------------
+
+    /** The chat's pinned message as its reader last found it (null: none). Main thread. */
+    private Held pinned;
+    /** What it was drawn with ({@link #pinKey}); null: it isn't on show. */
+    private java.util.List<Object> pinDrawn;
+    /** The id of what the reader last said is pinned ("": nothing; null: it hasn't said yet). Under {@link #seen}'s lock. */
+    private String pinRead;
+
+    /** Lines a pinned message may take: it stays while chat goes by under it, so it's kept short (shorter still among several streams'). */
+    static final int PIN_LINES = 4, PIN_LINES_MERGED = 2;
+
+    /**
+     * What a chat's reader found pinned now: the message {@code id} (told apart from the one before by it), or with an
+     * empty {@code id} none. Said again and again by the readers that poll; only a change does anything.
+     */
+    private void pinned(String id, String user, int color, java.util.List<Emotes.Part> parts, java.util.List<Emotes.Part> badges,
+                        Service service, String channelId, int myGen) {
+        synchronized (seen) {
+            if (myGen != gen || !pinChanged(pinRead, id)) return;
+            pinRead = id;
+        }
+        try {
+            render.execute(() -> { // in the order they were read, like the lines; a pin's words are looked up as a line's are
+                Held line = id.isEmpty() || parts == null || parts.isEmpty() ? null : new Held(user == null ? "" : user, color,
+                        Emotes.withWords(parts, wordsOf(service, channelId)), badges, channelId, null, NO_SUPPORT, null, false);
+                main.post(() -> {
+                    if (myGen == gen) setPinned(line);
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+        }
+    }
+
+    /**
+     * A channel's emote words as this device has them now, asked on the render thread. Only a chat's very first words
+     * (a line, or its pinned message, which Kick reads before any line) wait, a moment at most, for the channel's lists
+     * that are already loading: without them an emote's word would stay a word.
+     */
+    private java.util.Map<String, String> wordsOf(Service service, String channelId) {
+        String key = service.name() + ":" + channelId;
+        if (!key.equals(listsFor)) {
+            listsFor = key;
+            Emotes.awaitLists(service, channelId, FIRST_LISTS_MS);
+        }
+        return Emotes.wordsNow(service, channelId);
+    }
+
+    /** Whether {@code id} is what the reader last said is pinned: nothing more to read of it then. */
+    private boolean pinSaid(String id) {
+        synchronized (seen) {
+            return !pinChanged(pinRead, id);
+        }
+    }
+
+    /** Nothing is pinned in this chat (any more). */
+    private void unpinned(int myGen) {
+        pinned("", null, 0, null, null, null, null, myGen);
+    }
+
+    /**
+     * What a pinned message read off a page goes by: its own id, or where the page gives it none, one made from who
+     * wrote it and what it says. Never "", which means nothing is pinned: a pinned message without an id would never
+     * show, nor the next one after it (review, 2026-12-28).
+     */
+    static String pinId(String id, String user, Object said) {
+        return id != null && !id.isEmpty() ? id : "said:" + Integer.toHexString((user + "\n" + said).hashCode());
+    }
+
+    /** Whether what a reader says is pinned ({@code id}; "": nothing) is news, given what it said last ({@code last}; null: nothing yet). */
+    static boolean pinChanged(String last, String id) {
+        return !id.equals(last);
+    }
+
+    private void setPinned(Held line) {
+        pinned = line;
+        drawPin();
+    }
+
+    /** Everything a pinned message's look depends on: drawn again only when one of these is another. */
+    static java.util.List<Object> pinKey(Object message, Object column, Object mark, int size, boolean seeThrough, int color, boolean avatars, boolean badges) {
+        return java.util.Arrays.asList(message, column, mark, size, seeThrough, color, avatars, badges);
+    }
+
+    /** Whether a pinned message shows: the chat's lines do, pinned messages are wanted, and its chatter isn't hidden. */
+    static boolean pinShows(boolean running, boolean lines, boolean wanted, boolean has, boolean chatterHidden) {
+        return running && lines && wanted && has && !chatterHidden;
+    }
+
+    /**
+     * The pinned message at the top of where this chat's lines are, as the settings say now: a little pin in its top
+     * left corner and a box around it ({@link Highlight#PINNED}), its stream's mark first in the merged chat. One
+     * that's drawn so already is left alone.
+     */
+    private void drawPin() {
+        if (nativePanel == null) return;
+        Held p = pinned;
+        Service service = currentChannel == null ? null : currentChannel.service;
+        boolean shows = pinShows(running, lines, store.pinnedMessages(), p != null, p != null && service != null && store.chatterHidden(service, p.user));
+        boolean avatars = store.chatAvatars(), clear = ChatLayout.seeThrough(store);
+        int color = store.highlightColor(Highlight.PINNED);
+        CharSequence mark = nativePanel.mark();
+        java.util.List<Object> key = shows ? pinKey(p, nativePanel.lines(), mark, store.chatSize(), clear, color, avatars, store.chatBadges()) : null;
+        if (java.util.Objects.equals(key, pinDrawn) && (key != null) == nativePanel.pinned()) return;
+        pinDrawn = key;
+        if (!shows) {
+            nativePanel.pin(null);
+            return;
+        }
+        Emotes.Rendered r = p.render(Emotes.Load.MEMORY, avatars); // what's on this device now; the rest comes into it (fill)
+        r.streamer = streamer;
+        SpannableStringBuilder said = Emotes.spannable(a, p.user, ChatLines.readable(p.color), r, store);
+        SpannableStringBuilder b = new SpannableStringBuilder("\uFFFC ");
+        b.setSpan(new Icons.InText(Icons.PIN), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        if (mark != null) b.append(mark);
+        int from = b.length();
+        b.append(said);
+        if (p.user.isEmpty()) while (b.length() > from && b.charAt(from) == ' ') b.delete(from, from + 1); // nobody named (Rumble): no gap left for the name
+        TextView t = ChatLines.line(a, b, store.chatSize(), clear);
+        t.setMaxLines(nativePanel.merged() ? PIN_LINES_MERGED : PIN_LINES);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        ChatLines.box(t, color);
+        nativePanel.pin(t);
+        if (r.pending) Emotes.fill(t, avatars);
     }
 
     // ---------------- native Twitch live chat (official TLS IRC) ----------------
@@ -338,25 +467,36 @@ final class LiveChat {
     /** A removed message is dimmed; highlighted, it's as bright as the rest so the box stands out. */
     static final float REMOVED_DIM = 0.55f;
 
-    /** The colour of a line's box (0: none): red for one a moderator removed, before green for one that @mentions the streamer; each while its setting is on. */
-    static int boxColor(boolean removed, boolean highlightRemoved, boolean mentions, boolean highlightMentions) {
-        return removed && highlightRemoved ? REMOVED_BOX : mentions && highlightMentions ? Ui.ACCENT : 0;
+    /**
+     * The colour of a line's box (0: none), each while its highlight is on, the first that applies: one a moderator
+     * removed, one with a highlighted word, one that @mentions the streamer.
+     */
+    static int boxColor(Store store, boolean removed, boolean word, boolean mentions) {
+        Highlight h = removed && Highlight.REMOVED.on(store) ? Highlight.REMOVED : word && Highlight.WORD.on(store) ? Highlight.WORD
+                : mentions && Highlight.MENTION.on(store) ? Highlight.MENTION : null;
+        return h == null ? 0 : store.highlightColor(h);
     }
 
     /**
-     * A message that @mentions the streamer has a green box around it while that setting is on; one a moderator
-     * removed a red one, and isn't dimmed, while "Messages moderators remove" is Highlighted.
+     * Puts the box around a line that stands out ({@link #boxColor}), or takes it off, as the settings and
+     * {@code service}'s highlighted words are now. One a moderator removed is dimmed, unless those are highlighted.
      */
-    private static void boxLine(TextView line, Store store) {
+    private static void boxLine(TextView line, Store store, Service service) {
         CharSequence s = line.getText();
         boolean mentions = s instanceof android.text.Spanned && ((android.text.Spanned) s).getSpans(0, s.length(), Emotes.StreamerMark.class).length > 0;
         boolean removed = line.getTag() instanceof Integer && ((Integer) line.getTag() & REMOVED) != 0;
-        boolean highlight = store.highlightRemoved();
         if (removed) {
-            float alpha = highlight ? 1f : REMOVED_DIM;
+            float alpha = store.highlightRemoved() ? 1f : REMOVED_DIM;
             if (line.getAlpha() != alpha) line.setAlpha(alpha);
         }
-        ChatLines.box(line, boxColor(removed, highlight, mentions, store.streamerMentions()));
+        boolean word = ChatWords.has((String) line.getTag(R.id.chat_said), store.names(NameList.WORDS, service));
+        ChatLines.box(line, boxColor(store, removed, word, mentions));
+    }
+
+    /** The service whose chat a line is from (in the merged chat, lines of several sit together); {@code otherwise} for one that doesn't say. */
+    private static Service serviceOf(View line, Service otherwise) {
+        Object s = line.getTag(R.id.chat_service);
+        return s instanceof Service ? (Service) s : otherwise;
     }
 
     /** A line's support: none, shown beside what was said, or nothing else (hidden while support isn't shown). */
@@ -364,14 +504,15 @@ final class LiveChat {
 
     /**
      * Tags a new line and hides it when a filter that's on matches. {@code answers}: the chatter the line answers (null:
-     * nobody), {@code said}: its words; a line that answers or @mentions a hidden chatter goes with them ({@link #replyFlag}).
+     * nobody), {@code said}: its words, where highlighted ones are looked for; a line that answers or @mentions a hidden chatter goes with them ({@link #replyFlag}).
      */
     static void tag(View line, String user, boolean emoteOnly, boolean bot, int support, Store store, Service service, String answers, String said) {
         line.setTag(R.id.chat_sender, user);
         line.setTag(R.id.chat_reply_to, ChatReply.about(answers, said));
         int answersHidden = replyFlag(line, store, service);
-        if (line instanceof TextView) boxLine((TextView) line, store);
-        line.setTag(R.id.chat_service, service); // in the merged chat, lines of several services sit together
+        line.setTag(R.id.chat_service, service);
+        line.setTag(R.id.chat_said, ChatWords.plain(said)); // kept: the list of highlighted words can change while it's shown
+        if (line instanceof TextView) boxLine((TextView) line, store, service);
         int f = flags(emoteOnly, bot, support, store.chatterHidden(service, user)) | answersHidden;
         line.setTag(f == 0 ? null : f);
         line.setVisibility(hidden(f, store) ? View.GONE : View.VISIBLE);
@@ -423,9 +564,9 @@ final class LiveChat {
             }
             Object sender = v.getTag(R.id.chat_sender);
             if (!(sender instanceof String)) continue;
-            Service service = v.getTag(R.id.chat_service) instanceof Service ? (Service) v.getTag(R.id.chat_service) : defaultService;
+            Service service = serviceOf(v, defaultService);
             int answersHidden = replyFlag(v, store, service);
-            if (v instanceof TextView) boxLine((TextView) v, store);
+            if (v instanceof TextView) boxLine((TextView) v, store, service);
             int flags = v.getTag() instanceof Integer ? (Integer) v.getTag() : 0;
             flags = (flags & ~(HIDDEN_USER | HIDDEN_REPLY)) | answersHidden;
             if (store.chatterHidden(service, (String) sender)) flags |= HIDDEN_USER;
@@ -435,28 +576,49 @@ final class LiveChat {
         }
     }
 
+    /** A setting chat goes by changed: the lines on screen follow, and the pinned message (shown or not, its color, its chatter hidden). */
     void applyEmoteOnly() {
-        applyFilters(nativePanel == null ? null : nativePanel.lines(), store, currentChannel == null ? null : currentChannel.service);
+        drawPin();
+        filterLines();
+    }
+
+    /** What each column of lines was last filtered and boxed with (the merged one is gone over once for all its streams). */
+    private static final RowKeys<ChatLines> filtered = new RowKeys<>();
+
+    /** The lines on screen, filtered and boxed as the settings say now: gone over only when one they go by ({@link #filterKey}) changed. */
+    private void filterLines() {
+        if (nativePanel == null || filtered.same(nativePanel.lines(), filterKey(store))) return; // (a new line is drawn as the settings are)
+        applyFilters(nativePanel.lines(), store, currentChannel == null ? null : currentChannel.service);
     }
 
     /** What each column of lines was last styled with (the merged one is shared by its streams). */
     private static final RowKeys<ChatLines> styled = new RowKeys<>();
 
+    /** Every setting {@link #applyFilters} goes by, live and in replays: lines already on screen are gone over again only when one changes. */
+    static java.util.List<Object> filterKey(Store store) {
+        java.util.List<Object> key = new java.util.ArrayList<>(java.util.Arrays.asList(store.hideEmoteOnly(), store.hideBots(), store.showSupport(),
+                store.showRemoved(), store.highlightRemoved(), store.chatBadges(), store.chatAvatars(), store.streamerMentions(), store.hideHiddenReplies()));
+        for (Highlight h : Highlight.values()) if (h != Highlight.PINNED) key.add(store.highlightColor(h)); // the pinned message isn't one of the lines (drawPin)
+        for (NameList list : NameList.values()) for (Service s : Service.values()) key.add(store.namesText(list, s));
+        return key;
+    }
+
     /** Every setting that changes how lines already on screen look. */
     static java.util.List<Object> styleKey(Store store, boolean clear) {
-        StringBuilder hidden = new StringBuilder();
-        for (Service s : Service.values()) hidden.append('\n').append(s).append(' ').append(store.hiddenChattersText(s));
-        return java.util.Arrays.asList(clear + " " + store.chatSize() + " " + store.hideEmoteOnly() + " " + store.hideBots() + " " + store.showSupport()
-                + " " + store.showRemoved() + " " + store.highlightRemoved() + " " + store.chatBadges() + " " + store.chatAvatars() + " " + store.streamerMentions() + " " + store.hideHiddenReplies(), hidden.toString());
+        java.util.List<Object> key = filterKey(store);
+        key.add(clear);
+        key.add(store.chatSize());
+        return key;
     }
 
     /** Lines on screen take on the settings as they are now; those that have them already are left alone. */
     private void applyNativeStyle() {
         if (nativePanel == null) return;
+        drawPin(); // its own check of what changed: the merged column's style is one stream's to keep, each pinned message its chat's
         boolean clear = ChatLayout.seeThrough(store);
         ChatLines at = nativePanel.lines();
         if (styled.same(at, styleKey(store, clear))) return;
-        applyEmoteOnly();
+        filterLines();
         if (!nativePanel.merged()) ChatLayout.background(nativePanel, clear);
         int sz = store.chatSize();
         for (int i = 0; i < at.getChildCount(); i++) {
@@ -497,7 +659,26 @@ final class LiveChat {
             int[] kind = new int[1];
             java.util.List<Emotes.Part> parts = Support.line(e.wordsOnly ? null : Support.kick(e), e.said.isEmpty() ? null : Emotes.kickParts(e.said), kind);
             post(e.who, parseColor("", e.who), parts, null, Service.KICK, c.id, myGen, 0, null, ChatStats.NOT_COUNTED, kind[0], null);
-        }, m -> kickPushed(m, c.id, myGen, feed));
+        }, m -> kickPushed(m, c.id, myGen, feed), m -> {
+            feed.pinFed(android.os.SystemClock.uptimeMillis());
+            kickPin(m, c.id, myGen);
+        });
+    }
+
+    /**
+     * When a chat list read at {@code now} was made at the earliest: Kick says how old its kept copy is in whole
+     * seconds ({@code age}), so it can be up to a second older than that.
+     */
+    static long kickListMadeAt(long now, long age) {
+        return now - 1000 * (Math.max(0, age) + 1);
+    }
+
+    /** What Kick says is pinned now: {@code m}, as its chat list has a line, or null for nothing. */
+    private void kickPin(org.json.JSONObject m, String slug, int myGen) {
+        if (m != null && pinSaid(J.str(m, "id"))) return; // the list says it with every read
+        ChatSource.Message x = m == null ? null : KickProvider.chatLine(m);
+        if (x == null) unpinned(myGen);
+        else pinned(J.str(m, "id"), x.user, x.color, x.parts, x.badges, Service.KICK, slug, myGen);
     }
 
     /**
@@ -582,6 +763,20 @@ final class LiveChat {
         private int clean;
         private boolean trusted, pushedSinceRead, everPushed, pushedClean;
         private long newestPushed = Long.MIN_VALUE, connectedAt;
+        private long pinFedAt = Long.MIN_VALUE;
+
+        /** The feed said at {@code now} (this device's clock) what is pinned: a message, or none any more. */
+        synchronized void pinFed(long now) {
+            pinFedAt = now;
+        }
+
+        /**
+         * Whether the chat list's word on what is pinned counts: it's kept for up to 10 s, so one made
+         * ({@code listAt}) before the feed last said what is pinned would bring back what the feed just changed.
+         */
+        synchronized boolean pinFromList(long listAt) {
+            return listAt > pinFedAt;
+        }
 
         /** A line came over the feed, said at {@code at} (Kick's clock). */
         synchronized void pushed(long at) {
@@ -682,6 +877,7 @@ final class LiveChat {
      */
     private int nextGen() {
         synchronized (seen) {
+            pinRead = null; // the next reader says what's pinned once more
             return ++gen;
         }
     }
@@ -823,11 +1019,15 @@ final class LiveChat {
                     if (numeric == 0) numeric = Provider.of(Service.KICK).channel(c0.id).numericId;
                     String url = KickProvider.SITE + "/api/v2/channels/" + numeric + "/messages";
                     long to = whole;
-                    list = kickLinesTo(cursor -> cursor.isEmpty() ? Http.getCachedJson(url, cacheInfo)
+                    org.json.JSONObject[] newest = new org.json.JSONObject[1]; // the first page: it says what is pinned too
+                    list = kickLinesTo(cursor -> cursor.isEmpty() ? (newest[0] = Http.getCachedJson(url, cacheInfo))
                                     : Http.getJsonObject(url + "?cursor=" + Http.enc(cursor)),
                             kickFeed.everPushed() && to != Long.MIN_VALUE ? m -> J.utc(J.str(m, "created_at")) < to : m -> seen.has(J.str(m, "id")),
                             first ? 1 : KICK_PAGES);
                     if (!list.isEmpty()) whole = Math.max(whole, J.utc(J.str(list.get(list.size() - 1), "created_at"))); // the newest
+                    org.json.JSONObject data = newest[0] == null ? null : newest[0].optJSONObject("data");
+                    if (data != null && kickFeed.pinFromList(kickListMadeAt(now, J.parseLong(cacheInfo[1]))))
+                        kickPin(KickProvider.pinned(data.optJSONObject("pinned_message")), c0.id, myGen);
                     failures = 0;
                 } catch (Exception ignored) {
                     failures++;
@@ -930,6 +1130,10 @@ final class LiveChat {
                     if (m != null && !m.optBoolean("is_hidden")) list.add(m);
                 }
                 java.util.Collections.sort(list, (x, y) -> Long.compare(x.optLong("timestamp"), y.optLong("timestamp")));
+                org.json.JSONObject pin = odyseePinned(list);
+                if (pin == null) unpinned(myGen);
+                else if (!pinSaid(J.str(pin, "comment_id")))
+                    pinned(J.str(pin, "comment_id"), odyseeName(pin), parseColor("", odyseeName(pin)), Emotes.odyseeParts(odyseeSaid(pin)), null, Service.ODYSEE, c0.id, myGen);
                 int skip = first ? Math.max(0, list.size() - JOIN_LINES) : 0;
                 int fresh = 0;
                 for (int i = skip; i < list.size(); i++) if (!seen.has(J.str(list.get(i), "comment_id"))) fresh++;
@@ -941,14 +1145,12 @@ final class LiveChat {
                     org.json.JSONObject m = list.get(i);
                     String id = J.str(m, "comment_id");
                     if (id.isEmpty() || !firstTime(id, myGen) || i < skip) continue;
-                    String user = LEADING_AT.matcher(J.str(m, "channel_name")).replaceFirst("");
-                    if (user.isEmpty()) user = "Anonymous";
+                    String user = odyseeName(m);
                     ChatStats cs = statsFor(first);
                     double tip = m.optDouble("support_amount", 0);
                     // Tips in dollars count towards Support earnings (LBC tips ended in 2025: counted, not priced)
                     if (cs != null && cs.on() && tip > 0) cs.support("Tips", 1, m.optBoolean("is_fiat") ? Math.round(tip * 100) : 0);
-                    // Stickers come as <stkr>:NAME:<stkr>: the code alone, as an emote's.
-                    String text = oneSpaced(ODYSEE_STICKER.matcher(J.str(m, "comment")).replaceAll("$1"));
+                    String text = odyseeSaid(m);
                     String label = Support.odysee(tip, m.optBoolean("is_fiat"));
                     if (text.isEmpty() && label == null) continue;
                     due = base + spacing * n++;
@@ -969,6 +1171,30 @@ final class LiveChat {
         }
     }
 
+    /** Who wrote an Odysee comment: its channel's name without the @. */
+    static String odyseeName(org.json.JSONObject m) {
+        String user = LEADING_AT.matcher(J.str(m, "channel_name")).replaceFirst("");
+        return user.isEmpty() ? "Anonymous" : user;
+    }
+
+    /** What an Odysee comment says. Stickers come as <stkr>:NAME:<stkr>: the code alone, as an emote's. */
+    static String odyseeSaid(org.json.JSONObject m) {
+        return oneSpaced(ODYSEE_STICKER.matcher(J.str(m, "comment")).replaceAll("$1"));
+    }
+
+    /**
+     * The comment pinned in an Odysee chat, among the comments it lists ({@code is_pinned}; they come with every
+     * list, however old): the newest of them when there are several, since one box stays at the top; null: none.
+     */
+    static org.json.JSONObject odyseePinned(java.util.List<org.json.JSONObject> comments) {
+        org.json.JSONObject newest = null;
+        for (org.json.JSONObject m : comments) {
+            if (!m.optBoolean("is_pinned") || J.str(m, "comment_id").isEmpty() || odyseeSaid(m).isEmpty()) continue;
+            if (newest == null || m.optLong("timestamp") >= newest.optLong("timestamp")) newest = m;
+        }
+        return newest;
+    }
+
     /** A YouTube reply waits this long at most for the message it answers. */
     private static final int YT_REPLY_WAIT_MS = 2500;
 
@@ -979,6 +1205,9 @@ final class LiveChat {
     static String ytRead(boolean joining, boolean shown) {
         return "window.__rwQ={join:" + joining + ",lines:" + shown + "};" + YT_READ;
     }
+
+    /** Where YouTube's chat page keeps what stays at its top (the pinned message, a poll, a raid's notice): not among the chat's lines. */
+    static final String YT_BANNER = "yt-live-chat-banner-manager,yt-live-chat-banner-renderer,#live-chat-banner";
 
     static final String YT_READ = "(function(){var d=document,out=[],Q=window.__rwQ||{},wait=0;" + WebStream.YT_AUTHOR
             // Who and what a line answers: YouTube names the person on a button, and gives their message (a Super Chat:
@@ -995,27 +1224,30 @@ final class LiveChat {
             + "var runs=m&&m.message&&m.message.runs||[];for(var k=0;k<runs.length;k++){var j=runs[k].emoji,t=j&&j.image&&j.image.thumbnails;"
             + "if(!j)r.p.push([runs[k].text||'']);else if(!j.isCustomEmoji)r.p.push([j.emojiId||'']);else if(t&&t.length)r.p.push([(j.shortcuts||[''])[0],t[t.length-1].url]);}"
             + "if(!runs.length&&m&&m.purchaseAmountText)r.p.push([m.purchaseAmountText.simpleText||'']);r.done=1;}).catch(function(){r.done=1;});}catch(x){r.done=1;}return r;}"
-            + "var els=d.querySelectorAll('yt-live-chat-text-message-renderer,yt-live-chat-paid-message-renderer');"
-            + "if(Q.lines)for(var i=Q.join?Math.max(0,els.length-" + JOIN_LINES + "):0;i<els.length;i++){var e=els[i];if(e.__rw===(e.id||true))continue;"
-            + "var re=answers(e,e.id);e.__wait=!!re&&!re.done&&Date.now()-re.at<" + YT_REPLY_WAIT_MS + ";if(e.__wait)wait++;}"
-            + "if(Q.join&&wait)return JSON.stringify({o:[],w:wait,ok:true});" // on joining they all come together, in their order
-            + "for(var i=0;i<els.length;i++){var e=els[i],id=e.id;if(e.__rw===(id||true)||(Q.lines&&!Q.join&&e.__wait))continue;e.__rw=id||true;"
-            + "var re=e.__rrId===id?e.__rr:null;"
-            + "var name=authorName(e);"
+            // The message pinned at the top is on the page as one more chat message, in the banner: it's read apart
+            // (pin), never as a line of the chat.
+            + "var all=d.querySelectorAll('yt-live-chat-text-message-renderer,yt-live-chat-paid-message-renderer'),els=[],pin=null;"
+            + "for(var i=0;i<all.length;i++){if(!all[i].closest('" + YT_BANNER + "'))els.push(all[i]);else if(!pin&&all[i].tagName.toLowerCase().indexOf('text-message')>=0)pin=all[i];}"
+            + "function line(e,re){var name=authorName(e);"
             + "var m=e.querySelector('#message'),p=[];if(m)for(var n=m.firstChild;n;n=n.nextSibling){"
             + "if(n.nodeType==3)p.push([n.nodeValue]);else if(n.tagName=='IMG'){var al=n.alt||'';"
             + "if(al&&/^[^a-z0-9:]*$/i.test(al))p.push([al]);else if(n.src&&n.src.indexOf('http')==0)p.push([n.getAttribute('shared-tooltip-text')||al,n.src]);}"
             + "else p.push([n.textContent||'']);}"
             + "var am=e.querySelector('#purchase-amount,#purchase-amount-chip'),ph=e.querySelector('#author-photo img');"
-            + "out.push({id:id,u:name,t:e.getAttribute('author-type')||'',p:p,paid:e.tagName.toLowerCase().indexOf('paid-message')>=0,a:am?am.textContent.trim():'',"
-            + "ph:ph&&ph.src&&ph.src.indexOf('https://')==0?ph.src:'',r:re?{u:re.u,p:re.p}:null});}"
+            + "return {id:e.id,u:name,t:e.getAttribute('author-type')||'',p:p,paid:e.tagName.toLowerCase().indexOf('paid-message')>=0,a:am?am.textContent.trim():'',"
+            + "ph:ph&&ph.src&&ph.src.indexOf('https://')==0?ph.src:'',r:re?{u:re.u,p:re.p}:null};}"
+            + "if(Q.lines)for(var i=Q.join?Math.max(0,els.length-" + JOIN_LINES + "):0;i<els.length;i++){var e=els[i];if(e.__rw===(e.id||true))continue;"
+            + "var re=answers(e,e.id);e.__wait=!!re&&!re.done&&Date.now()-re.at<" + YT_REPLY_WAIT_MS + ";if(e.__wait)wait++;}"
+            + "if(Q.join&&wait)return JSON.stringify({o:[],w:wait,ok:true});" // on joining they all come together, in their order
+            + "for(var i=0;i<els.length;i++){var e=els[i],id=e.id;if(e.__rw===(id||true)||(Q.lines&&!Q.join&&e.__wait))continue;e.__rw=id||true;"
+            + "out.push(line(e,e.__rrId===id?e.__rr:null));}"
             // Support that isn't a chat line (for Chat stats): Super Stickers, memberships and gifted memberships.
             + "var xs=d.querySelectorAll('yt-live-chat-paid-sticker-renderer,yt-live-chat-membership-item-renderer,ytd-sponsorships-live-chat-gift-purchase-announcement-renderer');"
             + "for(var i=0;i<xs.length;i++){var e=xs[i];if(e.__rw===(e.id||true))continue;e.__rw=e.id||true;var tg=e.tagName.toLowerCase();"
             + "var an=e.querySelector('#author-name'),mm=e.querySelector('#message'),am=e.querySelector('#purchase-amount-chip,#purchase-amount'),gt=e.querySelector('#primary-text,#header-primary-text'),g=((gt||mm||e).textContent||'').replace(an?an.textContent:'','').match(/\\b(\\d+)\\b/);"
             + "out.push({id:e.id,k:tg.indexOf('sticker')>=0?'sticker':tg.indexOf('gift')>=0?'gift':'member',u:authorName(e),"
             + "t:e.getAttribute('author-type')||'',x:mm?mm.textContent.trim():'',a:am?am.textContent.trim():'',g:g?+g[1]:1});}"
-            + "return JSON.stringify({o:out,w:wait,ok:!!d.querySelector('yt-live-chat-item-list-renderer')});})()";
+            + "return JSON.stringify({o:out,w:wait,pin:pin?line(pin,null):null,ok:!!d.querySelector('yt-live-chat-item-list-renderer')});})()";
     private static final long YOUTUBE_POLL_MS = 500;
     /** Reads a page that's still loading takes at the usual pace: a chat that's just loading starts as fast as ever. */
     static final int YT_LOADING_READS = 30;
@@ -1151,6 +1383,17 @@ final class LiveChat {
                 }
                 notReady = 0;
                 pageLoad.worked();
+                if (o.has("pin")) { // (a read that waits for a reply's words says nothing of it)
+                    org.json.JSONObject pin = o.optJSONObject("pin");
+                    // The page says what is pinned with every read, twice a second: its words are only read when it's another.
+                    String pinId = pin == null ? "" : pinId(J.str(pin, "id"), J.str(pin, "u"), pin.opt("p"));
+                    if (pin == null) unpinned(myGen);
+                    else if (!pinSaid(pinId)) {
+                        ChatSource.Message top = youTubeMessage(pin);
+                        if (top == null) unpinned(myGen); // nothing of it can be shown
+                        else pinned(pinId, top.user, top.color, top.parts, top.badges, Service.YOUTUBE, c0.id, myGen);
+                    }
+                }
                 org.json.JSONArray arr = o.optJSONArray("o");
                 if (arr == null || arr.length() == 0) {
                     if (o.optInt("w") > 0) { // a reply waits for what it answers: not a quiet chat
@@ -1277,6 +1520,8 @@ final class LiveChat {
 
     private void rumbleLines(org.json.JSONObject event, String chatId, java.util.Map<String, String> badges, int myGen) {
         org.json.JSONObject data = event.optJSONObject("data");
+        String type = J.str(event, "type");
+        if (rumbleUnpins(type, data)) unpinned(myGen);
         if (data == null) return;
         org.json.JSONObject config = data.optJSONObject("config"), known = config == null ? null : config.optJSONObject("badges");
         if (known != null) {
@@ -1287,20 +1532,26 @@ final class LiveChat {
                 if (icon.startsWith("/")) badges.put(name, RumbleProvider.SITE + icon);
             }
         }
+        java.util.Map<String, org.json.JSONObject> users = byId(data.optJSONArray("users")), channels = byId(data.optJSONArray("channels"));
+        org.json.JSONObject pin = rumblePinned(type, data);
+        if (pin != null) {
+            RumbleAuthor by = new RumbleAuthor(pin, users, channels);
+            // Often its writer isn't among the event's users: it shows without a name then.
+            pinned(J.str(pin, "id"), by.name, by.color, Emotes.rumbleParts(oneSpaced(J.str(pin, "text")), chatId), by.badges(badges), Service.RUMBLE, chatId, myGen);
+        }
         org.json.JSONArray messages = data.optJSONArray("messages");
         if (messages == null) return;
-        java.util.Map<String, org.json.JSONObject> users = byId(data.optJSONArray("users")), channels = byId(data.optJSONArray("channels"));
         // On joining (or coming back), just the last few lines of what was said before.
-        boolean init = "init".equals(J.str(event, "type")), joining;
+        boolean init = "init".equals(type), joining;
         int skip = init ? Math.max(0, messages.length() - JOIN_LINES) : 0;
         joining = init && seen.isEmpty(); // coming back (a reconnect) sends them again: only new ones show then
         for (int i = 0; i < messages.length(); i++) {
             org.json.JSONObject m = messages.optJSONObject(i);
             if (m == null || !firstTime(J.str(m, "id"), myGen)) continue;
             if (i < skip) continue;
-            org.json.JSONObject user = users.get(m.optString("user_id"));
-            org.json.JSONObject as = channels.get(m.optString("channel_id")); // written as one of their channels
-            String name = J.first(as == null ? "" : J.str(as, "username"), user == null ? "" : J.str(user, "username"));
+            RumbleAuthor by = new RumbleAuthor(m, users, channels);
+            org.json.JSONObject user = by.user, as = by.as;
+            String name = by.name;
             // Hidden under one of their names (the account's, a channel's), they stay hidden writing as another.
             if (as != null && user != null) Store.alsoKnownAs(Service.RUMBLE, J.str(as, "username"), J.str(user, "username"));
             String text = oneSpaced(J.str(m, "text"));
@@ -1314,12 +1565,50 @@ final class LiveChat {
                     : ChatStats.rumbleRoles(user == null ? null : user.optJSONArray("badges"), user != null && user.optBoolean("is_follower")));
             int[] kind = new int[1];
             java.util.List<Emotes.Part> parts = Support.line(Support.dollars(cents), text.isEmpty() ? null : Emotes.rumbleParts(text, chatId), kind);
-            String picture = J.first(as == null ? "" : J.str(as, "image.1"), user == null ? "" : J.str(user, "image.1"));
-            int color = parseColor(user == null ? "" : J.str(user, "color"), name);
-            post(name, color, parts,
-                    Badges.withAvatar(picture, Badges.rumble(user == null ? null : user.optJSONArray("badges"), badges), name, color), Service.RUMBLE, chatId, myGen, 0, null, roles, kind[0], null,
+            post(name, by.color, parts, by.badges(badges), Service.RUMBLE, chatId, myGen, 0, null, roles, kind[0], null,
                     false, J.utc(J.str(m, "time"))); // sent again after a reconnect, some are from before
         }
+    }
+
+    /** Who wrote a Rumble message, from the users and channels its event came with: the account, the channel it was written as, and what shows of them. */
+    static final class RumbleAuthor {
+        final org.json.JSONObject user, as;
+        /** The channel's name, or the account's; empty when the event names neither. */
+        final String name;
+        final int color;
+
+        RumbleAuthor(org.json.JSONObject m, java.util.Map<String, org.json.JSONObject> users, java.util.Map<String, org.json.JSONObject> channels) {
+            user = users.get(m.optString("user_id"));
+            as = channels.get(m.optString("channel_id")); // written as one of their channels
+            name = J.first(as == null ? "" : J.str(as, "username"), user == null ? "" : J.str(user, "username"));
+            color = parseColor(user == null ? "" : J.str(user, "color"), name);
+        }
+
+        /** Their profile picture and badges ({@code known}: the chat's badge pictures); none for somebody the event doesn't name. */
+        java.util.List<Emotes.Part> badges(java.util.Map<String, String> known) {
+            if (name.isEmpty()) return null;
+            String picture = J.first(as == null ? "" : J.str(as, "image.1"), user == null ? "" : J.str(user, "image.1"));
+            return Badges.withAvatar(picture, Badges.rumble(user == null ? null : user.optJSONArray("badges"), known), name, color);
+        }
+    }
+
+    /**
+     * The message a Rumble chat event says is pinned: on joining ({@code init}) the one that is, in
+     * {@code pinned_message}; later the one a {@code pin_message} event brings ({@code message}). null: the event
+     * says nothing new is pinned.
+     */
+    static org.json.JSONObject rumblePinned(String type, org.json.JSONObject data) {
+        org.json.JSONObject m = "init".equals(type) ? data.optJSONObject("pinned_message")
+                : "pin_message".equals(type) ? (data.has("message") ? data.optJSONObject("message") : data.optJSONObject("pinned_message")) : null;
+        return m == null || J.str(m, "id").isEmpty() || J.str(m, "text").trim().isEmpty() ? null : m;
+    }
+
+    /**
+     * Whether a Rumble chat event says nothing is pinned (any more): {@code unpin_message}, joining a chat that has
+     * none, or a newly pinned message that can't be shown (the one before it is no longer pinned either way).
+     */
+    static boolean rumbleUnpins(String type, org.json.JSONObject data) {
+        return "unpin_message".equals(type) || (("init".equals(type) || "pin_message".equals(type)) && (data == null || rumblePinned(type, data) == null));
     }
 
     private static java.util.Map<String, org.json.JSONObject> byId(org.json.JSONArray list) {
@@ -1503,12 +1792,7 @@ final class LiveChat {
                 // Nothing here asks the network: a line is drawn with the lists and pictures already on this device,
                 // and what's missing comes into it afterwards (Emotes.fill). Only a chat's very first lines wait, a
                 // moment at most, for the channel's lists that are already loading.
-                String key = service.name() + ":" + channelId;
-                if (!key.equals(listsFor)) {
-                    listsFor = key;
-                    Emotes.awaitLists(service, channelId, FIRST_LISTS_MS);
-                }
-                java.util.Map<String, String> w = Emotes.wordsNow(service, channelId);
+                java.util.Map<String, String> w = wordsOf(service, channelId);
                 java.util.List<Emotes.Part> all = Support.pictured(Emotes.withWords(parts, w), service, channelId);
                 if (cs != null) cs.emotes(all);
                 Held line = new Held(user, color, all, badges, channelId, twitch, support, ChatReply.withWords(reply, w), action);
@@ -2034,7 +2318,7 @@ final class LiveChat {
         t.setText(b);
         int f = (t.getTag() instanceof Integer ? (Integer) t.getTag() : 0) | REMOVED;
         t.setTag(f);
-        boxLine(t, store); // dimmed, or boxed in red while those are highlighted
+        boxLine(t, store, serviceOf(t, null)); // dimmed, or boxed while those are highlighted
         if (hidden(f, store)) t.setVisibility(View.GONE);
     }
 

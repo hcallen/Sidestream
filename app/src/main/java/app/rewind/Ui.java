@@ -1473,8 +1473,23 @@ final class Ui {
         choiceSheet(a, null, title, labels, icons, current, pick, back);
     }
 
+    /**
+     * The colours a highlight's box can have ({@link Highlight#COLORS}), a swatch of each before its name, the one it
+     * has now ({@code now}) ticked; {@code pick} is given the place of the one chosen.
+     */
+    static void colorSheet(Activity a, Highlight h, int now, java.util.function.IntConsumer pick, Runnable back) {
+        choiceSheet(a, null, SettingsActivity.label(h.key), SettingsActivity.names(Highlight.COLORS, Highlight::colorName), null, Highlight.COLORS,
+                SettingsActivity.at(Highlight.COLORS, now), pick, back);
+    }
+
     /** {@code anchor}: the pill it drops down from (no title then); null for a sheet of its own. */
     static void choiceSheet(Activity a, View anchor, String title, String[] labels, String[] icons, int current,
+                                    java.util.function.IntConsumer pick, Runnable back) {
+        choiceSheet(a, anchor, title, labels, icons, null, current, pick, back);
+    }
+
+    /** {@code swatches}: a colour for each choice, drawn as a dot before its name (then no {@code icons}); null: none. */
+    private static void choiceSheet(Activity a, View anchor, String title, String[] labels, String[] icons, int[] swatches, int current,
                                     java.util.function.IntConsumer pick, Runnable back) {
         Sheet.Rows options = rows -> {
             for (int i = 0; i < labels.length; i++) {
@@ -1483,7 +1498,7 @@ final class Ui {
                     pick.accept(k);
                     if (back != null) back.run();
                 }, false);
-                rows.add(icons == null ? r : r.iconFirst(icons[i]));
+                rows.add(swatches != null ? r.iconFirst(Icons.DOT).tint(swatches[i]) : icons == null ? r : r.iconFirst(icons[i]));
             }
         };
         if (anchor == null) Sheet.show(a, title, options).onBack(back).focusRow("✓");
@@ -1895,9 +1910,14 @@ final class Ui {
         notice(c, I18n.t("Watching live"));
     }
 
-    /** The message after a channel or a chatter is hidden, or shown again. */
+    /** The message after a channel is hidden, or shown again. */
     static void saysHidden(Context a, String name, boolean hidden) {
-        notice(a, I18n.f(hidden ? "%s is hidden" : "%s is shown again", name));
+        saysListed(a, NameList.HIDDEN, name, hidden);
+    }
+
+    /** The message after {@code entry} is put on one of chat's lists, or taken off it. */
+    static void saysListed(Context a, NameList list, String entry, boolean on) {
+        notice(a, I18n.f(on ? list.added : list.removed, entry));
     }
 
     /**

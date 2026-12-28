@@ -10,6 +10,7 @@ import java.util.List;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
@@ -197,13 +198,15 @@ public class ChatReplyTest {
     @Test
     public void aMentionOfTheStreamerIsBoxed() throws Exception {
         String live = Sources.main("LiveChat"), box = Sources.method(live, "private static void boxLine(");
+        Store store = FakePrefs.store(new FakePrefs.App());
         assertTrue("told by the mark on the name, which a quote never has", box.contains("Emotes.StreamerMark.class).length > 0;"));
-        assertTrue(box.contains("ChatLines.box(line, boxColor(removed, highlight, mentions, store.streamerMentions()));"));
-        assertEquals("green while the setting is on", Ui.ACCENT, LiveChat.boxColor(false, false, true, true));
-        assertEquals("none while it's off", 0, LiveChat.boxColor(false, true, true, false));
-        assertEquals("none without a mention", 0, LiveChat.boxColor(false, true, false, true));
-        assertTrue("a new line", Sources.method(live, "static void tag(View line, String user, boolean emoteOnly, boolean bot, int support, Store store, Service service, String answers, String said) {").contains("boxLine((TextView) line, store);"));
-        assertTrue("switched while it's shown", Sources.method(live, "static void applyFilters(").contains("boxLine((TextView) v, store);"));
+        assertTrue(box.contains("ChatLines.box(line, boxColor(store, removed, word, mentions));"));
+        assertEquals("green while the setting is on", Ui.ACCENT, LiveChat.boxColor(store, false, false, true));
+        assertEquals("none without a mention", 0, LiveChat.boxColor(store, false, false, false));
+        store.setStreamerMentions(false);
+        assertEquals("none while it's off", 0, LiveChat.boxColor(store, false, false, true));
+        assertTrue("a new line", Sources.method(live, "static void tag(View line, String user, boolean emoteOnly, boolean bot, int support, Store store, Service service, String answers, String said) {").contains("boxLine((TextView) line, store, service);"));
+        assertTrue("switched while it's shown", Sources.method(live, "static void applyFilters(").contains("boxLine((TextView) v, store, service);"));
         assertTrue("a line that's already so isn't laid out again", Sources.method(Sources.main("ChatLines"), "static void box(").contains("if (color == (has instanceof Integer ? (Integer) has : 0)) return;"));
     }
 
@@ -213,18 +216,22 @@ public class ChatReplyTest {
      */
     @Test
     public void removedMessagesCanBeBoxedInRed() throws Exception {
-        assertEquals(LiveChat.REMOVED_BOX, LiveChat.boxColor(true, true, false, false));
-        assertEquals("red wins over a mention's green", LiveChat.REMOVED_BOX, LiveChat.boxColor(true, true, true, true));
-        assertEquals("not highlighted: a mention in it keeps its green", Ui.ACCENT, LiveChat.boxColor(true, false, true, true));
-        assertEquals(0, LiveChat.boxColor(true, false, false, true));
+        Store store = FakePrefs.store(new FakePrefs.App());
+        assertEquals("not highlighted: a mention in it keeps its green", Ui.ACCENT, LiveChat.boxColor(store, true, false, true));
+        assertEquals(0, LiveChat.boxColor(store, true, false, false));
+        store.setRemovedMessages(Options.REMOVED_HIGHLIGHTED);
+        assertEquals(LiveChat.REMOVED_BOX, LiveChat.boxColor(store, true, false, false));
+        assertEquals("red wins over a mention's green", LiveChat.REMOVED_BOX, LiveChat.boxColor(store, true, false, true));
         assertEquals("a red, not the mentions' green", 0xFFE57373, LiveChat.REMOVED_BOX);
         assertTrue(LiveChat.REMOVED_BOX != Ui.ACCENT);
         String live = Sources.main("LiveChat");
         ScreensTest.inOrder(Sources.method(live, "private static void boxLine("), "boolean removed = line.getTag() instanceof Integer && ((Integer) line.getTag() & REMOVED) != 0;",
-                "float alpha = highlight ? 1f : REMOVED_DIM;", "if (line.getAlpha() != alpha) line.setAlpha(alpha);");
-        ScreensTest.inOrder(Sources.method(live, "    private void markRemoved(TextView t, String label) {"), "t.setTag(f);", "boxLine(t, store);", "if (hidden(f, store)) t.setVisibility(View.GONE);");
+                "float alpha = store.highlightRemoved() ? 1f : REMOVED_DIM;", "if (line.getAlpha() != alpha) line.setAlpha(alpha);");
+        ScreensTest.inOrder(Sources.method(live, "    private void markRemoved(TextView t, String label) {"), "t.setTag(f);", "boxLine(t, store, serviceOf(t, null));", "if (hidden(f, store)) t.setVisibility(View.GONE);");
         assertTrue("lines already shown change with it", MultiView.chatFilterKey("highlightRemoved"));
-        assertTrue("the chat's look includes it", live.contains("store.showRemoved() + \" \" + store.highlightRemoved() + \" \""));
+        List<Object> look = LiveChat.styleKey(store, false);
+        store.setRemovedMessages(Options.REMOVED_SHOWN);
+        assertNotEquals("the chat's look includes it", look, LiveChat.styleKey(store, false));
         assertTrue("a backup keeps it", Sources.main("Backup").contains("|showRemoved|highlightRemoved|"));
     }
 
@@ -298,7 +305,7 @@ public class ChatReplyTest {
 
     /** The box around a line a moderator removed (no mention in it), with the settings as saved. */
     private static int removedLineBox(Store store) {
-        return LiveChat.boxColor(true, store.highlightRemoved(), false, store.streamerMentions());
+        return LiveChat.boxColor(store, true, false, false);
     }
 
     /** The streamer's @name looks like any other @name, in every chat: only the box tells, and only it follows the switch (owner, 2026-12-20). */
@@ -318,11 +325,14 @@ public class ChatReplyTest {
         assertFalse("the switch is only the box's", emotes.contains("streamerMentions()"));
         assertTrue(Sources.main("LiveChat").contains("streamer = c == null ? java.util.Collections.emptySet() : ChatReply.names(c.name, c.login, c.id);"));
         assertTrue(Sources.main("ChatPanel").contains("streamer = ChatReply.names(video.channelName, video.channelLogin, video.channelId);"));
-        assertTrue("a past stream's lines follow a change too", Sources.main("ChatPanel").contains("| (store.streamerMentions() ? 32 : 0)"));
+        assertTrue("a past stream's lines follow a change too", Sources.main("ChatPanel").contains("List<Object> now = LiveChat.filterKey(store);"));
+        List<Object> off = LiveChat.filterKey(store);
+        store.setStreamerMentions(true);
+        assertNotEquals("…as the settings it watches have it", off, LiveChat.filterKey(store));
         // Its switch: the TV's settings, the website and the stream's chat options
         assertTrue(Sources.main("SettingsActivity").contains("store.streamerMentions(), store::setStreamerMentions);"));
         assertTrue(Sources.main("WebSettings").contains("s::streamerMentions, s::setStreamerMentions);"));
-        assertTrue(Sources.method(Sources.main("ChatMenu"), "private void lookRows(").contains("switchRow(\"📣  Highlight streamer mentions\", v.store.streamerMentions(), \"On\", \"Off\", v.store::setStreamerMentions, all)"));
+        assertTrue(Sources.method(Sources.main("ChatMenu"), "    private void highlight(Highlight h,").contains("switchRow(\"📣  Highlight streamer mentions\", store.streamerMentions(), \"On\", \"Off\", store::setStreamerMentions, all)"));
         ScreensTest.inOrder(Sources.method(Sources.main("ChatMenu"), "    private Sheet.Row switchRow("), "return new Sheet.Row(title, on ? onWord : offWord, () -> {", "set.accept(!on);", "refresh(all);");
         assertTrue(Backup.valid("settings", "streamerMentions", "b", false));
         assertFalse(Backup.valid("settings", "streamerMentions", "s", "false"));

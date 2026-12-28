@@ -1,0 +1,248 @@
+package app.rewind;
+
+import org.junit.Before;
+import org.junit.Test;
+
+import java.util.HashSet;
+import java.util.Set;
+
+import static org.junit.Assert.*;
+
+/** The color of each box chat draws (Settings → Chat → Highlights): what it is until picked, what can be picked, how it is saved. */
+public class HighlightColorsTest {
+    private static final int WHITE = 0xFFF2F4F5, GREEN = 0xFF5EE37A, RED = 0xFFE57373, YELLOW = 0xFFFFD54A, BLUE = 0xFF5EA8E3;
+
+    private FakePrefs.App app;
+    private Store store;
+
+    @Before
+    public void firstRun() {
+        app = new FakePrefs.App();
+        store = FakePrefs.store(app);
+    }
+
+    /** The owner's order: "Leave the defaults to be the colors they currently are" (mentions green, removed red); the pin is white. */
+    @Test
+    public void untilPickedEachBoxHasTheColorItAlwaysHad() {
+        assertEquals(GREEN, store.highlightColor(Highlight.MENTION));
+        assertEquals(RED, store.highlightColor(Highlight.REMOVED));
+        assertEquals(WHITE, store.highlightColor(Highlight.PINNED));
+        assertEquals("the accent the app draws mentions in", Ui.ACCENT, GREEN);
+        assertEquals(LiveChat.REMOVED_BOX, RED);
+        assertEquals(Ui.TEXT, WHITE);
+    }
+
+    @Test
+    public void aPickedColorIsKeptForThatBoxAlone() {
+        store.setHighlightColor(Highlight.MENTION, BLUE);
+        Store again = new Store(app);
+        assertEquals(BLUE, again.highlightColor(Highlight.MENTION));
+        assertEquals("the others keep theirs", RED, again.highlightColor(Highlight.REMOVED));
+        assertEquals(WHITE, again.highlightColor(Highlight.PINNED));
+        store.setHighlightColor(Highlight.PINNED, YELLOW);
+        store.setHighlightColor(Highlight.REMOVED, WHITE);
+        again = new Store(app);
+        assertEquals(YELLOW, again.highlightColor(Highlight.PINNED));
+        assertEquals(WHITE, again.highlightColor(Highlight.REMOVED));
+        assertEquals(BLUE, again.highlightColor(Highlight.MENTION));
+    }
+
+    @Test
+    public void pickingTheColorItHasSavesNothing() {
+        int writes = app.file("settings").writes;
+        store.setHighlightColor(Highlight.MENTION, GREEN); // what it is already, though never saved
+        assertEquals(writes, app.file("settings").writes);
+        store.setHighlightColor(Highlight.MENTION, BLUE);
+        assertEquals(writes + 1, app.file("settings").writes);
+        store.setHighlightColor(Highlight.MENTION, BLUE);
+        assertEquals(writes + 1, app.file("settings").writes);
+    }
+
+    /** A color that isn't offered (from a newer version's backup, or a made-up request to the phone page) is that box's own. */
+    @Test
+    public void aColorThatIsNotOfferedIsTheBoxesOwn() {
+        store.setHighlightColor(Highlight.REMOVED, 0xFF123456);
+        assertEquals(RED, new Store(app).highlightColor(Highlight.REMOVED));
+        store.setHighlightColor(Highlight.MENTION, BLUE);
+        int writes = app.file("settings").writes;
+        store.setHighlightColor(Highlight.MENTION, 7); // asked of the phone page: skipped, the picked color stays
+        assertEquals(BLUE, new Store(app).highlightColor(Highlight.MENTION));
+        assertEquals(writes, app.file("settings").writes);
+        assertTrue(Highlight.offered(BLUE));
+        assertFalse(Highlight.offered(7));
+        app.file("settings").edit().putInt("pinnedColor", 0x00000000).apply(); // as an older or edited backup could bring
+        assertEquals(WHITE, new Store(app).highlightColor(Highlight.PINNED));
+        assertEquals(GREEN, Highlight.MENTION.valid(7));
+        assertEquals(BLUE, Highlight.MENTION.valid(BLUE));
+    }
+
+    @Test
+    public void theOfferedColorsAreAllDifferentNamedAndSolid() {
+        Set<Integer> colors = new HashSet<>();
+        Set<String> names = new HashSet<>();
+        for (int c : Highlight.COLORS) {
+            assertTrue("twice: " + Integer.toHexString(c), colors.add(c));
+            assertEquals("see-through: " + Integer.toHexString(c), 0xFF, c >>> 24);
+            assertTrue("two colors called " + Highlight.colorName(c), names.add(Highlight.colorName(c)));
+        }
+        assertEquals("Green", Highlight.colorName(GREEN));
+        assertEquals("Red", Highlight.colorName(RED));
+        assertEquals("White", Highlight.colorName(WHITE));
+        assertEquals("Yellow", Highlight.colorName(YELLOW));
+        assertEquals("Blue", Highlight.colorName(BLUE));
+        for (Highlight h : Highlight.values()) assertTrue(h + "'s own color can be picked again", colors.contains(h.byDefault));
+    }
+
+    @Test
+    public void eachColorIsBackedUpAndRedrawsChatAtOnce() {
+        Set<String> keys = new HashSet<>();
+        for (Highlight h : Highlight.values()) {
+            assertTrue(h.key + " saved under a key of its own", keys.add(h.key));
+            assertTrue(h.key, Highlight.isKey(h.key));
+            assertTrue(h.key + " restores as a number", Backup.valid("settings", h.key, "i", BLUE));
+            assertFalse(h.key + " not as text", Backup.valid("settings", h.key, "s", "blue"));
+            assertTrue(h.key + ": lines on screen change with it", MultiView.chatFilterKey(h.key));
+            assertNotNull(h.key + " has its words in Settings", SettingsActivity.label(h.key));
+        }
+        assertEquals("pinnedColor", Highlight.PINNED.key);
+        assertEquals("mentionColor", Highlight.MENTION.key);
+        assertEquals("removedColor", Highlight.REMOVED.key);
+        assertFalse(Highlight.isKey("chatSize"));
+        assertFalse(Highlight.isKey(null));
+    }
+
+    /**
+     * The Highlights row of Chat options says what is inside on its one line (owner, 2026-12-28: "make the description
+     * for highlights shorter so it fits on one line"): one word for each highlight, in every language. The four full
+     * names took 73 letters and wrapped; "Position & size · Background · Highlights · Filters" (51) is a line that fits.
+     */
+    @Test
+    public void theHighlightsRowNamesEachInOneWordToFitItsLine() throws Exception {
+        assertEquals("Pinned", Highlight.PINNED.brief);
+        assertEquals("Mentions", Highlight.MENTION.brief);
+        assertEquals("Removed", Highlight.REMOVED.brief);
+        assertEquals("Words", Highlight.WORD.brief);
+        assertTrue(Sources.method(Sources.main("ChatMenu"), "    private Sheet.Row highlightsRow(List<StreamView> all, Runnable onBack) {")
+                .contains("if (offered(h, all)) names.add(h.brief);"));
+        java.util.Map<String, String[]> rows = new java.util.HashMap<>();
+        for (String line : Sources.asset("i18n.tsv").split("\n")) rows.put(line.split("\t")[0], line.split("\t"));
+        for (int lang = 0; lang < 13; lang++) { // English, then the 12 translations
+            StringBuilder all = new StringBuilder();
+            for (Highlight h : Highlight.values()) {
+                String[] row = rows.get(h.brief);
+                assertNotNull("translated: " + h.brief, row);
+                assertEquals(h.brief, 13, row.length);
+                all.append(all.length() > 0 ? " · " : "").append(row[lang]);
+            }
+            assertTrue("fits a line in language " + lang + ": " + all, all.length() <= 48);
+        }
+    }
+
+    /** Each highlight's row says how it is set: what its switch says, then the color picked for it, on or off. */
+    @Test
+    public void aHighlightsRowSaysHowItIsSet() {
+        java.util.List<Service> kick = java.util.Collections.singletonList(Service.KICK);
+        assertEquals("Shown · White", Highlight.PINNED.state(store, kick));
+        assertEquals("On · Green", Highlight.MENTION.state(store, kick));
+        assertEquals("only dimmed, its color said all the same", "Shown · Red", Highlight.REMOVED.state(store, kick));
+        assertEquals("No highlighted words · Yellow", Highlight.WORD.state(store, kick));
+        store.setPinnedMessages(false);
+        store.setStreamerMentions(false);
+        store.setRemovedMessages(Options.REMOVED_HIGHLIGHTED);
+        store.setHighlightColor(Highlight.REMOVED, BLUE);
+        store.setName(NameList.WORDS, Service.KICK, "gg", true);
+        store.setName(NameList.WORDS, Service.KICK, "good game", true);
+        store.setName(NameList.WORDS, Service.TWITCH, "hello", true);
+        // Off or hidden, each still says the color picked for it (owner, 2026-12-28)
+        assertEquals("Hidden · White", Highlight.PINNED.state(store, kick));
+        assertEquals("Off · Green", Highlight.MENTION.state(store, kick));
+        store.setHighlightColor(Highlight.PINNED, Highlight.COLORS[7]);
+        assertEquals("a color picked while hidden", "Hidden · Pink", Highlight.PINNED.state(store, kick));
+        assertEquals("Highlighted · Blue", Highlight.REMOVED.state(store, kick));
+        assertEquals("this chat's words, not another service's", "2 highlighted · Yellow", Highlight.WORD.state(store, kick));
+        assertEquals("3 highlighted · Yellow", Highlight.WORD.state(store, java.util.Arrays.asList(Service.KICK, Service.TWITCH)));
+        assertEquals("📌  Pinned messages", Highlight.PINNED.row());
+    }
+
+    /** A highlight is listed only where a service shown can have it. */
+    @Test
+    public void aHighlightIsListedOnlyWhereItCanShow() {
+        assertTrue(Highlight.PINNED.offered(s -> s == Service.RUMBLE));
+        assertFalse("Twitch tells only moderators what is pinned", Highlight.PINNED.offered(s -> s == Service.TWITCH));
+        assertTrue(Highlight.REMOVED.offered(s -> s == Service.TWITCH));
+        assertFalse(Highlight.REMOVED.offered(s -> s == Service.YOUTUBE));
+        assertTrue("every chat can mention its streamer", Highlight.MENTION.offered(s -> false));
+        assertTrue(Highlight.WORD.offered(s -> s == Service.ODYSEE));
+        assertFalse(Highlight.WORD.offered(s -> false));
+    }
+
+    /**
+     * A box given another color keeps the room around its words (seen on a TV, 2026-12-28: the words ran into the
+     * border once a color was picked). A view takes on its background's own padding whenever one is set, so the line's
+     * padding is set after the border every time, not only when a box comes or goes.
+     */
+    @Test
+    public void aBoxGivenAnotherColorKeepsItsRoom() throws Exception {
+        String box = Sources.method(Sources.main("ChatLines"), "    static void box(View line, int color) {");
+        ScreensTest.inOrder(box, "if (color == (has instanceof Integer ? (Integer) has : 0)) return;", "line.setBackground(on ?", "        pad(line, on ? 8 : 0, on ? 8 : 3);");
+        assertFalse("not only when a box comes or goes", box.contains("if (on != was) pad("));
+    }
+
+    /** A box is drawn only while its highlight is on, as the settings are. */
+    @Test
+    public void aBoxIsDrawnOnlyWhileItsHighlightIsOn() {
+        assertTrue(Highlight.PINNED.on(store));
+        assertTrue("mentions are highlighted until switched off", Highlight.MENTION.on(store));
+        assertFalse("removed messages are only dimmed until Highlighted is chosen", Highlight.REMOVED.on(store));
+        store.setStreamerMentions(false);
+        store.setRemovedMessages(Options.REMOVED_HIGHLIGHTED);
+        assertFalse(Highlight.MENTION.on(store));
+        assertTrue(Highlight.REMOVED.on(store));
+    }
+
+    /**
+     * A highlight's color can be picked while that highlight is switched off too (owner, 2026-12-28: "if pinned
+     * messages are currently hidden, I still want to see the option for its color"): the player's menu, Settings and the
+     * page all list the color row whatever the switch says, and a color picked then is kept for when it's on again.
+     */
+    @Test
+    public void aColorIsOfferedWhileItsHighlightIsOffToo() throws Exception {
+        String menu = Sources.method(Sources.main("ChatMenu"), "    private void colorRow(List<Sheet.Row> rows, Highlight h, List<StreamView> all, Runnable again) {");
+        String tv = Sources.method(Sources.main("SettingsActivity"), "    private void colorRow(Highlight h) {");
+        String page = Sources.method(Sources.main("WebSettings"), "    private static void color(Group chat, Store s, Highlight h) {");
+        for (String rows : new String[]{menu, tv, page}) assertFalse("not only while it's on", rows.contains(".on("));
+        assertTrue(menu.contains("rows.add(new Sheet.Row(title, Highlight.colorName(now),"));
+        assertTrue("still only where its service is shown", tv.contains("if (!SettingGates.offered(h.key)) return;"));
+        assertTrue(page.contains("if (!SettingGates.offered(h.key)) return;"));
+        store.setPinnedMessages(false);
+        assertFalse(Highlight.PINNED.on(store));
+        store.setHighlightColor(Highlight.PINNED, Highlight.COLORS[5]);
+        assertEquals("picked while hidden", Highlight.COLORS[5], store.highlightColor(Highlight.PINNED));
+        store.setPinnedMessages(true);
+        assertEquals("and kept", Highlight.COLORS[5], store.highlightColor(Highlight.PINNED));
+    }
+
+    /**
+     * Lines on screen are gone over again only when a setting that changes their look did (review, 2026-12-28: the
+     * box colors, numbers that are a new object each time they are read, were compared as objects, so every show,
+     * relayout and refresh went over every line again). Read twice with nothing changed, the settings are the same.
+     */
+    @Test
+    public void linesAreLeftAloneWhileNoSettingOfTheirLookChanges() {
+        RowKeys<Object> filtered = new RowKeys<>(), styled = new RowKeys<>();
+        Object column = new Object();
+        assertFalse("the first time", filtered.same(column, LiveChat.filterKey(store)));
+        assertTrue("nothing changed", filtered.same(column, LiveChat.filterKey(store)));
+        assertFalse(styled.same(column, LiveChat.styleKey(store, false)));
+        assertTrue(styled.same(column, LiveChat.styleKey(store, false)));
+        store.setHighlightColor(Highlight.MENTION, BLUE);
+        assertFalse("another color for a box on the lines", filtered.same(column, LiveChat.filterKey(store)));
+        assertFalse(styled.same(column, LiveChat.styleKey(store, false)));
+        assertTrue(filtered.same(column, LiveChat.filterKey(store)));
+        store.setHighlightColor(Highlight.PINNED, BLUE);
+        assertTrue("the pinned message isn't one of the lines", filtered.same(column, LiveChat.filterKey(store)));
+        assertTrue("a number by what it says", RowKeys.sameItem(Integer.valueOf(0xFF5EE37A), Integer.valueOf(0xFF5EE37A)));
+        assertFalse(RowKeys.sameItem(Integer.valueOf(0xFF5EE37A), Integer.valueOf(0xFFE57373)));
+        assertFalse("anything else only as the very same object", RowKeys.sameItem(new Object(), new Object()));
+    }
+}

@@ -136,7 +136,10 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **Support:** Subs, gifts, raids, Bits, Kicks, Super Chats, rants and tips.
 - **Profile pictures:** In YouTube and Rumble chat.
 - **Filters:** Hide bots, commands, emote-only lines, support or chatters you name, in Settings or while you watch.
-- **Removed messages:** In Twitch chat, keep the messages moderators remove in view, with a red box around them if you like.
+- **Removed messages:** In Twitch chat, keep the messages moderators remove in view, with a box around them if you like.
+- **Pinned messages:** The message a streamer or moderator pinned stays at the top of chat, in a box with a pin (Kick, Odysee, Rumble and YouTube).
+- **Highlighted words:** List words or phrases for each service; a message with one of them gets a box around it.
+- **Highlight colors:** Pick the color of each box: Pinned messages, streamer mentions, removed messages and highlighted words.
 - **Chat from your phone:** Hold OK while you watch, open **Chat**, choose **Chat on your phone** and scan the QR code.
 
 ### Chat stats

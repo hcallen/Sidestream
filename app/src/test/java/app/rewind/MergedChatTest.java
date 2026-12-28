@@ -75,10 +75,12 @@ public class MergedChatTest {
     public void eachLineKeepsItsStreamsFilters() throws Exception {
         String live = DriftTest.src("LiveChat.java");
         assertTrue(live.contains("line.setTag(R.id.chat_service, service);"));
-        assertTrue(live.contains("Service service = v.getTag(R.id.chat_service) instanceof Service ? (Service) v.getTag(R.id.chat_service) : defaultService;"));
+        assertTrue(live.contains("Service service = serviceOf(v, defaultService);"));
         assertTrue(live.contains("if (store.chatterHidden(service, (String) sender)) flags |= HIDDEN_USER;"));
         // filter changes are applied where the lines are (the merged chat), for live chat and chat replay alike
-        assertTrue(live.contains("applyFilters(nativePanel == null ? null : nativePanel.lines(), store,"));
+        assertTrue(live.contains("applyFilters(nativePanel.lines(), store, currentChannel == null ? null : currentChannel.service);"));
+        // (once for the column all its streams share, not once for each of them)
+        assertTrue(live.contains("if (nativePanel == null || filtered.same(nativePanel.lines(), filterKey(store))) return;"));
         assertTrue(DriftTest.src("ChatPanel.java").contains("LiveChat.applyFilters(lines(), store, emoteService);"));
         // a moderator's removal marks only its own stream's lines there
         assertTrue(live.contains("!(v.getTag(R.id.chat_msg) instanceof String[]) || !nativePanel.owns(v)) continue;"));
@@ -145,11 +147,28 @@ public class MergedChatTest {
 
     @Test
     public void descriptionNamesOnlyAvailableChatOptions() {
-        assertEquals("Position & size · Background · Badges · Filters", ChatMenu.description(true, true, true));
-        assertEquals("Position & size · Background · Filters", ChatMenu.description(true, false, true));
-        assertEquals("Position & size · Badges", ChatMenu.description(false, true, false));
-        assertEquals("Position & size · Filters", ChatMenu.mergedDescription(java.util.Collections.emptyList()));
-        assertEquals("Position & size · Badges · Filters", ChatMenu.description(false, true, true));
+        assertEquals("Position & size · Background · Highlights · Badges · Filters", ChatMenu.description(true, true, true));
+        assertEquals("Position & size · Background · Highlights · Filters", ChatMenu.description(true, false, true));
+        assertEquals("a page's own chat replay has no highlights or filters of ours", "Position & size · Badges", ChatMenu.description(false, true, false));
+        assertEquals("Position & size · Highlights · Filters", ChatMenu.mergedDescription(java.util.Collections.emptyList()));
+        assertEquals("Position & size · Highlights · Badges · Filters", ChatMenu.description(false, true, true));
+    }
+
+    /**
+     * Highlights is inside Chat options, right under Chat text size (owner, 2026-12-28), for one stream's chat and for
+     * the merged chat alike: one row, in the rows both share, and none in the Chat menu itself.
+     */
+    @Test
+    public void highlightsSitsUnderChatTextSizeInChatOptions() throws Exception {
+        String menu = DriftTest.src("ChatMenu.java");
+        String look = Sources.method(menu, "    private void lookRows(List<Sheet.Row> rows, List<StreamView> all, Runnable again) {");
+        ScreensTest.inOrder(look, "rows.add(textSizeRow(again));", "rows.add(highlightsRow(all, back(again, HIGHLIGHTS)));", "Emote-only messages");
+        assertEquals("right under the text size: nothing between them",
+                look.indexOf("rows.add(textSizeRow(again));") + "rows.add(textSizeRow(again));".length(),
+                look.lastIndexOf('\n', look.indexOf("rows.add(highlightsRow(")));
+        assertEquals("one Highlights row, in Chat options", 1, Sources.count(menu, "rows.add(highlightsRow("));
+        for (String rows : new String[]{"    private void liveRows(List<Sheet.Row> rows) {", "    private void replayRows(List<Sheet.Row> rows) {"})
+            assertFalse("not in the Chat menu itself", Sources.method(menu, rows).contains("highlightsRow("));
     }
 
     /** From the review of the merged chat: what broke it, kept fixed. */

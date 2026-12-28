@@ -1546,6 +1546,7 @@ abstract class StreamView {
         g.live = r.live;
         g.iconFirst = r.iconFirst;
         g.icon = r.icon;
+        g.tint = r.tint;
         g.about = r.about;
         g.again = r.again;
         g.key = r.key;

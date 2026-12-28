@@ -17,6 +17,7 @@ function row(tag, user, message) {
             return null;
         },
         getAttribute() { return ''; },
+        closest() { return null; }, // none of these is in the page's banner
         setAttribute(k) { attrs[k] = true; },
         removeAttribute(k) { delete attrs[k]; },
     };

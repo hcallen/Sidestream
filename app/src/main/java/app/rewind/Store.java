@@ -509,18 +509,49 @@ final class Store {
         settings.edit().putBoolean("skipMuted", on).apply();
     }
 
-    /** Each service's hidden usernames as last read: the saved text, and the names in it (in the order they were hidden). */
-    private final String[] chattersText = new String[Service.values().length];
+    /** Each service's lists of names as last read ({@link NameList}, then service): the saved text, and the entries in it. */
+    private final String[][] namesText = new String[NameList.values().length][Service.values().length];
     @SuppressWarnings("unchecked")
-    private final java.util.Set<String>[] chatters = new java.util.Set[Service.values().length];
+    private final java.util.Set<String>[][] names = new java.util.Set[NameList.values().length][Service.values().length];
+
+    String namesText(NameList list, Service service) {
+        return settings.getString(list.key(service), "");
+    }
+
+    /** The entries on {@code service}'s {@code list}, read again only when the saved text changed (asked for every chat line). */
+    synchronized java.util.Set<String> names(NameList list, Service service) {
+        if (service == null) return Collections.emptySet();
+        String text = namesText(list, service);
+        int l = list.ordinal(), i = service.ordinal();
+        if (!text.equals(namesText[l][i])) {
+            names[l][i] = Collections.unmodifiableSet(new java.util.LinkedHashSet<>(list.read(text))); // looked up for every chat line: hashed, in the same order
+            namesText[l][i] = text;
+        }
+        return names[l][i];
+    }
+
+    /**
+     * Puts what is {@code typed} (one entry) on {@code service}'s {@code list}, or takes it off. The entry as saved;
+     * null when it was so already or nothing was typed, and then nothing is saved.
+     */
+    String setName(NameList list, Service service, String typed, boolean on) {
+        String entry = list.entry(typed);
+        if (entry.isEmpty()) return null;
+        synchronized (WRITE_LOCK) { // chat's own menu and the phone page both change this
+            java.util.Set<String> all = list.read(namesText(list, service));
+            if (!(on ? all.add(entry) : all.remove(entry))) return null;
+            settings.edit().putString(list.key(service), String.join(", ", all)).apply();
+        }
+        return entry;
+    }
 
     /** Hidden chatters are kept by service (owner, 2026-12-25): a name is hidden in one service's chat. */
     static String hiddenChattersKey(Service service) {
-        return "hiddenChatters_" + service.name();
+        return NameList.HIDDEN.key(service);
     }
 
     String hiddenChattersText(Service service) {
-        return settings.getString(hiddenChattersKey(service), "");
+        return namesText(NameList.HIDDEN, service);
     }
 
     /**
@@ -538,7 +569,7 @@ final class Store {
         e.apply();
     }
 
-    static final String ALL_CHATTERS = "hiddenChatters";
+    static final String ALL_CHATTERS = NameList.HIDDEN.saved;
 
     /** Whether a message that answers a hidden chatter is hidden too (owner, 2026-12-25: on unless switched off). */
     static final String HIDE_HIDDEN_REPLIES = "hideHiddenReplies";
@@ -569,42 +600,17 @@ final class Store {
         return (n.startsWith("@") ? n.substring(1) : n).trim().toLowerCase(java.util.Locale.ROOT);
     }
 
-    /** The names in a saved list, parted by commas (or lines); names keep their spaces. */
     static java.util.Set<String> chatterNames(String text) {
-        // In alphabetical order (owner, 2026-12-25), wherever the names are listed and as they are saved.
-        java.util.Set<String> set = new java.util.TreeSet<>();
-        for (String name : text.split("[,\\r\\n]+")) {
-            String key = chatterName(name);
-            if (!key.isEmpty()) set.add(key);
-        }
-        return set;
+        return NameList.HIDDEN.read(text);
     }
 
-    /**
-     * Hides the username {@code typed} (one name, as chat shows it) in {@code service}'s chat, or shows it again. The
-     * name as saved; null when it was so already or nothing was typed, and then nothing is saved.
-     */
+    /** Hides the username {@code typed} (as chat shows it) in {@code service}'s chat, or shows it again ({@link #setName}). */
     String setChatterHidden(Service service, String typed, boolean hidden) {
-        String name = chatterName(typed);
-        if (name.isEmpty()) return null;
-        synchronized (WRITE_LOCK) { // chat's own menu and the phone page both change this
-            java.util.Set<String> names = chatterNames(hiddenChattersText(service));
-            if (!(hidden ? names.add(name) : names.remove(name))) return null;
-            settings.edit().putString(hiddenChattersKey(service), String.join(", ", names)).apply();
-        }
-        return name;
+        return setName(NameList.HIDDEN, service, typed, hidden);
     }
 
-    /** The usernames hidden in {@code service}'s chat, read again only when the saved text changed (asked for every chat line). */
-    synchronized java.util.Set<String> hiddenChatters(Service service) {
-        if (service == null) return Collections.emptySet();
-        String text = hiddenChattersText(service);
-        int i = service.ordinal();
-        if (!text.equals(chattersText[i])) {
-            chatters[i] = Collections.unmodifiableSet(new java.util.LinkedHashSet<>(chatterNames(text))); // looked up for every chat line: hashed, in the same order
-            chattersText[i] = text;
-        }
-        return chatters[i];
+    java.util.Set<String> hiddenChatters(Service service) {
+        return names(NameList.HIDDEN, service);
     }
 
     boolean chatterHidden(Service service, String user) {
@@ -849,6 +855,27 @@ final class Store {
 
     void setStreamerMentions(boolean on) {
         settings.edit().putBoolean("streamerMentions", on).apply();
+    }
+
+    /** The message a streamer or moderator pinned stays at the top of chat (where the service has them: {@link Service#pins}). */
+    boolean pinnedMessages() {
+        return settings.getBoolean(PINNED_MESSAGES, true);
+    }
+
+    void setPinnedMessages(boolean on) {
+        if (pinnedMessages() != on) settings.edit().putBoolean(PINNED_MESSAGES, on).apply();
+    }
+
+    static final String PINNED_MESSAGES = "pinnedMessages";
+
+    /** The colour of a highlight's box: the one picked, or its own. */
+    int highlightColor(Highlight h) {
+        return h.valid(settings.getInt(h.key, h.byDefault));
+    }
+
+    void setHighlightColor(Highlight h, int color) {
+        // One that isn't offered (a made-up request to the phone page) changes nothing; nor does picking the one it has.
+        if (Highlight.offered(color) && highlightColor(h) != color) settings.edit().putInt(h.key, color).apply();
     }
 
     /** Chatters' profile pictures before their names, where the chat has them (YouTube, Rumble): shown, like badges. */

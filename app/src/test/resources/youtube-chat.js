@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const read = new (require('node:vm').Script)(process.argv[2]);
 function card(id, kind, fields) {
     return {id, tagName: kind.toUpperCase(), getAttribute() { return ''; },
+        closest() { return this.inBanner ? this : null; }, // the pinned message's element sits in the page's banner
         querySelector(selector) {
             for (const key of selector.split(',')) {
                 const textContent = key === '#author-name' ? 'Demo 42' : fields[key];
@@ -111,6 +112,36 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
     lines.push(reply('r8', 'MESSAGE', 'unseen'));
     assert.deepEqual(poll().map(e => [e.id, e.r]), [['r8', null]]);
     assert.equal(asked.length, 1);
+
+    // The pinned message: on the page as one more chat message, inside the banner. It's told apart (pin), never a
+    // line of the chat, read after read, and gone from the answer once the banner is.
+    env.window.__rwQ = {join: false, lines: true};
+    const pinned = card('pin1', 'yt-live-chat-text-message-renderer', {'#message': 'Rules: be kind'});
+    pinned.inBanner = true;
+    lines.unshift(pinned); // the banner comes before the list on the page
+    let whole = JSON.parse(read.runInNewContext(env));
+    assert.deepEqual(whole.o, [], 'not a chat line');
+    assert.deepEqual([whole.pin.id, whole.pin.u, whole.pin.p], ['pin1', 'Demo 42', [['Rules: be kind']]]);
+    lines.push(card('after', 'yt-live-chat-text-message-renderer', {'#message': 'hello again'}));
+    whole = JSON.parse(read.runInNewContext(env));
+    assert.deepEqual(whole.o.map(e => e.id), ['after']);
+    assert.equal(whole.pin.id, 'pin1', 'still pinned: said with every read');
+    lines.shift();
+    assert.equal(JSON.parse(read.runInNewContext(env)).pin, null, 'unpinned');
+    // A Super Chat in the banner isn't a pinned message.
+    const ticker = card('paid1', 'yt-live-chat-paid-message-renderer', {'#purchase-amount': '$5.00'});
+    ticker.inBanner = true;
+    lines.unshift(ticker);
+    whole = JSON.parse(read.runInNewContext(env));
+    assert.deepEqual([whole.o, whole.pin], [[], null]);
+    lines.shift();
+    // On joining, only the chat's own last lines count: the banner's message doesn't take one of their places.
+    lines.length = 0;
+    lines.push(pinned, ...Array.from({length: 41}, (_, i) => card('j' + i, 'yt-live-chat-text-message-renderer', {'#message': 'hi'})));
+    env.window.__rwQ = {join: true, lines: true};
+    whole = JSON.parse(read.runInNewContext(env));
+    assert.deepEqual([whole.o.length, whole.o[0].id, whole.o[40].id, whole.pin.id], [41, 'j0', 'j40', 'pin1']);
+    lines.length = 0;
 
     // Switched off while a reply waits: it's still read (and counted) at once.
     env.window.__rwQ.lines = true;

@@ -97,10 +97,15 @@ public class SettingsScreensTest {
     /** The TV's Settings and the page's ask the same question, so neither lists a row the other leaves out. */
     @Test public void tvAndPageGateTheSameSettings() throws Exception {
         String tv = Sources.main("SettingsActivity"), page = Sources.main("WebSettings");
-        for (String id : new String[]{"captions", "chatReplay", "hypeMap", "clipsShown", "replaysShown", "skipMuted", "removedMessages", "seekBar"}) {
+        for (String id : new String[]{"captions", "chatReplay", "hypeMap", "clipsShown", "replaysShown", "skipMuted", "seekBar"}) {
             assertTrue("TV " + id, tv.contains("SettingGates.offered(\"" + id + "\")"));
             assertTrue("page " + id, page.contains("SettingGates.offered(\"" + id + "\")"));
         }
+        // The highlights (removed messages among them: only Twitch has those) ask one question of their own on both.
+        assertTrue(tv.contains("for (Highlight h : Highlight.values()) if (h.offered(Provider::shown)) {"));
+        assertTrue(page.contains("if (!h.offered(Provider::shown)) continue;"));
+        assertTrue(Highlight.REMOVED.offered(s -> s == Service.TWITCH));
+        assertFalse(Highlight.REMOVED.offered(s -> s == Service.KICK));
         assertTrue(tv.contains("if (SettingGates.offered(\"add:\" + s.name())) namesRow(s)"));
     }
 

@@ -3,13 +3,15 @@
     <!-- A Twitch chat line's message id, sender and send time (LiveChat), to mark it when a moderator removes it. -->
     <item name="chat_msg" type="id" />
     <item name="chat_sender" type="id" />
-    <!-- The colour of the box around a chat line (a mention of the streamer, a message a moderator removed). -->
+    <!-- The colour of the box around a chat line (Highlight). -->
     <item name="chat_box" type="id" />
     <!-- Multi-view with chats merged: the chat a line came from, and its service (for hidden chatters). -->
     <item name="chat_owner" type="id" />
     <item name="chat_service" type="id" />
     <!-- Who a chat line answers (ChatReply.to), for hiding replies to hidden chatters. -->
     <item name="chat_reply_to" type="id" />
+    <!-- A chat line's words as highlighted ones are looked for in them (ChatWords.plain). -->
+    <item name="chat_said" type="id" />
     <!-- A chat line's support label while "Show support" is off (Support.show). -->
     <item name="chat_support" type="id" />
     <!-- A player bar's own side padding, before it makes room for chat (ChatLayout.keepBarClear). -->

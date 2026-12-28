@@ -39,11 +39,20 @@ class ChatLines extends LinearLayout {
     /** Sends the lines from now on to {@code target} (null or this: back here), each starting with {@code mark}. */
     void mergeInto(ChatLines target, CharSequence mark) {
         if (target == this) target = null;
-        if (into != target) {
+        CharSequence was = this.mark;
+        boolean elsewhere = into != target;
+        if (elsewhere) {
             if (into != null) into.dropLinesOf(this); // they'd stay there, unmarked as gone, until scrolled away
+            pin(null); // drawn again where the lines go now, by whoever listens (moved)
             into = target;
         }
         this.mark = target == null ? null : mark; // a new mark (its picture came) for the lines from now on
+        if (moved != null && (elsewhere || was != this.mark)) moved.run();
+    }
+
+    /** What its lines start with in the merged chat; null in its own column. */
+    CharSequence mark() {
+        return mark;
     }
 
     /** Its lines go to the merged chat. */
@@ -69,6 +78,7 @@ class ChatLines extends LinearLayout {
 
     /** Clears this chat's lines, here or in the merged chat; {@code keep} (its note) stays here. */
     void startOver(View keep) {
+        pin(null);
         if (into != null) into.dropLinesOf(this);
         removeAllViews();
         if (keep != null) addView(keep);
@@ -139,6 +149,91 @@ class ChatLines extends LinearLayout {
         return m;
     }
 
+    // ---------------- pinned messages: at the top, the lines running under them ----------------
+
+    /**
+     * The pinned messages shown in this column, one under the other: its own chat's, or with chats merged each
+     * stream's. They're drawn over the column (its overlay), not among its lines, so nothing that counts, trims,
+     * filters or slides the lines meets them; null until the first one.
+     */
+    private PinBar pins;
+    /** This chat's own pinned message, wherever its lines are; null: none. */
+    private View pin;
+    /** Told when where this chat's lines go, or what marks them, changes: its pinned message is drawn for there. */
+    private Runnable moved;
+    /** How high the pinned messages are, as last measured (0: none). */
+    private int pinsHeight;
+
+    void onMoved(Runnable r) {
+        moved = r;
+    }
+
+    /** This chat's pinned message (null: none), at the top of where its lines are; the one that's there already is left alone. */
+    void pin(View v) {
+        if (pin == v) return;
+        ChatLines at = lines();
+        if (pin != null && at.pins != null) at.pins.removeView(pin);
+        pin = v;
+        if (v == null) return;
+        if (at.pins == null) {
+            at.pins = new PinBar(at);
+            at.getOverlay().add(at.pins);
+            at.pins.setTranslationY(at.getScrollY());
+        }
+        at.pins.addView(v, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+    }
+
+    /** Whether this chat's pinned message is on show. */
+    boolean pinned() {
+        return pin != null;
+    }
+
+    /** The pinned messages of a column. A view in an overlay has no parent to pass a layout request to: it asks the column itself. */
+    private static final class PinBar extends LinearLayout {
+        private final ChatLines column;
+
+        PinBar(ChatLines column) {
+            super(column.getContext());
+            this.column = column;
+            setOrientation(VERTICAL);
+            setPadding(0, 0, 0, Ui.dp(getContext(), 4)); // a little room before the lines that run under them
+        }
+
+        @Override
+        public void requestLayout() {
+            super.requestLayout();
+            if (column != null) column.requestLayout(); // (null while LinearLayout's own constructor runs)
+        }
+    }
+
+    /** Where the lines end at the top: under the pinned messages, which stay put while the lines slide. */
+    static int linesTop(int paddingTop, int pinsHeight, int scrollY) {
+        return scrollY + paddingTop + pinsHeight;
+    }
+
+    @Override
+    protected void dispatchDraw(android.graphics.Canvas canvas) {
+        if (pinsHeight == 0) {
+            super.dispatchDraw(canvas);
+            return;
+        }
+        int save = canvas.save();
+        canvas.clipRect(0, linesTop(getPaddingTop(), pinsHeight, getScrollY()), getWidth(), getScrollY() + getHeight());
+        super.dispatchDraw(canvas);
+        canvas.restoreToCount(save);
+    }
+
+    @Override
+    protected void onScrollChanged(int l, int t, int oldl, int oldt) {
+        super.onScrollChanged(l, t, oldl, oldt);
+        if (pins == null) return;
+        // The lines slide (slideUp), the pinned messages don't: they move against the slide by as much. A view draws
+        // its new scroll a frame later (it only asks for that on the next frame), while a translation shows at once:
+        // drawn now, both land in the same frame, or the pinned messages would dip by a frame's worth at every new line.
+        pins.setTranslationY(t);
+        invalidate();
+    }
+
     /** The merged chat's note until a line comes ("Chat from every stream"). */
     private View note;
 
@@ -168,7 +263,7 @@ class ChatLines extends LinearLayout {
     static void box(View line, int color) {
         Object has = line.getTag(R.id.chat_box);
         if (color == (has instanceof Integer ? (Integer) has : 0)) return;
-        boolean on = color != 0, was = has != null;
+        boolean on = color != 0;
         line.setTag(R.id.chat_box, on ? (Integer) color : null);
         Context c = line.getContext();
         android.graphics.drawable.GradientDrawable d = null;
@@ -178,7 +273,9 @@ class ChatLines extends LinearLayout {
         }
         // Boxes one after the other don't touch
         line.setBackground(on ? new android.graphics.drawable.InsetDrawable(d, 0, Ui.dp(c, 2), 0, Ui.dp(c, 2)) : null);
-        if (on != was) pad(line, on ? 8 : 0, on ? 8 : 3); // another colour: the same room
+        // After the border, always: a view takes its background's own padding (the gap between boxes) when one is set,
+        // so a box given another colour would lose the room around its words.
+        pad(line, on ? 8 : 0, on ? 8 : 3);
     }
 
     /** With the video showing behind it (a clear background) text gets a shadow to stay readable; on the solid panel, none. */
@@ -256,7 +353,7 @@ class ChatLines extends LinearLayout {
 
     /** Chat sits in a top corner: its lines start at the top, not in the middle of the screen, until they fill it. */
     private boolean fromTop;
-    /** What the lines and the padding took when last measured. */
+    /** What the lines, the pinned messages and the padding took when last measured. */
     private int linesHeight;
 
     void fromTop(boolean on) {
@@ -304,6 +401,12 @@ class ChatLines extends LinearLayout {
                     : MeasureSpec.makeMeasureSpec(Math.max(0, inner - lp.leftMargin - lp.rightMargin), MeasureSpec.EXACTLY), lineH);
             total += c.getMeasuredHeight() + lp.topMargin + lp.bottomMargin;
         }
+        pinsHeight = 0;
+        if (pins != null && pins.getChildCount() > 0) {
+            pins.measure(MeasureSpec.makeMeasureSpec(inner, MeasureSpec.EXACTLY), lineH);
+            pinsHeight = pins.getMeasuredHeight();
+        }
+        total += pinsHeight; // from the top, the lines start under them
         linesHeight = total;
         int mode = MeasureSpec.getMode(heightSpec), size = MeasureSpec.getSize(heightSpec);
         int h = mode == MeasureSpec.EXACTLY ? size : mode == MeasureSpec.AT_MOST ? Math.min(total, size) : total;
@@ -314,6 +417,7 @@ class ChatLines extends LinearLayout {
     protected void onLayout(boolean changed, int l, int t, int r, int b) {
         int y = foot(fromTop, linesHeight, b - t, getPaddingBottom());
         int x = getPaddingLeft();
+        if (pins != null) pins.layout(x, getPaddingTop(), x + pins.getMeasuredWidth(), getPaddingTop() + pinsHeight);
         for (int i = getChildCount() - 1; i >= 0; i--) {
             View c = getChildAt(i);
             if (c.getVisibility() == GONE) continue;
