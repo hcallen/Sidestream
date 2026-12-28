@@ -150,7 +150,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 ### Made for a remote
 - **Key hints:** What each button does, on screen.
 - **Hold OK** for options, on a tile or while you watch.
-- **Long titles:** A stream title too long for its bar scrolls by once, and the bar stays until it has.
+- **Long titles:** A stream title too long for its bar scrolls by once, and the bar stays up until the scroll finishes.
 - **Pause live streams:** Carry on from where you paused.
 - **Quick and steady:** Who's live is checked only while you're looking, with a count of how far along the check is, and a stream that freezes reloads by itself.
 - **Low memory mode:** Lighter on older TVs and sticks.
