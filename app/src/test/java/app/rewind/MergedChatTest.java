@@ -79,10 +79,10 @@ public class MergedChatTest {
         assertTrue(live.contains("Service service = serviceOf(v, defaultService);"));
         assertTrue(live.contains("if (store.chatterHidden(service, (String) sender)) flags |= HIDDEN_USER;"));
         // filter changes are applied where the lines are (the merged chat), for live chat and chat replay alike
-        assertTrue(live.contains("applyFilters(nativePanel.lines(), store, currentChannel == null ? null : currentChannel.service);"));
+        assertTrue(live.contains("filterLines(nativePanel.lines(), store, currentChannel == null ? null : currentChannel.service);"));
         // (once for the column all its streams share, not once for each of them)
-        assertTrue(live.contains("if (nativePanel == null || filtered.same(nativePanel.lines(), filterKey(store))) return;"));
-        assertTrue(DriftTest.src("ChatPanel.java").contains("LiveChat.applyFilters(lines(), store, emoteService);"));
+        assertTrue(live.contains("if (!filtered.same(at, filterKey(store))) applyFilters(at, store, service);"));
+        assertTrue(DriftTest.src("ChatPanel.java").contains("LiveChat.filterLines(lines(), store, emoteService);"));
         // a moderator's removal marks only its own stream's lines there
         assertTrue(live.contains("!(v.getTag(R.id.chat_msg) instanceof String[]) || !nativePanel.owns(v)) continue;"));
         // the flags themselves: each kind hidden only by its own filter
@@ -135,7 +135,8 @@ public class MergedChatTest {
         assertTrue(menu.contains("Sheet.show(v.a, several ? \"Merged chat options\" : \"Chat options\", rows -> {"));
         ScreensTest.inOrder(menu, "if (several || live || v.ownReplayPanel()) {", "lookRows(rows, all, again);");
         assertTrue(menu.contains("if (hasBadges(all)) rows.add(badgesRow(all));"));
-        assertTrue(menu.contains("for (StreamView s : all) s.refreshChatFilters();"));
+        // a setting changed there reaches every stream shown: the player watches the settings
+        assertTrue(DriftTest.src("MultiView.java").contains("for (Pane pane : panes) if (pane.s != null && !pane.s.released) pane.s.refreshChatFilters();"));
         assertTrue(menu.contains("description(ChatLayout.overVideo(v.store),"));
         String mv = DriftTest.src("MultiView.java");
         assertTrue(mv.contains("if (chatSizeChanged) for (StreamView s : on) s.chatTextSizeChanged();")); // the player follows the saved size
@@ -148,11 +149,12 @@ public class MergedChatTest {
 
     @Test
     public void descriptionNamesOnlyAvailableChatOptions() {
-        assertEquals("Position & size · Background · Highlights · Badges · Filters", ChatMenu.description(true, true, true));
-        assertEquals("Position & size · Background · Highlights · Filters", ChatMenu.description(true, false, true));
-        assertEquals("a page's own chat replay has no highlights or filters of ours", "Position & size · Badges", ChatMenu.description(false, true, false));
+        assertEquals("Position & size · Background · Highlights · Badges · Filters", ChatMenu.description(true, true, true, true));
+        assertEquals("Position & size · Background · Highlights · Filters", ChatMenu.description(true, false, true, true));
+        assertEquals("a page's own chat replay has no highlights or filters of ours", "Position & size · Badges", ChatMenu.description(false, true, false, false));
         assertEquals("Position & size · Highlights · Filters", ChatMenu.mergedDescription(java.util.Collections.emptyList()));
-        assertEquals("Position & size · Highlights · Badges · Filters", ChatMenu.description(false, true, true));
+        assertEquals("Position & size · Highlights · Badges · Filters", ChatMenu.description(false, true, true, true));
+        assertEquals("Twitch's own chat page: its lines get no boxes", "Position & size · Badges · Filters", ChatMenu.description(false, true, false, true));
     }
 
     /**

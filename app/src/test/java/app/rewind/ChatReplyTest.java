@@ -325,15 +325,15 @@ public class ChatReplyTest {
         assertFalse("the switch is only the box's", emotes.contains("streamerMentions()"));
         assertTrue(Sources.main("LiveChat").contains("streamer = c == null ? java.util.Collections.emptySet() : ChatReply.names(c.name, c.login, c.id);"));
         assertTrue(Sources.main("ChatPanel").contains("streamer = ChatReply.names(video.channelName, video.channelLogin, video.channelId);"));
-        assertTrue("a past stream's lines follow a change too", Sources.main("ChatPanel").contains("List<Object> now = LiveChat.filterKey(store);"));
+        assertTrue("a past stream's lines follow a change too", Sources.main("ChatPanel").contains("LiveChat.filterLines(lines(), store, emoteService);"));
         List<Object> off = LiveChat.filterKey(store);
         store.setStreamerMentions(true);
         assertNotEquals("…as the settings it watches have it", off, LiveChat.filterKey(store));
         // Its switch: the TV's settings, the website and the stream's chat options
         assertTrue(Sources.main("SettingsActivity").contains("store.streamerMentions(), store::setStreamerMentions);"));
         assertTrue(Sources.main("WebSettings").contains("s::streamerMentions, s::setStreamerMentions);"));
-        assertTrue(Sources.method(Sources.main("ChatMenu"), "    private void highlight(Highlight h,").contains("switchRow(\"📣  Highlight streamer mentions\", store.streamerMentions(), \"On\", \"Off\", store::setStreamerMentions, all)"));
-        ScreensTest.inOrder(Sources.method(Sources.main("ChatMenu"), "    private Sheet.Row switchRow("), "return new Sheet.Row(title, on ? onWord : offWord, () -> {", "set.accept(!on);", "refresh(all);");
+        assertTrue(Sources.method(Sources.main("ChatMenu"), "    private void highlight(Highlight h,").contains("switchRow(\"📣  Highlight streamer mentions\", store.streamerMentions(), \"On\", \"Off\", store::setStreamerMentions)"));
+        ScreensTest.inOrder(Sources.method(Sources.main("ChatMenu"), "    private Sheet.Row switchRow("), "return new Sheet.Row(title, on ? onWord : offWord, () -> set.accept(!on), true);");
         assertTrue(Backup.valid("settings", "streamerMentions", "b", false));
         assertFalse(Backup.valid("settings", "streamerMentions", "s", "false"));
     }
@@ -381,8 +381,8 @@ public class ChatReplyTest {
                 .contains("int answersHidden = replyFlag(line, store, service);"));
         assertTrue(Sources.method(live, "static void applyFilters(").contains("int answersHidden = replyFlag(v, store, service);"));
         ScreensTest.inOrder(Sources.method(live, "    static int replyFlag(View line, Store store, Service service) {"),
-                "if (!(about instanceof String[])) return 0;", "for (String name : (String[]) about) if (theirs = store.chatterHidden(service, name)) break;",
-                "if (!theirs) return 0;", "if (store.hideHiddenReplies()) return HIDDEN_REPLY;",
+                "if (!(about instanceof String[])) return 0;", "if (!aboutHidden((String[]) about, store, service)) return 0;",
+                "if (store.hideHiddenReplies()) return HIDDEN_REPLY;",
                 "if (line instanceof TextView) ChatReply.dropHidden((TextView) line, store, service);", "return 0;");
         String drop = Sources.method(Sources.main("ChatReply"), "static void dropHidden(");
         assertTrue(drop.contains("if (all.length == 0 || !store.chatterHidden(service, all[0].to)) return;"));

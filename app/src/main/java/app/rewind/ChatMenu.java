@@ -1,6 +1,7 @@
 package app.rewind;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
@@ -75,10 +76,10 @@ final class ChatMenu {
         Sheet.show(v.a, h.title, rows -> {
             switch (h) {
                 case PINNED:
-                    rows.add(switchRow("📌  Pinned messages", store.pinnedMessages(), "Shown", "Hidden", store::setPinnedMessages, all));
+                    rows.add(switchRow("📌  Pinned messages", store.pinnedMessages(), "Shown", "Hidden", store::setPinnedMessages));
                     break;
                 case MENTION:
-                    rows.add(switchRow("📣  Highlight streamer mentions", store.streamerMentions(), "On", "Off", store::setStreamerMentions, all));
+                    rows.add(switchRow("📣  Highlight streamer mentions", store.streamerMentions(), "On", "Off", store::setStreamerMentions));
                     break;
                 case REMOVED:
                     rows.add(choiceRow("🛡", "Messages moderators remove", Options.REMOVED, Options::removedName,
@@ -87,26 +88,36 @@ final class ChatMenu {
                 default:
                     namesRow(rows, NameList.WORDS, all, again);
             }
-            colorRow(rows, h, all, again);
+            colorRow(rows, h, again);
         }).onBack(onBack);
     }
 
-    /** Whether a chat of {@code all} can have this highlight: a pinned message, a moderator's removal (Twitch), or words at all. */
+    /**
+     * Whether a chat of {@code all} can have this highlight: a pinned message, a moderator's removal (Twitch), or a box
+     * around a line, which only lines Sidestream draws can have.
+     */
     private static boolean offered(Highlight h, List<StreamView> all) {
-        return h == Highlight.PINNED ? pins(all) : h == Highlight.REMOVED ? removals(all) : h != Highlight.WORD || !chatServices(all).isEmpty();
+        return h == Highlight.PINNED ? pins(all) : h == Highlight.REMOVED ? removals(all) : boxes(all) && (h != Highlight.WORD || !chatServices(all).isEmpty());
+    }
+
+    /** Whether Sidestream draws the chat lines of {@code all}: merged it always does; alone, not on a site's own chat page. */
+    private static boolean boxes(List<StreamView> all) {
+        return all.size() > 1 || all.get(0).ownChatLines();
+    }
+
+    private static boolean anyOffered(List<StreamView> all) {
+        for (Highlight h : Highlight.values()) if (offered(h, all)) return true;
+        return false;
     }
 
     /**
      * The colour of a highlight's box: a list of the colours, a swatch before each. Always there, also while that
      * highlight is switched off (owner, 2026-12-28: "I still want to see the option for its color").
      */
-    private void colorRow(List<Sheet.Row> rows, Highlight h, List<StreamView> all, Runnable again) {
+    private void colorRow(List<Sheet.Row> rows, Highlight h, Runnable again) {
         String title = "🎨  " + SettingsActivity.label(h.key);
         int now = v.store.highlightColor(h);
-        rows.add(new Sheet.Row(title, Highlight.colorName(now), () -> Ui.colorSheet(v.a, h, now, i -> {
-            v.store.setHighlightColor(h, Highlight.COLORS[i]);
-            refresh(all);
-        }, back(again, title)), false));
+        rows.add(new Sheet.Row(title, Highlight.colorName(now), () -> Ui.colorSheet(v.a, h, now, i -> v.store.setHighlightColor(h, Highlight.COLORS[i]), back(again, title)), false));
     }
 
     /** Whether any of {@code all} is a live chat that says what is pinned ({@link Service#pins}). */
@@ -173,10 +184,6 @@ final class ChatMenu {
             if (s.video() == null) s.applyLiveChat();
             else s.applyReplayChat();
         }
-    }
-
-    private static void refresh(List<StreamView> all) {
-        for (StreamView s : all) s.refreshChatFilters();
     }
 
     private void liveRows(List<Sheet.Row> rows) {
@@ -300,16 +307,16 @@ final class ChatMenu {
     private Sheet.Row optionsRow(boolean live) {
         boolean filters = live || v.ownReplayPanel();
         return new Sheet.Row("⚙  Chat options", description(ChatLayout.overVideo(v.store),
-                !filters || v.hasBadges(), filters), () -> options(live), false);
+                !filters || v.hasBadges(), filters && anyOffered(Collections.singletonList(v)), filters), () -> options(live), false);
     }
 
     /** Merged chats always sit beside the video, with one set of filters for all streams. */
     static String mergedDescription(List<StreamView> all) {
-        return description(false, hasBadges(all), true);
+        return description(false, hasBadges(all), true, true);
     }
 
-    static String description(boolean background, boolean badges, boolean filters) {
-        return Ui.join("Position & size", background ? "Background" : null, filters ? "Highlights" : null, badges ? "Badges" : null, filters ? "Filters" : null);
+    static String description(boolean background, boolean badges, boolean highlights, boolean filters) {
+        return Ui.join("Position & size", background ? "Background" : null, highlights ? "Highlights" : null, badges ? "Badges" : null, filters ? "Filters" : null);
     }
 
     private static boolean hasBadges(List<StreamView> all) {
@@ -317,12 +324,9 @@ final class ChatMenu {
         return false;
     }
 
-    /** A switch's row: its state in the words given, and OK turns it the other way for every chat shown (the menu stays). */
-    private Sheet.Row switchRow(String title, boolean on, String onWord, String offWord, java.util.function.Consumer<Boolean> set, List<StreamView> all) {
-        return new Sheet.Row(title, on ? onWord : offWord, () -> {
-            set.accept(!on);
-            refresh(all);
-        }, true);
+    /** A switch's row: its state in the words given, and OK turns it the other way (the menu stays). Every chat shown follows the setting by itself ({@link MultiView#chatFilterKey}). */
+    private Sheet.Row switchRow(String title, boolean on, String onWord, String offWord, java.util.function.Consumer<Boolean> set) {
+        return new Sheet.Row(title, on ? onWord : offWord, () -> set.accept(!on), true);
     }
 
     /**
@@ -331,9 +335,9 @@ final class ChatMenu {
      */
     private void lookRows(List<Sheet.Row> rows, List<StreamView> all, Runnable again) {
         rows.add(textSizeRow(again));
-        rows.add(highlightsRow(all, back(again, HIGHLIGHTS)));
-        rows.add(switchRow("😀  Emote-only messages", !v.store.hideEmoteOnly(), "Shown", "Hidden", on -> v.store.setHideEmoteOnly(!on), all));
-        rows.add(switchRow("🤖  Bots & !commands", !v.store.hideBots(), "Shown", "Hidden", on -> v.store.setHideBots(!on), all));
+        if (anyOffered(all)) rows.add(highlightsRow(all, back(again, HIGHLIGHTS)));
+        rows.add(switchRow("😀  Emote-only messages", !v.store.hideEmoteOnly(), "Shown", "Hidden", on -> v.store.setHideEmoteOnly(!on)));
+        rows.add(switchRow("🤖  Bots & !commands", !v.store.hideBots(), "Shown", "Hidden", on -> v.store.setHideBots(!on)));
         supportRow(rows, all);
         boolean avatars = false;
         for (StreamView s : all) avatars |= s.hasAvatars();
@@ -347,10 +351,7 @@ final class ChatMenu {
             Video video = s.video();
             Channel c = s.channel();
             if (video != null ? Support.inChat(video.service, true) : c != null && Support.inChat(c.service, false)) {
-                rows.add(new Sheet.Row("💰  Support", s.store.showSupport() ? "Shown" : "Hidden", () -> {
-                    s.store.setShowSupport(!s.store.showSupport());
-                    refresh(all);
-                }, true));
+                rows.add(new Sheet.Row("💰  Support", s.store.showSupport() ? "Shown" : "Hidden", () -> s.store.setShowSupport(!s.store.showSupport()), true));
                 return;
             }
         }
@@ -359,7 +360,6 @@ final class ChatMenu {
     private Sheet.Row avatarsRow(List<StreamView> all) {
         return new Sheet.Row("👤  Profile pictures", v.store.chatAvatars() ? "Shown" : "Hidden", () -> {
             v.store.setChatAvatars(!v.store.chatAvatars());
-            refresh(all);
             apply(all);
         }, true);
     }
@@ -367,7 +367,6 @@ final class ChatMenu {
     private Sheet.Row badgesRow(List<StreamView> all) {
         return new Sheet.Row("🏷  Chat badges", v.store.chatBadges() ? "Shown" : "Hidden", () -> {
             v.store.setChatBadges(!v.store.chatBadges());
-            refresh(all);
             apply(all);
         }, true);
     }

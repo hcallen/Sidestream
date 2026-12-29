@@ -170,7 +170,14 @@ public class HiddenChattersTest {
         // Chat tells the other name before it draws the line.
         String live = Sources.main("LiveChat");
         ScreensTest.inOrder(live, "if (as != null && user != null) Store.alsoKnownAs(Service.RUMBLE, J.str(as, \"username\"), J.str(user, \"username\"));",
-                "post(name, by.color, parts,");
+                "name = J.first(as == null");
+        // …whatever brought them, a line or a pinned message: who wrote it is worked out in one place.
+        store.setChatterHidden(Service.RUMBLE, "pinAccount", true);
+        java.util.Map<String, org.json.JSONObject> users = java.util.Collections.singletonMap("7", new org.json.JSONObject().put("username", "pinAccount"));
+        java.util.Map<String, org.json.JSONObject> channels = java.util.Collections.singletonMap("8", new org.json.JSONObject().put("username", "Pin Channel"));
+        LiveChat.RumbleAuthor by = new LiveChat.RumbleAuthor(new org.json.JSONObject().put("user_id", "7").put("channel_id", "8"), users, channels);
+        assertEquals("Pin Channel", by.name);
+        assertTrue("pinned under their channel's name", store.chatterHidden(Service.RUMBLE, by.name));
         ScreensTest.inOrder(Sources.method(live, "    private void parseAndPost(String line, int myGen) {"),
                 "if (!t.login.isEmpty() && !t.login.equalsIgnoreCase(t.user)) Store.alsoKnownAs(Service.TWITCH, t.user, t.login);", "post(t.user, color, parts,");
     }

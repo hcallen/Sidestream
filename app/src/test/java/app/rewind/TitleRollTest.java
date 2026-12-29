@@ -37,6 +37,33 @@ public class TitleRollTest {
         assertFalse("no text", TitleRoll.cut(0, 0, 1));
     }
 
+    /** The bar drawn again with the title it had (Follow pressed) doesn't send it by once more; another title does go by. */
+    @Test
+    public void theSameTitleDrawnAgainDoesNotStartOver() throws Exception {
+        assertTrue(TitleRoll.same("A long title", "A long title"));
+        assertTrue("its line break is a space once it has gone by", TitleRoll.same("A long title", "A long\ntitle"));
+        assertFalse(TitleRoll.same("A long title", "Another title"));
+        assertFalse("no title before", TitleRoll.same(null, "A long title"));
+        assertFalse(TitleRoll.same("A long title", null));
+        ScreensTest.inOrder(Sources.method(Sources.main("TitleRoll"), "    void of(TextView t) {"), "boolean same = same(title == null", "if (!same) passed = sat = false;", "again();");
+    }
+
+    /** Under Audio only's black screen no bar comes up: a stream that finished loading there would send its title by unseen. */
+    @Test
+    public void noBarComesUpUnderAudioOnly() throws Exception {
+        for (String player : new String[]{"WebStream", "NativeStream"}) {
+            String all = Sources.main(player);
+            assertTrue(player, Sources.method(all, "    void showOverlay() {").replaceAll("\\s+", " ").contains("void showOverlay() { if (audioOnlyShows()) return;"));
+            // Every other way a bar comes up (a rebuffer, a pause from the phone page, coming back paused) goes through the same check.
+            assertFalse(player, java.util.regex.Pattern.compile("(overlay|seekBar|liveBar)\\.setVisibility\\(View\\.VISIBLE\\)").matcher(all).find());
+            assertTrue(player, Sources.count(all, "raise(") >= 3);
+        }
+        String stream = Sources.main("StreamView");
+        assertTrue(Sources.method(stream, "    final void raise(View bar) {").contains("if (!audioOnlyShows()) bar.setVisibility(View.VISIBLE);"));
+        // The key that ends Audio only brings back the bar a paused or ended stream keeps.
+        ScreensTest.inOrder(Sources.method(stream, "    final boolean dimKey(KeyEvent e) {"), "dimOverlay.setVisibility(View.GONE);", "if (!playingNow()) showOverlay();");
+    }
+
     /** What the bar still waits for: the rest of the pass, nothing once it is over or when nothing moves. */
     @Test
     public void theBarWaitsForTheRestOfThePass() {
@@ -55,7 +82,7 @@ public class TitleRollTest {
     public void theBarStaysUntilTheTitleHasGoneByOnce() throws Exception {
         String stream = Sources.main("StreamView");
         assertTrue(stream.contains("final Runnable hideOverlay = this::overlayTimeUp;"));
-        ScreensTest.inOrder(Sources.method(stream, "    private void overlayTimeUp() {"), "long left = titleRollLeft();", "if (left > 0) main.postDelayed(hideOverlay, left);", "else overlayTimedOut();");
+        ScreensTest.inOrder(Sources.method(stream, "    private void overlayTimeUp() {"), "long left = titleRollLeft();", "if (left > 0) main.postDelayed(hideOverlay, Math.min(left, TITLE_LOOK_MS));", "else overlayTimedOut();");
         // a live stream's bar and a past stream's, in every player (in multi-view each stream has its own)
         assertTrue(Sources.method(stream, "    final long titleRollLeft() {").contains("return Math.max(liveBar == null ? 0 : liveBar.roll.leftMs(), bar == null ? 0 : bar.roll.leftMs());"));
         // the players' own "time is up" is reached only from there: nothing posts it past the wait
@@ -78,7 +105,7 @@ public class TitleRollTest {
     @Test
     public void seekingLeftAloneWaitsForTheTitleAndAKeyEndsItAtOnce() throws Exception {
         String player = Sources.main("MultiView");
-        ScreensTest.inOrder(Sources.method(player, "    private void seekLeftAlone() {"), "long left = p == null || !panes.contains(p) ? 0 : p.s.titleRollLeft();", "if (left > 0) main.postDelayed(seekIdle, left);", "else endSeek();");
+        ScreensTest.inOrder(Sources.method(player, "    private void seekLeftAlone() {"), "long left = p == null || !panes.contains(p) ? 0 : p.s.titleRollLeft();", "if (left > 0) main.postDelayed(seekIdle, Math.min(left, StreamView.TITLE_LOOK_MS));", "else endSeek();");
         assertTrue(player.contains("private final Runnable seekIdle = this::seekLeftAlone;"));
         // only the time running out waits: every other end goes straight to endSeek, which hides the bar whatever it shows
         assertEquals(2, Sources.count(player, "main.postDelayed(seekIdle, SEEK_IDLE_MS);"));
@@ -114,7 +141,7 @@ public class TitleRollTest {
         ScreensTest.inOrder(Sources.method(roll, "    void sit() {"), "stop();", "sat = true;");
         // a key then asks for that bar: the title goes by after all (and a bar that was asked for all along isn't begun again)
         ScreensTest.inOrder(Sources.method(roll, "    void asked() {"), "if (!sat) return;", "sat = false;", "again();");
-        ScreensTest.inOrder(Sources.method(Sources.main("NativeStream"), "    void showOverlay() {"), "seekBar.setVisibility(View.VISIBLE);", "seekBar.roll.asked();", "scheduleHide();");
+        ScreensTest.inOrder(Sources.method(Sources.main("NativeStream"), "    void showOverlay() {"), "raise(seekBar);", "seekBar.roll.asked();", "scheduleHide();");
         // any key on a past stream is one: seeking brings the bar up without showOverlay (second review, 2026-12-28)
         ScreensTest.inOrder(Sources.method(Sources.main("NativeStream"), "    private boolean videoKey(KeyEvent e) {"), "boolean down = e.getAction() == KeyEvent.ACTION_DOWN;", "if (down && e.getRepeatCount() == 0) seekBar.roll.asked();", "switch (k) {");
         // the window's focus: Android stops the marquee and starts it over, and so does the count
@@ -122,7 +149,7 @@ public class TitleRollTest {
         for (String bar : new String[]{"LiveBar", "SeekBar"})
             ScreensTest.inOrder(Sources.method(Sources.main(bar), "    public void onWindowFocusChanged(boolean has) {"), "super.onWindowFocusChanged(has);", "roll.focus(has);");
         // a past stream that stops to load brings its bar up by itself (in windows that aren't picked too): no pass for that
-        ScreensTest.inOrder(Sources.method(Sources.main("NativeStream"), "            public void onIsPlayingChanged(boolean playing) {"), "boolean wasUp = seekBar.getVisibility() == View.VISIBLE;", "seekBar.setVisibility(View.VISIBLE);",
+        ScreensTest.inOrder(Sources.method(Sources.main("NativeStream"), "            public void onIsPlayingChanged(boolean playing) {"), "boolean wasUp = seekBar.getVisibility() == View.VISIBLE;", "raise(seekBar);",
                 "if (!wasUp && player != null && player.getPlayWhenReady()) seekBar.roll.sit();");
     }
 

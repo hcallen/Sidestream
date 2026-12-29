@@ -99,7 +99,7 @@ public class ChatAvatarsTest {
         String em = DriftTest.src("Emotes.java");
         assertTrue(em.contains("r.setCircular(true);"));
         assertTrue(em.contains("avatar ? store::chatAvatars : store::chatBadges"));
-        assertTrue("a past stream's lines follow a change too", DriftTest.src("ChatPanel.java").contains("List<Object> now = LiveChat.filterKey(store);")
+        assertTrue("a past stream's lines follow a change too", DriftTest.src("ChatPanel.java").contains("LiveChat.filterLines(lines(), store, emoteService);")
                 && DriftTest.src("LiveChat.java").contains("store.chatBadges(), store.chatAvatars(), store.streamerMentions(),"));
         // On the TV's settings and the phone page alike
         assertTrue(DriftTest.src("SettingsActivity.java").contains("toggle(label(\"chatAvatars\"), note(\"chatAvatars\"), store.chatAvatars(), store::setChatAvatars);"));

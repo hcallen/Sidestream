@@ -129,7 +129,7 @@ public class SettingsPagesTest {
         ScreensTest.inOrder(Sources.method(menu, "    private void highlights(List<StreamView> all, Runnable onBack) {"), "for (Highlight h : Highlight.values())",
                 "if (offered(h, all)) rows.add(new Sheet.Row(h.row(), h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false));");
         ScreensTest.inOrder(Sources.method(menu, "    private void highlight(Highlight h, List<StreamView> all, Runnable onBack) {"), "Sheet.show(v.a, h.title, rows -> {",
-                "case PINNED:", "switchRow(\"📌  Pinned messages\"", "case MENTION:", "case REMOVED:", "default:", "colorRow(rows, h, all, again);", "}).onBack(onBack);");
+                "case PINNED:", "switchRow(\"📌  Pinned messages\"", "case MENTION:", "case REMOVED:", "default:", "colorRow(rows, h, again);", "}).onBack(onBack);");
         // Every text of it is in the TV's languages.
         Set<String> rows = new HashSet<>();
         for (String row : Sources.i18n().split("\n")) rows.add(row.split("\t", -1)[0]);

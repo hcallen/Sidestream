@@ -628,8 +628,8 @@ function nowRow(s,several){var d=document.createElement('div'),top=document.crea
  if(u){var op=document.createElement('a');op.dataset.u=u;op.className='b ghost';op.target='_blank';op.rel='noopener';op.style.cssText='margin:0;padding:7px 12px;font-size:14px';op.textContent='{{j:Open here}} ↗';op.href=u;top.appendChild(op)}
  var sub=document.createElement('p');sub.className='muted';sub.style.margin='4px 0 0';sub.textContent=(s.channel&&s.channel!=s.title?s.channel+' · ':'')+s.service+(s.live?' · {{j:LIVE}}':'');
  d.appendChild(top);d.appendChild(sub);return d}
-// Something typed, chosen, ticked or on its way that making the page again would lose.
-function unsaved(){var a=document.activeElement;return sending>0||$('ask').open||Object.keys(fsel).length>0||!!(a&&/^(text|search|textarea)$/.test(a.type))
+// Something typed, chosen, ticked, on its way or still to be undone that making the page again would lose.
+function unsaved(){var a=document.activeElement;return sending>0||$('ask').open||$('toast').classList.contains('show')&&!$('tu').hidden||Object.keys(fsel).length>0||!!(a&&/^(text|search|textarea)$/.test(a.type))
  ||[].some.call(document.querySelectorAll('input,textarea'),function(e){return e.type=='file'?e.files.length>0:/^(text|search|textarea)$/.test(e.type)&&e.value!=(e.dataset.orig||e.defaultValue)})}
 var nowKey='';
 function setVisible(id,on){var el=$(id);if(el&&el.hidden!==!on)el.hidden=!on}

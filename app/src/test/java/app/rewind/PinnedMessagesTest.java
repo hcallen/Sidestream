@@ -246,9 +246,8 @@ public class PinnedMessagesTest {
         String player = Sources.main("MultiView");
         ScreensTest.inOrder(player, "if (chatFilterKey(key)) {", "main.removeCallbacks(refreshFilters);", "main.post(refreshFilters);");
         assertTrue(player.contains("for (Pane pane : panes) if (pane.s != null && !pane.s.released) pane.s.refreshChatFilters();"));
-        // ...the player's own menu says so itself, right in the press...
-        ScreensTest.inOrder(Sources.method(Sources.main("ChatMenu"), "    private Sheet.Row switchRow("), "set.accept(!on);", "refresh(all);");
-        assertTrue(Sources.method(Sources.main("ChatMenu"), "    private static void refresh(List<StreamView> all) {").contains("for (StreamView s : all) s.refreshChatFilters();"));
+        // ...the player's own menu among them: it only saves, or chat would be gone over twice for one press...
+        assertFalse(Sources.main("ChatMenu").contains("refreshChatFilters"));
         // ...and both kinds of stream pass it to their live chat, which draws the pinned message as the settings are now.
         for (String stream : new String[]{"NativeStream", "WebStream"})
             assertTrue(stream, Sources.method(Sources.main(stream), "    void refreshChatFilters() {").contains("if (liveChat != null) liveChat.applyEmoteOnly();"));
@@ -321,7 +320,7 @@ public class PinnedMessagesTest {
         assertFalse(LiveChat.pinChanged(made, made));
         String reader = Sources.method(Sources.main("LiveChat"), "    private void runYouTube(");
         ScreensTest.inOrder(reader, "String pinId = pin == null ? \"\" : pinId(J.str(pin, \"id\"), J.str(pin, \"u\"), pin.opt(\"p\"));",
-                "else if (!pinSaid(pinId)) {", "else pinned(pinId, top.user, top.color, top.parts, top.badges, Service.YOUTUBE, c0.id, myGen);");
+                "else if (!pinSaid(pinId)) {", "else pinned(pinId, top.user, null, top.color, top.parts, top.badges, Service.YOUTUBE, c0.id, myGen);");
     }
 
     // ---- hold ▲: the pinned message is closed ----
@@ -551,6 +550,58 @@ public class PinnedMessagesTest {
         assertFalse(LiveChat.pinShows(true, true, true, true, false, true));
     }
 
+    /** Another message pinned while ▲ is held down isn't the one it was pressed for: it stays. */
+    @Test
+    public void aHoldClosesTheMessageItBeganWithNotTheNext() throws Exception {
+        LiveChat.ClosedPin pin = new LiveChat.ClosedPin();
+        assertFalse("no press yet", pin.closes("m1"));
+        pin.begin("m1");
+        assertTrue(pin.closes("m1"));
+        assertFalse("pinned meanwhile", pin.closes("m2"));
+        pin.begin("");
+        assertFalse("nothing in view as this press began", pin.closes("m1"));
+        assertFalse(pin.closes(""));
+        assertTrue(Sources.method(Sources.main("LiveChat"), "    void beginPinHold() {").contains("pinClosed.begin(pinSeen() ? pinnedId : \"\");"));
+    }
+
+    /** A pinned message goes with a hidden chatter as a line does: theirs, an answer to them, or one that @mentions them (while those are hidden). */
+    @Test
+    public void aPinnedMessageAboutAHiddenChatterGoesToo() throws Exception {
+        Store store = FakePrefs.store(new FakePrefs.App());
+        store.setChatterHidden(Service.KICK, "Demo_Troll", true);
+        LiveChat.Held theirs = pin("Demo_Troll", null, "hi"), answer = pin("Host", "Demo_Troll", "no"), mention = pin("Host", null, "bye @demo_troll!"), other = pin("Host", "Friend", "hi @friend");
+        assertTrue(LiveChat.pinHidden(theirs, Service.KICK, store));
+        assertTrue(LiveChat.pinHidden(answer, Service.KICK, store));
+        assertTrue(LiveChat.pinHidden(mention, Service.KICK, store));
+        assertFalse(LiveChat.pinHidden(other, Service.KICK, store));
+        assertFalse("hidden on Kick only", LiveChat.pinHidden(mention, Service.RUMBLE, store));
+        store.setHideHiddenReplies(false);
+        assertTrue(LiveChat.pinHidden(theirs, Service.KICK, store));
+        assertFalse("replies and mentions are shown", LiveChat.pinHidden(answer, Service.KICK, store));
+        assertFalse(LiveChat.pinHidden(mention, Service.KICK, store));
+        String live = Sources.main("LiveChat");
+        assertTrue(Sources.method(live, "    private void placePin() {").contains("p != null && service != null && pinHidden(p, service, store)"));
+        assertTrue(Sources.method(live, "    private void pinned(String id, String user,").contains("line.about = ChatReply.about(answers, textOf(parts));"));
+        assertTrue("Kick says who a pinned message answers", Sources.method(live, "    private void kickPin(").contains("x.reply == null ? null : x.reply.to"));
+    }
+
+    private static LiveChat.Held pin(String user, String answers, String said) {
+        LiveChat.Held p = new LiveChat.Held(user, 0, java.util.Collections.singletonList(new Emotes.Part(said, null)), null, "c", null, LiveChat.NO_SUPPORT, null, false);
+        p.about = ChatReply.about(answers, said);
+        return p;
+    }
+
+    /** Kick's list and its feed both say what is pinned: what the one read first said is handed on first, and the list can't slip in an old word after the feed's. */
+    @Test
+    public void twoReadersOfAPinKeepTheirOrder() throws Exception {
+        String live = Sources.main("LiveChat"), pinned = Sources.method(live, "    private void pinned(String id, String user,");
+        ScreensTest.inOrder(pinned, "synchronized (seen) {", "pinRead = id;", "render.execute(() -> {");
+        String locked = pinned.substring(pinned.indexOf("synchronized (seen) {"), pinned.indexOf("render.execute("));
+        assertEquals("still under the lock: only the try opened since the check", 1 + 1, Sources.count(locked, "{") - Sources.count(locked, "}"));
+        ScreensTest.inOrder(live, "synchronized (feed) {", "feed.pinFed(android.os.SystemClock.uptimeMillis());", "kickPin(m, c.id, myGen);");
+        ScreensTest.inOrder(live, "synchronized (kickFeed) {", "if (kickFeed.pinFromList(", "kickPin(KickProvider.pinned(");
+    }
+
     /** From the key to the box: where ▲ is read, which pinned messages a hold closes, and what brings a closed one back. */
     @Test
     public void upHeldClosesEveryPinnedMessageThatCanBeSeen() throws Exception {
@@ -559,6 +610,7 @@ public class PinnedMessagesTest {
         ScreensTest.inOrder(Sources.method(player, "    public boolean dispatchKeyEvent(KeyEvent e) {"), "if (Sheet.key(this, e) || alertKey(e)) {",
                 "if (k == KeyEvent.KEYCODE_DPAD_UP && !upEndsAudioOnly(panes.size(), s != null && s.dimTakesKeys(), arrowPicks(k, s))) {",
                 // only the pinned messages in view as the press began: the key bar's count, which is 0 exactly when none shows
+                "if (down && e.getRepeatCount() == 0) for (Pane q : panes)", ".beginPinHold();",
                 "int up = upHeld.key(down, e.getRepeatCount(), e.getEventTime(), e.isCanceled(), hintPins > 0, upWaits(s), this::closePins);",
                 "if (up == Press.Hold.PRESSED) pick(k);", "if (up != Press.Hold.PASS) return true;",
                 "if (seekKey(e)) return true;", "if (panes.size() > 1) {", "if (down) pick(k);", "if (s != null && s.key(e)) return true;");
@@ -570,7 +622,7 @@ public class PinnedMessagesTest {
         assertFalse("no stopping at the first", each.contains("break;") || each.contains("return 1;") || each.contains("n == 0 &&"));
         String live = Sources.main("LiveChat");
         // only one that can be seen is closed: a chat whose column doesn't show keeps its own
-        ScreensTest.inOrder(Sources.method(live, "    boolean closePin() {"), "if (!pinSeen()) return false;",
+        ScreensTest.inOrder(Sources.method(live, "    boolean closePin() {"), "if (!pinSeen() || !pinClosed.closes(pinnedId)) return false;",
                 "pinClosed.close(pinnedId);", "drawPin();", "return true;");
         String column = Sources.main("ChatLines");
         assertTrue(Sources.method(column, "    boolean pinSeen() {").contains("return pin != null && showsInScreen(lines());"));

@@ -57,6 +57,11 @@ final class TitleRoll {
         return was > 0 && width != was;
     }
 
+    /** Whether a bar drawn again has the title it had (its line breaks may be spaces by now, {@link #oneLine}). */
+    static boolean same(CharSequence was, CharSequence now) {
+        return was != null && now != null && oneLine(was).toString().equals(oneLine(now).toString());
+    }
+
     /** Whether a pass may start: the bar is in view, was asked for, and its title hasn't gone by since it came. */
     static boolean due(boolean shown, boolean passed, boolean sat) {
         return shown && !passed && !sat;
@@ -87,11 +92,12 @@ final class TitleRoll {
     /** The bar's title (null: it has none); another one than before starts over, if the bar shows. */
     void of(TextView t) {
         if (t == title) return;
+        boolean same = same(title == null ? null : title.getText(), t == null ? null : t.getText());
         stop();
         if (title != null) title.removeOnLayoutChangeListener(resized);
         title = t;
         if (t != null) t.addOnLayoutChangeListener(resized);
-        passed = sat = false;
+        if (!same) passed = sat = false; // the bar drawn again (Follow): a title that has gone by doesn't again
         again();
     }
 

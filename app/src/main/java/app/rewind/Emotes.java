@@ -142,11 +142,6 @@ final class Emotes {
     };
     private static final Pattern KICK_EMOTE = Pattern.compile("\\[emote:(\\d+):([^\\]]*)\\]");
 
-    /** Kick's message text as plain words: each {@code [emote:id:name]} is its name. */
-    static String kickText(String raw) {
-        return raw == null ? "" : KICK_EMOTE.matcher(raw).replaceAll("$2");
-    }
-
     // ---------------- emote lists ----------------
 
     /**

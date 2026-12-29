@@ -247,6 +247,8 @@ final class WebStream extends StreamView {
     private java.util.Set<String> twitchCheers;
     /** The words the page has now (null: not sent anything since it loaded). */
     private java.util.Map<String, String> sentEmoteWords;
+    /** The script, words and settings in it, that Twitch's chat replay page last took (null: none yet). */
+    private String takenTwitchJs;
     private boolean emotesRequested;
 
     /**
@@ -352,6 +354,11 @@ final class WebStream extends StreamView {
     @Override
     boolean replayChatHere() {
         return replayChatThere();
+    }
+
+    @Override
+    boolean ownChatLines() {
+        return !pageChat();
     }
 
     @Override
@@ -488,9 +495,13 @@ final class WebStream extends StreamView {
                 JSONObject.quote(Support.PAGE_SUB), new JSONObject(Support.pageSubLabels()).toString(), JSONObject.quote(Support.PAGE_NOTICE),
                 store.hideHiddenReplies() ? "true" : "false");
         final java.util.Map<String, String> sent = twitchEmoteWords;
+        if (js.equals(takenTwitchJs)) return; // the page has just this: another setting changed
+        takenTwitchJs = null; // from here on this one may be in, whatever it answers: the one before must not count as there
         final int generation = loadGeneration;
         web.evaluateJavascript(js, r -> {
-            if (emotesTaken(r, generation, loadGeneration)) sentEmoteWords = sent;
+            if (!emotesTaken(r, generation, loadGeneration)) return;
+            sentEmoteWords = sent;
+            takenTwitchJs = js;
         });
     }
 
@@ -1345,6 +1356,7 @@ final class WebStream extends StreamView {
         embedPolls = 0;
         seekRetries = 0;
         sentEmoteWords = null; // a fresh page has none
+        takenTwitchJs = null;
         if (twitchVodPage) {
             if (prepared) {
                 WebView w = web;
@@ -1746,16 +1758,17 @@ final class WebStream extends StreamView {
 
     @Override
     void showOverlay() {
+        if (audioOnlyShows()) return; // no bar comes up now (raise): nothing to time or to draw
         if (liveBar != null) {
             boolean wasHidden = liveBar.getVisibility() != View.VISIBLE;
-            liveBar.setVisibility(View.VISIBLE);
+            raise(liveBar);
             if (wasHidden) liveBar.focusFirst();
             main.removeCallbacks(hideOverlay);
             main.postDelayed(hideOverlay, LIVE_OVERLAY_MS);
             return;
         }
         overlay.hint(seekHint());
-        overlay.setVisibility(View.VISIBLE);
+        raise(overlay);
         updateOverlay();
         scheduleHide();
     }
@@ -2009,7 +2022,7 @@ final class WebStream extends StreamView {
         }
         if (paused != wasPaused && cover.getVisibility() != View.VISIBLE) {
             if (paused) {
-                overlay.setVisibility(View.VISIBLE);
+                raise(overlay);
                 main.removeCallbacks(hideOverlay);
             } else {
                 scheduleHide();
@@ -2467,7 +2480,7 @@ final class WebStream extends StreamView {
         if (userPaused) cancelLiveSwitch();
         if (paused) {
             save();
-            overlay.setVisibility(View.VISIBLE);
+            raise(overlay);
             main.removeCallbacks(hideOverlay);
             updateOverlay();
         } else {
@@ -2486,7 +2499,7 @@ final class WebStream extends StreamView {
         long max = seekMax();
         pendingSeekMs = Math.max(0, Math.min(max, base + deltaMs));
         if (maps != null) pendingSeekMs = Math.min(max, maps.seekOver(base, pendingSeekMs)); // Skip muted portions: over them
-        overlay.setVisibility(View.VISIBLE);
+        raise(overlay);
         main.removeCallbacks(hideOverlay);
         updateOverlay();
         main.removeCallbacks(applySeek);
@@ -2777,7 +2790,7 @@ final class WebStream extends StreamView {
                 paused = false;
             } else {
                 userPaused = !ended; // away too long to play on: it waits for you, as a pause of yours does
-                overlay.setVisibility(View.VISIBLE);
+                raise(overlay);
                 updateOverlay();
                 syncPaused();
             }

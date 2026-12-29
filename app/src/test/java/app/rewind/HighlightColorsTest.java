@@ -124,6 +124,12 @@ public class HighlightColorsTest {
         assertEquals("Words", Highlight.WORD.brief);
         assertTrue(Sources.method(Sources.main("ChatMenu"), "    private Sheet.Row highlightsRow(List<StreamView> all, Runnable onBack) {")
                 .contains("if (offered(h, all)) names.add(h.brief);"));
+        // Boxes around lines only where Sidestream draws them: a Twitch past stream by itself shows Twitch's own chat page.
+        String menu = Sources.main("ChatMenu");
+        assertTrue(Sources.method(menu, "    private static boolean offered(Highlight h, List<StreamView> all) {").contains(": boxes(all) && (h != Highlight.WORD"));
+        assertTrue(Sources.method(menu, "    private static boolean boxes(List<StreamView> all) {").contains("return all.size() > 1 || all.get(0).ownChatLines();"));
+        assertTrue(Sources.method(Sources.main("WebStream"), "    boolean ownChatLines() {").contains("return !pageChat();"));
+        assertTrue("no row that opens an empty menu", menu.contains("if (anyOffered(all)) rows.add(highlightsRow("));
         java.util.Map<String, String[]> rows = new java.util.HashMap<>();
         for (String line : Sources.asset("i18n.tsv").split("\n")) rows.put(line.split("\t")[0], line.split("\t"));
         for (int lang = 0; lang < 13; lang++) { // English, then the 12 translations
@@ -207,7 +213,7 @@ public class HighlightColorsTest {
      */
     @Test
     public void aColorIsOfferedWhileItsHighlightIsOffToo() throws Exception {
-        String menu = Sources.method(Sources.main("ChatMenu"), "    private void colorRow(List<Sheet.Row> rows, Highlight h, List<StreamView> all, Runnable again) {");
+        String menu = Sources.method(Sources.main("ChatMenu"), "    private void colorRow(List<Sheet.Row> rows, Highlight h, Runnable again) {");
         String tv = Sources.method(Sources.main("SettingsActivity"), "    private void colorRow(Highlight h) {");
         String page = Sources.method(Sources.main("WebSettings"), "    private static void color(Group chat, Store s, Highlight h) {");
         for (String rows : new String[]{menu, tv, page}) assertFalse("not only while it's on", rows.contains(".on("));

@@ -64,7 +64,10 @@ public class PlaybackTwitchPageTest {
         assertFalse("the script failed", WebStream.emotesTaken(null, 3, 3));
         String send = Sources.method(Sources.main("WebStream"), "    private void sendTwitchEmotes() {");
         ScreensTest.inOrder(send, "final int generation = loadGeneration;", "web.evaluateJavascript(js, r -> {",
-                "if (emotesTaken(r, generation, loadGeneration)) sentEmoteWords = sent;");
+                "if (!emotesTaken(r, generation, loadGeneration)) return;", "sentEmoteWords = sent;", "takenTwitchJs = js;");
+        // The very script the page took isn't sent again (it would go over every line): another setting changed. A fresh page has none.
+        ScreensTest.inOrder(send, "if (js.equals(takenTwitchJs)) return;", "takenTwitchJs = null;", "web.evaluateJavascript(js,");
+        ScreensTest.inOrder(Sources.method(Sources.main("WebStream"), "    private void load(long ms) {"), "sentEmoteWords = null;", "takenTwitchJs = null;");
     }
 
     /**

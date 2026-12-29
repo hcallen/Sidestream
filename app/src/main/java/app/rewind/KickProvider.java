@@ -475,7 +475,7 @@ class KickProvider extends Provider { // not final: a test answers its searches 
         String raw = J.str(m, "content");
         x.parts = Emotes.kickParts(raw);
         x.emoteOnly = Emotes.emoteOnly(x.parts);
-        x.text = Emotes.kickText(raw);
+        x.text = LiveChat.textOf(x.parts).trim(); // as live chat has it: a word right beside an emote is still a word
         x.user = user;
         JSONObject id = s.optJSONObject("identity");
         x.color = LiveChat.nameColor(id == null ? "" : J.str(id, "color"), user);

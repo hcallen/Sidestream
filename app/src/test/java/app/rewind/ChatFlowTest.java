@@ -289,14 +289,22 @@ public class ChatFlowTest {
         assertTrue(em.contains("            return downloading.run(url, () -> saveNow(url));")); // loading ahead waits for a line's download, and the other way
     }
 
+    private static String kickSaid(String content) throws Exception {
+        return KickProvider.chatLine(new org.json.JSONObject().put("id", "a").put("type", "message").put("content", content)
+                .put("sender", new org.json.JSONObject().put("username", "Demo"))).text;
+    }
+
     /** Kick's emote codes as words, compiled once and shared; Rumble's codes become pictures from the list already loaded. */
     @Test
     public void emoteCodesAsWords() throws Exception {
-        assertEquals("hello KEKW there", Emotes.kickText("hello [emote:37226:KEKW] there"));
-        assertEquals("a b", Emotes.kickText("[emote:1:a] [emote:22:b]"));
-        assertEquals("[emote:x:bad] plain", Emotes.kickText("[emote:x:bad] plain"));
-        assertEquals("", Emotes.kickText(null));
-        assertTrue(DriftTest.src("KickProvider.java").contains("x.text = Emotes.kickText(raw);"));
+        assertEquals("hello KEKW there", kickSaid("hello [emote:37226:KEKW] there").replace("  ", " "));
+        assertEquals("a b", kickSaid("[emote:1:a] [emote:22:b]").replace("  ", " "));
+        assertEquals("[emote:x:bad] plain", kickSaid("[emote:x:bad] plain"));
+        assertEquals("", kickSaid(""));
+        // A word right beside an emote is still a word, in a replay as in live chat: a highlighted "gg" is found.
+        assertEquals("gg Wave", kickSaid("gg[emote:1:Wave]"));
+        assertEquals("Wave gg", kickSaid("[emote:1:Wave]gg"));
+        assertTrue(ChatWords.has(ChatWords.plain(kickSaid("gg[emote:1:Wave]")), Collections.singleton("gg")));
         List<Emotes.Part> none = Emotes.codeParts("hi :r+smh: there", Collections.emptyMap());
         assertEquals(1, none.size());
         assertEquals("hi :r+smh: there", none.get(0).text);

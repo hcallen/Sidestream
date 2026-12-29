@@ -1472,7 +1472,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     private void seekLeftAlone() {
         Pane p = seekPane;
         long left = p == null || !panes.contains(p) ? 0 : p.s.titleRollLeft();
-        if (left > 0) main.postDelayed(seekIdle, left);
+        if (left > 0) main.postDelayed(seekIdle, Math.min(left, StreamView.TITLE_LOOK_MS));
         else endSeek();
     }
 
@@ -2329,6 +2329,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         // rest of that press does nothing more: only those in view as the press began. Not the press that turns Audio
         // only off, which does nothing else.
         if (k == KeyEvent.KEYCODE_DPAD_UP && !upEndsAudioOnly(panes.size(), s != null && s.dimTakesKeys(), arrowPicks(k, s))) {
+            if (down && e.getRepeatCount() == 0) for (Pane q : panes) if (q.s != null && !q.s.released && q.s.liveChatView() != null) q.s.liveChatView().beginPinHold();
             int up = upHeld.key(down, e.getRepeatCount(), e.getEventTime(), e.isCanceled(), hintPins > 0, upWaits(s), this::closePins);
             if (up == Press.Hold.PRESSED) pick(k);
             if (up != Press.Hold.PASS) return true;

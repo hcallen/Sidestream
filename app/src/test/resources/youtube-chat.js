@@ -1,8 +1,9 @@
 const assert = require('node:assert/strict');
 const read = new (require('node:vm').Script)(process.argv[2]);
+let asks = 0; // how often a line is asked whether it sits in the banner
 function card(id, kind, fields) {
     return {id, tagName: kind.toUpperCase(), getAttribute() { return ''; },
-        closest() { return this.inBanner ? this : null; }, // the pinned message's element sits in the page's banner
+        closest() { asks++; return this.inBanner ? this : null; }, // the pinned message's element sits in the page's banner
         querySelector(selector) {
             for (const key of selector.split(',')) {
                 const textContent = key === '#author-name' ? 'Demo 42' : fields[key];
@@ -31,7 +32,9 @@ assert.deepEqual(events.map(e => e.k || (e.paid ? 'paid' : 'text')),
     ['text', 'paid', 'paid', 'sticker', 'member', 'gift']);
 assert.deepEqual(events.map(e => e.a), ['', 'US$4.99', '2,50 €', '₹100', '', '']);
 assert.equal(events[5].g, 5);
+asks = 0;
 assert.deepEqual(poll(), []);
+assert.equal(asks, 0, 'lines read before are passed over at once');
 
 // A reply: the person is on a button (the points crown is one too, and isn't a reply), their message comes when asked for.
 function reply(id, icon, said) {

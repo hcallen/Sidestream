@@ -467,8 +467,8 @@ public class HiddenChatterNoWayAroundTest {
         List<Object> watched = LiveChat.filterKey(store);
         store.setHideHiddenReplies(!store.hideHiddenReplies());
         assertNotEquals(watched, LiveChat.filterKey(store));
-        assertEquals("on each update and on each batch of lines", 2, Sources.count(Sources.main("ChatPanel"), "applyEmoteOnly();"));
-        assertTrue(Sources.method(Sources.main("ChatPanel"), "    void applyEmoteOnly() {").contains("List<Object> now = LiveChat.filterKey(store);"));
+        assertEquals("on each update, on each batch of lines and as it leaves the merged chat", 3, Sources.count(Sources.main("ChatPanel"), "applyEmoteOnly();"));
+        assertTrue(Sources.method(Sources.main("ChatPanel"), "    void applyEmoteOnly() {").contains("LiveChat.filterLines(lines(), store, emoteService);"));
     }
 
     /** YouTube's replay page names who a row answers on a button, and whom it mentions in its words: the row goes with a hidden chatter while the switch is on. */

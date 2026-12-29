@@ -478,7 +478,7 @@ final class NativeStream extends StreamView {
                 if (seekBar == null) return;
                 if (!playing) {
                     boolean wasUp = seekBar.getVisibility() == View.VISIBLE;
-                    seekBar.setVisibility(View.VISIBLE);
+                    raise(seekBar);
                     // up by itself while the stream loads on: not to be read, so a long title doesn't hold it up for a pass
                     if (!wasUp && player != null && player.getPlayWhenReady()) seekBar.roll.sit();
                     main.removeCallbacks(hideOverlay);
@@ -1225,7 +1225,7 @@ final class NativeStream extends StreamView {
         long base = pendingSeekMs >= 0 ? pendingSeekMs : streamPos();
         goingLive = false; // another spot is being chosen
         pendingSeekMs = Math.max(windowOffset(), Math.min(seekMax(), base + delta));
-        seekBar.setVisibility(View.VISIBLE);
+        raise(seekBar);
         main.removeCallbacks(hideOverlay);
         updateSeekBar();
         main.removeCallbacks(applySeek);
@@ -1339,17 +1339,18 @@ final class NativeStream extends StreamView {
 
     @Override
     void showOverlay() {
+        if (audioOnlyShows()) return; // no bar comes up now (raise): nothing to time or to draw
         if (liveBar != null) {
             if (channel == null) return;
             boolean wasHidden = liveBar.getVisibility() != View.VISIBLE;
-            liveBar.setVisibility(View.VISIBLE);
+            raise(liveBar);
             if (wasHidden) liveBar.focusFirst();
             main.removeCallbacks(hideOverlay);
             if (channel.live && !livePaused) main.postDelayed(hideOverlay, LIVE_OVERLAY_MS);
             return;
         }
         seekBar.hint(seekHint());
-        seekBar.setVisibility(View.VISIBLE);
+        raise(seekBar);
         seekBar.roll.asked();
         updateSeekBar();
         scheduleHide();

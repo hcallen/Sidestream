@@ -371,6 +371,7 @@ final class ChatPanel extends ChatLines {
     @Override
     void mergeInto(ChatLines target, CharSequence mark) {
         super.mergeInto(target, mark);
+        applyEmoteOnly(); // its own lines, back in view, may be from before a setting changed
         checkShown();
     }
 
@@ -510,15 +511,9 @@ final class ChatPanel extends ChatLines {
                 Badges.resolve(m.badges, emoteChannel, how == Emotes.Load.ALL), store.chatAvatars(), ChatReply.withWords(m.reply, words));
     }
 
-    /** The settings the lines on screen were last filtered and boxed with ({@link LiveChat#filterKey}). */
-    private List<Object> shownFilters;
-
     /** Shows, hides and boxes the lines already on screen as the settings say now: gone over only when one they go by changed. */
     void applyEmoteOnly() {
-        List<Object> now = LiveChat.filterKey(store);
-        if (now.equals(shownFilters)) return;
-        shownFilters = now;
-        LiveChat.applyFilters(lines(), store, emoteService);
+        LiveChat.filterLines(lines(), store, emoteService);
     }
 
     /** After the text size changes: resize the lines already shown. */

@@ -432,6 +432,11 @@ abstract class StreamView {
         return true;
     }
 
+    /** Whether Sidestream draws this stream's chat lines itself, so it can box them; not a site's own chat page (Twitch's past streams). */
+    boolean ownChatLines() {
+        return true;
+    }
+
     /** Where the chat replay comes from, for chat stats. */
     ChatSource replayChatSource() {
         return null;
@@ -597,12 +602,18 @@ abstract class StreamView {
         setAudioOnly(true);
     }
 
+    /** Puts a stream's bar up, but not under Audio only's black screen, where it would be drawn unseen ({@link #dimKey} brings it back). */
+    final void raise(View bar) {
+        if (!audioOnlyShows()) bar.setVisibility(View.VISIBLE);
+    }
+
     /** While Audio only is on, any key turns it off and does nothing else (its release too); true when the key was taken. */
     final boolean dimKey(KeyEvent e) {
         if (audioOnlyShows()) {
             if (e.getAction() == KeyEvent.ACTION_DOWN) {
                 dimOverlay.setVisibility(View.GONE);
                 setAudioOnly(false);
+                if (!playingNow()) showOverlay(); // paused or ended meanwhile: the bar such a stream keeps
                 eatDimUp = true;
             }
             return true;
@@ -619,7 +630,7 @@ abstract class StreamView {
         return eatDimUp || audioOnlyShows();
     }
 
-    private boolean audioOnlyShows() {
+    final boolean audioOnlyShows() {
         return dimOverlay != null && dimOverlay.getVisibility() == View.VISIBLE;
     }
 
@@ -637,13 +648,16 @@ abstract class StreamView {
 
     final Runnable hideOverlay = this::overlayTimeUp;
 
+    /** How often a bar that waits for its title looks again: a pass can be cut short (chat came or went beside it) and nothing is left to wait for. */
+    static final long TITLE_LOOK_MS = 1000;
+
     /**
      * The bar's time is up: it goes, unless its title is still going by, which is waited for (owner, 2026-12-28: the
      * bar stays "until the scrolling completes once or the user presses the return key"; Back hides it as ever).
      */
     private void overlayTimeUp() {
         long left = titleRollLeft();
-        if (left > 0) main.postDelayed(hideOverlay, left);
+        if (left > 0) main.postDelayed(hideOverlay, Math.min(left, TITLE_LOOK_MS));
         else overlayTimedOut();
     }
 

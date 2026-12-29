@@ -239,13 +239,24 @@ public class HighlightedWordsTest {
         store.setPinnedMessages(false);
         assertEquals("no line is gone over for the pinned message", replay, LiveChat.filterKey(store));
         String panel = Sources.main("ChatPanel");
-        assertEquals("looked at each second and with each batch of lines", 2, Sources.count(panel, "applyEmoteOnly();"));
+        assertEquals("looked at each second, with each batch of lines and as it leaves the merged chat", 3, Sources.count(panel, "applyEmoteOnly();"));
         // Both chats go over their lines only when that key is another: a change to the pinned message alone passes them by.
-        ScreensTest.inOrder(Sources.method(panel, "    void applyEmoteOnly() {"), "List<Object> now = LiveChat.filterKey(store);",
-                "if (now.equals(shownFilters)) return;", "shownFilters = now;", "LiveChat.applyFilters(lines(), store, emoteService);");
+        // What it was gone over with is kept for each column, so a replay's own lines, back from the merged chat, are looked at anew.
+        assertTrue(Sources.method(panel, "    void applyEmoteOnly() {").contains("LiveChat.filterLines(lines(), store, emoteService);"));
+        ScreensTest.inOrder(Sources.method(panel, "    void mergeInto(ChatLines target, CharSequence mark) {"), "super.mergeInto(target, mark);", "applyEmoteOnly();", "checkShown();");
         String liveChat = Sources.main("LiveChat");
         ScreensTest.inOrder(Sources.method(liveChat, "    private void filterLines() {"),
-                "if (nativePanel == null || filtered.same(nativePanel.lines(), filterKey(store))) return;", "applyFilters(nativePanel.lines(), store,");
+                "if (nativePanel != null) filterLines(nativePanel.lines(), store,");
+        assertTrue(Sources.method(liveChat, "    static void filterLines(ChatLines at, Store store, Service service) {")
+                .contains("if (!filtered.same(at, filterKey(store))) applyFilters(at, store, service);"));
+        RowKeys<Object> columns = new RowKeys<>();
+        Object own = new Object(), merged = new Object();
+        List<Object> before = Arrays.asList("a"), after = Arrays.asList("b");
+        assertFalse(columns.same(own, before));
+        assertFalse(columns.same(merged, before));
+        assertFalse("changed while merged", columns.same(merged, after));
+        assertFalse("its own column hasn't had the change", columns.same(own, after));
+        assertTrue(columns.same(own, after));
         ScreensTest.inOrder(Sources.method(liveChat, "    void applyEmoteOnly() {"), "drawPin();", "filterLines();");
     }
 
@@ -301,7 +312,7 @@ public class HighlightedWordsTest {
         assertEquals("the last of the highlights", Highlight.WORD, Highlight.values()[Highlight.values().length - 1]);
         assertEquals(NameList.WORDS.title, Highlight.WORD.title);
         ScreensTest.inOrder(Sources.method(Sources.main("ChatMenu"), "    private void highlight(Highlight h, List<StreamView> all, Runnable onBack) {"),
-                "default:", "namesRow(rows, NameList.WORDS, all, again);", "colorRow(rows, h, all, again);");
+                "default:", "namesRow(rows, NameList.WORDS, all, again);", "colorRow(rows, h, again);");
         assertTrue("its color can be picked before the first word, as in Settings and on the page", Highlight.WORD.on(store));
         for (String[] p : SettingsActivity.CHAT_PAGES) assertNotEquals("not a page beside Highlights any more: a menu in it", "words", p[0]);
         ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private void highlight(Highlight h) {"),
