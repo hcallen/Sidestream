@@ -16,19 +16,29 @@ final class TwitchGuide {
     };
 
 
+    /** The step the companion website is needed for, and what it says on the TV while that's off. */
+    private static final int GIVE = 3;
+    private static final String GIVE_OFF = "On the TV, turn on Settings ▶ Companion website ▶ Use the companion website. Then open the website on the computer (Phone & computer in the TV's side menu shows the address), go to Twitch, paste the Client ID and choose Save.";
+
     private TwitchGuide() {
+    }
+
+    /** What to do in a step. */
+    static String what(int step, boolean siteOn) {
+        return step == GIVE && !siteOn ? GIVE_OFF : STEPS[step][1];
     }
 
     static void show(Activity a) {
         android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder();
-        for (String[] s : STEPS) {
+        for (int i = 0; i < STEPS.length; i++) {
+            String[] s = STEPS[i];
             if (b.length() > 0) b.append("\n\n");
             int at = b.length();
             b.append(I18n.t(s[0])).setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), at, b.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            b.append('\n').append(I18n.t(s[1]));
+            b.append('\n').append(I18n.t(what(i, WebAccess.get().siteOn())));
         }
-        Sheet.show(a, "Set up Twitch", rows -> rows.add(new Sheet.Row("📱  Phone & computer page", "Shows the QR code and address (http://<tv-ip>:13390/sidestream)",
-                () -> PhoneActivity.open(a), false))).note("Step by step", b).hint("▲ ▼  read  ·  OK  choose  ·  BACK  close");
+        Sheet.show(a, "Set up Twitch", rows -> rows.add(new Sheet.Row("📱  Phone & computer page", WebAccess.words("Shows the QR code and address (http://<tv-ip>:13390/sidestream)", WebAccess.HOW),
+                () -> PhoneActivity.open(a, SettingsActivity.TWITCH, "Set up Twitch"), false))).note("Step by step", b).hint("▲ ▼  read  ·  OK  choose  ·  BACK  close");
     }
 
     /** The same steps for the phone & computer page. */

@@ -8,7 +8,6 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -17,7 +16,6 @@ import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.style.BulletSpan;
 import android.text.style.RelativeSizeSpan;
-import android.text.style.StyleSpan;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -207,12 +205,7 @@ final class Updater {
                 out.setSpan(new RelativeSizeSpan(0.45f), gap, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             int start = out.length();
-            String[] parts = line.split("\\*\\*", -1);
-            for (int i = 0; i < parts.length; i++) {
-                int at = out.length();
-                out.append(parts[i]);
-                if (heading || i % 2 == 1) out.setSpan(new StyleSpan(Typeface.BOLD), at, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
+            out.append(Ui.bold(line, heading));
             if (bullet) out.setSpan(new BulletSpan(Ui.dp(c, 9), Ui.ACCENT), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return out;

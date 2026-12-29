@@ -159,7 +159,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 ### Stats, languages and more
 - **Stats:** Watch time, streaks, top channels and data used, kept on the TV.
 - **13 menu languages:** On the TV and the companion page.
-- **Companion page:** A remote, links, settings, backups and follow imports from your phone or computer. Open **Phone & computer** in the side menu and scan the QR code, or visit `http://<tv-ip>:13390/sidestream`.
+- **Companion page:** A remote, links, settings, backups and follow imports from your phone or computer. Turn it on in **Settings → Companion website**, then open **Phone & computer** in the side menu and scan the QR code, or visit `http://<tv-ip>:13390/sidestream`. A new browser enters the code shown on the TV once; you can turn the code off in the same place.
 - **History & storage:** See and clear what's saved.
 - **Sync with another TV:** Copy your setup over your home network.
 - **Diagnostics:** How long start-up, live checks and playback take, and crash reports on the companion page.
@@ -228,10 +228,10 @@ Use a free **Client ID** for Twitch. The other six services work without setup.
 
 **Add it to Sidestream**
 
-1. On a computer (easiest for pasting) or a phone, open Sidestream's companion page. Its address is under the QR code in **Phone & computer** on the TV; you can also scan the QR code with a phone.
+1. On the TV, turn on **Settings → Companion website → Use the companion website**. Then, on a computer (easiest for pasting) or a phone, open the companion page. Its address and the code to enter are under the QR code in **Phone & computer** on the TV; you can also scan the QR code with a phone.
 2. Go to **Twitch**, paste the Client ID and choose **Save**.
 
-The companion page is only available while Sidestream is open on the TV.
+The companion page is available while Sidestream is open on the TV and the companion website is turned on.
 
 **Sign in**
 
@@ -260,7 +260,7 @@ To sign with a key kept elsewhere, point `REWIND_KEYSTORE` at the keystore file 
 
 ## Privacy
 
-Sidestream stores follows, history, stats, settings and keys on your TV. The companion page runs on your home network. Sidestream adds no ads, analytics or telemetry.
+Sidestream stores follows, history, stats, settings and keys on your TV. The companion page is off until you turn it on, and only answers devices on your TV's network; unless you turn the code off, only browsers where it was entered can use it. Another TV can copy your setup only after you allow it on the screen. Sidestream adds no ads, analytics or telemetry.
 
 Sidestream connects directly to streaming services, emote providers (7TV, BetterTTV and FrankerFaceZ) and GitHub for updates. Streaming services see your IP address and viewing activity. They may also show ads.
 

@@ -42,8 +42,9 @@ public class RenameTest {
         assertEquals("finding a TV and taking its offer check it", 2, Sources.count(sync, "!Backup.APP.equals("));
         // An older TV only knows the page's first path, so that's the one asked of another TV.
         assertEquals("rewind", PhoneLink.FIRST_KEY);
-        assertEquals("hello, backup and sync-offer", 3, Sources.count(sync, "port + \"/\" + PhoneLink.FIRST_KEY + \"/"));
-        assertEquals("and no other address", 3, Sources.count(sync, "\"http://\""));
+        assertEquals("hello", 1, Sources.count(sync, "port + \"/\" + PhoneLink.FIRST_KEY + \"/hello\""));
+        assertEquals("an offer and a request to copy", 1, Sources.count(sync, "port + \"/\" + PhoneLink.FIRST_KEY + route"));
+        assertEquals("and no other address", 2, Sources.count(sync, "\"http://\""));
     }
 
     /** The old name is left only where it means going back ("Rewind & fast-forward"), or where older versions look for it. */

@@ -17,7 +17,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.junit.Test;
 
-/** The phone page answers the home network only, and one bad request can't stop or stall Sidestream. */
+/** The phone page answers the TV's own network only, and one bad request can't stop or stall Sidestream. */
 public class PhoneGuardTest {
     private static final String TV = "192.168.1.20";
 
@@ -29,32 +29,56 @@ public class PhoneGuardTest {
         return new ByteArrayInputStream(s.getBytes(StandardCharsets.UTF_8));
     }
 
-    @Test
-    public void onlyCallersFromTheHomeNetwork() throws Exception {
-        assertTrue(PhoneGuard.fromHome(ip("192.168.1.7"), TV));
-        assertTrue(PhoneGuard.fromHome(ip("10.0.0.4"), TV));
-        assertTrue(PhoneGuard.fromHome(ip("172.20.3.3"), TV));
-        assertTrue(PhoneGuard.fromHome(ip("127.0.0.1"), TV));
-        assertTrue(PhoneGuard.fromHome(ip("100.64.0.9"), TV)); // a mesh router's own range
-        assertTrue(PhoneGuard.fromHome(ip("fe80::1"), TV)); // IPv6 that never leaves the home
-        assertTrue(PhoneGuard.fromHome(ip("fd12:3456:789a::1"), TV));
-        // IPv4 seen through the IPv6 socket, kept as an IPv6 address (the JVM's own lookup would turn it into IPv4 first)
-        assertTrue(PhoneGuard.fromHome(mapped(192, 168, 1, 7), TV));
-        // From the internet side: a public IPv4 address, and the TV's own public IPv6 address reached from outside.
-        assertFalse(PhoneGuard.fromHome(ip("8.8.8.8"), TV));
-        assertFalse(PhoneGuard.fromHome(ip("172.32.0.1"), TV));
-        assertFalse(PhoneGuard.fromHome(ip("100.128.0.1"), TV));
-        assertFalse(PhoneGuard.fromHome(ip("2001:db8::5"), TV));
-        assertFalse(PhoneGuard.fromHome(mapped(8, 8, 8, 8), TV));
-        assertFalse(PhoneGuard.fromHome(null, TV));
+    /** Whether a caller is answered by a TV at {@code own}, on a network of {@code prefix} bits. */
+    private static boolean home(String from, String own, String at, int prefix) throws Exception {
+        return PhoneGuard.fromHome(ip(from), ip(own), at, prefix);
     }
 
-    /** A home network set up on public-looking numbers: neighbours of the TV still count, others don't. */
+    /** Only the network the TV itself is on (owner, 2026-12-29): until then any private address was answered, a VPN's too. */
     @Test
-    public void neighboursOfTheTvCount() throws Exception {
-        assertTrue(PhoneGuard.fromHome(ip("25.4.4.9"), "25.4.4.2"));
-        assertFalse(PhoneGuard.fromHome(ip("25.4.5.9"), "25.4.4.2"));
-        assertFalse(PhoneGuard.fromHome(ip("25.4.4.9"), null));
+    public void onlyCallersFromTheTvsOwnNetwork() throws Exception {
+        assertTrue(home("192.168.1.7", TV, "wlan0", 24));
+        assertTrue("a bigger network, by cable", home("10.0.3.4", "10.0.0.2", "eth0", 22));
+        assertTrue("a mesh router's own range", home("100.64.0.9", "100.64.0.2", "wlan0", 24));
+        assertTrue("a home network set up on public-looking numbers", home("25.4.4.9", "25.4.4.2", "eth0", 24));
+        assertTrue(home("fe80::1", "fe80::2", "wlan0", 64));
+        assertTrue(home("fd12:3456:789a::1", "fd12:3456:789a::2", "wlan0", 64));
+
+        assertFalse("another private network, reached through the router (its VPN, a guest network)", home("192.168.2.7", TV, "wlan0", 24));
+        assertFalse(home("10.8.0.6", TV, "wlan0", 24));
+        assertFalse("just past the end of a smaller network", home("192.168.1.130", TV, "wlan0", 25));
+        assertTrue("and just inside it", home("192.168.1.126", TV, "wlan0", 25));
+        assertFalse(home("8.8.8.8", TV, "wlan0", 24));
+        assertFalse(home("2001:db8::5", "fd12:3456:789a::2", "wlan0", 64));
+        assertFalse("one kind of address isn't compared with the other", home("fe80::1", TV, "wlan0", 24));
+        for (String vpn : new String[]{"tun0", "tap0", "ppp0", "wg0", "ipsec1"}) assertFalse(vpn, home("10.8.0.6", "10.8.0.2", vpn, 24));
+        for (int none : new int[]{0, -1, 32}) assertFalse("a network of everything, or of one", home("8.8.8.8", TV, "wlan0", none));
+    }
+
+    /** The same with the real addresses of a connection: this computer's own is answered, one it doesn't have isn't. */
+    @Test
+    public void theNetworkIsTheOneTheConnectionCameInOn() throws Exception {
+        assertTrue(PhoneGuard.fromHome(ip("127.0.0.1"), ip("127.0.0.1")));
+        // IPv4 seen through the IPv6 socket, kept as an IPv6 address (the JVM's own lookup would turn it into IPv4 first)
+        assertTrue(PhoneGuard.fromHome(mapped(127, 0, 0, 1), mapped(127, 0, 0, 1)));
+        // This computer's own network: its neighbour there is answered, one past it isn't.
+        int networks = 0;
+        for (java.net.NetworkInterface n : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+            if (!n.isUp() || n.isLoopback() || PhoneGuard.vpn(n.getName())) continue;
+            for (java.net.InterfaceAddress a : n.getInterfaceAddresses()) {
+                byte[] beside = a.getAddress().getAddress(), away = beside.clone();
+                if (beside.length != 4 || a.getNetworkPrefixLength() < 1 || a.getNetworkPrefixLength() > 30) continue;
+                beside[3] ^= 1;
+                away[0] ^= 1;
+                networks++;
+                assertTrue(PhoneGuard.fromHome(InetAddress.getByAddress(beside), a.getAddress()));
+                assertFalse(PhoneGuard.fromHome(InetAddress.getByAddress(away), a.getAddress()));
+            }
+        }
+        assertTrue("this test needs a computer on a network", networks > 0);
+        assertFalse("an address no network here has", PhoneGuard.fromHome(ip("203.0.113.9"), ip("203.0.113.8")));
+        assertFalse(PhoneGuard.fromHome(null, ip("127.0.0.1")));
+        assertFalse(PhoneGuard.fromHome(ip("127.0.0.1"), null));
     }
 
     @Test

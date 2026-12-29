@@ -70,8 +70,9 @@ public class SettingsPagesTest {
                 "case \"statRows\":", "toggle(metric.settingLabel(), metric.servicesNote(),",
                 "default: // \"hidden\"", "listNote(NameList.HIDDEN);", "for (Service service : ChatMetric.services()) listRow(NameList.HIDDEN, service);");
         for (String id : new String[]{"liveChat", "chatReplay", "chatPosition", "chatWidth", "chatSize", "chatBackground", "chatBadges", "chatAvatars",
-                "emoteOnly", "bots", "showSupport", "chatStats", "chatStatsShown", "chatStatsKeep"})
+                "emoteOnly", "bots", "showSupport", "chatStats", "chatStatsShown"})
             assertEquals(id + " once", 2, chat.split("\\(label\\(\"" + id + "\"\\), note\\(\"" + id + "\"\\)", -1).length);
+        assertEquals("chatStatsKeep once", 2, chat.split("\\(label\\(\"chatStatsKeep\"\\), WebAccess\\.words\\(note\\(\"chatStatsKeep\"\\)", -1).length);
         // The highlights' own settings are in the menu each of them opens, once, and nowhere on Chat's pages.
         String menu = Sources.method(Sources.main("SettingsActivity"), "    private void highlight(Highlight h) {");
         for (String id : new String[]{"streamerMentions", "removedMessages"}) {
@@ -170,8 +171,8 @@ public class SettingsPagesTest {
         String popUp = Sources.method(Sources.main("ChatMenu"), "    private void names(NameList list, java.util.Collection<Service> services, Runnable onBack) {");
         ScreensTest.inOrder(popUp, ".entry(list.hint, text -> {", "else if (addTyped(v.store, list, services.iterator().next(), typed[0], changed)) sheet[0].refresh();",
                 ".onBack(onBack);", "sheet[0].focusSearch();");
-        assertTrue(Sources.main("Ui").contains("}).entry(\"New group name (or type from phone)\", text -> {"));
-        assertTrue(Sources.main("MultiView").contains("}).entry(\"Name (optional — or type from phone)\", text -> {"));
+        assertTrue(Sources.main("Ui").contains("}).entry(WebAccess.words(\"New group name (or type from phone)\", \"New group name\"), text -> {"));
+        assertTrue(Sources.main("MultiView").contains("}).entry(WebAccess.words(\"Name (optional — or type from phone)\", \"Name (optional)\"), text -> {"));
 
         FakePrefs.App app = new FakePrefs.App();
         Store store = FakePrefs.store(app);

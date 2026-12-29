@@ -86,7 +86,7 @@ final class WebPage {
     /** The TV's Settings sections that go below Following ({@code belowFollowing}), or all the others. */
     private static void navSections(StringBuilder nav, boolean belowFollowing) {
         for (String[] sec : SettingsActivity.SECTIONS) {
-            if (SettingsActivity.adds(sec[0]) != belowFollowing || !SettingsActivity.sectionOffered(sec[0], false)) continue;
+            if (SettingsActivity.tvOnly(sec[0]) || SettingsActivity.adds(sec[0]) != belowFollowing || !SettingsActivity.sectionOffered(sec[0], false)) continue;
             navLink(nav, SettingsActivity.HOME.equals(sec[0]) ? "homescreen" : sec[0], sec[1], sec[2]); // #home is Home & remote
         }
     }
@@ -125,6 +125,7 @@ final class WebPage {
         for (String line : SettingsActivity.PRIVACY) priv.append("<li>").append(J.escHtml(WebWords.t(line))).append("</li>");
         vars.put("NAV", nav());
         vars.put("I_TV", inline(Icons.TV));
+        vars.put("I_WARNING", inline(Icons.WARNING));
         vars.put("I_FOLDER", inline(Icons.FOLDER));
         vars.put("I_GRID", inline(Icons.GRID));
         vars.put("I_SOUND", inline(Icons.SOUND));
@@ -181,9 +182,9 @@ final class WebPage {
         for (Service svc : Service.values()) {
             String key = svc.name();
             String id = key.toLowerCase(java.util.Locale.ROOT);
-            String example = svc == Service.YOUTUBE ? "@channelhandle, @anotherhandle"
+            String example = svc == Service.YOUTUBE ? "@ChannelHandle, @AnotherHandle"
                     : svc == Service.ODYSEE ? "@ChannelName, @AnotherChannel"
-                    : svc == Service.BITCHUTE || svc == Service.RUMBLE ? "ChannelName, AnotherChannel" : "channelname, anotherchannel";
+                    : "ChannelName, AnotherChannel";
             if (!SettingGates.offered("add:" + key)) continue; // as on the TV: only services shown
             boolean off = svc == Service.TWITCH && setup != null;
             nameBox(b, svc, id, example, "", off);
@@ -349,7 +350,7 @@ h2{margin:0 0 2px;font-size:18px}.sub{color:var(--muted);margin:0 0 10px;font-si
 .rowi:hover,.rowi:focus{border-color:var(--acc);background:var(--sel);outline:none}
 .rowi span{flex:1;min-width:0}.rowi b{font-size:17px;display:block}.rowi small{color:var(--muted);font-size:14px}
 .rowi em{font-style:normal;color:var(--acc);font-weight:700;white-space:nowrap}.rowi em.warn{color:var(--warn)}
-.muted{color:var(--muted);font-size:14px;margin:8px 0 0}.warn{color:var(--warn);font-size:14px;margin:6px 0 0}
+.muted{color:var(--muted);font-size:14px;margin:8px 0 0}.warn{color:var(--warn);font-size:14px;margin:6px 0 0}.warn.danger{color:var(--bad);font-size:15px;margin:10px 0 0}
 input[type=text],input[type=password],input[type=url],input[type=search],textarea,select{width:100%;font:inherit;font-size:17px;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:#121518;color:var(--text);outline:none}
 input:focus,textarea:focus,select:focus{border-color:var(--acc)}
 textarea{resize:vertical}
@@ -425,6 +426,7 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 </aside><main>
 
 <section class=tab id=t_home><h1>{{h:Home & remote}}</h1><p class=desc>{{h:Type text, send links, or control Sidestream on %s straight from here. Pick a section on the left for the rest.|@DEVICE}}</p>
+<p class='warn danger'>{{I_WARNING}} {{h:Traffic between this page and the TV isn't encrypted. Someone on your network could see what you type, passwords included.}}</p>
 <div id=nowBox class=card hidden><div id=nowRows style='display:grid;gap:12px'></div></div>
 <div class=grp>{{h:Send to %s|@DEVICE}}</div>
 <div class=card><h2>{{h:Type, search or open a link on the TV}}</h2><p class=sub>{{h:Type text into whatever box is open on the TV (searches, passwords, login screens), paste a stream link to open it, or save a video to Watch later.}}</p>
@@ -554,8 +556,9 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 var K='{{K}}',DEV='{{DEVICE_JS}}',LANG='{{LANG}}';
 function $(i){return document.getElementById(i)}
 // Everything this page asks for carries a mark the TV looks for (PhoneGuard.MARK): another site's pictures and links can't send one.
+// 410 and 401: the website was turned off on the TV, or asks for its code now. Loaded again, the address says which.
 var sending=0; // what's on its way to the TV and not answered yet: an import, a change
-(function(f){window.fetch=function(u,o){o=o||{};o.headers={'X-Sidestream':'1'};var p=f.call(window,u,o);if(o.method){sending++;var d=function(){sending--};p.then(d,d)}return p}})(window.fetch);
+(function(f){window.fetch=function(u,o){o=o||{};o.headers={'X-Sidestream':'1'};var p=f.call(window,u,o);p.then(function(r){if(r.status==401||r.status==410)location.reload()},function(){});if(o.method){sending++;var d=function(){sending--};p.then(d,d)}return p}})(window.fetch);
 function loadS(){fetch(K+'/settings',{cache:'no-store'}).then(function(r){return r.json()}).then(renderS).catch(lost)}
 function itemS(it){var id=esc(it.id),note=it.note?"<small class=snote>"+esc(it.note)+"</small>":"";
  if(it.type=='heading')return "<div class=shead>"+esc(it.label)+"</div>";
@@ -773,9 +776,9 @@ function findPeers(force){var el=$('peerList');if(!el)return;el.innerHTML="<p cl
  }).catch(function(){el.innerHTML="<p class=muted>{{q:Couldn't scan the network.}}</p>"})}
 function syncTv(btn,push){var ip=btn.dataset.ip,port=+btn.dataset.p||13390,name=btn.dataset.n,keys=!!($('syncKeys')&&$('syncKeys').checked);
  var msg=fmt(push?'{{j:Send this TV's follows, groups, settings and stats to %s?}}':'{{j:Replace this TV's follows, groups, settings and stats with the ones from %s?}}',name)+(keys?' ({{j:includes API keys}})':'')+'\\n\\n'
-  +(push?fmt('{{j:%s will also ask to confirm on screen before replacing anything.}}',name)+' ':'')+'{{j:Sign-ins like Twitch stay on each TV and are never copied.}}';
+  +(push?fmt('{{j:%s will also ask to confirm on screen before replacing anything.}}',name)+' ':fmt('{{j:%s will ask to confirm on screen}}',name)+'\\n')+'{{j:Sign-ins like Twitch stay on each TV and are never copied.}}';
  ask(msg,push?'{{j:Send}}':'{{j:Copy here}}',function(){
- say(fmt(push?'{{j:Sent to %s — confirm on that TV screen…}}':'{{j:Copying from %s…}}',name));
+ say(fmt(push?'{{j:Sent to %s — confirm on that TV screen…}}':'{{j:Waiting for confirmation on %s…}}',name));
  fetch(K+'/sync',{method:'POST',body:JSON.stringify({dir:push?'push':'pull',ip:ip,port:port,keys:keys})}).then(function(r){return r.text().then(function(t){
   say(t);if(!push&&r.ok)setTimeout(function(){location.reload()},1200)})}).catch(lost)})}
 function addNames(svc,out){out=out||addSaid;var e=$('n_'+svc),t=e.value.trim();if(!t){say('{{j:Type some names first}}');return}out('{{j:Adding…}}');importing(svc,t,out).then(function(ok){if(!ok)return;e.value='';if(isCats(svc))loadF()})}
@@ -862,4 +865,53 @@ keyState();poll();
 """;
 
     static final String PAGE = LOOKS.concat(SCRIPT);
+
+    /**
+     * What the address opens while the website is turned off on the TV, or before its code was entered in this browser
+     * (owner, 2026-12-29). It says nothing of this TV, and looks again by itself: turned on, the website opens.
+     */
+    static String closed(WebAccess.Door door) {
+        java.util.Map<String, String> vars = new java.util.HashMap<>();
+        vars.put("K", "/" + PhoneLink.KEY);
+        vars.put("LANG", I18n.locale().toLanguageTag());
+        vars.put("DIGITS", String.valueOf(WebAccess.DIGITS));
+        return WebWords.fill(DOOR_LOOKS + (door == WebAccess.Door.OFF ? OFF : LOCKED) + DOOR_SCRIPT, vars);
+    }
+
+    private static final String DOOR_LOOKS = """
+<!DOCTYPE html><html lang={{LANG}}><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
+<meta name=theme-color content='#0e1012'><meta name=color-scheme content=dark><link rel=icon type='image/png' href='{{K}}/icon.png'><title>Sidestream</title><style>
+*{box-sizing:border-box}html{background:#0e1012;color-scheme:dark}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font:17px/1.5 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#f2f4f5}
+main{max-width:460px}img{width:72px;height:72px;border-radius:18px}h1{font-size:24px;margin:18px 0 6px}p{color:#9aa3a8;margin:0 0 14px}b{color:#f2f4f5}
+ol{display:inline-block;text-align:left;color:#9aa3a8;margin:4px 0 0;padding-left:22px}li{margin:8px 0}
+input,button{display:block;width:100%;font:inherit;border-radius:10px;padding:12px 14px;margin-top:12px}
+input{font-size:26px;letter-spacing:.2em;text-align:center;border:1px solid #262c31;background:#121518;color:#f2f4f5;outline:none}input:focus{border-color:#5ee37a}
+button{border:0;background:#5ee37a;color:#06210d;font-weight:700;cursor:pointer}button:disabled{opacity:.6}#said{color:#f0b429;margin-top:12px;min-height:26px}
+</style></head><body><main><img src='{{K}}/icon.png' alt=''>
+""";
+
+    private static final String OFF = """
+<h1>{{h:The companion website is turned off}}</h1><p>{{h:To use it, turn it on on the TV:}}</p>
+<ol><li>{{h:Open Sidestream on the TV}}</li><li>{{h:Open %s in the side menu|<b>[[Settings]]</b>}}</li><li>{{h:Choose %s|<b>[[Companion website]]</b>}}</li><li>{{h:Turn on %s|<b>[[Use the companion website]]</b>}}</li><li>{{h:Enter the code the TV shows when this page asks for it}}</li></ol>
+<p style='margin-top:16px'>{{h:Once it's on, the companion website will load automatically}}</p></main><script>var MINE=410;
+""";
+
+    private static final String LOCKED = """
+<h1>{{h:Enter the code from the TV}}</h1><p>{{h:On the TV, it's under %s in the side menu.|<b>[[Phone & computer]]</b>}}</p>
+<form id=form><input id=code inputmode=numeric autocomplete=off maxlength={{DIGITS}} aria-label='{{h:Enter the code from the TV}}' autofocus><button id=go>{{h:Continue}}</button></form><p id=said role=status></p></main><script>var MINE=401;
+var code=document.getElementById('code'),go=document.getElementById('go'),said=document.getElementById('said');
+document.getElementById('form').onsubmit=function(e){e.preventDefault();var c=code.value.trim();if(!c||go.disabled)return;go.disabled=true;said.textContent='';
+ fetch('{{K}}/unlock',{method:'POST',headers:{'X-Sidestream':'1'},body:c}).then(function(r){if(r.ok||r.status==410){again();return}go.disabled=false;code.value='';code.focus();
+  said.textContent=r.status==429?'{{j:Too many wrong codes. Wait a minute, then try again.}}':"{{j:That code isn't right. Try again.}}"}).catch(function(){go.disabled=false;said.textContent="{{j:The TV isn't answering. This page reconnects by itself.}}"})};
+""";
+
+    /** Looks every few seconds whether the TV still says the same. A download's address leaves this page here once it's let through: on to the website then. */
+    private static final String DOOR_SCRIPT = """
+var timer=setInterval(look,5000);
+function again(){clearInterval(timer);location.reload();setTimeout(function(){location.href='{{K}}'},3000)}
+function look(){if(!document.hidden)fetch('{{K}}/status',{cache:'no-store',headers:{'X-Sidestream':'1'}}).then(function(r){if(r.status!=MINE&&(r.ok||r.status==401||r.status==410))again()}).catch(function(){})}
+document.addEventListener('visibilitychange',look);
+</script></body></html>
+""";
 }

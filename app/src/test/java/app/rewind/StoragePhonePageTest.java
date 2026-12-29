@@ -333,7 +333,7 @@ public class StoragePhonePageTest {
         for (String h : headers) b.append(h).append("\r\n");
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         String[] asked = {null, null, null};
-        PhoneGuard.serve(new ByteArrayInputStream(b.append("\r\n").toString().getBytes(StandardCharsets.UTF_8)), out, () -> 0, () -> TV,
+        PhoneGuard.serve(new ByteArrayInputStream(b.append("\r\n").toString().getBytes(StandardCharsets.UTF_8)), out, () -> 0, () -> TV, WebAccessTest.open(), WebPage::closed,
                 (method, path, query, body, o) -> {
                     asked[1] = path + "?" + query;
                     PhoneGuard.send(o, "200 OK", "text/plain", "yes");
@@ -398,7 +398,7 @@ public class StoragePhonePageTest {
         Thread t = new Thread(() -> {
             try (Socket c = server.accept()) {
                 c.setSoTimeout(5000);
-                PhoneGuard.serve(c.getInputStream(), c.getOutputStream(), () -> System.nanoTime() / 1_000_000, () -> "127.0.0.1", then);
+                PhoneGuard.serve(c.getInputStream(), c.getOutputStream(), () -> System.nanoTime() / 1_000_000, () -> "127.0.0.1", WebAccessTest.open(), WebPage::closed, then);
             } catch (Exception ignored) {
             }
         });
@@ -480,7 +480,7 @@ public class StoragePhonePageTest {
                 return super.read(b, off, len);
             }
         };
-        PhoneGuard.serve(in, new ByteArrayOutputStream(), () -> 0, () -> TV, (method, path, query, text, out) -> body[0] = text);
+        PhoneGuard.serve(in, new ByteArrayOutputStream(), () -> 0, () -> TV, WebAccessTest.open(), WebPage::closed, (method, path, query, text, out) -> body[0] = text);
         assertEquals("the body that came along with them isn't lost", "right", body[0]);
         assertEquals(1, calls[0]);
     }
@@ -584,9 +584,10 @@ public class StoragePhonePageTest {
         assertTrue(src.contains("POOL = PhoneGuard.pool(12, 24, 30, \"phone-page\");"));
         assertFalse(src.contains("new java.util.concurrent.ThreadPoolExecutor("));
         // Backups sent (to a phone, to another TV) are encoded as written, never copied whole as bytes first.
-        String backup = src.substring(src.indexOf("case \"/backup\": {"), src.indexOf("default:", src.indexOf("case \"/backup\": {")));
+        String backup = Sources.method(src, "    private static void sendBackup(");
         assertTrue(backup.contains("PhoneGuard.writeUtf8(b, out);"));
-        assertFalse(backup.contains("toString().getBytes"));
+        assertFalse(backup.contains("b.getBytes"));
+        assertEquals("a phone's and another TV's go the same way", 2, Sources.count(Sources.method(src, "    private static void respond("), "sendBackup(out, "));
         String push = Sources.method(Sources.main("TvSync"), "    static String pushTo(");
         assertTrue(push.contains("PhoneGuard.writeUtf8(payload, out);"));
         assertFalse(push.contains(".getBytes("));

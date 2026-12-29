@@ -321,7 +321,7 @@ public class TranslationsTest {
     private static final Set<String> ENGLISH_ANSWERS = new HashSet<>(Arrays.asList(
             "built in", "Bad request", "Unknown change", " · Android ",
             // names as an example of what to type
-            "@channelhandle, @anotherhandle", "@ChannelName, @AnotherChannel", "ChannelName, AnotherChannel", "channelname, anotherchannel"));
+            "@Handle, @Handle", "@ChannelHandle, @AnotherHandle", "@ChannelName, @AnotherChannel", "ChannelName, AnotherChannel"));
 
     /** Names, the same in every language (also with a space before what follows: "Sidestream " + the version). */
     private static final Set<String> NAMES = new HashSet<>(Arrays.asList("Sidestream", "Twitch", "Wi-Fi", "Wi-Fi ·"));

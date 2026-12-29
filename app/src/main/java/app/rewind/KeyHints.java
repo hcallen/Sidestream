@@ -15,6 +15,7 @@ import java.util.List;
 /**
  * The lines that say what the remote's keys do, as in WorldTV: each key is drawn as a small keycap, so it can't be
  * mistaken for part of its description. Written as "OK  choose  ·  BACK  close": two spaces after the key.
+ * What a key does is always shown with a capital, in every language (owner, 2026-12-29).
  */
 final class KeyHints {
     private static final int CAP = 0x2EFFFFFF, KEY = 0xFFF0F3F6; // the key's name is as bright as a title
@@ -50,9 +51,15 @@ final class KeyHints {
         List<String[]> out = new ArrayList<>();
         for (String part : text.trim().split("\\s+·\\s+|\\s{3,}")) {
             int gap = part.indexOf("  ");
-            out.add(gap > 0 ? new String[]{part.substring(0, gap), part.substring(gap).trim()} : new String[]{null, part});
+            out.add(gap > 0 ? new String[]{part.substring(0, gap), capital(part.substring(gap).trim())} : new String[]{null, capital(part)});
         }
         return out;
+    }
+
+    static String capital(String text) {
+        if (text.isEmpty()) return text;
+        int first = text.codePointAt(0);
+        return new StringBuilder().appendCodePoint(Character.toUpperCase(first)).append(text, Character.charCount(first), text.length()).toString();
     }
 
     /** One key. Its name, triangles included, sits in the middle of the cap both ways, whatever the TV's font. */

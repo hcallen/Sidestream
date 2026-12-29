@@ -123,6 +123,23 @@ final class Ui {
         return t;
     }
 
+    /** A text whose **marked words** are bold ({@code all}: all of it). */
+    static CharSequence bold(String marked, boolean all) {
+        android.text.SpannableStringBuilder out = new android.text.SpannableStringBuilder();
+        boldParts(marked, all, (part, bold) -> {
+            int at = out.length();
+            out.append(part);
+            if (bold) out.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), at, out.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        });
+        return out;
+    }
+
+    /** Its pieces in order, without the marks, and whether each is bold. */
+    static void boldParts(String marked, boolean all, java.util.function.BiConsumer<String, Boolean> each) {
+        String[] parts = marked.split("\\*\\*", -1);
+        for (int i = 0; i < parts.length; i++) each.accept(parts[i], all || i % 2 == 1);
+    }
+
     /** What the remote's keys do here, each key as a keycap ({@link KeyHints}). */
     static TextView keys(Context c, String hint, float sp, int color, boolean bold) {
         TextView t = rawText(c, "", sp, color, bold);
@@ -1417,7 +1434,7 @@ final class Ui {
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         box.addView(title);
-        TextView hint = text(c, "Audio only · lowest picture quality · press any key for the picture", 13, 0xFF3E464D, false);
+        TextView hint = text(c, "Audio only · Lowest picture quality · Press any key for the picture", 13, 0xFF3E464D, false);
         hint.setPadding(0, dp(c, 8), 0, 0);
         box.addView(hint);
         f.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -1613,13 +1630,13 @@ final class Ui {
                 }, false));
             }
             if (all.isEmpty() && q.isEmpty()) {
-                rows.add(new Sheet.Row("📁  No groups yet", "Type a name above (or from your phone) to create one", () -> {}, true));
+                rows.add(new Sheet.Row("📁  No groups yet", WebAccess.words("Type a name above (or from your phone) to create one", "Type a name above to create one"), () -> {}, true));
             }
             if (c != null && !all.isEmpty()) {
                 rows.add(new Sheet.Row("Sort a group", null, () -> sortGroupSheet(a, store, onChange), false));
                 rows.add(new Sheet.Row("🗑  Delete a group", null, () -> deleteGroupSheet(a, store, onChange), false));
             }
-        }).entry("New group name (or type from phone)", text -> {
+        }).entry(WebAccess.words("New group name (or type from phone)", "New group name"), text -> {
             typed[0] = text;
             if (ref[0] != null) ref[0].refresh();
         }, null);
@@ -1868,7 +1885,7 @@ final class Ui {
                     if (trimmed.isEmpty() || g.name.equals(trimmed)) return;
                     if (!renameGroup(store, trimmed, g, selected)) notice(a, I18n.t("A group with this name already exists"));
                     else if (onChange != null) onChange.run();
-                }, false))).search("New group name (or type from phone)", text -> name[0] = text);
+                }, false))).search(WebAccess.words("New group name (or type from phone)", "New group name"), text -> name[0] = text);
                 sheet.searchBox().setText(g.name);
                 sheet.searchBox().selectAll();
                 sheet.focusSearch();

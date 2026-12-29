@@ -34,7 +34,7 @@ public class MenusMatchTest {
     @Test public void phonePageListsTheSectionsWithTheSameIcons() {
         String nav = WebPage.nav();
         for (String[] sec : SettingsActivity.SECTIONS)
-            assertEquals(sec[2] + " is listed once, with the TV's icon", 1, Sources.count(nav, Icons.svg(sec[1]) + "</i>" + J.escHtml(sec[2]) + "</a>"));
+            assertEquals(sec[2] + " is listed once, with the TV's icon (but for who may use the page: only the TV says that)", sec[0].equals("website") ? 0 : 1, Sources.count(nav, Icons.svg(sec[1]) + "</i>" + J.escHtml(sec[2]) + "</a>"));
         // The page's own sections (Home & remote, Following, Stats) are drawn the same way: no emoji left anywhere.
         assertTrue(nav, nav.codePoints().noneMatch(cp -> cp > 0x2000));
         assertTrue(nav.contains(Icons.svg(Icons.REMOTE)) && nav.contains(Icons.svg(Icons.STAR) + "</i>Following") && nav.contains(Icons.svg(Icons.STATS)));

@@ -33,8 +33,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
     static final String EXTRA_SECTION = "section", EXTRA_PAGE = "page", EXTRA_PAGE_ROW = "pageRow", EXTRA_SUB = "sub", EXTRA_SUB_ROW = "subRow";
 
     static final String LANGUAGE = "language", SERVICES = "services", HOME = "home", WATCHING = "watching", LIVE = "live", CHAT = "chat",
-            CHANNELS = "channels", ADD_CATEGORIES = "addcategories", TWITCH = "twitch", BACKUP = "backup", HISTORY = "history", ABOUT = "about";
-    /** {id, icon (an {@link Icons} path), name}: the TV's Settings list, in order (the phone & computer page lists the same). */
+            CHANNELS = "channels", ADD_CATEGORIES = "addcategories", TWITCH = "twitch", BACKUP = "backup", HISTORY = "history", WEBSITE = "website", ABOUT = "about";
+    /** {id, icon (an {@link Icons} path), name}: the TV's Settings list, in order (the phone & computer page lists the same, but for {@link #tvOnly}). */
     static final String[][] SECTIONS = {
             {CHANNELS, Icons.ADD_PERSON, "Add channels"},
             {ADD_CATEGORIES, Icons.GRID, "Add categories"},
@@ -47,8 +47,14 @@ public class SettingsActivity extends Activity implements Screens.Told {
             {TWITCH, Icons.KEY, "Twitch"},
             {BACKUP, Icons.BACKUP, "Backup & sync"},
             {HISTORY, Icons.HISTORY, "History & storage"},
+            {WEBSITE, Icons.PHONE, "Companion website"},
             {ABOUT, Icons.INFO, "About & updates"},
     };
+
+    /** A section the phone & computer page doesn't have: who may use that page is said on the TV alone (owner, 2026-12-29). */
+    static boolean tvOnly(String id) {
+        return WEBSITE.equals(id);
+    }
 
     /** The sections that add what's followed, first in the list and set apart from the settings below them (owner, 2026-12-24). */
     static boolean adds(String id) {
@@ -547,6 +553,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 case TWITCH: twitch(); break;
                 case BACKUP: backup(); break;
                 case HISTORY: history(); break;
+                case WEBSITE: website(); break;
                 case ABOUT: about(); break;
                 case FOLLOWED: followed(); break;
                 case CLEANUP: cleanUp(); break;
@@ -597,7 +604,9 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     /** A setting: title and note on the left, its value on the right; OK runs it. */
     private View row(String label, String note, String value, Runnable run) {
-        return row(Ui.text(this, label, 17, Ui.TEXT, true), note == null || note.isEmpty() ? null : Ui.text(this, note, 13, Ui.MUTED, false), value, run);
+        TextView small = note == null || note.isEmpty() ? null : Ui.text(this, note, 13, Ui.MUTED, false);
+        if (small != null && note.contains("**")) small.setText(Ui.bold(I18n.t(note), false));
+        return row(Ui.text(this, label, 17, Ui.TEXT, true), small, value, run);
     }
 
     /** The same with its name and the line under it as given: a channel's name isn't put into the TV's language. */
@@ -713,7 +722,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             "Nothing is tracked. No ads, no analytics, no Sidestream servers.",
             "Ads you see come from the streaming services, inside their streams.",
             "Your follows, history, stats, settings and keys stay on this TV.",
-            "The phone & computer page only works on your home network.",
+            "The companion website is off until you turn it on, and only answers devices on this TV's network. If you require a code, only browsers where it was entered can use it.",
             "Sidestream only connects to BitChute, Kick, Odysee, Rumble, Twitch, Vaughn Live and YouTube; to 7TV, BetterTTV and FrankerFaceZ for emotes; and to GitHub for updates.",
             "Those services may keep their own records, like your IP address and what you watch.",
     };
@@ -811,6 +820,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     private void link(String label, String note, Runnable run) {
         row(label, note, "›", run);
+    }
+
+    /** Something done on the companion website: opens its address, or how to turn it on while it's off. */
+    private void onWebsite(String label, String note, String section) {
+        link(label, WebAccess.words(note, WebAccess.HOW), () -> PhoneActivity.open(this, section, label));
     }
 
     // ---------------- sections ----------------
@@ -1105,7 +1119,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 toggle(label("chatStats"), note("chatStats"), stats, store::setChatStats);
                 if (stats) toggle(label("chatStatsShown"), note("chatStatsShown"), store.chatStatsShown(), store::setChatStatsShown);
                 if (stats && store.chatStatsShown()) cornerRow("chatStatsPosition", store.chatStatsPosition(), store::setChatStatsPosition);
-                if (stats) choose(label("chatStatsKeep"), note("chatStatsKeep"), ChatStatsHistory.keepLabel(store.chatStatsKeep()),
+                if (stats) choose(label("chatStatsKeep"), WebAccess.words(note("chatStatsKeep"),
+                                "Saves each stream's chat stats when you leave it, to look at again in History & storage"), ChatStatsHistory.keepLabel(store.chatStatsKeep()),
                         names(ChatStatsHistory.KEEP, ChatStatsHistory::keepLabel), at(ChatStatsHistory.KEEP, store.chatStatsKeep()), i -> store.setChatStatsKeep(ChatStatsHistory.KEEP[i]));
                 break;
             case "statRows": // one switch per row for every service, noted with the services that have it; in groups
@@ -1193,7 +1208,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     private void channels() {
-        title("Add channels", "Type names separated by commas (for example channelname, anotherchannel), then Add. Easier to type on the phone & computer page.");
+        title("Add channels", WebAccess.words("Type names separated by commas (for example channelname, anotherchannel), then Add. Easier to type on the phone & computer page.",
+                "Type names separated by commas (for example channelname, anotherchannel), then Add."));
         // First, as on the phone & computer page: it applies to every way of adding below (owner, 2026-12-22).
         boolean streamers = SettingGates.offered("streamersOnly");
         if (streamers) toggle(label("streamersOnly"), note("streamersOnly"), store.streamersOnly(), store::setStreamersOnly);
@@ -1201,7 +1217,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         group("Add by name");
         for (Service s : Service.values()) if (SettingGates.offered("add:" + s.name())) namesRow(s);
         group("More ways");
-        link("Import from a computer or phone", "Lists, links, Google Takeout for YouTube, saved Kick, Rumble, Twitch and YouTube pages", () -> PhoneActivity.open(this));
+        onWebsite("Import from a computer or phone", "Lists, links, Google Takeout for YouTube, saved Kick, Rumble, Twitch and YouTube pages", CHANNELS);
         if (((TwitchProvider) Provider.of(Service.TWITCH)).signedIn()) link("Import my Twitch follows", "Follow the channels your Twitch account follows", this::importTwitch);
     }
 
@@ -1485,7 +1501,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     private void namesRow(Service s) {
         boolean setup = twitchFirst(s);
         namesRow("add:" + s.name(), Ui.serviceLabel(this, s, 14), setup ? twitchFirstHint()
-                : s == Service.YOUTUBE || s == Service.ODYSEE ? "@handle, @handle" : s == Service.RUMBLE || s == Service.BITCHUTE ? "ChannelName, ChannelName" : "username, username",
+                : s == Service.YOUTUBE || s == Service.ODYSEE ? "@Handle, @Handle" : s == Service.RUMBLE || s == Service.BITCHUTE ? "ChannelName, ChannelName" : "Username, Username",
                 setup, s.name().toLowerCase(Locale.ROOT));
     }
 
@@ -1575,7 +1591,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         }
         group("More ways");
         link("Find a category", "Type its name in Search & browse, choose it, then Follow category", () -> SearchActivity.browse(this, null));
-        link("Import from a computer or phone", "The categories you follow on Twitch or Kick, from a saved page", () -> PhoneActivity.open(this));
+        onWebsite("Import from a computer or phone", "The categories you follow on Twitch or Kick, from a saved page", ADD_CATEGORIES);
     }
 
     /** The categories Following ▶ Categories lists: a change made elsewhere (the page) draws it again. */
@@ -1613,7 +1629,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     private void twitch() {
-        title("Twitch", "A one-time setup, about 5 minutes: add your Twitch client ID, then sign in with a short code at twitch.tv/activate. You can sign in here or from the phone & computer page.");
+        title("Twitch", WebAccess.words("A one-time setup, about 5 minutes: add your Twitch client ID, then sign in with a short code at twitch.tv/activate. You can sign in here or from the phone & computer page.",
+                "A one-time setup, about 5 minutes: add your Twitch client ID, then sign in with a short code at twitch.tv/activate."));
         TwitchProvider p = (TwitchProvider) Provider.of(Service.TWITCH);
         boolean hasId = !Keys.get(Keys.TWITCH_CLIENT_ID).isEmpty();
         group("Status");
@@ -1629,7 +1646,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         }
         group("Set up");
         link("How to set up Twitch", "Step by step: get a client ID, then link Sidestream at twitch.tv/activate", () -> TwitchGuide.show(this));
-        if (!hasId) link("Add your Twitch client ID", "Opens the phone & computer page to paste it in", () -> PhoneActivity.open(this));
+        if (!hasId) onWebsite("Add your Twitch client ID", "Opens the phone & computer page to paste it in", TWITCH);
         if (hasId && !p.signedIn()) {
             link(p.hasSecret() ? "Sign in to import your follows" : "Sign in to Twitch", "Shows a code to enter at twitch.tv/activate", () -> CodeLogin.open(this, Service.TWITCH));
         }
@@ -1653,7 +1670,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         group("Twitch client ID");
         toggle("Show your Twitch client ID", showId ? Keys.get(Keys.TWITCH_CLIENT_ID)
                 : Keys.entered(Keys.TWITCH_CLIENT_ID) ? "Entered on this TV" : "Built into the app", showId, on -> showId = on);
-        link("Change your Twitch client ID", "Opens the phone & computer page to paste it in", () -> PhoneActivity.open(this));
+        onWebsite("Change your Twitch client ID", "Opens the phone & computer page to paste it in", TWITCH);
         if (Keys.entered(Keys.TWITCH_CLIENT_ID)) {
             final int my = idx;
             link("Remove your Twitch client ID", "Twitch stops working until you add one again", () -> confirm("Remove your Twitch client ID?", "🗑  Yes, remove it", () -> {
@@ -1667,7 +1684,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         title("Backup & sync", "Copy your follows, groups and settings to another TV, or save them to a file.");
         link("Sync with another TV", "Find other TVs running Sidestream on your network and transfer follows, groups, settings and keys directly",
                 () -> TvSync.openSheet(this, main));
-        link("Save or restore a backup", "Opens the phone & computer page: choose Backup & sync there", () -> PhoneActivity.open(this));
+        onWebsite("Save or restore a backup", "Opens the phone & computer page: choose Backup & sync there", BACKUP);
     }
 
     /** {@code about}: for a row's name, the small line under it saying what it is (none for the others). */
@@ -1814,6 +1831,18 @@ public class SettingsActivity extends Activity implements Screens.Told {
             if (!any) return;
             confirm(I18n.t(label) + "?", "🗑  Yes, clear it", () -> readHistory(clear, this::cleared, my));
         });
+    }
+
+    /** Off, there's nothing to protect with a code and nothing to open: only the switch is here. */
+    private void website() {
+        WebAccess web = WebAccess.get();
+        title("Companion website", "Change settings, add channels, back up and more with a phone or computer");
+        toggle("Use the companion website", "While on, people on your network may be able to **change your settings** unless you **require a code**", web.siteOn(), web::turnSite);
+        if (!web.siteOn()) return;
+        toggle("Require a code for the website", "While on, a new browser has to **enter the code shown below**. The website **isn't encrypted**, so someone on your network could still intercept the code", web.codeOn(), web::turnCode);
+        if (web.codeOn()) row(I18n.f("Code: %s", web.code), "Also under Phone & computer in the side menu. A new one is made each time Sidestream starts", null, () -> {
+        });
+        onWebsite("Open on a phone or computer", web.codeOn() ? "Shows the QR code, the address and the code to enter" : "Shows the QR code and the address", null);
     }
 
     private void about() {

@@ -2074,7 +2074,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 store.saveLineup(lineupNow(name));
                 Ui.notice(this, I18n.f("Saved line-up \"%s\"", name));
             }, false));
-        }).entry("Name (optional — or type from phone)", text -> {
+        }).entry(WebAccess.words("Name (optional — or type from phone)", "Name (optional)"), text -> {
             saveName = text;
             if (saveSheet != null) saveSheet.refresh();
         }, null).onClose(() -> saveSheet = null);

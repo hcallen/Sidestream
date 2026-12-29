@@ -103,7 +103,7 @@ final class PhoneLink {
         ServerSocket s = server;
         // A failed accept that keeps failing (no file handles left, say) waits up to 2 s between tries rather than spinning.
         if (s != null) PhoneGuard.accept(s, () -> running, c -> {
-            if (!PhoneGuard.fromHome(c.getInetAddress(), localIp())) { // the page is for the home network only
+            if (!PhoneGuard.fromHome(c.getInetAddress(), c.getLocalAddress())) { // the page is for the TV's own network only
                 c.close();
                 return;
             }
@@ -113,7 +113,7 @@ final class PhoneLink {
                     // Throwable: a request must never close Sidestream (a stack overflow or a body too big for memory included).
                     try (Socket cc = c) {
                         cc.setSoTimeout(READ_TIMEOUT_MS);
-                        PhoneGuard.serve(cc.getInputStream(), CALLERS.out(cc), CLOCK, PhoneLink::localIp, PhoneLink::answer);
+                        PhoneGuard.serve(cc.getInputStream(), CALLERS.out(cc), CLOCK, PhoneLink::localIp, WebAccess.get(), WebPage::closed, PhoneLink::answer);
                     } catch (Throwable ignored) {
                     } finally {
                         CALLERS.done(c);
@@ -309,17 +309,7 @@ final class PhoneLink {
                 send(out, "200 OK", "application/json", WebTwitch.start().toString());
                 return;
             case "/backup": {
-                boolean keys = query.contains("keys=1");
-                String b = Backup.export(keys).toString(); // sent as it's encoded: never a second copy as bytes
-                long size = PhoneGuard.utf8Length(b);
-                if (size > MAX_BODY_BYTES) {
-                    send(out, "413 Payload Too Large", "text/plain", "Backup exceeds 8 MiB");
-                    return;
-                }
-                out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Disposition: attachment; filename=\"sidestream-backup.json\"\r\n"
-                        + "Content-Length: " + size + "\r\nCache-Control: no-store\r\n" + PhoneGuard.HEADERS + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
-                PhoneGuard.writeUtf8(b, out);
-                out.flush();
+                sendBackup(out, Backup.export(query.contains("keys=1")).toString());
                 return;
             }
             default:
@@ -333,6 +323,16 @@ final class PhoneLink {
         }
         if (!post) {
             send(out, "404 Not Found", "text/plain", "Not found");
+            return;
+        }
+        if (route.equals("/unlock")) {
+            WebAccess.get().unlock(text, out);
+            return;
+        }
+        if (route.equals("/sync-request")) { // another TV asks for this one's setup: sent only once allowed here
+            Outcome asked = TvSync.handleRequest(text);
+            if (asked.ok) sendBackup(out, asked.text);
+            else send(out, "403 Forbidden", "text/plain; charset=utf-8", asked.text);
             return;
         }
         String reply = "ok";
@@ -467,6 +467,19 @@ final class PhoneLink {
         send(out, status, "text/plain; charset=utf-8", reply);
     }
 
+    /** A setup as a file, sent as it's encoded: never a second copy as bytes. */
+    private static void sendBackup(OutputStream out, String b) throws java.io.IOException {
+        long size = PhoneGuard.utf8Length(b);
+        if (size > MAX_BODY_BYTES) {
+            send(out, "413 Payload Too Large", "text/plain", "Backup exceeds 8 MiB");
+            return;
+        }
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Disposition: attachment; filename=\"sidestream-backup.json\"\r\n"
+                + "Content-Length: " + size + "\r\nCache-Control: no-store\r\n" + PhoneGuard.HEADERS + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        PhoneGuard.writeUtf8(b, out);
+        out.flush();
+    }
+
     private static void sendPng(OutputStream out, byte[] png) throws Exception {
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: " + png.length
                 + "\r\nCache-Control: max-age=86400\r\n" + PhoneGuard.HEADERS + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
@@ -563,8 +576,9 @@ final class PhoneLink {
         return server != null && !server.isClosed() ? server.getLocalPort() : FIRST_PORT;
     }
 
-    /** This page's address, e.g. http://192.168.1.20:13390/sidestream; "" while it isn't up. Doesn't start it. */
+    /** This page's address, e.g. http://192.168.1.20:13390/sidestream; "" while it isn't up or turned off in Settings. Doesn't start it. */
     static synchronized String address() {
+        if (!WebAccess.get().siteOn()) return "";
         if (up()) readdress();
         return url == null ? "" : url;
     }
@@ -573,7 +587,7 @@ final class PhoneLink {
         try {
             String fallback = null;
             for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (!ni.isUp() || ni.isLoopback() || ni.isVirtual()) continue;
+                if (!ni.isUp() || ni.isLoopback() || ni.isVirtual() || PhoneGuard.vpn(ni.getName())) continue; // over a VPN nothing is answered
                 for (InetAddress a : Collections.list(ni.getInetAddresses())) {
                     if (!(a instanceof Inet4Address) || a.isLoopbackAddress()) continue;
                     if (a.isSiteLocalAddress()) return a.getHostAddress();

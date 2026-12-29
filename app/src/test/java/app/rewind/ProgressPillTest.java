@@ -50,7 +50,7 @@ public class ProgressPillTest {
         }
         assertEquals("", bad.toString());
         for (String[] w : new String[][]{{"Updater", "\"download\", I18n.f(\"Downloading Sidestream %s…\""},
-                {"TvSync", "\"transfer\", I18n.f(push ? \"Waiting for confirmation on %s…"}, {"Ui", "key, I18n.t(\"Checking the stream…"},
+                {"TvSync", "\"transfer\", I18n.f(\"Waiting for confirmation on %s…"}, {"Ui", "key, I18n.t(\"Checking the stream…"},
                 {"SettingsActivity", "wait, I18n.t(\"Adding…"}, {"Links", "key, I18n.t(\"Opening on the TV…"}})
             assertTrue(w[0] + " " + w[1], src(w[0]).contains(".begin(" + w[1]));
     }

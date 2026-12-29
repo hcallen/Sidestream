@@ -9,9 +9,10 @@ import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -24,8 +25,8 @@ import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
- * The phone page's checks on who is asking and what they send: only the home network, only this
- * page's own origin, whole requests within a time limit, and no JSON nested deep enough to
+ * The phone page's checks on who is asking and what they send: only the TV's own network, only once
+ * it's turned on (and unlocked: {@link WebAccess}), only this page's own origin, whole requests within a time limit, and no JSON nested deep enough to
  * overflow the stack. Also the plumbing under them (the port, the waiting for callers, the request
  * threads, big texts read and sent). Nothing from Android in here, so the tests run it as it is.
  */
@@ -55,13 +56,47 @@ final class PhoneGuard {
         return self != null && self.matches("\\d+\\.\\d+\\.\\d+\\.\\d+") && ip.startsWith(self.substring(0, self.lastIndexOf('.') + 1));
     }
 
-    /** Whether a connection comes from the home network (or this TV itself), not from the internet side. */
-    static boolean fromHome(InetAddress a, String self) {
-        if (a == null) return false;
-        a = unmapped(a);
-        if (a.isLoopbackAddress() || a.isLinkLocalAddress() || a.isSiteLocalAddress()) return true;
-        if (a instanceof Inet4Address) return lanIp(a.getHostAddress(), self);
-        return (a.getAddress()[0] & 0xfe) == 0xfc; // IPv6 addresses kept inside a home (fc00::/7)
+    /**
+     * Whether a connection comes from the network this TV itself is on (or from this TV), never over a VPN, be it on
+     * this TV or on the router (owner, 2026-12-29). A router that gives its VPN's devices addresses of the home
+     * network itself can't be told from having them at home.
+     *
+     * @param own this TV's address the connection came in on
+     */
+    static boolean fromHome(InetAddress from, InetAddress own) {
+        if (from == null || own == null) return false;
+        InetAddress a = unmapped(from), at = unmapped(own);
+        if (a.isLoopbackAddress()) return true;
+        try {
+            NetworkInterface network = NetworkInterface.getByInetAddress(at);
+            if (network == null) return false;
+            for (InterfaceAddress mine : network.getInterfaceAddresses())
+                if (at.equals(mine.getAddress()) && fromHome(a, at, network.getName(), mine.getNetworkPrefixLength())) return true;
+        } catch (IOException notTold) {
+            // can't be told: not answered
+        }
+        return false;
+    }
+
+    /** The same, with the name of the network interface that has {@code own}, and the size of its network. */
+    static boolean fromHome(InetAddress from, InetAddress own, String at, int prefix) {
+        return !vpn(at) && inNetwork(from.getAddress(), own.getAddress(), prefix);
+    }
+
+    /** Whether two addresses share their first {@code prefix} bits; never for a "network" of everything, or of one address. */
+    private static boolean inNetwork(byte[] a, byte[] b, int prefix) {
+        if (a.length != b.length || prefix <= 0 || prefix >= a.length * 8) return false;
+        for (int i = 0; i < prefix; i++) {
+            int bit = 0x80 >> (i & 7);
+            if ((a[i >> 3] & bit) != (b[i >> 3] & bit)) return false;
+        }
+        return true;
+    }
+
+    /** Whether a network interface is a VPN's, by its name. */
+    static boolean vpn(String name) {
+        for (String vpn : new String[]{"tun", "tap", "ppp", "wg", "ipsec"}) if (name.startsWith(vpn)) return true;
+        return false;
     }
 
     /** An IPv4 address that came in through the IPv6 socket (::ffff:a.b.c.d) as the IPv4 address it is. */
@@ -134,6 +169,16 @@ final class PhoneGuard {
         return route == null || route.isEmpty() || route.equals("/") || route.equals("/icon.png") || route.startsWith("/favicon/");
     }
 
+    /** What another TV asks for ({@link TvSync}): answered with the website off or locked too, as this TV itself asks before anything is sent or replaced. */
+    static boolean forTvs(String route) {
+        return route.equals("/hello") || route.equals("/sync-offer") || route.equals("/sync-request");
+    }
+
+    /** The website's downloads: links a browser follows by itself, so what stands in the way is said as a page. */
+    static boolean download(String route) {
+        return route != null && (route.equals("/backup") || route.equals("/chatstats.json"));
+    }
+
     /** Sent by the page with everything it asks for ({@link WebPage}); a link or a picture can't send one. In lower case. */
     static final String MARK = "x-sidestream";
 
@@ -150,7 +195,7 @@ final class PhoneGuard {
         if (marked || (fetchSite != null && !fetchSite.trim().isEmpty()) || userAgent == null || !userAgent.trim().startsWith("Mozilla/")) return false;
         // The files are links to follow, which can't carry the mark. An open page of the version before an update still
         // learns the TV is there (it then loads itself again).
-        return !route.equals("/backup") && !route.equals("/chatstats.json") && !route.equals("/now") && !route.equals("/status");
+        return !download(route) && !route.equals("/now") && !route.equals("/status");
     }
 
     /** Whether a request may be answered at all. Every browser and tool sends Host; one without it is refused. */
@@ -280,8 +325,13 @@ final class PhoneGuard {
         void answer(String method, String path, String query, String body, OutputStream out) throws Exception;
     }
 
+    /** The page that says the website is off, or asks for its code. */
+    interface DoorPage {
+        String html(WebAccess.Door door);
+    }
+
     /** Reads one request, turns away what isn't allowed, too big or too much at once, and has {@code then} answer the rest. */
-    static void serve(InputStream from, OutputStream out, LongSupplier clock, Supplier<String> address, Answerer then) throws Exception {
+    static void serve(InputStream from, OutputStream out, LongSupplier clock, Supplier<String> address, WebAccess access, DoorPage closed, Answerer then) throws Exception {
         InputStream in = new BufferedInputStream(from); // the headers are read a byte at a time: not each from the network
         long headBy = clock.getAsLong() + HEAD_MS;
         String line = readLine(in, MAX_LINE_BYTES, headBy, clock);
@@ -290,7 +340,7 @@ final class PhoneGuard {
         String method = req[0], full = req.length > 1 ? req[1] : "/";
         String path = J.before(full, "?"), query = full.contains("?") ? full.substring(full.indexOf('?') + 1) : "";
         long len = 0;
-        String hostHeader = null, originHeader = null, fetchSite = null, referer = null, userAgent = null;
+        String hostHeader = null, originHeader = null, fetchSite = null, referer = null, userAgent = null, cookies = null;
         boolean marked = false;
         String h;
         int hCount = 0;
@@ -317,6 +367,8 @@ final class PhoneGuard {
                 referer = h.substring(8).trim();
             } else if (low.startsWith("user-agent:")) {
                 userAgent = h.substring(11).trim();
+            } else if (low.startsWith("cookie:")) {
+                cookies = h.substring(7).trim();
             } else if (low.startsWith(MARK + ":")) {
                 marked = true;
             }
@@ -330,15 +382,31 @@ final class PhoneGuard {
             send(out, "403 Forbidden", "text/plain", elsewhere ? "Forbidden" : OLD_PAGE);
             return;
         }
+        boolean page = route != null && (route.isEmpty() || route.equals("/"));
+        if (page || (!openToLinks(route) && !forTvs(route))) {
+            WebAccess.Door door = access.door(cookies);
+            if (door != WebAccess.Door.OPEN && !(door == WebAccess.Door.LOCKED && route.equals("/unlock"))) {
+                // The page's own requests go by the number: it loads itself again, and finds the page that says why.
+                String code = door == WebAccess.Door.OFF ? "410 Gone" : "401 Unauthorized";
+                boolean html = page || (download(route) && !method.equals("POST"));
+                refuse(in, out, len, clock, page ? "200 OK" : code, html ? "text/html; charset=utf-8" : "text/plain", html ? closed.html(door) : code.substring(4));
+                return;
+            }
+        }
+        // A TV on a version before 2026.12.23 copies this one by the website's download, without a word here: it's to ask.
+        if (download(route) && userAgent != null && userAgent.startsWith("Dalvik/")) {
+            send(out, "403 Forbidden", "text/plain", "Forbidden");
+            return;
+        }
         // Only imports, restores and TV-to-TV transfers carry big bodies; everything else is a line of text.
         boolean big = path.endsWith("/import") || path.endsWith("/restore") || path.endsWith("/sync-offer");
         if (len > (big ? PhoneLink.MAX_BODY_BYTES : MAX_SMALL_BODY)) {
-            refuse(in, out, len, clock, "413 Payload Too Large", big ? WebWords.t("That's too large (8 MB at most)") : "Too large");
+            refuse(in, out, len, clock, "413 Payload Too Large", "text/plain", big ? WebWords.t("That's too large (8 MB at most)") : "Too large");
             return;
         }
         boolean held = len > MAX_SMALL_BODY;
         if (held && !BIG.tryAcquire()) {
-            refuse(in, out, len, clock, "503 Service Unavailable", WebWords.t("Busy with another file. Try again in a moment."));
+            refuse(in, out, len, clock, "503 Service Unavailable", "text/plain", WebWords.t("Busy with another file. Try again in a moment."));
             return;
         }
         try {
@@ -357,8 +425,8 @@ final class PhoneGuard {
      * Says why a body is turned away, then takes in what was sent of it and lets it go: closing with some unread cuts
      * the connection off, and the browser shows that instead of the answer (the page said the TV was gone).
      */
-    private static void refuse(InputStream in, OutputStream out, long len, LongSupplier clock, String code, String why) throws IOException {
-        send(out, code, "text/plain", why);
+    private static void refuse(InputStream in, OutputStream out, long len, LongSupplier clock, String code, String type, String why) throws IOException {
+        send(out, code, type, why);
         long left = Math.min(len, DRAIN_BYTES), by = clock.getAsLong() + DRAIN_MS;
         byte[] b = new byte[16384];
         while (left > 0 && clock.getAsLong() <= by) {
@@ -369,9 +437,14 @@ final class PhoneGuard {
     }
 
     static void send(OutputStream out, String code, String type, String body) throws IOException {
+        send(out, code, type, null, body);
+    }
+
+    /** @param cookie one for the browser to keep, or null */
+    static void send(OutputStream out, String code, String type, String cookie, String body) throws IOException {
         byte[] b = body.getBytes(StandardCharsets.UTF_8);
         out.write(("HTTP/1.1 " + code + "\r\nContent-Type: " + type + "\r\nContent-Length: " + b.length
-                + "\r\nCache-Control: no-store\r\n" + HEADERS + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                + "\r\nCache-Control: no-store\r\n" + (cookie == null ? "" : "Set-Cookie: " + cookie + "\r\n") + HEADERS + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         out.write(b);
         out.flush();
     }

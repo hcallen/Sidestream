@@ -75,6 +75,7 @@ final class SideBar {
         boolean here = a.getClass() == screen; // not isInstance: Following is laid out by Settings' own screen
         View row = item(icon, label, () -> {
             if (here) {
+                if (a instanceof PhoneActivity) ((PhoneActivity) a).everything();
                 returnToContent();
                 return;
             }

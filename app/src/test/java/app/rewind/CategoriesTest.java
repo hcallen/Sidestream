@@ -812,7 +812,7 @@ public class CategoriesTest {
         String settings = Sources.main("SettingsActivity");
         assertTrue("a line under the last of them", settings.contains("nav = new SectionList(this, setApart(sections()) - 1);"));
         assertTrue(settings.contains("case ADD_CATEGORIES:") && settings.contains("case CATEGORIES:"));
-        assertTrue(Sources.main("WebPage").contains("if (SettingsActivity.adds(sec[0]) != belowFollowing || !SettingsActivity.sectionOffered(sec[0], false)) continue;"));
+        assertTrue(Sources.main("WebPage").contains("SettingsActivity.adds(sec[0]) != belowFollowing || !SettingsActivity.sectionOffered(sec[0], false)) continue;"));
         // A category's menu: its live streams, a tick for each group, unfollow.
         ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static void categorySheet(Activity a, Store store, String name, Runnable changed) {"),
                 "\"🔴  Live streams\"", "java.util.List<String> followed = store.categories();", "for (Store.Group g : store.groups()) rows.add(categoryGroupRow(store, followed, name, g, changed));", "\"★  Unfollow\"");
