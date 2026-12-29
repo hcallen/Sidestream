@@ -213,7 +213,8 @@ final class PhoneLink {
                 return;
             case "/now": {
                 JSONObject o = NowOnTv.json(again -> onMainWait(again, 1));
-                o.put("sleep", SleepTimer.label());
+                o.put("sleep", I18n.t(SleepTimer.label()));
+                o.put("lang", I18n.locale().toLanguageTag()); // the page is made again when it changes
                 o.put("twitchPlayer", TwitchPlayerLogin.signedIn());
                 o.put("twitchLoginOpen", App.current() instanceof TwitchPlayerLogin);
                 send(out, "200 OK", "application/json; charset=utf-8", o.toString());
@@ -362,7 +363,7 @@ final class PhoneLink {
                     lbl[0] = SleepTimer.label();
                     toast(I18n.f("Sleep timer: %s", I18n.t(lbl[0])));
                 }, 2);
-                reply = "Sleep timer: " + lbl[0];
+                reply = I18n.f("Sleep timer: %s", I18n.t(lbl[0]));
                 break;
             }
             case "/search":
@@ -390,7 +391,7 @@ final class PhoneLink {
                 WebTwitch.cancel();
                 ((TwitchProvider) Provider.of(Service.TWITCH)).signOut();
                 TwitchPlayerLogin.signOut();
-                reply = "Signed out of Twitch";
+                reply = WebWords.t("Signed out of Twitch");
                 main.post(() -> {
                     Activity a = App.current();
                     if (a instanceof SettingsActivity) a.recreate();
@@ -398,11 +399,11 @@ final class PhoneLink {
                 break;
             case "/twitch/player-login":
                 main.post(() -> TwitchPlayerLogin.open(Provider.app));
-                reply = "Opened Twitch player sign-in on the TV. Use Home here to type if you like.";
+                reply = WebWords.t("Opened the Twitch player sign-in on the TV. You can type into it from Home & remote here.");
                 break;
             case "/twitch/player-signout":
                 TwitchPlayerLogin.signOut();
-                reply = "Signed out of Twitch player";
+                reply = WebWords.t("Signed out of the Twitch player");
                 main.post(() -> {
                     Activity a = App.current();
                     if (a instanceof SettingsActivity) a.recreate();
@@ -414,19 +415,19 @@ final class PhoneLink {
                     if (a == null || a.isFinishing()) return;
                     Updater.checkAndOffer(a);
                 });
-                reply = "Checking for updates on the TV. If there's one, the TV asks to install it.";
+                reply = WebWords.t("Checking for updates on the TV. If there's one, the TV asks to install it.");
                 break;
             case "/restore":
                 try {
                     int n = Backup.restore(PhoneGuard.json(text));
-                    reply = "Restored " + n + " items. Sidestream will reload.";
+                    reply = WebWords.f("Restored %d items. Sidestream will reload.", n);
                     main.post(() -> {
                         toast("Restored from a backup");
                         Activity a = App.current();
                         if (a != null) a.recreate();
                     });
                 } catch (Exception e) {
-                    reply = "That file isn't a Sidestream backup.";
+                    reply = WebWords.t("That file isn't a Sidestream backup.");
                 }
                 break;
             case "/sync-offer":
@@ -456,7 +457,7 @@ final class PhoneLink {
                         reply = "Unknown sync direction.";
                     }
                 } catch (Exception e) {
-                    reply = "Sync failed: " + e.getMessage();
+                    reply = WebWords.f("Sync failed: %s", e.getMessage());
                     status = "500 Internal Server Error";
                 }
                 break;

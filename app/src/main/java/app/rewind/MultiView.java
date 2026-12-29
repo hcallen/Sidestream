@@ -2062,7 +2062,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             if (b.length() > 0) b.append(" + ");
             b.append(p.s.name());
         }
-        return b.length() == 0 ? "Line-up" : b.toString();
+        return b.length() == 0 ? I18n.t("Line-up") : b.toString();
     }
 
     private void saveLineupSheet() {

@@ -13,6 +13,6 @@ public class PhonePageScriptTest {
     }
 
     @Test public void pageScriptParsesAndEscapes() throws Exception {
-        EmbedTest.runScript("/phone-page.js", WebPage.PAGE);
+        EmbedTest.runScript("/phone-page.js", Sources.page());
     }
 }

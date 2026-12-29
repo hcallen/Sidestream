@@ -174,7 +174,7 @@ public class FollowFilterTest {
         assertTrue("Not in a group is a group chip there already", follows.contains("List<String> shows = FollowFilter.shows(entries, false);"));
         assertTrue("what the TV's list shows of each, not worked out a second time", follows.contains(".put(\"hidden\", e.hidden)") && follows.contains(".put(\"live\", e.live)") && follows.contains("FollowFilter.line(Provider.app, e)"));
         assertEquals("the hidden channels are read once", 1, Sources.count(follows, "s.hiddenChannels()"));
-        String page = WebPage.PAGE;
+        String page = Sources.page();
         assertTrue(page.contains("<select id=fshow title='Show' aria-label='Show' onchange='renderF()'></select><select id=fsort title='Sort' aria-label='Sort' onchange='renderF()'></select>"));
         assertTrue("the page compares what it is sent; the rules stay on the TV", page.contains("(show=='all'||(f.in||[]).indexOf(show)>=0)"));
         assertTrue(page.contains("a.rank[si]-b.rank[si]"));

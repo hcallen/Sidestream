@@ -24,13 +24,20 @@ import org.junit.Test;
  * they follow its rules (a mark before the words, " (3)" or "…" after them) without a copy of those rules here.
  */
 public class TranslationsTest {
+    /** The rows of both tables: the TV's, and the ones only the phone & computer page needs. */
     private static String[] rows() throws Exception {
-        return Sources.i18n().split("\n");
+        return (Sources.i18n() + "\n" + Sources.asset(WEB)).split("\n");
     }
 
+    private static final String WEB = "i18n-web.tsv";
+
     private static Set<String> keys() throws Exception {
+        return keys(Sources.i18n());
+    }
+
+    private static Set<String> keys(String table) {
         Set<String> keys = new HashSet<>();
-        for (String row : rows()) if (!row.isEmpty() && !row.startsWith("#")) keys.add(row.split("\t", -1)[0]);
+        for (String row : table.split("\n")) if (!row.isEmpty() && !row.startsWith("#")) keys.add(row.split("\t", -1)[0]);
         return keys;
     }
 
@@ -223,8 +230,14 @@ public class TranslationsTest {
         return Pattern.compile("^[^A-Za-z]*[A-Z][a-z]+").matcher(words(said)).find();
     }
 
+    /** Reads as a sentence, whatever is in it: "…turned on; refresh the page", "…URL: http://localhost, then Add." */
+    private static boolean sentence(String said) {
+        return !Pattern.compile("[<>{}=\\\\]|\\w\\(|:\\S+;").matcher(said).find() && Pattern.compile("(\\p{L}+[,;:]? ){4}\\p{L}+").matcher(said).find();
+    }
+
     /** Not words for people: pieces of pages, addresses, patterns, styles, date patterns. */
     private static boolean machine(String said) {
+        if (sentence(said)) return false;
         // an HTTP status line ("502 Bad Gateway") is the protocol's, not something the page shows
         return Pattern.compile("[<>{}=;\\\\]|https?:|^\\^|__|rgba\\(|^[yMdHms:\\- ]+$|^[1-5]\\d\\d [A-Z]").matcher(said).find();
     }
@@ -291,9 +304,9 @@ public class TranslationsTest {
         assertEquals("", missing.toString());
     }
 
-    /** Files whose English is on purpose: the phone & computer page's own shell and its answers, and tools' plumbing. */
+    /** Files whose English is on purpose: tools' plumbing. */
     private static final Set<String> NOT_SCREENS = new HashSet<>(Arrays.asList(
-            "WebPage.java", "WebFollows.java", "WebTwitch.java", "PhoneGuard.java", "Http.java", "WebSocketLite.java", "Crashes.java", "I18n.java"));
+            "PhoneGuard.java", "Http.java", "WebSocketLite.java", "Crashes.java", "I18n.java"));
 
     /** Lines that don't put their text on the TV: errors for logs and reports (crash reports are in English, like Android's log), answers to the phone page, patterns, row lookups. */
     private static final Pattern NOT_SHOWN = Pattern.compile("throw new|Log\\.[a-z]\\(|Crashes\\.(log|warn|note|state)\\(|send\\(out|Pattern\\.compile\\(|SuppressLint|Exception\\("
@@ -303,18 +316,15 @@ public class TranslationsTest {
     private static final Pattern COMPARED = Pattern.compile("(\\.(equals|equalsIgnoreCase|startsWith|endsWith|contains|replace|replaceFirst|replaceAll|matches|split|indexOf)\\(|\\bcase)$");
 
     /**
-     * English on purpose, each for its reason: answers saving to Watch later that only the phone & computer page shows
-     * (the page itself is in English), and the page's own plumbing.
+     * English on purpose: the phone & computer page's plumbing, which nobody reads, and its example names.
      */
     private static final Set<String> ENGLISH_ANSWERS = new HashSet<>(Arrays.asList(
-            // Links: saving to Watch later from the page (the TV's own notice is translated)
-            "Paste a video link first.", "Paste a BitChute, Kick, Odysee, Rumble, Twitch or YouTube video link to save to Watch later.",
-            "Saved to Watch later: ", "Couldn't save that link (",
-            // the page's own words and plumbing
-            "built in", "Bad request", "Twitch client secret", " · Android "));
+            "built in", "Bad request", "Unknown change", " · Android ",
+            // names as an example of what to type
+            "@channelhandle, @anotherhandle", "@ChannelName, @AnotherChannel", "ChannelName, AnotherChannel", "channelname, anotherchannel"));
 
     /** Names, the same in every language (also with a space before what follows: "Sidestream " + the version). */
-    private static final Set<String> NAMES = new HashSet<>(Arrays.asList("Sidestream", "Twitch"));
+    private static final Set<String> NAMES = new HashSet<>(Arrays.asList("Sidestream", "Twitch", "Wi-Fi", "Wi-Fi ·"));
 
     /** Calls that put what they're given on the screen, translating it themselves (Sheet, Ui.text and what's built on it) or not. */
     private static final Pattern SHOWS = Pattern.compile("new Sheet\\.Row\\(|Row\\.heading\\(|Sheet\\.show\\(|Sheet\\.qr\\("
@@ -324,6 +334,14 @@ public class TranslationsTest {
 
     /** Calls that show exactly what they're given: their text must come translated. */
     private static final Pattern SHOWS_AS_GIVEN = Pattern.compile("Ui\\.notice\\(|\\.setText\\(|\\.setHint\\(|rawText\\(|Toast\\.makeText\\(|\\.begin\\(");
+
+    /** A text a method answers with, one of two to choose from, or the first in a table's row: return "Ethernet", {"7. Done", …}. */
+    private static final Pattern ANSWERED = Pattern.compile("(\\breturn|[?:{])$");
+
+    private static boolean answered(Text t) {
+        return ANSWERED.matcher(t.before()).find() && !t.said.matches("[A-Za-z]*[a-z][A-Z][A-Za-z]*") // "PastClaims": a name in code
+                && !t.line.startsWith(".equals", t.from + t.said.length() + 2); // "None".equalsIgnoreCase(name): compared, not shown
+    }
 
     private static boolean onScreen(Text t, String[] lines) {
         if (NOT_SCREENS.contains(t.file) || machine(t.said) || NOT_SHOWN.matcher(t.line).find() || COMPARED.matcher(t.before()).find()) return false;
@@ -335,23 +353,25 @@ public class TranslationsTest {
      * Texts that never pass through I18n.t as written are still shown: a sheet row's title and subtitle, a sheet's
      * title, a button, a table of settings, a text kept in a variable first. So every phrase in the code has its row
      * (a piece like "Resume at " has none: it's a template, "Resume at %s"), and so does every one-word label handed
-     * to a call that shows it. Only the lists above are left in English.
+     * to a call that shows it, answered by a method, chosen or kept in a table. Only the lists above are left in English.
      */
     @Test
     public void everyTextShownHasARow() throws Exception {
         markRows();
         StringBuilder missing = new StringBuilder();
         int phrases = 0, labels = 0;
+        Set<String> web = keys(Sources.asset(WEB));
         for (File f : Sources.mainFiles()) {
             String[] lines = Sources.main(f.getName()).split("\n", -1);
             for (Text t : texts(f)) {
                 if (!hasWord(t.said) || !onScreen(t, lines) || ENGLISH_ANSWERS.contains(t.said) || NAMES.contains(t.said.trim())) continue;
                 Matcher shows = SHOWS.matcher(t.line);
-                boolean phrase = phrase(t.said), label = !phrase && label(t.said) && shows.find() && shows.start() < t.from;
+                boolean phrase = phrase(t.said), label = !phrase && label(t.said)
+                        && (shows.find() && shows.start() < t.from || answered(t));
                 if (!phrase && !label) continue;
                 if (phrase) phrases++;
                 else labels++;
-                if (rowFor(t.said) == null) missing.append(t.at());
+                if (rowFor(t.said) == null && !(PAGE_FILES.contains(t.file) || t.line.contains("WebWords.")) || rowFor(t.said) == null && !web.contains(t.said)) missing.append(t.at());
             }
         }
         assertTrue("found only " + phrases + " phrases and " + labels + " labels: the reader no longer sees them", phrases > 700 && labels > 80);
@@ -375,6 +395,7 @@ public class TranslationsTest {
         int seen = 0;
         for (Text t : allTexts()) {
             if (CODES.contains(t.file) || NOT_SCREENS.contains(t.file) || machine(t.said) || NOT_SHOWN.matcher(t.line).find()
+                    || t.before().matches(".*(vars\\.put|singletonMap)\\($") // the names of the page's values
                     || COMPARED.matcher(t.before()).find() || !Pattern.matches("[^A-Za-z_]*[A-Z]{2,}([ -][A-Z]+)*[^A-Za-z_]*", t.said)) continue;
             String word = t.said.replaceAll("^[^A-Z]+|[^A-Z]+$", "");
             if (CAPITALS.contains(word)) continue;
@@ -433,7 +454,7 @@ public class TranslationsTest {
         Set<String> said = new HashSet<>();
         for (Text t : allTexts()) said.add(t.said);
         for (String s : ENGLISH_ANSWERS) assertTrue("no longer in the code: " + s, said.contains(s));
-        for (String s : NAMES) assertTrue("no longer in the code: " + s, said.contains(s));
+        for (String s : NAMES) assertTrue("no longer in the code: " + s, said.contains(s) || said.contains(s + " "));
     }
 
     /**
@@ -469,6 +490,8 @@ public class TranslationsTest {
         Set<String> used = new HashSet<>();
         Text last = null;
         for (Text t : allTexts()) {
+            // The page finds the TV's rows too, but a row only the page needs belongs in its own table (see below).
+            if ((PAGE_FILES.contains(t.file) || t.line.contains("WebWords.")) && !t.line.contains("I18n.")) continue;
             use(used, t.said);
             if (last != null && last.file.equals(t.file) && last.lineNo == t.lineNo
                     && t.line.substring(last.from, t.from).matches("\"(?:[^\"\\\\]|\\\\.)*\"\\s*\\+\\s*")) use(used, last.said + t.said);
@@ -484,5 +507,154 @@ public class TranslationsTest {
             String row = rowFor(form);
             if (row != null) used.add(row);
         }
+    }
+
+    // ---------------- the phone & computer page ----------------
+
+    /** What only the page says is written in these, for WebWords to translate. */
+    private static final Set<String> PAGE_FILES = new HashSet<>(Arrays.asList("WebPage.java", "WebFollows.java", "WebTwitch.java", "WebSettings.java", "WebHistory.java", "Keys.java"));
+
+    /** The words in a source's marks: {{h:Open %s.|<b>[[Settings]]</b>}} has two. */
+    private static List<String> marked(String source) {
+        List<String> said = new ArrayList<>();
+        Matcher m = WebWords.MARK.matcher(source);
+        while (m.find()) {
+            if (m.group(3) == null) continue;
+            said.add(m.group(3).split("\\|")[0]);
+            Matcher in = WebWords.INNER.matcher(m.group(3));
+            while (in.find()) said.add(in.group(1));
+        }
+        return said;
+    }
+
+    /** Every text the page has marked, or its answers hand to WebWords. */
+    private static Set<String> pageTexts() throws Exception {
+        Set<String> said = new HashSet<>();
+        for (File f : Sources.mainFiles()) {
+            if (f.getName().equals("WebWords.java")) continue; // its own explanation of the marks
+            said.addAll(marked(Sources.main(f.getName())));
+            for (Text t : texts(f)) if (hasWord(t.said) && !machine(t.said) && (PAGE_FILES.contains(f.getName()) || t.line.contains("WebWords."))) said.add(t.said);
+        }
+        assertTrue("found only " + said.size() + " texts: the reader no longer sees the page's", said.size() > 280);
+        return said;
+    }
+
+    /** Every text marked on the page has its row, in the TV's table or the page's own. */
+    @Test
+    public void everyTextOnThePageHasARow() throws Exception {
+        markRows();
+        Set<String> web = keys(Sources.asset(WEB));
+        StringBuilder missing = new StringBuilder();
+        for (File f : Sources.mainFiles()) {
+            if (f.getName().equals("WebWords.java")) continue;
+            for (String s : marked(Sources.main(f.getName()))) if (rowFor(s) == null && !web.contains(s)) missing.append(s).append('\n');
+        }
+        // The guard at the page's door is plumbing, but for the answers the page shows.
+        int answers = 0;
+        for (Text t : texts(new File(Sources.mainFiles().get(0).getParentFile(), "PhoneGuard.java"))) {
+            if (!t.before().endsWith("WebWords.t(")) continue;
+            answers++;
+            if (rowFor(t.said) == null && !web.contains(t.said)) missing.append(t.said).append('\n');
+        }
+        assertEquals("the page shows two of the guard's answers", 2, answers);
+        assertEquals("", missing.toString());
+    }
+
+    /**
+     * The TV holds its table in memory all the time, so what only the page says isn't in it: those rows are in the
+     * page's own file, read when somebody opens the page (owner, 2026-12-28). Each is one the page uses.
+     */
+    @Test
+    public void thePagesOwnRowsStayOutOfTheTvsTable() throws Exception {
+        Set<String> tv = keys(), web = keys(Sources.asset(WEB)), said = pageTexts();
+        for (String key : web) {
+            assertFalse("in both tables: " + key, tv.contains(key));
+            assertTrue("nothing on the page says: " + key, said.contains(key));
+        }
+        assertTrue("found only " + web.size() + " rows", web.size() > 200);
+        // Nothing of the TV's own reaches for the page's table: only the page, its answers, and the guide's version for it.
+        Set<String> callers = new HashSet<>();
+        for (File f : Sources.mainFiles()) if (Sources.main(f.getName()).contains("WebWords.")) callers.add(f.getName());
+        assertEquals(new HashSet<>(Arrays.asList("WebPage.java", "WebFollows.java", "WebTwitch.java", "WebSettings.java", "WebHistory.java", "PhoneLink.java", "PhoneGuard.java", "Links.java", "TwitchGuide.java")), callers);
+        assertEquals("only the page's answer to a link", Sources.count(Sources.main("Links"), "WebWords."),
+                Sources.count(Sources.method(Sources.main("Links"), "static String saveWatchLater("), "WebWords."));
+        assertEquals("only the guide for the page", Sources.count(Sources.main("TwitchGuide"), "WebWords."),
+                Sources.count(Sources.method(Sources.main("TwitchGuide"), "static String html()"), "WebWords."));
+    }
+
+    /** Words the page shows without a mark: names, keys and other sites' own words. */
+    private static final Set<String> UNMARKED = new HashSet<>(Arrays.asList("Sidestream", "Twitch", "Kick", "Rumble", "YouTube", "OK"));
+
+    /** With the marks taken out, no words are left between the page's tags, in what a box or button says, or in its script. */
+    @Test
+    public void nothingOnThePageIsLeftUnmarked() throws Exception {
+        String page = WebWords.MARK.matcher(WebPage.PAGE).replaceAll("");
+        String body = page.substring(page.indexOf("<body>"), page.lastIndexOf("<script>")), script = page.substring(page.lastIndexOf("<script>"));
+        StringBuilder left = new StringBuilder();
+        Matcher m = Pattern.compile(">([^<>]*\\p{L}{2}[^<>]*)<|(?:placeholder|title|aria-label)='?([^'>]*\\p{L}{2}[^'>]*)").matcher(body);
+        while (m.find()) {
+            String s = (m.group(1) != null ? m.group(1) : m.group(2)).trim();
+            if (!UNMARKED.contains(s)) left.append(s).append('\n');
+        }
+        for (String line : script.split("\n")) {
+            if (line.trim().startsWith("//") || line.trim().startsWith("/*") || !line.contains("'") && !line.contains("\"")) continue;
+            m = Pattern.compile(">([A-Z][^<>'\"+]*\\p{L}{2}[^<>'\"+]*)<|['\"]([A-Z][a-z]+[^'\"<>]*)['\"]").matcher(line);
+            while (m.find()) {
+                String s = m.group(1) != null ? m.group(1) : m.group(2);
+                if (!s.equals("Enter") && !s.startsWith("Arrow")) left.append(s).append('\n'); // the keyboard's keys
+            }
+        }
+        assertEquals("", left.toString());
+        // The pieces of the page written in the code, the same.
+        for (Text t : texts(new File("WebPage.java"))) {
+            m = Pattern.compile(">([^<>]*\\p{L}{2}[^<>]*)(?:<|$)").matcher(WebWords.MARK.matcher(t.said).replaceAll(""));
+            while (m.find()) if (!UNMARKED.contains(m.group(1).trim())) left.append(t.at());
+        }
+        assertEquals("", left.toString());
+    }
+
+    /** The whole page in each language: every mark filled in, its own language named, and a script that still runs (an apostrophe in a word would end it). */
+    @Test
+    public void thePageWorksInEveryLanguage() throws Exception {
+        String[] langs = {"es", "fr", "de", "pt", "it", "zh", "ja", "ko", "hi", "vi", "th", "id"};
+        byte[] tv = Sources.i18n().getBytes(java.nio.charset.StandardCharsets.UTF_8), web = Sources.asset(WEB).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        List<String> scripts = new ArrayList<>();
+        for (int i = 0; i < langs.length; i++) {
+            I18n.use(I18n.parse(tv, i), langs[i]);
+            WebWords.use(I18n.parse(web, i), I18n.generation());
+            String page = Sources.page();
+            assertFalse(langs[i], Pattern.compile("\\{\\{[hjqa]:|\\[\\[\\p{L}").matcher(page).find());
+            assertFalse("still in English in " + langs[i], page.contains("Keep Sidestream open: the page works only while it") || page.contains("Type or paste something first"));
+            scripts.add(page.substring(page.lastIndexOf("<script>") + 8, page.lastIndexOf("</script>")));
+            if (langs[i].equals("es")) {
+                assertTrue("a text the TV has too", page.contains("<h1>Información y actualizaciones</h1>"));
+                assertTrue("one of the page's own", page.contains(J.escHtml(WebWords.t("Try now")) + "</button>") && !WebWords.t("Try now").equals("Try now"));
+            }
+        }
+        EmbedTest.runScript("/page-languages.js", scripts.get(0), scripts.subList(1, scripts.size()).toArray(new String[0]));
+    }
+
+    /** How a mark is filled in, for each place words can be. */
+    @Test
+    public void marksAreFilledInSafely() {
+        Map<String, String> words = new HashMap<>();
+        words.put("Open %s.", "Abre «%s» & 'ya'.");
+        words.put("Settings", "Ajustes <b>");
+        words.put("It's on", "L'on \"y\" va");
+        I18n.use(words, "es");
+        WebWords.use(Collections.emptyMap(), I18n.generation());
+        Map<String, String> vars = new HashMap<>();
+        vars.put("DEVICE", "TV {{h:Settings}} $1");
+        assertEquals("Abre «<i>Ajustes &lt;b&gt;</i>» &amp; &#39;ya&#39;.", WebWords.fill("{{h:Open %s.|<i>[[Settings]]</i>}}"));
+        assertEquals("a name with a mark in it stays a name", "Abre «TV {{h:Settings}} $1» &amp; &#39;ya&#39;.", WebWords.fill("{{h:Open %s.|@DEVICE}}", vars));
+        assertEquals("TV {{h:Settings}} $1", WebWords.fill("{{DEVICE}}", vars));
+        assertEquals("L\\'on \\x22y\\x22 va", WebWords.fill("{{j:It's on}}"));
+        assertEquals("L&#39;on &quot;y&quot; va", WebWords.fill("{{q:It's on}}"));
+        assertEquals("L\\&#39;on \\x22y\\x22 va", WebWords.fill("{{a:It's on}}"));
+        assertEquals("no row: as written", "Not there", WebWords.fill("{{h:Not there}}"));
+        // The page's own table is asked for what the TV's doesn't have.
+        WebWords.use(Collections.singletonMap("Try now", "Probar"), I18n.generation());
+        assertEquals("Probar", WebWords.t("Try now"));
+        assertEquals("the TV itself doesn't know the page's words", "Try now", I18n.t("Try now"));
     }
 }

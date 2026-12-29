@@ -197,18 +197,18 @@ final class Links {
     /** Resolves a video link and saves it to the TV's Watch later queue without interrupting playback. */
     static String saveWatchLater(String raw) {
         String u = raw == null ? "" : raw.trim().replaceFirst("^(https?://)?(www\\.|m\\.)?", "");
-        if (u.isEmpty()) return "Paste a video link first.";
+        if (u.isEmpty()) return WebWords.t("Paste a video link first");
         try {
             Video v = resolveVideo(u);
-            if (v == null || v.id.isEmpty()) return "Paste a BitChute, Kick, Odysee, Rumble, Twitch or YouTube video link to save to Watch later.";
+            if (v == null || v.id.isEmpty()) return WebWords.t("Paste a BitChute, Kick, Odysee, Rumble, Twitch or YouTube video link to save to Watch later.");
             App.MAIN.post(() -> {
                 new Store(Provider.app).addWatchLater(v);
                 Ui.notice(Provider.app, I18n.f("Saved to Watch later: %s", J.first(v.title, v.channelName)));
                 Screens.tell(activity());
             });
-            return "Saved to Watch later: " + J.first(v.title, v.channelName);
+            return I18n.f("Saved to Watch later: %s", J.first(v.title, v.channelName));
         } catch (Exception e) {
-            return "Couldn't save that link (" + e.getMessage() + ")";
+            return WebWords.f("Couldn't save that link (%s)", e.getMessage());
         }
     }
 

@@ -462,7 +462,7 @@ final class LiveChat {
         }
         Emotes.Rendered r = p.render(Emotes.Load.MEMORY, avatars); // what's on this device now; the rest comes into it (fill)
         r.streamer = streamer;
-        SpannableStringBuilder said = Emotes.spannable(a, p.user, ChatLines.readable(p.color), r, store);
+        SpannableStringBuilder said = Emotes.spannable(a, shownName(p.user, service), ChatLines.readable(p.color), r, store);
         SpannableStringBuilder b = new SpannableStringBuilder("\uFFFC ");
         b.setSpan(new Icons.InText(Icons.PIN), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         if (mark != null) b.append(mark);
@@ -1237,7 +1237,14 @@ final class LiveChat {
     /** Who wrote an Odysee comment: its channel's name without the @. */
     static String odyseeName(org.json.JSONObject m) {
         String user = LEADING_AT.matcher(J.str(m, "channel_name")).replaceFirst("");
-        return user.isEmpty() ? "Anonymous" : user;
+        return user.isEmpty() ? NAMELESS : user;
+    }
+
+    private static final String NAMELESS = "Anonymous";
+
+    /** The name as drawn. Color, hiding and stats go by the name itself, the same in every language. */
+    static String shownName(String user, Service service) {
+        return service == Service.ODYSEE && NAMELESS.equals(user) ? I18n.t("Anonymous") : user;
     }
 
     /** What an Odysee comment says. Stickers come as <stkr>:NAME:<stkr>: the code alone, as an emote's. */
@@ -2406,7 +2413,7 @@ final class LiveChat {
     private TextView lineView(Held line, Emotes.Rendered r) {
         if (nativeEmpty.getParent() != null) nativePanel.removeView(nativeEmpty);
         r.streamer = streamer;
-        SpannableStringBuilder b = Emotes.spannable(a, line.user, ChatLines.readable(line.color), r, store);
+        SpannableStringBuilder b = Emotes.spannable(a, shownName(line.user, currentChannel == null ? null : currentChannel.service), ChatLines.readable(line.color), r, store);
         TextView t = ChatLines.line(a, b, store.chatSize(), ChatLayout.seeThrough(store));
         // Filtered lines stay in the list, hidden, so switching a setting applies at once both ways.
         String said = textOf(r.parts);

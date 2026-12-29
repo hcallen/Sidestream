@@ -61,6 +61,16 @@ final class Sources {
         return text(under("src/main/assets/" + name));
     }
 
+    /** The phone page in English, as the TV sends it, with its values' names ({{K}}) left where each goes. */
+    static String page() {
+        return WebPage.render(new java.util.HashMap<String, String>() {
+            @Override
+            public String get(Object name) {
+                return "{{" + name + "}}";
+            }
+        });
+    }
+
     /** How many times `what` occurs in `text` (overlapping ones included). */
     static int count(String text, String what) {
         int n = 0;

@@ -123,6 +123,17 @@ public class PinnedMessagesTest {
         assertNull("a pinned comment without words", LiveChat.odyseePinned(Collections.singletonList(comment("a", true, 5, "  "))));
         assertNull("without an id", LiveChat.odyseePinned(Collections.singletonList(comment("", true, 5, "hi"))));
         assertEquals("Demo", LiveChat.odyseeName(comment("a", true, 5, "hi")));
+        // Nobody named: one name to go by in every language, translated only as it's drawn.
+        I18n.use(java.util.Collections.singletonMap("Anonymous", "Anónimo"), "es");
+        try {
+            String nobody = LiveChat.odyseeName(new org.json.JSONObject());
+            assertEquals("Anonymous", nobody);
+            assertEquals("Anónimo", LiveChat.shownName(nobody, Service.ODYSEE));
+            assertEquals("a chatter who picked that name", "Anonymous", LiveChat.shownName("Anonymous", Service.TWITCH));
+            assertEquals("Demo", LiveChat.shownName("Demo", Service.ODYSEE));
+        } finally {
+            I18n.use(java.util.Collections.emptyMap(), "en");
+        }
     }
 
     // ---- what a reader's word changes, and when the box shows ----

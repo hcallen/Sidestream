@@ -33,14 +33,16 @@ final class TwitchGuide {
 
     /** The same steps for the phone & computer page. */
     static String html() {
-        StringBuilder b = new StringBuilder("<details><summary>How to set up Twitch (about 5 minutes)</summary><ol class=steps>");
+        StringBuilder b = new StringBuilder(WebWords.fill("<details><summary>{{h:How to set up Twitch (about 5 minutes)}}</summary><ol class=steps>"));
         for (String[] s : STEPS) {
-            b.append("<li><b>").append(android.text.Html.escapeHtml(s[0].replaceFirst("^\\d+\\. ", ""))).append("</b><br>")
-                    .append(android.text.Html.escapeHtml(s[1])).append("</li>");
+            b.append("<li><b>").append(J.escHtml(I18n.t(s[0]).replaceFirst("^\\d+\\. ?", ""))).append("</b><br>")
+                    .append(linked(J.escHtml(I18n.t(s[1])))).append("</li>");
         }
-        b.append("</ol></details>");
-        return b.toString()
-                .replace("dev.twitch.tv/console", "<a style='color:#5ee37a' href='https://dev.twitch.tv/console' target='_blank'>dev.twitch.tv/console</a>")
-                .replace("go to twitch.tv/activate", "go to <a style='color:#5ee37a' href='https://www.twitch.tv/activate' target='_blank'>twitch.tv/activate</a>");
+        return b.append("</ol></details>").toString();
+    }
+
+    /** The two addresses a step names, to follow from the page: written the same in every language. */
+    private static String linked(String html) {
+        return html.replaceAll("(dev\\.)?twitch\\.tv/(console|activate)", "<a style='color:#5ee37a' href='https://$0' target='_blank' rel=noopener>$0</a>");
     }
 }

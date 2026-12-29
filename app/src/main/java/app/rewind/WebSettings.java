@@ -197,7 +197,7 @@ final class WebSettings {
         List<String> rowOrder = s.homeRows();
         for (int i = 0; i < rowOrder.size(); i++) {
             String row = rowOrder.get(i);
-            home.bool("row_" + row, (i + 1) + ".  " + I18n.t(Store.homeRowLabel(row)), null, () -> s.homeRowShown(row), on -> s.setHomeRowShown(row, on));
+            home.bool("row_" + row, (i + 1) + ".  " + WebWords.t(Store.homeRowLabel(row)), null, () -> s.homeRowShown(row), on -> s.setHomeRowShown(row, on));
         }
         out.add(home);
 
@@ -338,13 +338,13 @@ final class WebSettings {
         for (Group g : groups(s)) {
             JSONArray items = new JSONArray();
             for (Item it : g.items) {
-                JSONObject o = new JSONObject().put("id", it.id).put("label", I18n.t(it.label)).put("type", it.type).put("value", it.get.get());
-                if (it.note != null) o.put("note", I18n.t(it.note));
-                if (it.list != null) o.put("hint", I18n.t(it.list.hint)).put("add", I18n.t(it.list.add)).put("remove", I18n.t(it.list.remove));
+                JSONObject o = new JSONObject().put("id", it.id).put("label", WebWords.t(it.label)).put("type", it.type).put("value", it.get.get());
+                if (it.note != null) o.put("note", WebWords.t(it.note));
+                if (it.list != null) o.put("hint", WebWords.t(it.list.hint)).put("add", WebWords.t(it.list.add)).put("remove", WebWords.t(it.list.remove));
                 if (it.options != null) {
                     JSONArray opts = new JSONArray();
                     for (String[] op : it.options) { // a third part: the choice's picture, as on the TV
-                        JSONArray one = new JSONArray().put(op[0]).put(I18n.t(op[1]));
+                        JSONArray one = new JSONArray().put(op[0]).put(WebWords.t(op[1]));
                         if (op.length > 2) one.put(op.length > 3 ? Icons.svg(op[2], op[3]) : Icons.svg(op[2]));
                         opts.put(one);
                     }
@@ -352,8 +352,8 @@ final class WebSettings {
                 }
                 items.put(o);
             }
-            JSONObject go = new JSONObject().put("id", g.id).put("title", I18n.t(g.title)).put("items", items);
-            if (g.desc != null) go.put("desc", I18n.t(g.desc));
+            JSONObject go = new JSONObject().put("id", g.id).put("title", WebWords.t(g.title)).put("items", items);
+            if (g.desc != null) go.put("desc", WebWords.t(g.desc));
             gs.put(go);
         }
         return new JSONObject().put("groups", gs);
@@ -374,7 +374,7 @@ final class WebSettings {
             String k = "svc_" + x.name();
             if (in.has(k) ? in.optBoolean(k) : Provider.shown(x)) on++;
         }
-        if (on == 0) return "Keep at least one service";
+        if (on == 0) return WebWords.t("Keep at least one service");
         boolean restart = false;
         final int words = I18n.generation();
         // Twice: an item listed only once another is on (Chat stats position, once Show chat stats is) can come in the same change.

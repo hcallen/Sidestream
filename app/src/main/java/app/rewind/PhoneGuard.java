@@ -333,12 +333,12 @@ final class PhoneGuard {
         // Only imports, restores and TV-to-TV transfers carry big bodies; everything else is a line of text.
         boolean big = path.endsWith("/import") || path.endsWith("/restore") || path.endsWith("/sync-offer");
         if (len > (big ? PhoneLink.MAX_BODY_BYTES : MAX_SMALL_BODY)) {
-            refuse(in, out, len, clock, "413 Payload Too Large", big ? "That's too large (8 MB at most)" : "Too large");
+            refuse(in, out, len, clock, "413 Payload Too Large", big ? WebWords.t("That's too large (8 MB at most)") : "Too large");
             return;
         }
         boolean held = len > MAX_SMALL_BODY;
         if (held && !BIG.tryAcquire()) {
-            refuse(in, out, len, clock, "503 Service Unavailable", "Busy with another file. Try again in a moment.");
+            refuse(in, out, len, clock, "503 Service Unavailable", WebWords.t("Busy with another file. Try again in a moment."));
             return;
         }
         try {

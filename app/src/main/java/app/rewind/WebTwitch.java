@@ -28,7 +28,7 @@ final class WebTwitch {
 
     /** Asks Twitch for a new code and starts waiting for it. */
     static JSONObject start() throws JSONException {
-        if (Keys.get(Keys.TWITCH_CLIENT_ID).isEmpty()) return new JSONObject().put("error", "Add your Twitch client ID first.");
+        if (Keys.get(Keys.TWITCH_CLIENT_ID).isEmpty()) return new JSONObject().put("error", WebWords.t("Add your Twitch client ID first"));
         TwitchProvider t = tw();
         return start(() -> t.auth().start(), d -> begin(t, d));
     }
@@ -57,9 +57,9 @@ final class WebTwitch {
                 return state();
             }
         } catch (Http.HttpError e) {
-            return new JSONObject().put("error", "Couldn't start sign-in: " + OAuth.friendlyError(e));
+            return new JSONObject().put("error", WebWords.f("Couldn't start sign-in: %s", OAuth.friendlyError(e)));
         } catch (Exception e) {
-            return new JSONObject().put("error", "Couldn't start sign-in: " + e.getMessage());
+            return new JSONObject().put("error", WebWords.f("Couldn't start sign-in: %s", e.getMessage()));
         }
     }
 
@@ -137,7 +137,7 @@ final class WebTwitch {
                     if (my != gen) return;
                 }
                 if (System.currentTimeMillis() > d.expiresAt) {
-                    finish(my, "error", "The code expired. Get a new one.");
+                    finish(my, "error", WebWords.t("The code expired. Get a new one."));
                     return;
                 }
                 if (t.auth().poll(d)) {
@@ -147,7 +147,7 @@ final class WebTwitch {
                         name = t.loadUser();
                     } catch (Exception ignored) {
                     }
-                    finish(my, "done", "Signed in to Twitch" + (name.isEmpty() ? "" : " as " + name) + ".");
+                    finish(my, "done", name.isEmpty() ? WebWords.t("Signed in to Twitch") : WebWords.f("Signed in to Twitch as %s", name));
                     new Handler(Looper.getMainLooper()).post(() -> {
                         if (my != gen || d.generation != t.auth().generation()) return;
                         Ui.notice(Provider.app, I18n.t("Signed in to Twitch from the phone & computer page"));

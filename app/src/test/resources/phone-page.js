@@ -30,7 +30,8 @@ function row(s) {
     return {s, link, querySelector:q => q == 'a[data-u]' && s.url ? link : null};
 }
 const page = {$:element,nowRow:row};
-vm.runInNewContext(src.slice(src.indexOf('var nowKey='),src.indexOf("$('v').addEventListener('keydown'")),page);
+const fmt = src.match(/function fmt\(s\)\{[^\n]*\}/)[0];
+vm.runInNewContext(fmt + '\n' + src.slice(src.indexOf('var nowKey='),src.indexOf("$('v').addEventListener('keydown'")),page);
 const state = {watching:true,streams:[{title:'Demo'}],twitchPlayer:false,twitchLoginOpen:false};
 page.showNow(state);
 assert.equal(element('nowBox').hidden,false);
@@ -111,9 +112,9 @@ assert.equal(yt.slim('<!-- saved --><ytd-app class="a"><script>var a="' + 'x'.re
     const c = vm.createContext({
         window: {}, K: '', F: {follows: [], groups: []}, fsel: {}, fgrp: '', NOGRP: ' none', location: {hash: ''}, Blob,
         $: id => els[id] = els[id] || {value: '', files: [], classList: {contains: () => true}},
-        say: t => said.push(t), sayUndo: (t, fn) => { c.undo = fn; }, confirm: () => true, renderF() {}, loadF() {}, lost: () => said.push('lost'),
+        say: t => said.push(t), sayUndo: (t, fn) => { c.undo = fn; }, ask: (q, yes, then) => then(), renderF() {}, loadF() {}, lost: () => said.push('lost'),
         isCats: s => s.startsWith('categories'), esc: String, watchCheck() {}, endCheck() {}, key: k => said.push('key ' + k),
-        document: {addEventListener: (name, fn) => { if (name === 'keydown') keyed = fn; else if (name === 'click') clicked = fn; }},
+        document: {querySelectorAll: () => [], addEventListener: (name, fn) => { if (name === 'keydown') keyed = fn; else if (name === 'click') clicked = fn; }},
         FileReader: class { readAsText(f) { this.result = f.text; this.onload(); } },
     });
     c.window.fetch = async (path, o) => {
@@ -122,10 +123,10 @@ assert.equal(yt.slim('<!-- saved --><ytd-app class="a"><script>var a="' + 'x'.re
         const n = sent.length, st = status(n);
         return {ok: st === 200, text: async () => reply(n), json: async () => ({follows: [], groups: []})};
     };
-    vm.runInContext(from('(function(f){window.fetch=', 'function loadS()') + 'var fetch=window.fetch;' + from('function editF(', 'function setGrp(')
+    vm.runInContext(fmt + ';' + from('var sending=0;', 'function loadS()') + 'var fetch=window.fetch;' + from('function editF(', 'function setGrp(')
         + from('function unF(', 'function hideSel(') + from('function tooBig(', 'function findPeers(') + from('function addNames(', '// An import')
         + from('function importing(', '// While the TV checks') + from('function slim(', 'function runImport(')
-        + 'function go(a,x){return fetch(K+"/"+a,{method:"POST",body:x})}' + from("document.addEventListener('click'", 'function isLink('), c);
+        + from('function go(', 'var SG=') + from("document.addEventListener('click'", 'function isLink('), c);
     const settle = () => new Promise(done => setTimeout(done, 20));
 
     // Undo of a big unfollow: in parts the TV takes, with only what following again needs, and the list loaded once after.
@@ -183,6 +184,20 @@ assert.equal(yt.slim('<!-- saved --><ytd-app class="a"><script>var a="' + 'x'.re
     assert.equal(said.pop(), "That's too large (8 MB at most)");
     await settle();
     assert.equal(sent.length, 0);
+    // Once the TV has answered a restore, its file is let go (or a new language would wait for it); not when the TV can't be reached.
+    const before = reply;
+    reply = () => 'Restored 3 items. Sidestream will reload.';
+    c.$('f').previousSibling = {};
+    for (const away of [true, false]) {
+        c.$('f').value = 'backup.json';
+        c.$('f').files = [{text: '{}', size: 2}];
+        gone = away;
+        c.restore();
+        await settle();
+        assert.equal(c.$('f').value, away ? 'backup.json' : '', 'TV away: ' + away);
+    }
+    reply = before;
+    said.length = sent.length = 0;
     c.sendImport('auto', {text: '<ytd-app><a href="/@demo">' + 'x'.repeat(9000000)}, '', out, '', out);
     c.sendImport('auto', {text: 'x'.repeat(8388608)}, '', out, '', out);
     await settle();

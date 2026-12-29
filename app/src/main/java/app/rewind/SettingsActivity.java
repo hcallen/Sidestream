@@ -1836,6 +1836,9 @@ public class SettingsActivity extends Activity implements Screens.Told {
             java.util.Map<String, String> about = new java.util.HashMap<>();
             diagnostics("Diagnostics", Diagnostics.rows(about), about);
         });
+        // A code to scan, as for every address the TV shows: many TVs have no browser to open it in.
+        link("Sidestream on GitHub", "Report a problem or suggest a feature",
+                () -> Sheet.qr(this, "Sidestream on GitHub", Updater.PROJECT, "https://" + Updater.PROJECT, null));
         group("Privacy");
         // Short points, one per line (each translated on its own); the phone & computer page shows the same.
         LinearLayout priv = new LinearLayout(this);

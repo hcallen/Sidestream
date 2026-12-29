@@ -33,7 +33,10 @@ import java.net.URL;
  * Android's installer, which asks you to confirm. Settings and keys are kept, as with any update.
  */
 final class Updater {
-    static final String RELEASES = "https://api.github.com/repos/hcallen/Sidestream/releases/latest";
+    private static final String REPO = "hcallen/Sidestream";
+    static final String RELEASES = "https://api.github.com/repos/" + REPO + "/releases/latest";
+    /** The project's page as people read it, linked in About & updates on the TV and on the phone & computer page. */
+    static final String PROJECT = "github.com/" + REPO;
     private static final String ACTION = "app.rewind.INSTALL_RESULT";
     // Before Android 13 a runtime receiver can be reached by any app; only the installer's reply carries this secret.
     private static final String TOKEN = java.util.UUID.randomUUID().toString();

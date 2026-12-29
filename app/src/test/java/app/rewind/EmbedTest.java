@@ -12,8 +12,33 @@ import static org.junit.Assert.assertTrue;
 /** Run the actual player wrapper offline with a deterministic Twitch player in Node.js. */
 public class EmbedTest {
     @Test public void companionPolling() throws Exception {
-        String page = WebPage.PAGE;
-        runScript("/companion-poll.js", page.substring(page.indexOf("var offline="), page.indexOf("// ◀ ▶ ▲ ▼")));
+        String page = Sources.page();
+        java.util.regex.Matcher fmt = java.util.regex.Pattern.compile("function fmt\\(s\\)\\{[^\n]*\\}").matcher(page);
+        assertTrue(fmt.find());
+        runScript("/companion-poll.js", fmt.group() + "\n" + page.substring(page.indexOf("var offline="), page.indexOf("// ◀ ▶ ▲ ▼")));
+    }
+
+    /** The page makes itself again in the TV's new language, but not over anything unsaved, nor because a browser translated it. */
+    @Test
+    public void languageChangeReload() throws Exception {
+        String page = Sources.page();
+        runScript("/page-reload.js", page.substring(page.indexOf("var sending=0;"), page.indexOf("function loadS()"))
+                + page.substring(page.indexOf("function unsaved()"), page.indexOf("\nfunction keyState(", page.indexOf("function showNow("))));
+    }
+
+    /** What a browser would write in its own language, the page writes itself: its file boxes' words and its questions' buttons. */
+    @Test
+    public void nothingIsLeftForTheBrowserToSay() throws Exception {
+        String page = Sources.page();
+        for (String own : new String[]{"WebPage", "WebHistory", "WebTwitch", "WebFollows", "WebSettings", "TwitchGuide", "Crashes"}) {
+            assertEquals(own + " asks with the page's own question", 0, Sources.count(Sources.main(own).replace("browser's own confirm()", ""), "confirm(")
+                    + Sources.count(Sources.main(own), "alert(") + Sources.count(Sources.main(own), "prompt("));
+        }
+        assertEquals(3, Sources.count(page, "type=file "));
+        assertEquals("each file box has the page's words", 3, Sources.count(page, "<div class=file><b>Choose file</b><span></span><input type=file "));
+        assertTrue("and the browser's lie unseen", page.contains(".file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;"));
+        runScript("/page-words.js", page.substring(page.indexOf("function ask("), page.indexOf("function histAsk("))
+                + page.substring(page.indexOf("function fileSaid("), page.indexOf("function sendImport(")));
     }
 
     @Test

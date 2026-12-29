@@ -78,18 +78,9 @@ final class WebPage {
         navLink(nav, "following", Icons.STAR, "Following");
         navSections(nav, true);
         navLink(nav, "stats", Icons.STATS, "Stats");
-        nav.append("<span class=navsep>Settings</span>");
+        nav.append(WebWords.fill("<span class=navsep>{{h:Settings}}</span>"));
         navSections(nav, false);
         return nav.toString();
-    }
-
-    /**
-     * "12 channels", "12 channels · 3 categories": what Home's Following line and each group's line count, in English
-     * as the page is written ({@link Store#holds} is the TV's, in its language).
-     */
-    static String followsLine(int channels, int categories) {
-        String line = channels + (channels == 1 ? " channel" : " channels");
-        return categories == 0 ? line : line + " · " + categories + (categories == 1 ? " category" : " categories");
     }
 
     /** The TV's Settings sections that go below Following ({@code belowFollowing}), or all the others. */
@@ -101,7 +92,7 @@ final class WebPage {
     }
 
     private static void navLink(StringBuilder nav, String hash, String icon, String name) {
-        nav.append("<a href='#").append(hash).append("'><i>").append(Icons.svg(icon)).append("</i>").append(J.escHtml(name)).append("</a>");
+        nav.append("<a href='#").append(hash).append("'><i>").append(Icons.svg(icon)).append("</i>").append(J.escHtml(WebWords.t(name))).append("</a>");
     }
 
     static String html(String key) {
@@ -121,6 +112,7 @@ final class WebPage {
 
         java.util.Map<String, String> vars = new java.util.HashMap<>();
         vars.put("K", k);
+        vars.put("LANG", I18n.locale().toLanguageTag());
         vars.put("FIRST_KEY", PhoneLink.FIRST_KEY); // another TV may be on a version that only knows this path
         vars.put("DEVICE", J.escHtml(device));
         vars.put("DEVICE_JS", J.escJs(device));
@@ -128,8 +120,9 @@ final class WebPage {
         vars.put("IP", J.escHtml(PhoneLink.localIp()));
         vars.put("SPECS", rows(Diagnostics.specs(Provider.app, false)));
         vars.put("VERSION", J.escHtml(BuildConfig.VERSION_NAME));
+        vars.put("PROJECT", Updater.PROJECT);
         StringBuilder priv = new StringBuilder();
-        for (String line : SettingsActivity.PRIVACY) priv.append("<li>").append(J.escHtml(line)).append("</li>");
+        for (String line : SettingsActivity.PRIVACY) priv.append("<li>").append(J.escHtml(WebWords.t(line))).append("</li>");
         vars.put("NAV", nav());
         vars.put("I_TV", inline(Icons.TV));
         vars.put("I_FOLDER", inline(Icons.FOLDER));
@@ -142,44 +135,33 @@ final class WebPage {
         vars.put("I_MENU", inline(Icons.MENU));
         vars.put("PRIVACY", priv.toString());
         int categories = new Store(Provider.app).categories().size();
-        vars.put("FOLLOWS", followsLine(follows, categories));
+        vars.put("FOLLOWS", J.escHtml(Store.holds(follows, categories)));
         // Following's Categories card, as on the TV: where one can be found by name, or while any is followed.
         boolean cats = SettingsActivity.sectionOffered(SettingsActivity.CATEGORIES, categories > 0);
         vars.put("CATS", cats ? "" : " hidden");
-        vars.put("F_SEARCH", cats ? "Search your channels and categories…" : "Search your channels…"); // the box filters both lists
+        vars.put("F_SEARCH", J.escHtml(WebWords.t(cats ? "Search your channels and categories…" : "Search your channels…"))); // the box filters both lists
         vars.put("TODAY", J.escHtml(Stats.time(Stats.today())));
-        vars.put("TW_STATE", J.escHtml(twState));
+        vars.put("TW_STATE", J.escHtml(WebWords.t(twState)));
         vars.put("TW_CLASS", signed || secret ? "ok" : "warn");
         vars.put("NAMES", names());
         vars.put("CAT_NAMES", categoryNames());
-        vars.put("CLEAN_NOTE", J.escHtml(SettingsActivity.CLEANUP_NOTE));
+        vars.put("CLEAN_NOTE", J.escHtml(WebWords.t(SettingsActivity.CLEANUP_NOTE)));
         vars.put("IMPORT_OPTIONS", importOptions());
         vars.put("TWITCH", twitch(hasId, signed, secret, user));
         vars.put("TWITCH_TURBO", twitchTurbo());
         vars.put("GUIDE", TwitchGuide.html().replace("<details>", hasId ? "<details>" : "<details open>"));
         // Like Settings → Twitch on the TV: once there's a client ID, it can be seen, changed or removed here.
-        vars.put("TWITCH_ID", hasId ? "<div class=grp>Twitch client ID</div><div class=card><p class=sub>Stays on this TV, also when Sidestream updates. "
-                + "A saved ID shows as dots: the eye shows or hides it. Clear the box to remove it.</p><div id=kf>" + keyInputs()
-                + "<div class=btns><button type=button class=go onclick='saveKeys()'>Save</button></div></div></div>" : "");
+        vars.put("TWITCH_ID", hasId ? WebWords.fill("<div class=grp>{{h:Twitch client ID}}</div><div class=card><p class=sub>{{h:Stays on this TV, also when Sidestream updates. A saved ID shows as dots: the eye shows or hides it. Clear the box to remove it.}}</p><div id=kf>")
+                + keyInputs() + WebWords.fill("<div class=btns><button type=button class=go onclick='saveKeys()'>{{h:Save}}</button></div></div></div>") : "");
         vars.put("KEYS_CHOICE", keysChoice(k));
         vars.put("TW_INITIAL", scriptJson(initial));
 
         return render(vars);
     }
 
-    private static final java.util.regex.Pattern PLACEHOLDER =
-            java.util.regex.Pattern.compile("\\{\\{([A-Z_]+)\\}\\}");
-
-    // Single pass so user data containing {{...}} is never expanded.
+    /** The whole page with these values. */
     static String render(java.util.Map<String, String> vars) {
-        java.util.regex.Matcher m = PLACEHOLDER.matcher(PAGE);
-        StringBuffer out = new StringBuffer(PAGE.length() + 1024);
-        while (m.find()) {
-            String val = vars.get(m.group(1));
-            m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(val == null ? "" : val));
-        }
-        m.appendTail(out);
-        return out.toString();
+        return WebWords.fill(PAGE, vars);
     }
 
     /** A service's site icon in place of its name, which shows on hover, or as a coloured tag if the icon can't load. */
@@ -205,7 +187,7 @@ final class WebPage {
             if (!SettingGates.offered("add:" + key)) continue; // as on the TV: only services shown
             boolean off = svc == Service.TWITCH && setup != null;
             nameBox(b, svc, id, example, "", off);
-            if (off) b.append("<p class=warn>" + inline(Icons.WARNING) + " Twitch needs setting up before you can add Twitch channels. <a href='#twitch'>Set up Twitch</a></p>");
+            if (off) b.append("<p class=warn>").append(inline(Icons.WARNING)).append(WebWords.fill(" {{h:Twitch needs setting up before you can add Twitch channels.}} <a href='#twitch'>{{h:Set up Twitch}}</a></p>"));
         }
         return b.toString();
     }
@@ -216,73 +198,73 @@ final class WebPage {
      */
     private static void nameBox(StringBuilder b, Service svc, String id, String example, String said, boolean off) {
         b.append("<label class=lbl for='n_").append(id).append("'>").append(serviceName(svc)).append("</label><div class=row>")
-                .append("<input type=text id='n_").append(id).append("'").append(off ? " disabled placeholder='Set up Twitch first'" : " placeholder='" + example + "'")
+                .append("<input type=text id='n_").append(id).append("'").append(off ? WebWords.fill(" disabled placeholder='{{h:Set up Twitch first}}'") : " placeholder='" + J.escHtml(example) + "'")
                 .append(" autocapitalize=none autocorrect=off>")
-                .append("<button ").append(off ? "disabled" : "onclick=\"addNames('" + id + "'" + said + ")\"").append(">Add</button></div>");
+                .append("<button ").append(off ? "disabled" : "onclick=\"addNames('" + id + "'" + said + ")\"").append(WebWords.fill(">{{h:Add}}</button></div>"));
     }
 
     /** Add categories' boxes: one for each service whose categories can be followed, as Add channels has one a service. */
     static String categoryNames() {
         StringBuilder b = new StringBuilder();
         for (Service svc : Categories.services()) {
-            nameBox(b, svc, Categories.source(svc), "Game or category, another one", ",catSaid", svc == Service.TWITCH && Importer.twitchSetupNeeded() != null);
+            nameBox(b, svc, Categories.source(svc), WebWords.t("Game or category, another one"), ",catSaid", svc == Service.TWITCH && Importer.twitchSetupNeeded() != null);
         }
         return b.toString();
     }
 
     private static String importOptions() {
         boolean tw = Importer.twitchSetupNeeded() == null;
-        return "<option value='auto'>Find them automatically (links and files)</option><option value='kick'>Kick usernames</option>"
-                + "<option value='rumble'>Rumble channels</option>"
-                + (tw ? "<option value='twitch'>Twitch usernames</option>" : "<option value='twitch' disabled>Twitch usernames (set up Twitch first)</option>")
-                + "<option value='youtube'>YouTube channels</option>";
+        return WebWords.fill("<option value='auto'>{{h:Find them automatically (links and files)}}</option><option value='kick'>{{h:Kick usernames}}</option>"
+                + "<option value='rumble'>{{h:Rumble channels}}</option>"
+                + (tw ? "<option value='twitch'>{{h:Twitch usernames}}</option>" : "<option value='twitch' disabled>{{h:Twitch usernames (set up Twitch first)}}</option>")
+                + "<option value='youtube'>{{h:YouTube channels}}</option>");
     }
 
     /** The three Twitch steps, each marked done or not. */
     private static String twitch(boolean hasId, boolean signed, boolean secret, String user) {
         StringBuilder b = new StringBuilder("<ol class=steps3>");
         // 1. client ID
-        b.append("<li class='").append(hasId ? "done" : "now").append("'><div class=sn>").append(hasId ? "✓" : "1").append("</div><div class=sb><b>Client ID</b>");
+        b.append("<li class='").append(hasId ? "done" : "now").append("'><div class=sn>").append(hasId ? "✓" : "1").append("</div><div class=sb><b>{{h:Client ID}}</b>");
         if (hasId) {
-            b.append("<p>Added. <a href='#twitch' onclick=\"var k=document.getElementById('kf');if(k)k.scrollIntoView({behavior:'smooth'});return false\">Change it</a></p>");
+            b.append("<p>{{h:Added.}} <a href='#twitch' onclick=\"var k=document.getElementById('kf');if(k)k.scrollIntoView({behavior:'smooth'});return false\">{{h:Change it}}</a></p>");
         } else {
-            b.append("<p>Register an app at dev.twitch.tv (the steps are below), then paste its Client ID here.</p>")
-                    .append("<div class=row><input type=text id=twid placeholder='Twitch client ID' autocomplete=off autocapitalize=none autocorrect=off>")
-                    .append("<button class=go onclick='saveId()'>Save</button></div>");
+            b.append("<p>{{h:Register an app at dev.twitch.tv (the steps are below), then paste its Client ID here.}}</p>")
+                    .append("<div class=row><input type=text id=twid placeholder='{{h:Twitch client ID}}' autocomplete=off autocapitalize=none autocorrect=off>")
+                    .append("<button class=go onclick='saveId()'>{{h:Save}}</button></div>");
         }
         b.append("</div></li>");
         // 2. sign in
-        b.append("<li class='").append(signed ? "done" : hasId ? "now" : "later").append("'><div class=sn>").append(signed ? "✓" : "2").append("</div><div class=sb><b>Sign in to Twitch</b>");
+        b.append("<li class='").append(signed ? "done" : hasId ? "now" : "later").append("'><div class=sn>").append(signed ? "✓" : "2").append("</div><div class=sb><b>{{h:Sign in to Twitch}}</b>");
         if (signed) {
-            b.append("<p>Signed in").append(user.isEmpty() ? "" : " as <b>" + J.escHtml(user) + "</b>").append(".</p>")
-                    .append("<button class=ghost onclick=\"if(confirm('Sign out of Twitch on this TV?'))go('twitch/signout','','Signed out').then(function(){location.reload()})\">Sign out</button>");
+            b.append("<p>").append(user.isEmpty() ? "{{h:Signed in}}" : "{{h:Signed in as %s|@USER}}").append("</p>")
+                    .append("<button class=ghost onclick=\"ask('{{a:Sign out of Twitch on this TV?}}','{{a:Sign out}}',function(){go('twitch/signout','','{{a:Signed out}}').then(function(){location.reload()})})\">{{h:Sign out}}</button>");
         } else {
-            b.append("<p>").append(secret ? "Twitch already works. Sign in too, to import the channels you follow."
-                            : "Links this TV to your Twitch account. You'll get a short code to enter at twitch.tv/activate.").append("</p>")
+            b.append("<p>").append(secret ? "{{h:Twitch already works. Sign in too, to import the channels you follow.}}"
+                            : "{{h:Links this TV to your Twitch account. You'll get a short code to enter at twitch.tv/activate.}}").append("</p>")
                     .append("<button class='go tw' id=twbtn ").append(hasId ? "onclick='twStart()'" : "disabled").append(">")
-                    .append(TWITCH_GLYPH).append(" Sign in with Twitch</button>")
-                    .append("<div id=twbox class=codebox hidden><div class=cl>Your code</div><div id=twcode class=code></div>")
-                    .append("<a id=twopen class='b go tw' target=_blank rel=noopener>Open twitch.tv/activate ↗</a>")
-                    .append("<button class=ghost onclick='copyCode()'>Copy code</button>")
-                    .append("<p id=twmsg class=muted></p><p class=muted>On Twitch: sign in if asked, check the code, then choose <b>Authorize</b>. This page and the TV update by themselves.</p></div>");
+                    .append(TWITCH_GLYPH).append(" {{h:Sign in with Twitch}}</button>")
+                    .append("<div id=twbox class=codebox hidden><div class=cl>{{h:Your code}}</div><div id=twcode class=code></div>")
+                    .append("<a id=twopen class='b go tw' target=_blank rel=noopener>{{h:Open twitch.tv/activate}} ↗</a>")
+                    .append("<button class=ghost onclick='copyCode()'>{{h:Copy code}}</button>")
+                    .append("<p id=twmsg class=muted></p><p class=muted>{{h:On Twitch: sign in if asked, check the code, then choose %s. This page and the TV update by themselves.|<b>Authorize</b>}}</p></div>");
         }
         b.append("</div></li>");
         // 3. import
-        b.append("<li class='").append(signed ? "now" : "later").append("'><div class=sn>3</div><div class=sb><b>Import the channels you follow</b><p>Optional: follow the same channels here as on Twitch.</p>")
-                .append("<button ").append(signed ? "class=go onclick=\"twSaid('Getting your Twitch follows…');importing('twitch-account','',twSaid)\"" : "disabled").append(">Import my Twitch follows</button>")
+        b.append("<li class='").append(signed ? "now" : "later").append("'><div class=sn>3</div><div class=sb><b>{{h:Import the channels you follow}}</b><p>{{h:Optional: follow the same channels here as on Twitch.}}</p>")
+                .append("<button ").append(signed ? "class=go onclick=\"twSaid('{{a:Getting your Twitch follows…}}');importing('twitch-account','',twSaid)\"" : "disabled").append(">{{h:Import my Twitch follows}}</button>")
                 .append("<div class=out id=twOut hidden></div></div></li>");
-        return b.append("</ol>").toString();
+        return WebWords.fill(b.append("</ol>").toString(), java.util.Collections.singletonMap("USER", "<b>" + J.escHtml(user) + "</b>"));
     }
 
     private static String twitchTurbo() {
         boolean on = TwitchPlayerLogin.signedIn();
-        return "<div id=twTurboDone" + (on ? "" : " hidden") + "><div class=grp>Ad-free (Twitch Turbo &amp; subs)</div><div class=card style='display:flex;align-items:center;gap:12px;flex-wrap:wrap'>"
-                + "<div style='flex:1;min-width:180px'><h2 style='color:var(--acc)'>✓ Ad-free player signed in</h2><p class=sub style='margin:2px 0 0'>Your Twitch Turbo and channel subscriptions apply to playback on this TV.</p></div>"
-                + "<button class=ghost style='margin:0' onclick=\"if(confirm('Sign out of the Twitch player on this TV?'))go('twitch/player-signout','','Signed out').then(poll)\">Sign out</button></div></div>"
-                + "<div id=twTurboWrap" + (on ? " hidden" : "") + "><div class=grp>Ad-free (Twitch Turbo &amp; subs)</div><div class=card><h2>Twitch Turbo &amp; ad-free playback</h2>"
-                + "<p class=sub>Optional: sign in to the TV's Twitch player once so your Twitch Turbo or channel subscriptions play ad-free. Once the sign-in screen opens on the TV, you can type your username, password (with <i>Hide what I type</i> checked) and 2FA code from the Home &amp; remote tab.</p>"
-                + "<div class=btns><button class='go tw' onclick=\"go('twitch/player-login','','Opened on the TV').then(function(){var b=$('twTypeBtn');if(b)b.hidden=false})\">Open Twitch player sign-in on TV</button>"
-                + "<a id=twTypeBtn class='b ghost' hidden href='#home' onclick=\"setTimeout(function(){$('v').focus()},80)\">" + inline(Icons.KEYBOARD) + " Type on TV (Home) →</a></div></div></div>";
+        return WebWords.fill("<div id=twTurboDone" + (on ? "" : " hidden") + "><div class=grp>{{h:Ad-free (Twitch Turbo & subs)}}</div><div class=card style='display:flex;align-items:center;gap:12px;flex-wrap:wrap'>"
+                + "<div style='flex:1;min-width:180px'><h2 style='color:var(--acc)'>✓ {{h:Ad-free player signed in}}</h2><p class=sub style='margin:2px 0 0'>{{h:Your Twitch Turbo and channel subscriptions apply to playback on this TV.}}</p></div>"
+                + "<button class=ghost style='margin:0' onclick=\"ask('{{a:Sign out of the Twitch player on this TV?}}','{{a:Sign out}}',function(){go('twitch/player-signout','','{{a:Signed out}}').then(poll)})\">{{h:Sign out}}</button></div></div>"
+                + "<div id=twTurboWrap" + (on ? " hidden" : "") + "><div class=grp>{{h:Ad-free (Twitch Turbo & subs)}}</div><div class=card><h2>{{h:Twitch Turbo & ad-free playback}}</h2>"
+                + "<p class=sub>{{h:Optional: sign in to the TV's Twitch player once so your Twitch Turbo or channel subscriptions play ad-free. Once the sign-in screen opens on the TV, you can type your username, password (with %s checked) and 2FA code from the %s tab.|<i>[[Hide what I type (for passwords)]]</i>|<i>[[Home & remote]]</i>}}</p>"
+                + "<div class=btns><button class='go tw' onclick=\"go('twitch/player-login','','{{a:Opened on the TV}}').then(function(){var b=$('twTypeBtn');if(b)b.hidden=false})\">{{h:Open Twitch player sign-in on TV}}</button>"
+                + "<a id=twTypeBtn class='b ghost' hidden href='#home' onclick=\"setTimeout(function(){$('v').focus()},80)\">" + inline(Icons.KEYBOARD) + " {{h:Type on TV (Home)}} →</a></div></div></div>");
     }
 
     private static String keyInputs() {
@@ -293,12 +275,12 @@ final class WebPage {
             String ph = !set ? "Not set"
                     : Keys.entered(n) ? "Saved — click eye to view, or paste a new one"
                     : "Built into the app — paste to override";
-            b.append("<label class=lbl for=k_").append(n).append(">").append(J.escHtml(Keys.label(n))).append(" <span class=ks id='s_").append(n).append("'></span></label>")
+            b.append("<label class=lbl for=k_").append(n).append(">").append(J.escHtml(WebWords.t(Keys.label(n)))).append(" <span class=ks id='s_").append(n).append("'></span></label>")
                     .append("<div class=pw><input type=text id=k_").append(n).append(" data-key=").append(n)
                     .append(" oninput=\"this.dataset.dirty='1'\"")
-                    .append(" autocomplete=off autocorrect=off autocapitalize=none spellcheck=false data-1p-ignore data-lpignore=true data-bwignore=true placeholder='").append(ph).append("'>")
-                    .append("<button type=button class=eye onclick=\"eye('").append(n).append("')\" aria-label='Show or hide'>").append(EYE).append("</button></div>")
-                    .append(Keys.entered(n) ? "<div style='margin:4px 0 8px'><button type=button class=ghost style='margin:0;padding:5px 10px;font-size:13px' onclick=\"clearKey('" + n + "')\">Remove saved key</button></div>" : "");
+                    .append(" autocomplete=off autocorrect=off autocapitalize=none spellcheck=false data-1p-ignore data-lpignore=true data-bwignore=true placeholder='").append(J.escHtml(WebWords.t(ph))).append("'>")
+                    .append("<button type=button class=eye onclick=\"eye('").append(n).append(WebWords.fill("')\" aria-label='{{h:Show or hide}}'>")).append(EYE).append("</button></div>")
+                    .append(Keys.entered(n) ? "<div style='margin:4px 0 8px'><button type=button class=ghost style='margin:0;padding:5px 10px;font-size:13px' onclick=\"clearKey('" + n + "')\">" + WebWords.fill("{{h:Remove saved key}}</button></div>") : "");
         }
         return b.toString();
     }
@@ -306,9 +288,9 @@ final class WebPage {
 
     private static String keysChoice(String k) {
         List<String> set = new ArrayList<>();
-        for (String n : Keys.ALL) if (Keys.entered(n)) set.add(Keys.label(n));
-        if (set.isEmpty()) return "<p class=muted>No API keys are entered on this TV, so the backup has none to include.</p>";
-        return "<label class=check><input type=checkbox id=bakKeys onchange=\"$('dl').href='" + k + "/backup'+(this.checked?'?keys=1':'')\"> Include my API keys ("
+        for (String n : Keys.ALL) if (Keys.entered(n)) set.add(WebWords.t(Keys.label(n)));
+        if (set.isEmpty()) return WebWords.fill("<p class=muted>{{h:No API keys are entered on this TV, so the backup has none to include.}}</p>");
+        return "<label class=check><input type=checkbox id=bakKeys onchange=\"$('dl').href='" + k + "/backup'+(this.checked?'?keys=1':'')\"> " + WebWords.fill("{{h:Include my API keys}}") + " ("
                 + J.escHtml(android.text.TextUtils.join(", ", set)) + ")</label>";
     }
 
@@ -318,7 +300,7 @@ final class WebPage {
 
     /** The page: its looks and sections, then its script. Two texts, put together as the app runs: Java takes at most 64 KB in one. */
     private static final String LOOKS = """
-<!DOCTYPE html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
+<!DOCTYPE html><html lang={{LANG}}><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
 <meta name=theme-color content='#0e1012'><meta name=color-scheme content=dark><link rel=icon type='image/png' href='{{K}}/icon.png'><link rel=apple-touch-icon href='{{K}}/icon.png'><title>Sidestream · {{DEVICE}}</title><style>
 :root{--bg:#0e1012;--panel:#0a0c0d;--ink:#0b0d0e;--card:#1b1f22;--card2:#2a3035;--sel:#1e3224;--line:#262c31;--text:#f2f4f5;--muted:#9aa3a8;--acc:#5ee37a;--accd:#06210d;--warn:#f0b429;--tw:#9146ff;--bad:#ff6b6b}
 html{overflow-y:scroll;scrollbar-color:#3a4248 var(--bg);background-color:var(--bg);color-scheme:dark} /* a solid colour of its own: what shows where the browser hasn't painted yet (dragging the scrollbar flashed white) */
@@ -333,9 +315,12 @@ html{overflow-y:scroll;scrollbar-color:#3a4248 var(--bg);background-color:var(--
 .st-cols{display:flex;gap:4px;margin:14px 0 4px}.st-cols div{flex:1;height:130px;padding-bottom:18px;position:relative;display:flex;align-items:flex-end;justify-content:center}.st-cols b{display:flex;flex-direction:column-reverse;width:70%;max-width:22px;min-height:2px;border-radius:3px;overflow:hidden;background:var(--card2)}.st-cols b i{display:block;min-height:1px}
 .st-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 14px;margin:8px 0 12px;font-size:13px;color:var(--muted)}.st-legend span{display:flex;align-items:center;gap:6px}.st-legend i{width:10px;height:10px;border-radius:3px;display:inline-block}.st-cols small{position:absolute;bottom:0;left:-6px;right:-6px;text-align:center;font-size:11px;color:var(--muted);white-space:nowrap}
 @media(max-width:700px){.st-days div:nth-child(odd) small{visibility:hidden}}
-input[type=file]{font-size:16px;color:#c9d1d9;padding:6px 0;max-width:100%}
-input[type=file]::file-selector-button,input[type=file]::-webkit-file-upload-button{font-family:inherit;font-weight:600;font-size:17px;padding:14px 26px;margin-right:14px;border:0;border-radius:10px;background:#5ee37a;color:#0e1012;cursor:pointer}
-input[type=file]::file-selector-button:hover{filter:brightness(1.1)}
+/* The browser's own file box says "Choose file" in the browser's language: it lies unseen over the page's own words, and still takes the click, the keyboard and a dropped file. */
+.file{position:relative;display:flex;align-items:center;gap:14px;padding:6px 0;font-size:16px;color:#c9d1d9}
+.file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:0;cursor:pointer}.file input::file-selector-button{cursor:pointer}
+.file b{flex:none;font-weight:600;font-size:17px;padding:14px 26px;border-radius:10px;background:#5ee37a;color:#0e1012}.file:hover b{filter:brightness(1.1)}.file:focus-within b{outline:2px solid var(--text);outline-offset:2px}
+.file span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ask{max-width:min(92vw,480px);margin:auto;color:var(--text);border:2px solid var(--line)}#ask::backdrop{background:rgba(0,0,0,.6)}#ask p{margin:0;font-size:17px;line-height:1.45;white-space:pre-line}
 body{margin:0;font:16px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:var(--text);background:var(--bg);background:linear-gradient(90deg,var(--panel) max(270px,calc(50% - 320px)),var(--bg) 0)}
 a{color:var(--acc)}
 .app{display:grid;grid-template-columns:270px minmax(0,1fr);max-width:1180px;margin:0 auto;min-height:100vh}
@@ -435,144 +420,147 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <div class=app><aside>
 <div class=brand><img class=logo src='{{K}}/icon.png' alt='' onerror="this.style.visibility='hidden'">
 <div><b>Sidestream</b><small>{{I_TV}} {{DEVICE}}</small><small class=mi><span>{{MODEL}}</span><i>· {{IP}}</i></small></div></div>
-<div class=hint><span class=dot></span><span id=cs>Connected</span></div>
+<div class=hint><span class=dot></span><span id=cs>{{h:Connected}}</span></div>
 <nav>{{NAV}}</nav>
 </aside><main>
 
-<section class=tab id=t_home><h1>Home &amp; remote</h1><p class=desc>Type text, send links, or control Sidestream on {{DEVICE}} straight from here. Pick a section on the left for the rest.</p>
+<section class=tab id=t_home><h1>{{h:Home & remote}}</h1><p class=desc>{{h:Type text, send links, or control Sidestream on %s straight from here. Pick a section on the left for the rest.|@DEVICE}}</p>
 <div id=nowBox class=card hidden><div id=nowRows style='display:grid;gap:12px'></div></div>
-<div class=grp>Send to {{DEVICE}}</div>
-<div class=card><h2>Type, search or open a link on the TV</h2><p class=sub>Type text into whatever box is open on the TV (searches, passwords, login screens), paste a stream link to open it, or save a video to Watch later.</p>
-<input id=v type=text placeholder='Link, search or text…' autocomplete=off autocapitalize=none autocorrect=off enterkeyhint=send>
-<div class=btns><button class=go onclick='sendSmart()'>Send</button><button onclick="sendAs('search')">Search</button><button onclick="sendAs('watchlater')">+ Watch later</button><button onclick="go('next','','Next box')">Next box ⇥</button><button onclick="go('enter','','Pressed Enter')">Enter ↵</button></div>
-<label class=check><input type=checkbox onchange="$('v').classList.toggle('masked',this.checked)"> Hide what I type (for passwords)</label></div>
-<div class=grp>Remote</div>
+<div class=grp>{{h:Send to %s|@DEVICE}}</div>
+<div class=card><h2>{{h:Type, search or open a link on the TV}}</h2><p class=sub>{{h:Type text into whatever box is open on the TV (searches, passwords, login screens), paste a stream link to open it, or save a video to Watch later.}}</p>
+<input id=v type=text placeholder='{{h:Link, search or text…}}' autocomplete=off autocapitalize=none autocorrect=off enterkeyhint=send>
+<div class=btns><button class=go onclick='sendSmart()'>{{h:Send}}</button><button onclick="sendAs('search')">{{h:Search}}</button><button onclick="sendAs('watchlater')">{{h:+ Watch later}}</button><button onclick="go('next','','{{a:Next box}}')">{{h:Next box}} ⇥</button><button onclick="go('enter','','{{a:Pressed Enter}}')">{{h:Enter}} ↵</button></div>
+<label class=check><input type=checkbox onchange="$('v').classList.toggle('masked',this.checked)"> {{h:Hide what I type (for passwords)}}</label></div>
+<div class=grp>{{h:Remote}}</div>
 <div class=card><div class=pad>
-<span></span><button onclick="key('up')" aria-label=Up>▲</button><span></span>
-<button onclick="key('left')" aria-label=Left>◀</button><button class=go onclick="key('ok')">OK</button><button onclick="key('right')" aria-label=Right>▶</button>
-<span></span><button onclick="key('down')" aria-label=Down>▼</button><span></span></div>
-<div class=btns style='justify-content:center'><button onclick="key('back')">{{I_BACK}} Back</button><button onclick="key('play')">{{I_PLAY}} Play / pause</button><button onclick="key('menu')">{{I_MENU}} Options</button><button id=sleepBtn onclick='cycleSleep()'>{{I_MOON}} <span>Sleep: Off</span></button></div>
-<p class=muted style='text-align:center'>On a computer, the arrow keys, Enter and Backspace work too while you're not typing in a box.</p></div>
-<div class=grp>At a glance</div>
-<a class=rowi href='#following'><span><b>Following</b><small>See, group, hide and unfollow your channels</small></span><em>{{FOLLOWS}} ›</em></a>
-<a class=rowi href='#twitch'><span><b>Twitch</b><small>Client ID and sign-in</small></span><em class='{{TW_CLASS}}'>{{TW_STATE}} ›</em></a>
-<a class=rowi href='#stats'><span><b>Watched today</b><small>Your stats</small></span><em>{{TODAY}} ›</em></a>
-<a class=rowi href='#backup'><span><b>Backup &amp; sync</b><small>Sync with another TV on your network, or save a backup</small></span><em>›</em></a>
+<span></span><button onclick="key('up')" aria-label='{{h:Up}}'>▲</button><span></span>
+<button onclick="key('left')" aria-label='{{h:Left}}'>◀</button><button class=go onclick="key('ok')">OK</button><button onclick="key('right')" aria-label='{{h:Right}}'>▶</button>
+<span></span><button onclick="key('down')" aria-label='{{h:Down}}'>▼</button><span></span></div>
+<div class=btns style='justify-content:center'><button onclick="key('back')">{{I_BACK}} {{h:Back}}</button><button onclick="key('play')">{{I_PLAY}} {{h:Play / pause}}</button><button onclick="key('menu')">{{I_MENU}} {{h:Options}}</button><button id=sleepBtn onclick='cycleSleep()'>{{I_MOON}} <span>{{h:Sleep timer: %s|[[Off]]}}</span></button></div>
+<p class=muted style='text-align:center'>{{h:On a computer, the arrow keys, Enter and Backspace work too while you're not typing in a box.}}</p></div>
+<div class=grp>{{h:At a glance}}</div>
+<a class=rowi href='#following'><span><b>{{h:Following}}</b><small>{{h:See, group, hide and unfollow your channels}}</small></span><em>{{FOLLOWS}} ›</em></a>
+<a class=rowi href='#twitch'><span><b>Twitch</b><small>{{h:Client ID and sign-in}}</small></span><em class='{{TW_CLASS}}'>{{TW_STATE}} ›</em></a>
+<a class=rowi href='#stats'><span><b>{{h:Watched today}}</b><small>{{h:Your stats}}</small></span><em>{{TODAY}} ›</em></a>
+<a class=rowi href='#backup'><span><b>{{h:Backup & sync}}</b><small>{{h:Sync with another TV on your network, or save a backup}}</small></span><em>›</em></a>
 </section>
 
-<section class=tab id=t_settings><h1 id=sTitle>Settings</h1><p class=desc id=sDesc></p>
+<section class=tab id=t_settings><h1 id=sTitle>{{h:Settings}}</h1><p class=desc id=sDesc></p>
 <div class=chips id=sNav hidden></div>
-<div id=sAll><p class=muted>Loading…</p></div>
+<div id=sAll><p class=muted>{{h:Loading…}}</p></div>
 </section>
 
-<section class=tab id=t_following><h1>Following</h1><p class=desc>Everyone you follow on this TV. Organise channels into groups that each show as a row on the home screen; tick channels to change several at once.</p>
-<div class=card><input id=fq type=search placeholder='{{F_SEARCH}}' oninput='renderF()' autocomplete=off autocapitalize=none><div class=chips id=fchips></div><div class=chips id=fgchips></div><div class=fsel><select id=fshow title='Show' aria-label='Show' onchange='renderF()'></select><select id=fsort title='Sort' aria-label='Sort' onchange='renderF()'></select></div></div>
-<div class=card id=fclean hidden><h2>Clean up</h2><p class=sub>{{CLEAN_NOTE}}</p><div id=sClean></div>
-<div class=btns><button class=go onclick='findInactive(this)'>Find inactive channels</button></div><div class=out id=cleanOut hidden></div></div>
-<div class=grp id=fcount>Loading…</div>
+<section class=tab id=t_following><h1>{{h:Following}}</h1><p class=desc>{{h:Everyone you follow on this TV. Organise channels into groups that each show as a row on the home screen; tick channels to change several at once.}}</p>
+<div class=card><input id=fq type=search placeholder='{{F_SEARCH}}' oninput='renderF()' autocomplete=off autocapitalize=none><div class=chips id=fchips></div><div class=chips id=fgchips></div><div class=fsel><select id=fshow title='{{h:Show}}' aria-label='{{h:Show}}' onchange='renderF()'></select><select id=fsort title='{{h:Sort}}' aria-label='{{h:Sort}}' onchange='renderF()'></select></div></div>
+<div class=card id=fclean hidden><h2>{{h:Clean up}}</h2><p class=sub>{{CLEAN_NOTE}}</p><div id=sClean></div>
+<div class=btns><button class=go onclick='findInactive(this)'>{{h:Find inactive channels}}</button></div><div class=out id=cleanOut hidden></div></div>
+<div class=grp id=fcount>{{h:Loading…}}</div>
 <div id=flist></div>
-<div id=fbulk class=bulk hidden><b id=fbn></b><button class=ghost onclick='selAll()'>Select all shown</button><select id=fbgrp onchange='addSelToGroup(this)'></select><span id=fbnew class=row hidden style='max-width:260px'><input type=text id=fbnewIn placeholder='Group name…' onkeydown='if(event.key=="Enter")saveBulkNewG()'><button class=go onclick='saveBulkNewG()'>Add</button></span><button onclick='hideSel()'>Hide</button><button onclick="unF(Object.keys(fsel))">Unfollow</button><button class=ghost onclick='fsel={};ftop=false;renderF()'>Clear</button></div>
-<div{{CATS}}><div class=grp>Categories</div>
-<div class=card><h2>Categories you follow</h2><p class=sub>Everyone live in one is listed in Search &amp; browse on the TV. Put one in a group and they're in that group's row too.</p>
+<div id=fbulk class=bulk hidden><b id=fbn></b><button class=ghost onclick='selAll()'>{{h:Select all shown}}</button><select id=fbgrp onchange='addSelToGroup(this)'></select><span id=fbnew class=row hidden style='max-width:260px'><input type=text id=fbnewIn placeholder='{{h:Group name…}}' onkeydown='if(event.key=="Enter")saveBulkNewG()'><button class=go onclick='saveBulkNewG()'>{{h:Add}}</button></span><button onclick='hideSel()'>{{h:Hide}}</button><button onclick="unF(Object.keys(fsel))">{{h:Unfollow}}</button><button class=ghost onclick='fsel={};ftop=false;renderF()'>{{h:Clear}}</button></div>
+<div{{CATS}}><div class=grp>{{h:Categories}}</div>
+<div class=card><h2>{{h:Categories you follow}}</h2><p class=sub>{{h:Everyone live in one is listed in Search & browse on the TV. Put one in a group and they're in that group's row too.}}</p>
 <div id=fcats></div></div></div>
-<div class=grp>Your groups</div>
-<div class=card><h2>Home screen groups</h2><p class=sub>Each group shows as its own row on the TV's home screen.</p>
-<div class=row><input type=text id=newGrp placeholder='New group name (e.g. Gaming, News)' autocomplete=off><button class=go onclick='createGrp()'>Create</button></div>
+<div class=grp>{{h:Your groups}}</div>
+<div class=card><h2>{{h:Home screen groups}}</h2><p class=sub>{{h:Each group shows as its own row on the TV's home screen.}}</p>
+<div class=row><input type=text id=newGrp placeholder='{{h:New group name (e.g. Gaming, News)}}' autocomplete=off><button class=go onclick='createGrp()'>{{h:Create}}</button></div>
 <div id=fglist style='margin-top:10px'></div></div>
 </section>
 
-<section class=tab id=t_channels><h1>Add channels</h1><p class=desc>Follow channels on the TV by typing their names, or bring them over from another app or site.</p>
+<section class=tab id=t_channels><h1>{{h:Add channels}}</h1><p class=desc>{{h:Follow channels on the TV by typing their names, or bring them over from another app or site.}}</p>
 <div id=sChan class=card hidden></div>
-<div class=grp>Add by name</div>
-<div class=card><h2>Add channels by name</h2><p class=sub>Separate names with commas. They're followed on the TV.</p>{{NAMES}}<div class=out id=addOut hidden></div></div>
-<div class=grp>Import</div>
-<div class=card><h2>Import from another app or site</h2><p class=sub>Bring over the channels you follow elsewhere. Pick a source for the steps:</p>
+<div class=grp>{{h:Add by name}}</div>
+<div class=card><h2>{{h:Add channels by name}}</h2><p class=sub>{{h:Separate names with commas. They're followed on the TV.}}</p>{{NAMES}}<div class=out id=addOut hidden></div></div>
+<div class=grp>{{h:Import}}</div>
+<div class=card><h2>{{h:Import from another app or site}}</h2><p class=sub>{{h:Bring over the channels you follow elsewhere. Pick a source for the steps:}}</p>
 <div class=svc>
-<details><summary>Kick</summary><p>On a computer, open <a href='https://kick.com/following' target=_blank rel=noopener>kick.com/following</a> while signed in and choose <b>Channels</b>. Scroll to the bottom until every channel has loaded, save the page (Ctrl+S) and choose the .html file below.</p></details>
-<details><summary>Rumble</summary><p>Open <a href='https://rumble.com/account/subscriptions' target=_blank rel=noopener>rumble.com/account/subscriptions</a> while signed in, save the page (Ctrl+S) and choose the .html file below.</p></details>
-<details><summary>Twitch</summary><p>Easiest: sign in on the <a href='#twitch'>Twitch tab</a> and import your follows. Or open <a href='https://www.twitch.tv/directory/following/channels' target=_blank rel=noopener>twitch.tv/directory/following/channels</a>, scroll to the bottom until every channel has loaded, save the page (Ctrl+S) and choose the .html file below. Twitch needs setting up first.</p></details>
-<details><summary>YouTube</summary><p>On a computer, open <a href='https://www.youtube.com/feed/channels' target=_blank rel=noopener>youtube.com/feed/channels</a> while signed in. Scroll to the bottom until every channel has loaded, save the page (Ctrl+S) and choose the .html file below.</p><p>Or at <a href='https://takeout.google.com/takeout/custom/youtube' target=_blank rel=noopener>takeout.google.com</a> choose <i>All YouTube data included</i> ▶ only <i>subscriptions</i>, export, and choose <i>subscriptions.csv</i> below. A NewPipe, LibreTube or FreeTube export works too.</p></details>
+<details><summary>Kick</summary><p>{{h:On a computer, open %s while signed in and choose %s. Scroll to the bottom until every channel has loaded, save the page (Ctrl+S) and choose the .html file below.|<a href='https://kick.com/following' target=_blank rel=noopener>kick.com/following</a>|<b>Channels</b>}}</p></details>
+<details><summary>Rumble</summary><p>{{h:Open %s while signed in, save the page (Ctrl+S) and choose the .html file below.|<a href='https://rumble.com/account/subscriptions' target=_blank rel=noopener>rumble.com/account/subscriptions</a>}}</p></details>
+<details><summary>Twitch</summary><p>{{h:Easiest: sign in on the %s and import your follows. Or open %s, scroll to the bottom until every channel has loaded, save the page (Ctrl+S) and choose the .html file below. Twitch needs setting up first.|<a href='#twitch'>[[Twitch tab]]</a>|<a href='https://www.twitch.tv/directory/following/channels' target=_blank rel=noopener>twitch.tv/directory/following/channels</a>}}</p></details>
+<details><summary>YouTube</summary><p>{{h:On a computer, open %s while signed in. Scroll to the bottom until every channel has loaded, save the page (Ctrl+S) and choose the .html file below.|<a href='https://www.youtube.com/feed/channels' target=_blank rel=noopener>youtube.com/feed/channels</a>}}</p><p>{{h:Or at %s choose %s ▶ only %s, export, and choose %s below. A NewPipe, LibreTube or FreeTube export works too.|<a href='https://takeout.google.com/takeout/custom/youtube' target=_blank rel=noopener>takeout.google.com</a>|<i>All YouTube data included</i>|<i>subscriptions</i>|<i>subscriptions.csv</i>}}</p></details>
 </div>
-<label class=lbl>What's in it</label><select id=impSvc>{{IMPORT_OPTIONS}}</select>
-<label class=lbl>Paste links or names</label><textarea id=imp rows=4 placeholder='One per line…'></textarea>
-<label class=lbl>Or choose a file</label><input type=file id=impFile accept='.csv,.json,.db,.html,.htm,.txt'>
-<div class=btns><button class=go onclick='runImport()'>Import follows</button></div><div class=out id=impOut hidden></div></div>
+<label class=lbl>{{h:What's in it}}</label><select id=impSvc>{{IMPORT_OPTIONS}}</select>
+<label class=lbl>{{h:Paste links or names}}</label><textarea id=imp rows=4 placeholder='{{h:One per line…}}'></textarea>
+<label class=lbl>{{h:Or choose a file}}</label><div class=file><b>{{h:Choose file}}</b><span></span><input type=file id=impFile accept='.csv,.json,.db,.html,.htm,.txt'></div>
+<div class=btns><button class=go onclick='runImport()'>{{h:Import follows}}</button></div><div class=out id=impOut hidden></div></div>
 </section>
 
-<section class=tab id=t_addcategories><h1>Add categories</h1><p class=desc>Follow games and categories on the TV: everyone live in one is listed in Search &amp; browse, and in the groups you put it in.</p>
-<div class=grp>Add by name</div>
-<div class=card><h2>Add categories by name</h2><p class=sub>A category is one service's: type its name beside the service it's on. Separate names with commas. They're followed on the TV.</p>
+<section class=tab id=t_addcategories><h1>{{h:Add categories}}</h1><p class=desc>{{h:Follow games and categories on the TV: everyone live in one is listed in Search & browse, and in the groups you put it in.}}</p>
+<div class=grp>{{h:Add by name}}</div>
+<div class=card><h2>{{h:Add categories by name}}</h2><p class=sub>{{h:A category is one service's: type its name beside the service it's on. Separate names with commas. They're followed on the TV.}}</p>
 {{CAT_NAMES}}<div class=out id=catOut hidden></div></div>
-<div class=grp>Import</div>
-<div class=card><h2>Import the categories you follow</h2><p class=sub>Bring over the categories you follow elsewhere. Pick a source for the steps:</p>
+<div class=grp>{{h:Import}}</div>
+<div class=card><h2>{{h:Import the categories you follow}}</h2><p class=sub>{{h:Bring over the categories you follow elsewhere. Pick a source for the steps:}}</p>
 <div class=svc>
-<details><summary>Kick</summary><p>On a computer, open <a href='https://kick.com/following' target=_blank rel=noopener>kick.com/following</a> while signed in, save the page (Ctrl+S) and choose the .html file below.</p></details>
-<details><summary>Twitch</summary><p>On a computer, open <a href='https://www.twitch.tv/directory/following/games' target=_blank rel=noopener>twitch.tv/directory/following/games</a> while signed in. Scroll to the bottom until every category has loaded, save the page (Ctrl+S) and choose the .html file below.</p></details>
+<details><summary>Kick</summary><p>{{h:On a computer, open %s while signed in, save the page (Ctrl+S) and choose the .html file below.|<a href='https://kick.com/following' target=_blank rel=noopener>kick.com/following</a>}}</p></details>
+<details><summary>Twitch</summary><p>{{h:On a computer, open %s while signed in. Scroll to the bottom until every category has loaded, save the page (Ctrl+S) and choose the .html file below.|<a href='https://www.twitch.tv/directory/following/games' target=_blank rel=noopener>twitch.tv/directory/following/games</a>}}</p></details>
 </div>
-<label class=lbl>Choose the saved page</label><input type=file id=catFile accept='.html,.htm,.txt'>
-<div class=btns><button class=go onclick='runCatImport()'>Import categories</button></div><div class=out id=catImpOut hidden></div></div>
+<label class=lbl>{{h:Choose the saved page}}</label><div class=file><b>{{h:Choose file}}</b><span></span><input type=file id=catFile accept='.html,.htm,.txt'></div>
+<div class=btns><button class=go onclick='runCatImport()'>{{h:Import categories}}</button></div><div class=out id=catImpOut hidden></div></div>
 </section>
 
-<section class=tab id=t_twitch><h1>Twitch</h1><p class=desc>A one-time setup, about 5 minutes: add your Twitch client ID, then sign in with a short code at twitch.tv/activate. Your client ID stays on this TV.</p>
-<div class=grp>Set up</div>
+<section class=tab id=t_twitch><h1>Twitch</h1><p class=desc>{{h:A one-time setup, about 5 minutes: add your Twitch client ID, then sign in with a short code at twitch.tv/activate. Your client ID stays on this TV.}}</p>
+<div class=grp>{{h:Set up}}</div>
 <div class=card>{{TWITCH}}</div>
 {{TWITCH_TURBO}}
 {{TWITCH_ID}}
-<div class=grp>Help</div>
-<div class=card><h2>How to get a client ID</h2>{{GUIDE}}</div>
+<div class=grp>{{h:Help}}</div>
+<div class=card><h2>{{h:How to get a client ID}}</h2>{{GUIDE}}</div>
 </section>
 
-<section class=tab id=t_backup><h1>Backup &amp; sync</h1><p class=desc>Sync directly with another TV running Sidestream on your network, or save a backup file.</p>
-<div class=grp>Sync with another TV</div>
-<div class=card><h2>Other TVs on your home network</h2><p class=sub>Works over Wi-Fi or Ethernet. Keep both TVs awake (not on a screensaver) with Sidestream open on screen, then transfer follows, groups, settings, line-ups and stats directly TV-to-TV. Sign-ins (like Twitch and Twitch Turbo player) stay private on each TV, so you'll need to sign in again on the other TV.</p>
-<div class=btns><button class=go onclick='findPeers(true)'>{{I_SEARCH}} Find other TVs</button></div>
-<label class=check><input type=checkbox id=syncKeys> Also transfer my API keys</label>
-<div id=peerList style='margin-top:10px'><p class=muted>Click Find other TVs to scan your home network.</p></div></div>
-<div class=grp>Save</div>
-<div class=card><h2>Download a backup</h2><p class=sub>Follows, places in streams, settings, saved multi-views and stats. Sign-ins stay private on each TV and aren't included in backups.</p>
-<a class='b go' id=dl href='{{K}}/backup'>Download backup</a>{{KEYS_CHOICE}}</div>
-<div class=grp>Restore</div>
-<div class=card><h2>Restore</h2><p class=sub>From a backup of this TV or another one. Replaces what's on this TV.</p>
-<input type=file id=f accept='.json,application/json'><div class=btns><button onclick='restore()'>Restore</button></div></div>
+<section class=tab id=t_backup><h1>{{h:Backup & sync}}</h1><p class=desc>{{h:Sync directly with another TV running Sidestream on your network, or save a backup file.}}</p>
+<div class=grp>{{h:Sync with another TV}}</div>
+<div class=card><h2>{{h:Other TVs on your home network}}</h2><p class=sub>{{h:Works over Wi-Fi or Ethernet. Keep both TVs awake (not on a screensaver) with Sidestream open on screen, then transfer follows, groups, settings, line-ups and stats directly TV-to-TV. Sign-ins (like Twitch and Twitch Turbo player) stay private on each TV, so you'll need to sign in again on the other TV.}}</p>
+<div class=btns><button class=go onclick='findPeers(true)'>{{I_SEARCH}} {{h:Find other TVs}}</button></div>
+<label class=check><input type=checkbox id=syncKeys> {{h:Also transfer my API keys}}</label>
+<div id=peerList style='margin-top:10px'><p class=muted>{{h:Click Find other TVs to scan your home network.}}</p></div></div>
+<div class=grp>{{h:Save}}</div>
+<div class=card><h2>{{h:Download a backup}}</h2><p class=sub>{{h:Follows, places in streams, settings, saved multi-views and stats. Sign-ins stay private on each TV and aren't included in backups.}}</p>
+<a class='b go' id=dl href='{{K}}/backup'>{{h:Download backup}}</a>{{KEYS_CHOICE}}</div>
+<div class=grp>{{h:Restore}}</div>
+<div class=card><h2>{{h:Restore}}</h2><p class=sub>{{h:From a backup of this TV or another one. Replaces what's on this TV.}}</p>
+<div class=file><b>{{h:Choose file}}</b><span></span><input type=file id=f accept='.json,application/json'></div><div class=btns><button onclick='restore()'>{{h:Restore}}</button></div></div>
 </section>
 
-<section class=tab id=t_stats><h1>Stats</h1><p class=desc>Watch time, streaks, top channels, data used and more. Kept on this TV.</p>
-<div id=statsBody><p class=muted>Loading…</p></div>
+<section class=tab id=t_stats><h1>{{h:Stats}}</h1><p class=desc>{{h:Watch time, streaks, top channels, data used and more. Kept on this TV.}}</p>
+<div id=statsBody><p class=muted>{{h:Loading…}}</p></div>
 </section>
 
-<section class=tab id=t_history><h1>History &amp; storage</h1><p class=desc>What Sidestream remembers about your watching, and the space its saved files take, kept only on this TV. Clear any of it here.</p><div id=histBody><p class=muted>Loading…</p></div></section>
+<section class=tab id=t_history><h1>{{h:History & storage}}</h1><p class=desc>{{h:What Sidestream remembers about your watching, and the space its saved files take, kept only on this TV. Clear any of it here.}}</p><div id=histBody><p class=muted>{{h:Loading…}}</p></div></section>
 
-<section class=tab id=t_about><h1>About &amp; updates</h1><p class=desc>Sidestream {{VERSION}}</p>
-<div class=grp>Updates</div>
-<div class=card><h2>Check for updates</h2><p class=sub>Looks for a newer Sidestream on GitHub; your follows, settings and keys stay when it updates.</p><div class=btns><button class=go onclick="go('update','','Checking for updates on the TV')">Check on the TV</button></div><div id=sAbout></div></div>
+<section class=tab id=t_about><h1>{{h:About & updates}}</h1><p class=desc>Sidestream {{VERSION}}</p>
+<div class=grp>{{h:Updates}}</div>
+<div class=card><h2>{{h:Check for updates}}</h2><p class=sub>{{h:Looks for a newer Sidestream on GitHub; your follows, settings and keys stay when it updates}}</p><div class=btns><button class=go onclick="go('update','','{{a:Checking for updates on the TV}}')">{{h:Check on the TV}}</button></div><div id=sAbout></div></div>
 <div id=diagBody></div>
-<div class=grp>Crash reports</div>
-<div class=card><p class=sub>If Sidestream crashes, what happened is saved on this TV (the newest 10), to look at or share when reporting a problem. Nothing is sent anywhere.</p><div id=crashBody><p class=muted>Loading…</p></div></div>
-<div class=grp>Privacy</div>
+<div class=grp>{{h:Crash reports}}</div>
+<div class=card><p class=sub>{{h:If Sidestream crashes, what happened is saved on this TV (the newest 10), to look at or share when reporting a problem. Nothing is sent anywhere.}}</p><div id=crashBody><p class=muted>{{h:Loading…}}</p></div></div>
+<a class=rowi href='https://{{PROJECT}}' target=_blank rel=noopener><span><b>{{h:Sidestream on GitHub}}</b><small>{{h:Report a problem or suggest a feature}}</small></span><em>↗</em></a>
+<div class=grp>{{h:Privacy}}</div>
 <div class=card><ul class=priv>{{PRIVACY}}</ul></div>
-<div class=grp>This TV</div>
+<div class=grp>{{h:This TV}}</div>
 <div class=card><h2>{{DEVICE}}</h2>{{SPECS}}</div>
 </section>
 </main></div>
 
-<div id=off><div class=offc><img src='{{K}}/icon.png' alt='' onerror="this.style.display='none'" style='width:72px;height:72px;border-radius:18px;display:block;margin:0 auto 18px'><div class=spin></div><h2>Reconnecting to {{DEVICE}}…</h2><p class=sub>The TV isn't answering. This page reconnects by itself.</p>
-<ol><li>Turn on the TV and open <b>Sidestream</b>.</li><li>Keep Sidestream open: the page works only while it's open.</li><li>Make sure this phone or computer is on the same network as the TV.</li><li>Still nothing? On the TV, open the side menu ▶ <b>Phone &amp; computer</b> and scan the code again (the TV's address may have changed).</li></ol>
-<p class=muted id=offt></p><button class=go onclick='poll()'>Try now</button></div></div>
-<div id=toast><span id=tt></span><button id=tu class=go hidden>Undo</button></div>
+<div id=off><div class=offc><img src='{{K}}/icon.png' alt='' onerror="this.style.display='none'" style='width:72px;height:72px;border-radius:18px;display:block;margin:0 auto 18px'><div class=spin></div><h2>{{h:Reconnecting to %s…|@DEVICE}}</h2><p class=sub>{{h:The TV isn't answering. This page reconnects by itself.}}</p>
+<ol><li>{{h:Turn on the TV and open %s.|<b>Sidestream</b>}}</li><li>{{h:Keep Sidestream open: the page works only while it's open.}}</li><li>{{h:Make sure this phone or computer is on the same network as the TV.}}</li><li>{{h:Still nothing? On the TV, open the side menu ▶ %s and scan the code again (the TV's address may have changed).|<b>[[Phone & computer]]</b>}}</li></ol>
+<p class=muted id=offt></p><button class=go onclick='poll()'>{{h:Try now}}</button></div></div>
+<dialog id=ask class=card><p id=askQ></p><div class=btns><button id=askY class=go></button><button class=ghost onclick="$('ask').close()">{{h:Cancel}}</button></div></dialog>
+<div id=toast><span id=tt></span><button id=tu class=go hidden>{{h:Undo}}</button></div>
 
 """;
 
     private static final String SCRIPT = """
 <script>
-var K='{{K}}',DEV='{{DEVICE_JS}}';
+var K='{{K}}',DEV='{{DEVICE_JS}}',LANG='{{LANG}}';
 function $(i){return document.getElementById(i)}
 // Everything this page asks for carries a mark the TV looks for (PhoneGuard.MARK): another site's pictures and links can't send one.
-(function(f){window.fetch=function(u,o){o=o||{};o.headers={'X-Sidestream':'1'};return f.call(window,u,o)}})(window.fetch);
+var sending=0; // what's on its way to the TV and not answered yet: an import, a change
+(function(f){window.fetch=function(u,o){o=o||{};o.headers={'X-Sidestream':'1'};var p=f.call(window,u,o);if(o.method){sending++;var d=function(){sending--};p.then(d,d)}return p}})(window.fetch);
 function loadS(){fetch(K+'/settings',{cache:'no-store'}).then(function(r){return r.json()}).then(renderS).catch(lost)}
 function itemS(it){var id=esc(it.id),note=it.note?"<small class=snote>"+esc(it.note)+"</small>":"";
  if(it.type=='heading')return "<div class=shead>"+esc(it.label)+"</div>";
  if(it.type=='sub')return "<div class='lbl glbl'>"+esc(it.label)+"</div>";
- if(it.type=='hidden'){var l=JSON.parse(it.value||'[]');return "<div class=sitem><label class=lbl>"+esc(it.label)+" ("+l.length+")</label>"+note+l.map(function(c){return "<div class=hrow><div><b>"+svIcon(c.service)+esc(c.name)+"</b><p class=sub>"+esc(c.service)+"</p></div><button class=ghost data-k='"+esc(c.key)+"' onclick='unhideS(this)'>Show again</button></div>"}).join('')+"</div>"}
+ if(it.type=='hidden'){var l=JSON.parse(it.value||'[]');return "<div class=sitem><label class=lbl>"+esc(it.label)+" ("+l.length+")</label>"+note+l.map(function(c){return "<div class=hrow><div><b>"+svIcon(c.service)+esc(c.name)+"</b><p class=sub>"+esc(c.service)+"</p></div><button class=ghost data-k='"+esc(c.key)+"' onclick='unhideS(this)'>{{q:Show again}}</button></div>"}).join('')+"</div>"}
  if(it.type=='bool'){var ic=it.id.indexOf('svc_')==0?svIcon(it.id.slice(4)):'';return "<label class='check sitem'><input type=checkbox data-id='"+id+"'"+(it.value=='true'?' checked':'')+" onchange='setB(this)'><span><div>"+ic+esc(it.label)+"</div>"+note+"</span></label>"}
  if(it.type=='choice')return "<div class=sitem><label class=lbl>"+esc(it.label)+"</label>"+note+(it.options.some(function(o){return o[2]})?"<div class=pick><i class=ic id='pi_"+id+"'>"+((it.options.filter(function(o){return o[0]==it.value})[0]||it.options[0])[2]||'')+"</i>":"<div>")+"<select data-id='"+id+"' onchange='setC(this)'>"+it.options.map(function(o){return "<option value='"+esc(o[0])+"'"+(o[2]?" data-ic='"+esc(o[2])+"'":'')+(o[0]==it.value?' selected':'')+">"+esc(o[1])+"</option>"}).join('')+"</select></div></div>";
  var l=JSON.parse(it.value||'[]');return "<div class=sitem><label class=lbl>"+svIcon(it.label)+esc(it.label)+"</label><div class=addn><input type=text id='si_"+id+"' autocomplete=off autocapitalize=none spellcheck=false placeholder='"+esc(it.hint)+"' onkeydown='enterN(event,this)'><button class=go data-id='"+id+"' onclick='addN(this)'>"+esc(it.add)+"</button></div>"+l.map(function(n){return "<div class=addn><div class=nm>"+esc(n)+"</div><button class=ghost data-id='"+id+"' data-n='"+esc(n)+"' onclick='removeN(this)'>"+esc(it.remove)+"</button></div>"}).join('')+"</div>"}
@@ -597,7 +585,7 @@ function addN(el){var id=el.getAttribute('data-id'),b=$('si_'+id),o={};if(!b.val
 function removeN(el){var o={};o[el.getAttribute('data-id')]='-'+el.getAttribute('data-n');saveS(o)}
 function enterN(e,el){if(e.key=='Enter')el.nextSibling.click()}
 function saveS(b){return fetch(K+'/settings',{method:'POST',body:JSON.stringify(b)}).then(function(r){return r.text().then(function(t){
- if(!r.ok){say(t||'Not saved');loadS();return}renderS(JSON.parse(t));say('Saved on the TV')})}).catch(lost)}
+ if(!r.ok){say(t||'{{j:Not saved}}');loadS();return}renderS(JSON.parse(t));say('{{j:Saved on the TV}}');if('lang' in b)poll()})}).catch(lost)}
 function say(s,undo){var t=$('toast'),u=$('tu');$('tt').textContent=s;u.hidden=!undo;u.onclick=function(){t.classList.remove('show');undo()};t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show')},undo?9000:4500)}
 function sayUndo(s,fn){say(s,fn)}
 function go(a,x,ok){return fetch(K+'/'+a,{method:'POST',body:x}).then(function(r){return r.text()}).then(function(t){say(t&&t!='ok'?t:ok);return t}).catch(function(){lost()})}
@@ -607,57 +595,70 @@ function tab(){var h=(location.hash||'#home').slice(1);if(h=='keys')h='twitch';i
  document.querySelectorAll('nav a').forEach(function(a){a.classList.toggle('on',a.getAttribute('href')=='#'+h)});window.scrollTo(0,0);
  var on=document.querySelector('nav a.on');if(on)on.scrollIntoView({block:'nearest',inline:'center'});if(h=='following')loadF();if(sGroup)loadS();if(h=='backup')findPeers(false);if(h=='stats')loadStats();if(h=='about'){loadDiag();loadCrashes();loadS()}if(h=='channels'||h=='following')loadS();if(h=='history')loadHist()}
 function loadHist(){fetch(K+'/history',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){$('histBody').innerHTML=t}).catch(lost)}
-function histDo(x,ask){if(ask&&!confirm(ask+'?'))return;fetch(K+'/history',{method:'POST',body:x}).then(function(r){return r.text()}).then(function(t){$('histBody').innerHTML=t;say(ask?'Cleared':'Saved')}).catch(lost)}
+// Asks first, in the TV's language: a browser's own confirm() has its buttons in the browser's.
+function ask(q,yes,then){var d=$('ask');$('askQ').textContent=q;$('askY').textContent=yes;$('askY').onclick=function(){d.close();then()};d.showModal()}
+function histAsk(x,what){ask(what+'?','{{j:Clear}}',function(){histDo(x,true)})}
+function histDo(x,cleared){fetch(K+'/history',{method:'POST',body:x}).then(function(r){return r.text()}).then(function(t){$('histBody').innerHTML=t;say(cleared?'{{j:Cleared}}':'{{j:Saved}}')}).catch(lost)}
 function loadDiag(){fetch(K+'/diagnostics',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){$('diagBody').innerHTML=t}).catch(lost)}
 function loadCrashes(){fetch(K+'/crashes',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){$('crashBody').innerHTML=t}).catch(lost)}
-function clearCrashes(){if(!confirm('Delete all crash reports on the TV?'))return;fetch(K+'/crashes',{method:'POST',body:'clear'}).then(function(r){return r.text()}).then(function(t){$('crashBody').innerHTML=t;say('Crash reports deleted')}).catch(lost)}
+function clearCrashes(){ask('{{j:Delete all crash reports on the TV?}}','{{j:Delete}}',function(){fetch(K+'/crashes',{method:'POST',body:'clear'}).then(function(r){return r.text()}).then(function(t){$('crashBody').innerHTML=t;say('{{j:Crash reports deleted}}')}).catch(lost)})}
 function loadStats(){fetch(K+'/stats',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){$('statsBody').innerHTML=t}).catch(lost)}
 window.addEventListener('hashchange',tab);tab();
 function key(k){fetch(K+'/key',{method:'POST',body:k}).catch(lost)}
 // A button or link clicked with the mouse doesn't keep the keyboard: Enter and Space go to the TV again (a keyboard's own click has no detail).
 document.addEventListener('click',function(e){var b=e.detail&&e.target.closest('a,button,summary');if(b)b.blur()});
-document.addEventListener('keydown',function(e){var t=e.target.tagName;if(t=='INPUT'||t=='TEXTAREA'||t=='SELECT'||!$('t_home').classList.contains('on'))return;
+document.addEventListener('keydown',function(e){var t=e.target.tagName;if($('ask').open||t=='INPUT'||t=='TEXTAREA'||t=='SELECT'||!$('t_home').classList.contains('on'))return;
  // The browser's own keys (Alt+Left goes back a page), and a press of the button or link the keyboard is on, aren't for the TV.
  if(e.ctrlKey||e.altKey||e.metaKey||(e.key=='Enter'||e.key==' ')&&e.target.closest('a,button,summary'))return;
  var m={ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Enter:'ok',Backspace:'back',Escape:'back',' ':'play'}[e.key];if(m){e.preventDefault();key(m)}});
 function isLink(v){return /^https?:\\/\\//i.test(v)||/^(www\\.)?(kick\\.com|twitch\\.tv|youtube\\.com|youtu\\.be|rumble\\.com)\\//i.test(v)}
-function sendSmart(){var e=$('v'),v=e.value;if(!v.trim()){say('Type or paste something first');return}
- if(isLink(v.trim()))go('link',v.trim(),'Opening on the TV');else go('type',v,'Sent to the TV');e.value=''}
-function sendAs(a){var e=$('v'),v=e.value.trim();if(!v){say(a=='watchlater'?'Paste a video link first':'Type a search first');return}
- go(a,v,a=='watchlater'?'Saved to Watch later':'Searching on the TV');e.value=''}
-function cycleSleep(){go('sleep','','Sleep timer updated').then(poll)}
+function sendSmart(){var e=$('v'),v=e.value;if(!v.trim()){say('{{j:Type or paste something first}}');return}
+ if(isLink(v.trim()))go('link',v.trim(),'{{j:Opening on the TV}}');else go('type',v,'{{j:Sent to the TV}}');e.value=''}
+function sendAs(a){var e=$('v'),v=e.value.trim();if(!v){say(a=='watchlater'?'{{j:Paste a video link first}}':'{{j:Type a search first}}');return}
+ go(a,v,a=='watchlater'?'{{j:Saved to Watch later}}':'{{j:Searching on the TV}}');e.value=''}
+function cycleSleep(){go('sleep','','{{j:Sleep timer updated}}').then(poll)}
 function svIcon(s){if(!s)return '';return "<img class=sv-ic src='"+K+"/favicon/"+esc(String(s).toUpperCase())+"' alt='' style='margin-right:6px' onerror='this.remove()'>"}
 function svErr(img){var s=document.createElement('span');s.className='sv';s.style.background=img.dataset.c;s.style.color=img.dataset.t;s.textContent=img.dataset.l;img.replaceWith(s)}
 // One row per stream on the TV (each of several in multi-view, the one with the sound marked): what it is, and a link to open it here.
 function nowRow(s,several){var d=document.createElement('div'),top=document.createElement('div');top.style.cssText='display:flex;align-items:center;gap:10px;flex-wrap:wrap';
  if(s.service){var ic=document.createElement('img');ic.className='sv-ic';ic.src=K+'/favicon/'+encodeURIComponent(String(s.service).toUpperCase());ic.alt=s.service;ic.title=s.service;ic.style.marginRight='0';ic.onerror=function(){this.remove()};top.appendChild(ic)}
- if(s.live){var bg=document.createElement('span');bg.className='sv';bg.textContent='LIVE';bg.style.background='#e03e3e';bg.style.color='#fff';top.appendChild(bg)}
+ if(s.live){var bg=document.createElement('span');bg.className='sv';bg.textContent='{{j:LIVE}}';bg.style.background='#e03e3e';bg.style.color='#fff';top.appendChild(bg)}
  var t=document.createElement('b');t.style.cssText='flex:1;min-width:140px';t.textContent=s.title;if(several&&s.active)t.insertAdjacentHTML('afterbegin',"{{I_SOUND}} ");top.appendChild(t);
  var u=s.url&&/^https?:\\/\\//i.test(s.url)?s.url:'';
- if(u){var op=document.createElement('a');op.dataset.u=u;op.className='b ghost';op.target='_blank';op.rel='noopener';op.style.cssText='margin:0;padding:7px 12px;font-size:14px';op.textContent='Open here ↗';op.href=u;top.appendChild(op)}
- var sub=document.createElement('p');sub.className='muted';sub.style.margin='4px 0 0';sub.textContent=(s.channel&&s.channel!=s.title?s.channel+' · ':'')+s.service+(s.live?' · LIVE':'');
+ if(u){var op=document.createElement('a');op.dataset.u=u;op.className='b ghost';op.target='_blank';op.rel='noopener';op.style.cssText='margin:0;padding:7px 12px;font-size:14px';op.textContent='{{j:Open here}} ↗';op.href=u;top.appendChild(op)}
+ var sub=document.createElement('p');sub.className='muted';sub.style.margin='4px 0 0';sub.textContent=(s.channel&&s.channel!=s.title?s.channel+' · ':'')+s.service+(s.live?' · {{j:LIVE}}':'');
  d.appendChild(top);d.appendChild(sub);return d}
+// Something typed, chosen, ticked or on its way that making the page again would lose.
+function unsaved(){var a=document.activeElement;return sending>0||$('ask').open||Object.keys(fsel).length>0||!!(a&&/^(text|search|textarea)$/.test(a.type))
+ ||[].some.call(document.querySelectorAll('input,textarea'),function(e){return e.type=='file'?e.files.length>0:/^(text|search|textarea)$/.test(e.type)&&e.value!=(e.dataset.orig||e.defaultValue)})}
 var nowKey='';
 function setVisible(id,on){var el=$(id);if(el&&el.hidden!==!on)el.hidden=!on}
 function showNow(o){
+ // The TV's menu language changed since this page was made: it's made again, once nothing here would be lost by that.
+ // LANG, not the page's own lang: a browser that translates the page changes that one.
+ if(o.lang&&o.lang!=LANG&&!unsaved()){location.reload();return}
  setVisible('nowBox',o.watching);
  // A recording's link names the moment it plays at, new at each asking: only the link is set then, the rows stay.
  if(o.watching){var list=o.streams&&o.streams.length?o.streams:[o],rows=$('nowRows'),k=JSON.stringify(list.map(function(s){return[s.title,s.channel,s.service,s.live,s.active,(s.url||'').split('?')[0]]}));
   if(k!=nowKey){nowKey=k;rows.textContent='';list.forEach(function(s){rows.appendChild(nowRow(s,list.length>1))})}
   else list.forEach(function(s,i){var a=rows.children[i]&&rows.children[i].querySelector('a[data-u]');if(a&&s.url&&a.dataset.u!=s.url){a.dataset.u=s.url;a.href=s.url}})}
  else nowKey='';
- var sb=$('sleepBtn').lastElementChild,label='Sleep: '+(o.sleep||'Off');if(sb&&sb.textContent!=label)sb.textContent=label;
+ var sb=$('sleepBtn').lastElementChild,label=fmt('{{j:Sleep timer: %s}}',o.sleep);if(sb&&sb.textContent!=label)sb.textContent=label;
  if(typeof o.twitchPlayer=='boolean'){setVisible('twTurboWrap',!o.twitchPlayer);setVisible('twTurboDone',o.twitchPlayer)}
  if(typeof o.twitchLoginOpen=='boolean')setVisible('twTypeBtn',o.twitchLoginOpen);
 }
 $('v').addEventListener('keydown',function(e){if(e.key=='Enter'){e.preventDefault();sendSmart()}});
-function keyState(){fetch(K+'/keys',{cache:'no-store'}).then(function(r){return r.json()}).then(function(o){for(var n in o){var e=$('s_'+n);if(e)e.textContent=o[n]?'· '+o[n]:'';var inp=$('k_'+n);if(inp&&!inp.value){inp.placeholder=o[n]=='entered'?'Saved — click eye to view, or paste a new one':o[n]=='built in'?'Built into the app — paste to override':'Not set'}}}).catch(function(){})}
+function keyState(){fetch(K+'/keys',{cache:'no-store'}).then(function(r){return r.json()}).then(function(o){for(var n in o){var e=$('s_'+n);if(e)e.textContent=o[n]?'· '+(o[n]=='entered'?'{{j:entered}}':'{{j:built in}}'):'';var inp=$('k_'+n);if(inp&&!inp.value){inp.placeholder=o[n]=='entered'?'{{j:Saved — click eye to view, or paste a new one}}':o[n]=='built in'?'{{j:Built into the app — paste to override}}':'{{j:Not set}}'}}}).catch(function(){})}
 function saveKeys(){var p=[],els=document.querySelectorAll('#kf input[data-key]');for(var i=0;i<els.length;i++){var e=els[i],k=e.dataset.key,v=e.value.trim(),o=e.dataset.orig||'';
  if(v==o)continue;p.push(encodeURIComponent(k)+'='+encodeURIComponent(v||'-'))}
- if(!p.length){say('Nothing changed');return false}
- fetch(K+'/keys',{method:'POST',body:p.join('&')}).then(function(){say('Keys saved on the TV');setTimeout(function(){location.reload()},900)}).catch(lost);return false}
+ if(!p.length){say('{{j:Nothing changed}}');return false}
+ fetch(K+'/keys',{method:'POST',body:p.join('&')}).then(function(){say('{{j:Keys saved on the TV}}');setTimeout(function(){location.reload()},900)}).catch(lost);return false}
 var F={follows:[],groups:[]},fsel={},fsvc='',fgrp='',fopen='',NOGRP=' none',ftop=false; // ftop: the ticked ones first (after Find inactive channels)
-function of(n,all,one,many){return(n==all?all:n+' of '+all)+' '+(all==1?one:many)}
+// Words with their %s, %d and %2$s filled in, in the order given; and a count in the one or the many form ("%d channels").
+function fmt(s){var a=arguments,i=1;return s.replace(/%(?:(\\d)\\$)?[sd]/g,function(_,n){return a[n?+n:i++]})}
+function many(n,one,more){return n==1?one:fmt(more,n)}
+function chans(n){return many(n,'{{j:1 channel}}','{{j:%d channels}}')}
+function of(n,all,said){return n==all?said:fmt('{{j:%1$s of %2$s}}',n,said)}
 function inGrp(f){var g=f.groups||[];return !fgrp||(fgrp==NOGRP?!g.length:g.indexOf(fgrp)>=0)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function kOf(el){return el.closest('[data-k]').dataset.k}
@@ -678,7 +679,7 @@ function togOpen(el){var k=kOf(el);fopen=fopen==k?'':k;renderF()}
 function keyNewG(ev,inp){if(ev.key=='Enter'){ev.preventDefault();addNewG(kOf(inp),inp)}}
 /* A bulk action is done: nothing stays selected (else it would count, and be acted on again, out of sight). */
 function bulkDone(t){fsel={};renderF();say(t)}
-function saveBulkNewG(){var inp=$('fbnewIn'),g=(inp.value||'').trim();if(!g){say('Type a group name first');return}
+function saveBulkNewG(){var inp=$('fbnewIn'),g=(inp.value||'').trim();if(!g){say('{{j:Type a group name first}}');return}
  inp.value='';$('fbnew').hidden=true;editF({action:'group_add',keys:Object.keys(fsel),group:g},bulkDone)}
 // A choice list filled from what the TV offers; its options are written again only when they changed, keeping what was picked (at first: the one named).
 function pickF(id,opts,first){var e=$(id),m=opts.map(function(x){return "<option value='"+esc(x.id)+"'>"+esc(x.label)+"</option>"}).join('');
@@ -686,12 +687,12 @@ function pickF(id,opts,first){var e=$(id),m=opts.map(function(x){return "<option
 function renderF(){var q=($('fq').value||'').trim().toLowerCase(),n=Object.create(null);
  F.follows.forEach(function(f){if(!n[f.service])n[f.service]=[f.service,f.label,0];n[f.service][2]++});
  (F.categories||[]).forEach(function(c){if(!n[c.service])n[c.service]=[c.service,c.label,0]}); // a service only categories are followed on has its chip too
- var ch=[['','All',F.follows.length]];Object.keys(n).sort().forEach(function(s){ch.push(n[s])});
+ var ch=[['','{{j:All}}',F.follows.length]];Object.keys(n).sort().forEach(function(s){ch.push(n[s])});
  var chips=ch.map(function(c){return "<button class='chip"+(fsvc==c[0]?" on":"")+"' data-s='"+esc(c[0])+"' onclick='fsvc=this.dataset.s;renderF()'>"+svIcon(c[0])+esc(c[1])+" <small>"+c[2]+"</small></button>"}).join('');
  var fc=$('fchips');if(fc._markup!==chips){fc.innerHTML=chips;fc._markup=chips}
  var gc=$('fgchips');
- if(F.groups.length){gc.hidden=false;gc.innerHTML="<button class='chip"+(!fgrp?" on":"")+"' onclick='setGrp(this.dataset.g)' data-g=''>Everyone</button>"
-  +"<button class='chip"+(fgrp==NOGRP?" on":"")+"' onclick='setGrp(NOGRP)'>Not in a group <small>"+F.follows.filter(function(f){return !(f.groups||[]).length}).length+"</small></button>"
+ if(F.groups.length){gc.hidden=false;gc.innerHTML="<button class='chip"+(!fgrp?" on":"")+"' onclick='setGrp(this.dataset.g)' data-g=''>{{q:Everyone}}</button>"
+  +"<button class='chip"+(fgrp==NOGRP?" on":"")+"' onclick='setGrp(NOGRP)'>{{q:Not in a group}} <small>"+F.follows.filter(function(f){return !(f.groups||[]).length}).length+"</small></button>"
   +F.groups.map(function(g){return "<button class='chip"+(fgrp==g.name?" on":"")+"' data-g=\\""+esc(g.name)+"\\" onclick='setGrp(this.dataset.g)'>{{I_FOLDER}} "+esc(g.name)+" <small>"+g.count+"</small></button>"}).join('')}
  else{gc.hidden=true;fgrp=''}
  // Who is shown and the order: the TV's own choices (FollowFilter); each channel says what it is in and where it sorts.
@@ -702,82 +703,82 @@ function renderF(){var q=($('fq').value||'').trim().toLowerCase(),n=Object.creat
  // The categories followed answer to the same box and chips (owner, 2026-12-24): a name typed, a service, a group.
  // "Show" picks channels by what they do (live, hidden, inactive): with one of those chosen, no category is listed.
  var C=F.categories||[],cats=C.filter(function(c){return show=='all'&&(!fsvc||c.service==fsvc)&&inGrp(c)&&(!q||c.name.toLowerCase().indexOf(q)>=0)});
- $('fcount').textContent=of(list.length,F.follows.length,'channel','channels')+(C.length?' \u00b7 '+of(cats.length,C.length,'category','categories'):'');
- var emptyMsg=!F.follows.length?"You're not following anyone yet. <a href='#channels'>Add channels</a>"
-  :fgrp==NOGRP&&!q&&!fsvc?"Everyone you follow is in a group."
-  :fgrp&&fgrp!=NOGRP&&!q&&!fsvc?"No channels in &ldquo;"+esc(fgrp)+"&rdquo; yet. <button class=ghost style='margin:0 0 0 8px;padding:6px 12px;font-size:14px' onclick='setGrp(this.dataset.g)' data-g=''>Show all channels</button>"
-  :"No channels match.";
+ $('fcount').textContent=of(list.length,F.follows.length,chans(F.follows.length))+(C.length?' \u00b7 '+of(cats.length,C.length,many(C.length,'{{j:1 category}}','{{j:%d categories}}')):'');
+ var emptyMsg=!F.follows.length?"{{q:You're not following anyone yet.}} <a href='#channels'>{{q:Add channels}}</a>"
+  :fgrp==NOGRP&&!q&&!fsvc?"{{q:Everyone you follow is in a group.}}"
+  :fgrp&&fgrp!=NOGRP&&!q&&!fsvc?fmt("{{q:No channels in “%s” yet.}}",esc(fgrp))+" <button class=ghost style='margin:0 0 0 8px;padding:6px 12px;font-size:14px' onclick='setGrp(this.dataset.g)' data-g=''>{{q:Show all channels}}</button>"
+  :"{{q:No channels match.}}";
  $('flist').innerHTML=list.map(rowF).join('')||"<div class=card><p class=sub style='margin:0'>"+emptyMsg+"</p></div>";
- var sel=Object.keys(fsel).length;$('fbulk').hidden=!sel;$('fbn').textContent=sel+' selected';
- var bs=$('fbgrp');if(bs){bs.innerHTML="<option value=''>Add to group…</option>"+F.groups.map(function(g){return "<option value=\\""+esc(g.name)+"\\">"+esc(g.name)+"</option>"}).join('')+"<option value='__new__'>＋ New group…</option>"}
- var gl=$('fglist');if(gl){gl.innerHTML=F.groups.length?F.groups.map(function(g){return "<div class=gl><span><b>{{I_FOLDER}} "+esc(g.name)+"</b> <small>"+esc(g.holds)+"</small></span><button class=ghost data-g=\\""+esc(g.name)+"\\" onclick='delGrp(this.dataset.g)'>Delete</button></div>"}).join(''):"<p class=muted>No groups yet. Create one above to add a custom row to the TV home screen.</p>"}
+ var sel=Object.keys(fsel).length;$('fbulk').hidden=!sel;$('fbn').textContent=fmt('{{j:%d selected}}',sel);
+ var bs=$('fbgrp');if(bs){bs.innerHTML="<option value=''>{{q:Add to group…}}</option>"+F.groups.map(function(g){return "<option value=\\""+esc(g.name)+"\\">"+esc(g.name)+"</option>"}).join('')+"<option value='__new__'>＋ {{q:New group…}}</option>"}
+ var gl=$('fglist');if(gl){gl.innerHTML=F.groups.length?F.groups.map(function(g){return "<div class=gl><span><b>{{I_FOLDER}} "+esc(g.name)+"</b> <small>"+esc(g.holds)+"</small></span><button class=ghost data-g=\\""+esc(g.name)+"\\" onclick='delGrp(this.dataset.g)'>{{q:Delete}}</button></div>"}).join(''):"<p class=muted>{{q:No groups yet. Create one above to add a custom row to the TV home screen.}}</p>"}
  // The categories followed, the ones the filters leave: a chip for each group (lit: it's in it), and Unfollow.
  // Drawn only when they or the groups changed: not for each letter typed that leaves the same ones.
  var cl=$('fcats'),cs=JSON.stringify([cats,F.groups.map(function(g){return g.name}),C.length]);if(cl&&cl.sig!==cs){cl.sig=cs;cl.innerHTML=cats.length?cats.map(function(c){return "<div class='gl cat'><span><b>"+svIcon(c.service)+esc(c.name)+"</b></span>"
   +F.groups.map(function(g){var has=(c.groups||[]).indexOf(g.name)>=0;return "<button class='chip"+(has?" on":"")+"' data-c=\\""+esc(c.ref)+"\\" data-g=\\""+esc(g.name)+"\\" onclick=\\"editF({action:'category_group',category:this.dataset.c,group:this.dataset.g,in:"+(!has)+"})\\">{{I_FOLDER}} "+esc(g.name)+"</button>"}).join('')
-  +"<button class=ghost data-c=\\""+esc(c.ref)+"\\" onclick=\\"editF({action:'category_unfollow',category:this.dataset.c})\\">Unfollow</button></div>"}).join('')
-  :C.length?"<p class=muted>No categories match.</p>":"<p class=muted>You don't follow any categories yet. <a href='#addcategories'>Add categories</a></p>"}
+  +"<button class=ghost data-c=\\""+esc(c.ref)+"\\" onclick=\\"editF({action:'category_unfollow',category:this.dataset.c})\\">{{q:Unfollow}}</button></div>"}).join('')
+  :C.length?"<p class=muted>{{q:No categories match.}}</p>":"<p class=muted>{{q:You don't follow any categories yet}} <a href='#addcategories'>{{q:Add categories}}</a></p>"}
 }
 function avErr(img){var d=document.createElement('div');d.className='av';d.textContent=img.dataset.ch||'?';img.replaceWith(d)}
 function rowF(f){var on=!!fsel[f.key],open=fopen==f.key,gs=f.groups||[],ch=(f.name||'?').charAt(0).toUpperCase();
  var gp=open?"<div class=gp><div class=chips>"+(F.groups.length?F.groups.map(function(g){var has=gs.indexOf(g.name)>=0;
-  return "<button class='chip"+(has?" on":"")+"' data-g=\\""+esc(g.name)+"\\" onclick='togG(kOf(this),this.dataset.g,"+(has?"false":"true")+")'>"+(has?"✓ ":"＋ ")+esc(g.name)+"</button>"}).join(''):"<span class=muted>No groups yet — create one below</span>")
-  +"</div><div class=row><input type=text placeholder='New group name…' onkeydown='keyNewG(event,this)'><button onclick='addNewG(kOf(this),this.previousElementSibling)'>Add</button></div></div>":"";
+  return "<button class='chip"+(has?" on":"")+"' data-g=\\""+esc(g.name)+"\\" onclick='togG(kOf(this),this.dataset.g,"+(has?"false":"true")+")'>"+(has?"✓ ":"＋ ")+esc(g.name)+"</button>"}).join(''):"<span class=muted>{{q:No groups yet — create one below}}</span>")
+  +"</div><div class=row><input type=text placeholder='{{q:New group name…}}' onkeydown='keyNewG(event,this)'><button onclick='addNewG(kOf(this),this.previousElementSibling)'>{{q:Add}}</button></div></div>":"";
  return "<div class='fr"+(on?" sel":"")+"' data-k=\\""+esc(f.key)+"\\"><label class=fc><input type=checkbox"+(on?" checked":"")+" onchange='selF(kOf(this),this.checked)'></label>"
  +(f.avatar?"<img class=av src=\\""+esc(f.avatar)+"\\" alt='' referrerpolicy=no-referrer loading=lazy data-ch=\\""+esc(ch)+"\\" onerror='avErr(this)'>":"<div class=av>"+esc(ch)+"</div>")
- +"<div class=fm><img class=sv-ic src='"+K+"/favicon/"+esc(f.service)+"' alt='"+esc(f.label)+"' title='"+esc(f.label)+"' data-l='"+esc(f.label)+"' data-c='"+esc(f.color)+"' data-t='"+esc(f.text)+"' onerror='svErr(this)'><b>"+esc(f.name)+"</b>"+(f.live?"<span class='tag on-air'>Live now</span>":"")+(f.hidden?"<span class=tag>hidden</span>":"")
+ +"<div class=fm><img class=sv-ic src='"+K+"/favicon/"+esc(f.service)+"' alt='"+esc(f.label)+"' title='"+esc(f.label)+"' data-l='"+esc(f.label)+"' data-c='"+esc(f.color)+"' data-t='"+esc(f.text)+"' onerror='svErr(this)'><b>"+esc(f.name)+"</b>"+(f.live?"<span class='tag on-air'>{{q:Live now}}</span>":"")+(f.hidden?"<span class=tag>{{q:hidden}}</span>":"")
  +gs.map(function(g){return "<span class=tag>{{I_FOLDER}} "+esc(g)+"</span>"}).join('')+(!f.live&&f.last?"<p class=fl>"+esc(f.last)+"</p>":"")+"</div>"
- +"<div class=fa><button class=ghost onclick='togOpen(this)'>Groups"+(gs.length?" ("+gs.length+")":"")+"</button>"
- +"<button class=ghost onclick=\\"editF({action:'open',keys:[kOf(this)]})\\">Open on TV</button><button class=ghost onclick=\\"editF({action:(F.follows.filter(function(f){return f.key==kOf(this)},this)[0]||{}).hidden?'unhide':'hide',keys:[kOf(this)]})\\">"+(f.hidden?"Show":"Hide")+"</button>"
- +"<button class=ghost onclick='unF([kOf(this)])'>Unfollow</button></div>"+gp+"</div>"}
+ +"<div class=fa><button class=ghost onclick='togOpen(this)'>{{q:Groups}}"+(gs.length?" ("+gs.length+")":"")+"</button>"
+ +"<button class=ghost onclick=\\"editF({action:'open',keys:[kOf(this)]})\\">{{q:Open on TV}}</button><button class=ghost onclick=\\"editF({action:(F.follows.filter(function(f){return f.key==kOf(this)},this)[0]||{}).hidden?'unhide':'hide',keys:[kOf(this)]})\\">"+(f.hidden?"{{q:Show}}":"{{q:Hide}}")+"</button>"
+ +"<button class=ghost onclick='unF([kOf(this)])'>{{q:Unfollow}}</button></div>"+gp+"</div>"}
 function togG(k,g,add){editF({action:add?'group_add':'group_remove',keys:[k],group:g})}
-function addNewG(k,inp){var g=(inp.value||'').trim();if(!g){say('Type a group name first');return}inp.value='';editF({action:'group_create',keys:[k],group:g})}
-function createGrp(){var e=$('newGrp'),g=(e.value||'').trim();if(!g){say('Type a group name first');return}e.value='';editF({action:'group_create',keys:[],group:g})}
-function delGrp(g){if(!confirm('Delete group "'+g+'"? Channels stay followed.'))return;if(fgrp==g)fgrp='';editF({action:'group_delete',group:g})}
+function addNewG(k,inp){var g=(inp.value||'').trim();if(!g){say('{{j:Type a group name first}}');return}inp.value='';editF({action:'group_create',keys:[k],group:g})}
+function createGrp(){var e=$('newGrp'),g=(e.value||'').trim();if(!g){say('{{j:Type a group name first}}');return}e.value='';editF({action:'group_create',keys:[],group:g})}
+function delGrp(g){ask(fmt('{{j:Delete group "%s"? Channels stay followed.}}',g),'{{j:Delete}}',function(){if(fgrp==g)fgrp='';editF({action:'group_delete',group:g})})}
 function addSelToGroup(sel){var g=sel.value;sel.value='';if(!g)return;
  if(g=='__new__'){$('fbnew').hidden=false;$('fbnewIn').focus();return}
  $('fbnew').hidden=true;editF({action:'group_add',keys:Object.keys(fsel),group:g},bulkDone)}
 function selF(k,on){if(on)fsel[k]=1;else delete fsel[k];renderF()}
 function selAll(){(F.shown||[]).forEach(function(f){fsel[f.key]=1});renderF()}
 // Ticks the followed channels that haven't streamed for the time chosen (the TV asks their services): Unfollow, or untick the ones to keep.
-function findInactive(b){b.disabled=true;cleanSaid('Checking who has streamed live…');watchCheck(cleanSaid);fetch(K+'/follows/inactive',{method:'POST'}).then(function(r){return r.json()}).then(function(o){
+function findInactive(b){b.disabled=true;cleanSaid('{{j:Checking who has streamed live…}}');watchCheck(cleanSaid);fetch(K+'/follows/inactive',{method:'POST'}).then(function(r){return r.json()}).then(function(o){
  endCheck();b.disabled=false;var n=o.keys.length;fsel={};o.keys.forEach(function(k){fsel[k]=1});$('fq').value='';fsvc='';fgrp='';ftop=n>0;renderF();
- var m=o.said;say(m);cleanSaid(m+(n?', ticked. Unfollow them in the bar below, or untick the ones to keep.':'')+(o.untold?' '+o.untold:''))}).catch(function(){endCheck();cleanSaid('');b.disabled=false;lost()})}
-function unF(keys){if(!keys.length)return;var items=F.follows.filter(function(f){return keys.indexOf(f.key)>=0});
- if(keys.length>1&&!confirm('Unfollow '+keys.length+' channels?'))return;
+ var m=o.said;say(m);cleanSaid(m+(n?'. {{j:Unfollow the ticked ones in the bar below, or untick the ones to keep.}}':'')+(o.untold?' '+o.untold:''))}).catch(function(){endCheck();cleanSaid('');b.disabled=false;lost()})}
+function unF(keys){if(keys.length>1)ask(fmt('{{j:Unfollow %d channels?}}',keys.length),'{{j:Unfollow}}',function(){unFNow(keys)});else if(keys.length)unFNow(keys)}
+function unFNow(keys){var items=F.follows.filter(function(f){return keys.indexOf(f.key)>=0});
  editF({action:'unfollow',keys:keys},function(t){keys.forEach(function(k){delete fsel[k]});renderF();sayUndo(t,function(){undoUnF(items)})})}
 // Follows them again with only what that needs, some at a time: thousands in one go are more than the TV takes.
 function undoUnF(items){var parts=[];for(var i=0;i<items.length;i+=200)parts.push({action:'follow',items:items.slice(i,i+200).map(function(f){
   return{service:f.service,id:f.id,name:f.name,avatar:f.avatar,groups:f.groups}})});
- return editF(parts,parts.length>1?function(){say('Following '+items.length+' channels again')}:null)}
+ return editF(parts,parts.length>1?function(){say(fmt('{{j:Following %d channels again}}',items.length))}:null)}
 function hideSel(){editF({action:'hide',keys:Object.keys(fsel)},bulkDone)}
 function loadKeys(){fetch(K+'/keys?show=1',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(o){
  keysLoaded=true;for(var n in o){var e=$('k_'+n);if(e&&e.dataset.dirty!='1'){e.value=o[n];e.dataset.orig=o[n]}}}).catch(function(){})}
 var keysLoaded=false;
 function eye(n){var e=$('k_'+n);e.parentNode.classList.toggle('shown');if(!keysLoaded)loadKeys()}
-function clearKey(n){if(!confirm('Remove this saved key from the TV?'))return;
- fetch(K+'/keys',{method:'POST',body:encodeURIComponent(n)+'=-'}).then(function(){say('Key removed');setTimeout(function(){location.reload()},700)}).catch(lost)}
-function saveId(){var v=$('twid').value.trim();if(!v){say('Paste your client ID first');return}
- fetch(K+'/keys',{method:'POST',body:'TWITCH_CLIENT_ID='+encodeURIComponent(v)}).then(function(){say('Client ID saved. Next: sign in.');setTimeout(function(){location.reload()},900)}).catch(lost)}
+function clearKey(n){ask('{{j:Remove this saved key from the TV?}}','{{j:Remove}}',function(){
+ fetch(K+'/keys',{method:'POST',body:encodeURIComponent(n)+'=-'}).then(function(){say('{{j:Key removed}}');setTimeout(function(){location.reload()},700)}).catch(lost)})}
+function saveId(){var v=$('twid').value.trim();if(!v){say('{{j:Paste your client ID first}}');return}
+ fetch(K+'/keys',{method:'POST',body:'TWITCH_CLIENT_ID='+encodeURIComponent(v)}).then(function(){say('{{j:Client ID saved. Next: sign in.}}');setTimeout(function(){location.reload()},900)}).catch(lost)}
 // The most the TV takes in one go (PhoneLink.MAX_BODY_BYTES): more isn't sent at all, and is said here.
-function tooBig(d){if(new Blob([d]).size<=8388608)return false;say("That's too large (8 MB at most)");return true}
-function restore(){var file=$('f').files[0];if(!file){say('Choose a backup file first');return}if(tooBig(file))return;var r=new FileReader();r.onload=function(){go('restore',r.result,'Restored')};r.readAsText(file)}
-function findPeers(force){var el=$('peerList');if(!el)return;el.innerHTML="<p class=muted>Scanning your home network…</p>";
+function tooBig(d){if(new Blob([d]).size<=8388608)return false;say("{{j:That's too large (8 MB at most)}}");return true}
+function restore(){var file=$('f').files[0];if(!file){say('{{j:Choose a backup file first}}');return}if(tooBig(file))return;var r=new FileReader();r.onload=function(){go('restore',r.result,'{{j:Restored}}').then(function(t){if(t)noFile('f')})};r.readAsText(file)}
+function findPeers(force){var el=$('peerList');if(!el)return;el.innerHTML="<p class=muted>{{q:Scanning your home network…}}</p>";
  fetch(K+'/peers'+(force?'?force=1':''),{method:'POST'}).then(function(r){return r.json()}).then(function(list){
-  if(!list.length){el.innerHTML="<p class=muted>No other TVs running Sidestream found. Make sure the other TV is awake (not on its screensaver) with Sidestream open on screen, then try again.</p>";return}
-  el.innerHTML=list.map(function(p){return "<div class=gl><span><b>{{I_TV}} "+esc(p.device)+"</b><br><small>"+esc(p.model)+" · "+esc(p.ip)+" · "+p.follows+(p.follows==1?" channel":" channels")+(p.groups?" · "+p.groups+(p.groups==1?" group":" groups"):"")+"</small></span>"
-   +"<div class=fa><button class=go data-ip=\\""+esc(p.ip)+"\\" data-p=\\""+p.port+"\\" data-n=\\""+esc(p.device)+"\\" onclick='syncTv(this,true)'>Send →</button>"
-   +"<button class=ghost data-ip=\\""+esc(p.ip)+"\\" data-p=\\""+p.port+"\\" data-n=\\""+esc(p.device)+"\\" onclick='syncTv(this,false)'>← Copy here</button>"
-   +"<a class='b ghost' style='margin:0;padding:8px 12px;font-size:14px' href='http://"+esc(p.ip)+":"+p.port+"/{{FIRST_KEY}}' target=_blank rel=noopener>Open ↗</a></div></div>"}).join('');
- }).catch(function(){el.innerHTML="<p class=muted>Couldn't scan the network.</p>"})}
+  if(!list.length){el.innerHTML="<p class=muted>{{q:No other TVs running Sidestream found. Make sure the other TV is awake (not on its screensaver) with Sidestream open on screen, then try again.}}</p>";return}
+  el.innerHTML=list.map(function(p){return "<div class=gl><span><b>{{I_TV}} "+esc(p.device)+"</b><br><small>"+esc(p.model)+" · "+esc(p.ip)+" · "+esc(chans(p.follows))+(p.groups?" · "+esc(many(p.groups,"{{j:1 group}}","{{j:%d groups}}")):"")+"</small></span>"
+   +"<div class=fa><button class=go data-ip=\\""+esc(p.ip)+"\\" data-p=\\""+p.port+"\\" data-n=\\""+esc(p.device)+"\\" onclick='syncTv(this,true)'>{{q:Send}} →</button>"
+   +"<button class=ghost data-ip=\\""+esc(p.ip)+"\\" data-p=\\""+p.port+"\\" data-n=\\""+esc(p.device)+"\\" onclick='syncTv(this,false)'>← {{q:Copy here}}</button>"
+   +"<a class='b ghost' style='margin:0;padding:8px 12px;font-size:14px' href='http://"+esc(p.ip)+":"+p.port+"/{{FIRST_KEY}}' target=_blank rel=noopener>{{q:Open}} ↗</a></div></div>"}).join('');
+ }).catch(function(){el.innerHTML="<p class=muted>{{q:Couldn't scan the network.}}</p>"})}
 function syncTv(btn,push){var ip=btn.dataset.ip,port=+btn.dataset.p||13390,name=btn.dataset.n,keys=!!($('syncKeys')&&$('syncKeys').checked);
- var msg=push?'Send this TV\\'s follows, groups, settings and stats to '+name+'?'+(keys?' (including API keys)':'')+'\\n\\n'+name+' will also ask to confirm on screen before replacing anything. Note: sign-ins (like Twitch) stay per-TV and will need to be signed in on '+name+'.'
-  :'Replace this TV\\'s follows, groups, settings and stats with '+name+'\\'s?'+(keys?' (including API keys)':'')+'\\n\\nNote: sign-ins (like Twitch) stay per-TV and will need to be signed in on this TV.';
- if(!confirm(msg))return;
- say(push?'Sent to '+name+' — confirm on that TV screen…':'Copying from '+name+'…');
+ var msg=fmt(push?'{{j:Send this TV's follows, groups, settings and stats to %s?}}':'{{j:Replace this TV's follows, groups, settings and stats with the ones from %s?}}',name)+(keys?' ({{j:includes API keys}})':'')+'\\n\\n'
+  +(push?fmt('{{j:%s will also ask to confirm on screen before replacing anything.}}',name)+' ':'')+'{{j:Sign-ins like Twitch stay on each TV and are never copied.}}';
+ ask(msg,push?'{{j:Send}}':'{{j:Copy here}}',function(){
+ say(fmt(push?'{{j:Sent to %s — confirm on that TV screen…}}':'{{j:Copying from %s…}}',name));
  fetch(K+'/sync',{method:'POST',body:JSON.stringify({dir:push?'push':'pull',ip:ip,port:port,keys:keys})}).then(function(r){return r.text().then(function(t){
-  say(t);if(!push&&r.ok)setTimeout(function(){location.reload()},1200)})}).catch(lost)}
-function addNames(svc,out){out=out||addSaid;var e=$('n_'+svc),t=e.value.trim();if(!t){say('Type some names first');return}out('Adding…');importing(svc,t,out).then(function(ok){if(!ok)return;e.value='';if(isCats(svc))loadF()})}
+  say(t);if(!push&&r.ok)setTimeout(function(){location.reload()},1200)})}).catch(lost)})}
+function addNames(svc,out){out=out||addSaid;var e=$('n_'+svc),t=e.value.trim();if(!t){say('{{j:Type some names first}}');return}out('{{j:Adding…}}');importing(svc,t,out).then(function(ok){if(!ok)return;e.value='';if(isCats(svc))loadF()})}
 // An import's source is categories: a saved page's ('categories'), or names for one service ('categories:twitch').
 function isCats(svc){return svc.indexOf('categories')==0}
 // What an import or a clean-up said stays under its button after the toast has gone.
@@ -796,16 +797,20 @@ function endCheck(){clearInterval(chkT);chkT=0}
 // A saved YouTube page is over 10 MB, more than the TV takes: only its links are sent, with the parts of the page they're in.
 function slim(t){return t.indexOf('<ytd-app')<0?t:(t.match(/<\\/?ytd-(?:app|guide-section-renderer|expanded-shelf-contents-renderer|channel-renderer)\\b[^>]*>|<a\\b(?:[^<>"']|"[^"]*"|'[^']*')*>/g)||[]).join('\\n')}
 /* A file chosen (or a text pasted) goes to the TV as `svc`; what it said stays under the button (out). */
+// A file box in the page's own words: which file it has, or none.
+function fileSaid(e){var n=e.files[0]?e.files[0].name:'{{j:No file chosen}}';e.previousSibling.textContent=n;e.title=n}
+function noFile(id){var e=$(id);e.value='';fileSaid(e)}
+document.querySelectorAll('.file input').forEach(function(e){e.onchange=function(){fileSaid(e)};fileSaid(e)});
 function sendImport(svc,file,txt,out,none,done){
- function send(d){d=slim(d);if(tooBig(d))return;out('Importing…');importing(svc,d,out).then(function(ok){if(ok)done()})}
+ function send(d){d=slim(d);if(tooBig(d))return;out('{{j:Importing…}}');importing(svc,d,out).then(function(ok){if(ok)done()})}
  if(file){var r=new FileReader();r.onload=function(){send(r.result)};r.readAsText(file)}else if(txt)send(txt);else say(none)}
-function runImport(){sendImport($('impSvc').value,$('impFile').files[0],$('imp').value.trim(),impSaid,'Paste channels or choose a file first',function(){$('imp').value='';$('impFile').value=''})}
-function runCatImport(){sendImport('categories',$('catFile').files[0],'',catImpSaid,'Choose a saved page first',function(){$('catFile').value='';loadF()})}
+function runImport(){sendImport($('impSvc').value,$('impFile').files[0],$('imp').value.trim(),impSaid,'{{j:Paste channels or choose a file first}}',function(){$('imp').value='';noFile('impFile')})}
+function runCatImport(){sendImport('categories',$('catFile').files[0],'',catImpSaid,'{{j:Choose a saved page first}}',function(){noFile('catFile');loadF()})}
 // twOn: a code is waiting, so the TV is asked whether it was entered; not while this page is hidden, and one question at a time.
 var twT,twOn=false,twAsking=false;
-function twShow(o){$('twbox').hidden=false;$('twcode').textContent=o.code;var lnk=o.link&&/^https?:\\/\\//i.test(o.link)?o.link:'https://www.twitch.tv/activate';$('twopen').href=lnk;$('twbtn').textContent='Get a new code';
- $('twmsg').textContent='Waiting for you to enter the code on Twitch…'}
-function twStart(){say('Getting a code from Twitch…');fetch(K+'/twitch/start',{method:'POST'}).then(function(r){return r.json()}).then(function(o){
+function twShow(o){$('twbox').hidden=false;$('twcode').textContent=o.code;var lnk=o.link&&/^https?:\\/\\//i.test(o.link)?o.link:'https://www.twitch.tv/activate';$('twopen').href=lnk;$('twbtn').textContent='{{j:Get a new code}}';
+ $('twmsg').textContent='{{j:Waiting for you to enter the code on Twitch…}}'}
+function twStart(){say('{{j:Getting a code from Twitch…}}');fetch(K+'/twitch/start',{method:'POST'}).then(function(r){return r.json()}).then(function(o){
  if(o.error){say(o.error);return}twShow(o);twPoll()}).catch(lost)}
 function twPoll(){clearTimeout(twT);twOn=true;if(document.hidden||twAsking)return;twAsking=true;
  fetch(K+'/twitch/state',{cache:'no-store'}).then(function(r){return r.json()}).then(function(o){twAsking=false;twOn=o.state=='waiting';
@@ -813,7 +818,7 @@ function twPoll(){clearTimeout(twT);twOn=true;if(document.hidden||twAsking)retur
  if(o.state=='error'){$('twmsg').textContent=o.message+' ';say(o.message);return}
  if(twOn)twT=setTimeout(twPoll,2000)}).catch(function(){twAsking=false;twT=setTimeout(twPoll,5000)})}
 document.addEventListener('visibilitychange',function(){if(twOn)twPoll()});
-function copyCode(){var c=$('twcode').textContent;if(navigator.clipboard)navigator.clipboard.writeText(c).then(function(){say('Code copied')});else say(c)}
+function copyCode(){var c=$('twcode').textContent;if(navigator.clipboard)navigator.clipboard.writeText(c).then(function(){say('{{j:Code copied}}')});else say(c)}
 (function(o){if(o&&o.state=='waiting'&&$('twbox')){twShow(o);twPoll()}})({{TW_INITIAL}});
 var offline=false,next=0,pollTimer,polling=false;
 function schedulePoll(){
@@ -822,11 +827,11 @@ function schedulePoll(){
  if(!offline){pollTimer=setTimeout(poll,5000);return}
  var left=Math.max(0,Math.ceil((next-Date.now())/1000));
  if(!left){poll();return}
- var label='Trying again in '+left+' s';
+ var label=fmt('{{j:Trying again in %d s}}',left);
  if($('offt').textContent!=label)$('offt').textContent=label;
  pollTimer=setTimeout(schedulePoll,1000)
 }
-function lost(){if(!offline){offline=true;document.body.classList.add('off');$('cs').textContent='Reconnecting…';next=Date.now()+5000;schedulePoll()}}
+function lost(){if(!offline){offline=true;document.body.classList.add('off');$('cs').textContent='{{j:Reconnecting…}}';next=Date.now()+5000;schedulePoll()}}
 function poll(){
  clearTimeout(pollTimer);
  if(document.hidden||polling)return;

@@ -48,7 +48,7 @@ final class WebFollows {
         }
         JSONArray ga = new JSONArray();
         List<String> followedCats = s.categories();
-        for (Store.Group g : groups) ga.put(new JSONObject().put("name", g.name).put("count", Store.countIn(g, all)).put("holds", WebPage.followsLine(Store.countIn(g, all), Store.shownCats(g, followedCats).size())));
+        for (Store.Group g : groups) ga.put(new JSONObject().put("name", g.name).put("count", Store.countIn(g, all)).put("holds", Store.holds(g, all, followedCats)));
         // The services are asked when the others last streamed, for the ones not asked about in the last day: the page looks again while that runs.
         JSONArray showList = new JSONArray(), sortList = new JSONArray();
         for (String show : shows) showList.put(new JSONObject().put("id", show).put("label", FollowFilter.showLabel(show)));
@@ -97,7 +97,7 @@ final class WebFollows {
 
     /** What the page says after putting channels or a category in a group, or taking them out. */
     private static String inGroup(boolean in, String group) {
-        return (in ? "Added to \"" : "Removed from \"") + group + "\"";
+        return WebWords.f(in ? "Added to \"%s\"" : "Removed from \"%s\"", group);
     }
 
     private static String apply(JSONObject o, Store s) {
@@ -114,7 +114,7 @@ final class WebFollows {
         switch (action) {
             case "unfollow":
                 s.unfollowAll(chosen);
-                reply = chosen.size() == 1 ? "Unfollowed " + chosen.get(0).name : "Unfollowed " + chosen.size() + " channels";
+                reply = chosen.size() == 1 ? WebWords.f("Unfollowed %s", chosen.get(0).name) : WebWords.f("Unfollowed %s", I18n.channels(chosen.size()));
                 break;
             case "follow": {
                 JSONArray items = o.optJSONArray("items");
@@ -145,28 +145,28 @@ final class WebFollows {
                     s.setAllInGroup(e.getKey(), e.getValue(), true);
                 }
                 int n = back.size();
-                reply = n == 1 ? "Following again" : "Following " + n + " channels again";
+                reply = n == 1 ? WebWords.t("Following again") : WebWords.f("Following %d channels again", n);
                 break;
             }
             case "hide":
             case "unhide":
                 s.setAllHidden(chosen, action.equals("hide"));
-                reply = action.equals("hide") ? "Hidden from live lists and suggestions" : "Shown again";
+                reply = WebWords.t(action.equals("hide") ? "Hidden from live lists and suggestions" : "Shown again");
                 break;
             case "group_create":
-                if (group.isEmpty()) return "Type a group name first";
+                if (group.isEmpty()) return WebWords.t("Type a group name first");
                 s.addGroup(group);
                 s.setAllInGroup(group, chosen, true);
-                reply = chosen.isEmpty() ? "Created group \"" + group + "\"" : "Added to \"" + group + "\"";
+                reply = chosen.isEmpty() ? WebWords.f("Created group \"%s\"", group) : inGroup(true, group);
                 break;
             case "group_delete":
-                if (group.isEmpty()) return "Pick a group first";
+                if (group.isEmpty()) return WebWords.t("Pick a group first");
                 s.deleteGroup(group);
-                reply = "Deleted group \"" + group + "\"";
+                reply = WebWords.f("Deleted group \"%s\"", group);
                 break;
             case "group_add":
             case "group_remove":
-                if (group.isEmpty()) return "Pick a group first";
+                if (group.isEmpty()) return WebWords.t("Pick a group first");
                 boolean add = action.equals("group_add");
                 if (add) s.addGroup(group);
                 s.setAllInGroup(group, chosen, add);
@@ -174,25 +174,25 @@ final class WebFollows {
                 break;
             case "category_unfollow": {
                 String category = o.optString("category", "").trim();
-                if (!s.unfollowCategory(category)) return "That category isn't followed any more";
-                reply = "Unfollowed " + Category.name(category);
+                if (!s.unfollowCategory(category)) return WebWords.t("That category isn't followed any more");
+                reply = WebWords.f("Unfollowed %s", Category.name(category));
                 break;
             }
             case "category_group": {
                 String category = o.optString("category", "").trim();
-                if (category.isEmpty()) return "Pick a category first";
-                if (group.isEmpty()) return "Pick a group first";
-                if (s.group(group) == null) return "That group isn't there any more";
+                if (category.isEmpty()) return WebWords.t("Pick a category first");
+                if (group.isEmpty()) return WebWords.t("Pick a group first");
+                if (s.group(group) == null) return WebWords.t("That group isn't there any more");
                 boolean in = o.optBoolean("in");
                 s.setCategoryInGroup(group, category, in);
                 reply = inGroup(in, group);
                 break;
             }
             case "open":
-                if (chosen.isEmpty()) return "That channel isn't followed any more";
+                if (chosen.isEmpty()) return WebWords.t("That channel isn't followed any more");
                 Channel c0 = chosen.get(0);
                 new Handler(Looper.getMainLooper()).post(() -> ChannelActivity.open(Provider.app, c0));
-                return "Opening " + c0.name + " on the TV";
+                return WebWords.f("Opening %s on the TV", c0.name);
             default:
                 return "Unknown change";
         }

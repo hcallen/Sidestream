@@ -170,7 +170,7 @@ public class CrashReportTest {
     }
 
     @Test public void thePhonePageShowsTheSpecsNotItsOwnAddress() throws Exception {
-        String page = WebPage.PAGE;
+        String page = Sources.page();
         assertTrue(page.contains("<div class=card><h2>{{DEVICE}}</h2>{{SPECS}}</div>"));
         assertFalse(page.contains("{{ADDR}}"));
         assertFalse(page.contains("This page:"));

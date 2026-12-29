@@ -370,7 +370,7 @@ final class Diagnostics {
                 android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
                 android.net.NetworkCapabilities n = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
                 if (n == null) return I18n.t("Not connected");
-                if (n.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) return "Ethernet";
+                if (n.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) return I18n.t("Ethernet");
                 if (n.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)) {
                     int dbm = android.os.Build.VERSION.SDK_INT >= 29 ? n.getSignalStrength() : Integer.MIN_VALUE;
                     return dbm > -127 && dbm < 0 ? "Wi-Fi · " + dbm + " dBm" : "Wi-Fi";

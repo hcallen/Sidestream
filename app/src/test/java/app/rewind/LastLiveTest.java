@@ -177,7 +177,7 @@ public class LastLiveTest {
         assertFalse(at.contains("copy"));
         ScreensTest.inOrder(Sources.method(Sources.main("LastLive"), "static boolean inBackground(List<Store.Followed> followed, Set<String> live)"), "if (asking.get()) return true;", "List<Channel> due = due(followed, live);",
                 "if (due.isEmpty()) return false;", "Workers.run(() -> ask(due, false));", "return true;");
-        String page = Sources.main("WebPage");
+        String page = Sources.page();
         assertTrue(page.contains("(f.live?\"<span class='tag on-air'>Live now</span>\":\"\")"));
         assertTrue(page.contains("(!f.live&&f.last?\"<p class=fl>\"+esc(f.last)+\"</p>\":\"\")"));
         assertTrue("it looks again while the services are asked, on its Following tab only", page.contains("if(o.checking&&location.hash=='#following')againF=setTimeout(function(){loadF(true)},4000)"));

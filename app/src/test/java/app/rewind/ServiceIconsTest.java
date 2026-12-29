@@ -106,7 +106,7 @@ public class ServiceIconsTest {
     }
 
     @Test public void phoneFilterUsesFollowServiceLabelsAndSharedIcon() {
-        String filter = WebPage.PAGE.substring(WebPage.PAGE.indexOf("function renderF()"), WebPage.PAGE.indexOf("var gc=$('fgchips')"));
+        String filter = Sources.page().substring(Sources.page().indexOf("function renderF()"), Sources.page().indexOf("var gc=$('fgchips')"));
         assertTrue(filter.contains("f.label"));
         assertTrue(filter.contains("svIcon(c[0])"));
         assertFalse(filter.contains("/favicon/"));

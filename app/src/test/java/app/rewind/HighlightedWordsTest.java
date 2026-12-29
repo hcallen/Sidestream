@@ -343,7 +343,7 @@ public class HighlightedWordsTest {
             assertEquals("names", hidden.getString("type"));
             assertEquals("Username, Hide, Show again", hidden.getString("hint") + ", " + hidden.getString("add") + ", " + hidden.getString("remove"));
             assertEquals(String.valueOf(YELLOW), item("wordColor").getString("value"));
-            EmbedTest.runScript("/names-item.js", WebPage.PAGE, words.toString(), hidden.toString());
+            EmbedTest.runScript("/names-item.js", Sources.page(), words.toString(), hidden.toString());
         } finally {
             Provider.app = was;
             Provider.all.clear();

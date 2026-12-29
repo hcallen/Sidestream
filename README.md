@@ -158,7 +158,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 
 ### Stats, languages and more
 - **Stats:** Watch time, streaks, top channels and data used, kept on the TV.
-- **13 menu languages.**
+- **13 menu languages:** On the TV and the companion page.
 - **Companion page:** A remote, links, settings, backups and follow imports from your phone or computer. Open **Phone & computer** in the side menu and scan the QR code, or visit `http://<tv-ip>:13390/sidestream`.
 - **History & storage:** See and clear what's saved.
 - **Sync with another TV:** Copy your setup over your home network.

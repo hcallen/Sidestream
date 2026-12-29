@@ -218,7 +218,7 @@ public class SettingsScreensTest {
             assertTrue(html.contains("<span class=n><img class=sv-ic src='/sidestream" + twitch));
             assertTrue("a channel keeps its own name after its icon, which names the service if it can't load",
                     html.contains("title='Twitch' data-l='Twitch' data-c='#9146FF' data-t='#FFFFFF' onerror='svErr(this)'>Chess Hall</span>"));
-            assertTrue(WebPage.PAGE.contains("function svErr(img)"));
+            assertTrue(Sources.page().contains("function svErr(img)"));
             // The page answers at both addresses; every icon, with or without its service's name, has to be found from either.
             java.util.regex.Matcher src = java.util.regex.Pattern.compile("<img class=sv-ic src='([^']*)/([A-Z]+)'").matcher(html);
             int icons = 0;
@@ -267,7 +267,7 @@ public class SettingsScreensTest {
         assertArrayEquals("the second line on its own", new int[]{20, 130, 75}, Flow.starts(new int[]{100, 100, 100}, new int[]{0, 0, 1}, 250, 10));
         assertArrayEquals("too wide: from the edge", new int[]{0}, Flow.starts(new int[]{300}, new int[]{0}, 200, 10));
         assertTrue(Sources.method(Sources.main("Flow"), "    protected void onLayout(boolean changed, int l, int t, int r, int b)").contains("getPaddingLeft() + start[i]"));
-        assertTrue(WebPage.PAGE.contains(".st-legend{display:flex;flex-wrap:wrap;justify-content:center;"));
+        assertTrue(Sources.page().contains(".st-legend{display:flex;flex-wrap:wrap;justify-content:center;"));
     }
 
     private static Map<String, Object> progress() {
@@ -453,5 +453,19 @@ public class SettingsScreensTest {
         assertEquals(1, Sources.count(top, "Ui.rawText(") + Sources.count(top, "Ui.text("));
         for (String row : Sources.i18n().split("\n"))
             assertFalse("no translations kept for a text that's gone: " + row.split("\t")[0], row.startsWith("Sidestream %s ·"));
+    }
+
+    /** About & updates links to the project's page: a code to scan on the TV, a link to follow on the phone page (owner, 2026-12-28). */
+    @Test public void aboutLinksToTheProjectOnGitHub() throws Exception {
+        assertEquals("github.com/hcallen/Sidestream", Updater.PROJECT);
+        String about = Sources.method(Sources.main("SettingsActivity"), "private void about()").replaceAll("\\s+", " ");
+        assertTrue("the TV: what it is for under its name, OK shows its address and code", about.contains("link(\"Sidestream on GitHub\", \"Report a problem or suggest a feature\", "
+                + "() -> Sheet.qr(this, \"Sidestream on GitHub\", Updater.PROJECT, \"https://\" + Updater.PROJECT, null));"));
+        String page = WebPage.render(Collections.singletonMap("PROJECT", Updater.PROJECT));
+        String tab = page.substring(page.indexOf("<section class=tab id=t_about>"));
+        tab = tab.substring(0, tab.indexOf("</section>"));
+        assertTrue("the page: opens beside it, in a new tab", tab.contains("<a class=rowi href='https://github.com/hcallen/Sidestream' target=_blank rel=noopener>"
+                + "<span><b>Sidestream on GitHub</b><small>Report a problem or suggest a feature</small></span>"));
+        assertTrue("and the address is filled in when the TV makes the page", Sources.main("WebPage").contains("vars.put(\"PROJECT\", Updater.PROJECT);"));
     }
 }

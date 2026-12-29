@@ -88,7 +88,7 @@ public class PhoneNowTest {
     /** The page draws a row per stream from the list (redrawn only when it changes), and multi-view reports them all. */
     @Test
     public void pageAndScreenUseTheList() throws Exception {
-        String page = WebPage.PAGE;
+        String page = Sources.page();
         assertTrue(page.contains("var list=o.streams&&o.streams.length?o.streams:[o],rows=$('nowRows'),k=JSON.stringify(list.map(function(s){return[s.title,s.channel,s.service,s.live,s.active,(s.url||'').split('?')[0]]}));"));
         assertTrue(page.contains("if(k!=nowKey){nowKey=k;"));
         // A recording's moment in its link is new at each asking: the row stays, only its link is set (and only when it changed).

@@ -57,7 +57,7 @@ public class IconsTest {
     /** The phone & computer page draws its icons too. */
     @Test
     public void thePageHasNoEmoji() {
-        assertEquals("", WebPage.PAGE.codePoints().filter(cp -> emoji(cp) && cp != 0x2713).mapToObj(cp -> new String(Character.toChars(cp))).collect(java.util.stream.Collectors.joining()));
+        assertEquals("", Sources.page().codePoints().filter(cp -> emoji(cp) && cp != 0x2713).mapToObj(cp -> new String(Character.toChars(cp))).collect(java.util.stream.Collectors.joining()));
     }
 
     @Test

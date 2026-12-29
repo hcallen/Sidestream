@@ -377,7 +377,7 @@ public class StoragePhonePageTest {
         assertEquals("Sidestream was updated. Reload this page.", ask("GET /sidestream/stats", BROWSER)[2]);
         assertEquals("Forbidden", ask("GET /sidestream/stats", BROWSER, "Referer: https://evil.example/")[2]);
         assertEquals("Forbidden", ask("POST /sidestream/peers", BROWSER, "Origin: https://evil.example")[2]);
-        assertEquals("the mark the page sends is the one looked for", 1, Sources.count(WebPage.PAGE.toLowerCase(java.util.Locale.ROOT), "'" + PhoneGuard.MARK + "':"));
+        assertEquals("the mark the page sends is the one looked for", 1, Sources.count(Sources.page().toLowerCase(java.util.Locale.ROOT), "'" + PhoneGuard.MARK + "':"));
     }
 
     /** What makes the TV ask the services or knock on every address at home is only done for a POST. */
@@ -386,8 +386,8 @@ public class StoragePhonePageTest {
         String respond = Sources.method(Sources.main("PhoneLink"), "    private static void respond(");
         ScreensTest.inOrder(respond, "case \"/peers\":", "if (!post) break;", "TvSync.discoverJson(");
         ScreensTest.inOrder(respond, "case \"/follows/inactive\":", "if (!post) break;", "WebFollows.inactive()");
-        assertTrue(WebPage.PAGE.contains("fetch(K+'/follows/inactive',{method:'POST'})"));
-        assertTrue(WebPage.PAGE.contains("fetch(K+'/peers'+(force?'?force=1':''),{method:'POST'})"));
+        assertTrue(Sources.page().contains("fetch(K+'/follows/inactive',{method:'POST'})"));
+        assertTrue(Sources.page().contains("fetch(K+'/peers'+(force?'?force=1':''),{method:'POST'})"));
     }
 
     // ---------------- requests over a real connection ----------------
@@ -558,7 +558,7 @@ public class StoragePhonePageTest {
     /** The page turns away a file the TV wouldn't take by the TV's own limit. */
     @Test
     public void thePageKnowsTheTvsLimit() {
-        assertTrue(WebPage.PAGE.contains("new Blob([d]).size<=" + PhoneLink.MAX_BODY_BYTES + ")"));
+        assertTrue(Sources.page().contains("new Blob([d]).size<=" + PhoneLink.MAX_BODY_BYTES + ")"));
     }
 
     /**
@@ -619,8 +619,8 @@ public class StoragePhonePageTest {
         assertEquals("a box whose rows need no explaining stays as it was", "<details class=card><summary>Storage dashboard</summary>"
                 + "<div class=hrow><b>App setup</b><span>120 ms</span></div></details>", WebPage.diagnostics("Storage dashboard", one, java.util.Collections.emptyMap()));
         assertEquals("the old name is gone from the TV and the page, and so is the long line under the title", 0,
-                Sources.count(Sources.main("SettingsActivity") + Sources.main("PhoneLink") + Sources.main("Diagnostics") + WebPage.PAGE, "Startup diagnostics")
-                        + Sources.count(Sources.main("Diagnostics"), "Timings on this TV") + Sources.count(WebPage.PAGE, "summary .sub"));
+                Sources.count(Sources.main("SettingsActivity") + Sources.main("PhoneLink") + Sources.main("Diagnostics") + Sources.page(), "Startup diagnostics")
+                        + Sources.count(Sources.main("Diagnostics"), "Timings on this TV") + Sources.count(Sources.page(), "summary .sub"));
         assertTrue(Sources.main("PhoneLink").contains("WebPage.diagnostics(\"Diagnostics\", Diagnostics.rows(about), about)"));
         String settings = Sources.main("SettingsActivity");
         assertTrue(settings.contains("diagnostics(\"Diagnostics\", Diagnostics.rows(about), about);"));
@@ -637,6 +637,6 @@ public class StoragePhonePageTest {
         ScreensTest.inOrder(channels, "title(\"Add channels\",", "if (streamers) toggle(label(\"streamersOnly\"),", "group(\"Add by name\");",
                 "namesRow(s);", "group(\"More ways\");");
         assertFalse("the clean-up is on the Following screen now", channels.contains("inactiveDays"));
-        assertTrue("the page's order and title are the same", WebPage.PAGE.indexOf("<div id=sChan class=card hidden></div>") < WebPage.PAGE.indexOf("<div class=grp>Add by name</div>"));
+        assertTrue("the page's order and title are the same", Sources.page().indexOf("<div id=sChan class=card hidden></div>") < Sources.page().indexOf("<div class=grp>Add by name</div>"));
     }
 }

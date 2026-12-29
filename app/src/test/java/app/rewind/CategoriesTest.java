@@ -331,15 +331,15 @@ public class CategoriesTest {
         assertEquals("That category isn't followed any more", WebFollows.edit(new JSONObject().put("action", "category_unfollow").put("category", k("Music")).toString(), () -> told[0]++));
         assertEquals("nothing changed: nobody told", 3, told[0]);
         assertEquals(T("Chess"), new Store(app).categories());
-        String page = WebPage.PAGE;
+        String page = Sources.page();
         assertTrue(page.contains("<section class=tab id=t_addcategories><h1>Add categories</h1>"));
         assertTrue("a box per service, where the one box was", page.contains("{{CAT_NAMES}}<div class=out id=catOut hidden></div></div>"));
         assertEquals(0, Sources.count(page, "id=n_categories "));
         assertTrue(page.contains("<div id=fcats></div>"));
         assertTrue(page.contains("editF({action:'category_unfollow',category:this.dataset.c})"));
-        assertEquals("12 channels", WebPage.followsLine(12, 0));
-        assertEquals("1 channel · 1 category", WebPage.followsLine(1, 1));
-        assertEquals("0 channels · 3 categories", WebPage.followsLine(0, 3));
+        assertEquals("12 channels", Store.holds(12, 0));
+        assertEquals("1 channel · 1 category", Store.holds(1, 1));
+        assertEquals("0 channels · 3 categories", Store.holds(0, 3));
     }
 
     // ---------------- finding them by name ----------------
@@ -991,7 +991,7 @@ public class CategoriesTest {
         assertTrue(settings.contains("if (sectionOffered(ADD_CATEGORIES, false)) link(\"Add categories\","));
         String page = Sources.main("WebPage");
         ScreensTest.inOrder(page, "boolean cats = SettingsActivity.sectionOffered(SettingsActivity.CATEGORIES, categories > 0);", "vars.put(\"CATS\", cats ? \"\" : \" hidden\");");
-        assertTrue(page.contains("<div{{CATS}}><div class=grp>Categories</div>"));
+        assertTrue(page.contains("<div{{CATS}}><div class=grp>{{h:Categories}}</div>"));
     }
 
     /** The page: a category's chips wrap on a phone, its list is drawn only when it changed, and adding one doesn't show the channels' check. */
@@ -1002,9 +1002,8 @@ public class CategoriesTest {
         assertEquals("what's sent back is the category whole, not its name", 2, Sources.count(page, "data-c=\\\\\"\"+esc(c.ref)+"));
         assertTrue(page.contains("cs=JSON.stringify([cats,F.groups.map(function(g){return g.name}),C.length]);if(cl&&cl.sig!==cs){cl.sig=cs;cl.innerHTML="));
         ScreensTest.inOrder(page, "function importing(svc,body,out){var chk=!isCats(svc);if(chk)watchCheck(out);", "if(chk)endCheck();var o;", ".catch(function(){if(chk)endCheck();out('');lost();return false})}");
-        // Both of the page's counts are in its own English, a group's and Home's.
-        assertEquals("12 channels · 1 category", WebPage.followsLine(12, 1));
-        assertEquals("1 channel", WebPage.followsLine(1, 0));
+        assertEquals("12 channels · 1 category", Store.holds(12, 1));
+        assertEquals("1 channel", Store.holds(1, 0));
         store.addGroup("Evening");
         store.setCategoryInGroup("Evening", t("Chess"), true);
         JSONObject group = WebFollows.list().getJSONArray("groups").getJSONObject(0);
@@ -1479,14 +1478,14 @@ public class CategoriesTest {
      * channels: a name typed, a service, a group (or none).
      */
     @Test public void thePagesFiltersWorkForCategoriesToo() throws Exception {
-        String page = Sources.main("WebPage");
+        String page = Sources.page();
         ScreensTest.inOrder(page.substring(page.indexOf("function renderF(){")), "F.shown=list;",
                 "var C=F.categories||[],cats=C.filter(function(c){return show=='all'&&(!fsvc||c.service==fsvc)&&inGrp(c)&&(!q||c.name.toLowerCase().indexOf(q)>=0)});",
                 // the line over the list counts both, and says when the filters leave fewer
-                "$('fcount').textContent=of(list.length,F.follows.length,'channel','channels')+(C.length?' \\u00b7 '+of(cats.length,C.length,'category','categories'):'');",
+                "$('fcount').textContent=of(list.length,F.follows.length,chans(F.follows.length))+(C.length?' · '+of(cats.length,C.length,many(C.length,'1 category','%d categories')):'');",
                 "cl.innerHTML=cats.length?cats.map(function(c){", "editF({action:'category_group',category:this.dataset.c,group:this.dataset.g,in:\"+(!has)+\"})",
                 ":C.length?\"<p class=muted>No categories match.</p>\":");
-        assertTrue(page.contains("function of(n,all,one,many){return(n==all?all:n+' of '+all)+' '+(all==1?one:many)}"));
+        assertTrue(page.contains("function of(n,all,said){return n==all?said:fmt('%1$s of %2$s',n,said)}"));
         // A service only categories are followed on has its chip, to filter to.
         assertTrue(page.contains("(F.categories||[]).forEach(function(c){if(!n[c.service])n[c.service]=[c.service,c.label,0]});"));
         store.followCategories(Arrays.asList(t("Chess")));
@@ -1495,7 +1494,7 @@ public class CategoriesTest {
         assertTrue(page.contains("function inGrp(f){var g=f.groups||[];return !fgrp||(fgrp==NOGRP?!g.length:g.indexOf(fgrp)>=0)}"));
         // The box says it finds both, where categories are offered.
         assertTrue(page.contains("placeholder='{{F_SEARCH}}' oninput='renderF()'"));
-        assertTrue(page.contains("vars.put(\"F_SEARCH\", cats ? \"Search your channels and categories…\" : \"Search your channels…\");"));
+        assertTrue(Sources.main("WebPage").contains("vars.put(\"F_SEARCH\", J.escHtml(WebWords.t(cats ? \"Search your channels and categories…\" : \"Search your channels…\")));"));
         // What the page reads them from: each category says its service as the channels do, and the groups it's in.
         assertTrue(Sources.main("WebFollows").contains("cats.put(new JSONObject().put(\"ref\", ref).put(\"name\", Category.name(ref)).put(\"service\", Category.service(ref).name()).put(\"label\", Category.service(ref).label).put(\"groups\", in));"));
         assertTrue(Sources.main("WebFollows").contains(".put(\"service\", f.service.name())"));

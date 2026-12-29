@@ -26,6 +26,7 @@ final class I18n {
     private static volatile Map<String, String> table = Collections.emptyMap();
     private static volatile Locale locale = Locale.ENGLISH;
     private static volatile int generation;
+    private static volatile int column = -1; // the chosen language's place in COLUMNS; -1: English
     private static volatile String chosen = "auto", tvLanguage = "";
 
     /** "TV language": picks up a change made in the TV's own settings since Sidestream loaded its words. */
@@ -40,7 +41,6 @@ final class I18n {
 
     /** Loads the chosen language ("auto" follows the TV). */
     static synchronized void set(Context c, String code) {
-        generation++;
         chosen = code == null ? "auto" : code;
         tvLanguage = Locale.getDefault().getLanguage();
         String lang = code == null || code.equals("auto") ? Locale.getDefault().getLanguage() : code;
@@ -48,19 +48,33 @@ final class I18n {
         int col = -1;
         for (int i = 0; i < COLUMNS.length; i++) if (COLUMNS[i].equals(lang)) col = i;
         if (col < 0) {
+            column = -1;
             table = Collections.emptyMap();
             locale = Locale.ENGLISH;
-            return;
+        } else {
+            column = col;
+            use(load(c, "i18n.tsv"), lang);
         }
-        Map<String, String> m = Collections.emptyMap();
-        try (java.io.InputStream in = c.getAssets().open("i18n.tsv")) {
+        generation++; // last: whoever sees the new number finds the new words
+    }
+
+    /** The chosen language's words out of one of the tables in assets; none for English or a file that can't be read. */
+    static Map<String, String> load(Context c, String file) {
+        int col = column;
+        if (col < 0) return Collections.emptyMap();
+        try (java.io.InputStream in = c.getAssets().open(file)) {
             java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream(Math.max(1 << 16, in.available()));
             byte[] buf = new byte[1 << 16];
             for (int n; (n = in.read(buf)) > 0; ) all.write(buf, 0, n);
-            m = parse(all.toByteArray(), col);
-        } catch (Exception ignored) {
+            return parse(all.toByteArray(), col);
+        } catch (Exception e) {
+            return Collections.emptyMap();
         }
-        use(m, lang);
+    }
+
+    /** The menus are in English, as the code has them: nothing to look up. */
+    static boolean english() {
+        return table.isEmpty();
     }
 
     /** The words and the locale that go with them (numbers, dates, capitals). */
@@ -118,7 +132,11 @@ final class I18n {
 
     /** Translates text for the screen: whole text, or the words after an emoji, or before " (3)", " ›" and " ✓". */
     static String t(String en) {
-        Map<String, String> m = table;
+        return t(en, table);
+    }
+
+    /** The same rules with another table ({@link WebWords}). */
+    static String t(String en, Map<String, String> m) {
         if (en == null || m.isEmpty() || en.isEmpty()) return en;
         String r = m.get(en);
         if (r != null) return r;
@@ -130,7 +148,7 @@ final class I18n {
         }
         Matcher x = TAIL.matcher(en);
         if (x.matches() && !x.group(1).isEmpty()) {
-            String b = t(x.group(1));
+            String b = t(x.group(1), m);
             if (!b.equals(x.group(1))) return b + x.group(2);
         }
         return en;
@@ -138,8 +156,13 @@ final class I18n {
 
     /** Translates a template, then fills in its %s / %d (numbers stay plain digits). */
     static String f(String en, Object... args) {
+        return fill(t(en), en, args);
+    }
+
+    /** {@code said}, the translation of {@code en}, with its %s / %d filled in; the English if it can't be. */
+    static String fill(String said, String en, Object... args) {
         try {
-            return String.format(Locale.ROOT, t(en), args);
+            return String.format(Locale.ROOT, said, args);
         } catch (Exception e) {
             return String.format(Locale.ROOT, en, args);
         }

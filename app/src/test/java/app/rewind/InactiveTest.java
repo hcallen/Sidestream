@@ -194,13 +194,13 @@ public class InactiveTest {
         assertEquals("Inactive (Never streamed live): 2 channels", Inactive.said(Inactive.NEVER, 2));
         assertTrue(find.contains("String said = Inactive.said(days, never.size());"));
         assertTrue(Sources.main("WebFollows").contains(".put(\"said\", Inactive.said(days, keys.length()))"));
-        assertTrue(WebPage.PAGE.contains("var m=o.said;say(m);"));
-        assertFalse("the page doesn't put the sentence together itself", WebPage.PAGE.contains("'Inactive ('"));
+        assertTrue(Sources.page().contains("var m=o.said;say(m);"));
+        assertFalse("the page doesn't put the sentence together itself", Sources.page().contains("'Inactive ('"));
         // The clean-up's description is written once, and so is the rule for when posted videos are a choice.
         assertEquals(1, Sources.count(settings, "Fewer channels make the check of who's live shorter."));
         assertFalse(Sources.main("WebPage").contains("Fewer channels make the check"));
         assertTrue(Sources.main("WebPage").contains("<p class=sub>{{CLEAN_NOTE}}</p>"));
-        assertTrue(Sources.main("WebPage").contains("vars.put(\"CLEAN_NOTE\", J.escHtml(SettingsActivity.CLEANUP_NOTE));"));
+        assertTrue(Sources.main("WebPage").contains("vars.put(\"CLEAN_NOTE\", J.escHtml(WebWords.t(SettingsActivity.CLEANUP_NOTE)));"));
         assertTrue(Sources.method(settings, "private void cleanUp()").contains("if (Inactive.videosOffered(store.inactiveDays()))"));
         assertTrue(Sources.main("WebSettings").contains(".only(Inactive.videosOffered(s.inactiveDays())));"));
         assertEquals("only Inactive spells the rule out", 1, Sources.count(settings + Sources.main("WebSettings") + Sources.main("Inactive"), "SettingGates.offered(\"inactiveVideos\")"));
@@ -264,10 +264,10 @@ public class InactiveTest {
         ScreensTest.inOrder(say, "ProgressPill.detail(message(), line);", "if (on != null || a == null || a.isFinishing() || a.isDestroyed()) return;",
                 "pill = new java.lang.ref.WeakReference<>(on = ProgressPill.of(a));", "on.begin(PILL, message());");
         assertEquals(1, Sources.count(say, "on.begin("));
-        assertTrue("the page shows the two lines as two", WebPage.PAGE.contains(".out{color:var(--muted);margin:12px 0 0;font-size:15px;white-space:pre-line}"));
+        assertTrue("the page shows the two lines as two", Sources.page().contains(".out{color:var(--muted);margin:12px 0 0;font-size:15px;white-space:pre-line}"));
         assertTrue("and it goes when the check is over", say.contains("if (on != null) on.end(PILL);"));
         assertTrue(Sources.main("PhoneLink").contains("case \"/follows/checking\": // how far an import's or a clean-up's check of who has streamed live is\n                send(out, \"200 OK\", \"text/plain; charset=utf-8\", Inactive.doing());"));
-        String page = WebPage.PAGE;
+        String page = Sources.page();
         assertTrue("asked each second, only while a check runs", page.contains("chkT=setInterval(function(){if(document.hidden)return;fetch(K+'/follows/checking'"));
         assertTrue(page.contains("function endCheck(){clearInterval(chkT);chkT=0}"));
         assertEquals("its own line, then adding (by name or an import, one piece) and the clean-up", 3, Sources.count(page, "watchCheck("));
@@ -361,7 +361,7 @@ public class InactiveTest {
     }
 
     @Test public void thePageShowsTheSwitchTheSummaryAndTheCleanUp() {
-        String page = WebPage.PAGE;
+        String page = Sources.page();
         assertTrue("the switch, on the Add channels tab", page.contains("<div id=sChan class=card hidden></div>"));
         assertTrue("with how lately they must have streamed under it", page.contains("add=g.items.filter(function(i){return i.id=='streamersOnly'||i.id=='importDays'})"));
         assertTrue("the summary stays under the button after the pop-up has gone", page.contains("<div class=out id=impOut hidden></div>"));
@@ -369,17 +369,17 @@ public class InactiveTest {
         assertTrue(page.contains("<button class=go onclick='findInactive(this)'>Find inactive channels</button></div><div class=out id=cleanOut hidden></div>"));
         assertTrue("one piece keeps both the import's and the clean-up's words", page.contains("var impSaid=keeps('impOut'),addSaid=keeps('addOut'),twSaid=keeps('twOut'),cleanSaid=keeps('cleanOut'),catSaid=keeps('catOut'),catImpSaid=keeps('catImpOut');"));
         assertTrue("the pop-up says what was found; what to do with them, and how many couldn't be told, stays under the button",
-                page.contains("say(m);cleanSaid(m+(n?', ticked. Unfollow them in the bar below, or untick the ones to keep.':'')+(o.untold?' '+o.untold:''))})"));
+                page.contains("say(m);cleanSaid(m+(n?'. Unfollow the ticked ones in the bar below, or untick the ones to keep.':'')+(o.untold?' '+o.untold:''))})"));
         assertTrue("while it checks, only the line under the button says so", page.contains("function findInactive(b){b.disabled=true;cleanSaid('Checking who has streamed live…');watchCheck(cleanSaid);"));
         assertTrue(page.contains("watchCheck(cleanSaid);"));
         assertTrue("the ones found are ticked, to unfollow or keep", page.contains("fsel={};o.keys.forEach(function(k){fsel[k]=1});"));
         assertTrue("and come first in the list", page.contains("var x=ftop?!fsel[a.key]-!fsel[b.key]:0;"));
-        assertNull("the page's own unfollow asks first, as before", page.contains("if(keys.length>1&&!confirm('Unfollow '+keys.length+' channels?'))return;") ? null : "changed");
+        assertNull("the page's own unfollow asks first, as before", page.contains("if(keys.length>1)ask(fmt('Unfollow %d channels?',keys.length),'Unfollow',function(){unFNow(keys)});") ? null : "changed");
     }
 
     /** Dragging the scrollbar flashed white: the dark colour was only a gradient picture on the body (owner, 2026-12-22). */
     @Test public void thePageHasASolidDarkColourOfItsOwn() {
-        String page = WebPage.PAGE;
+        String page = Sources.page();
         int html = page.indexOf("html{");
         String rule = page.substring(html, page.indexOf('}', html));
         assertTrue(rule, rule.contains("background-color:var(--bg)"));
@@ -454,7 +454,7 @@ public class InactiveTest {
         assertEquals("", sent.getJSONArray("parts").getJSONObject(0).getString("note"));
 
         ScreensTest.inOrder(Sources.main("PhoneLink"), "Outcome imported = Importer.run(text, svc);", "reply = imported.json();", "final String toastMsg = imported.text;");
-        String page = WebPage.PAGE;
+        String page = Sources.page();
         String importing = page.substring(page.indexOf("function importing(svc,body,out){"), page.indexOf("var chkT;"));
         ScreensTest.inOrder(importing, "watchCheck(out);", "endCheck();", "say(o.brief);", "if(!o.parts.length){out(o.text);return o.ok}",
                 "<div class=hrow><div><b>\"+esc(p.label)+\"</b>", "<p class=sub>\"+esc(p.note)+\"</p>", "<span>\"+p.count+\"</span>", "<ul class=names>", "<li>\"+esc(n)+\"</li>");
@@ -464,7 +464,7 @@ public class InactiveTest {
                 && page.contains("function runCatImport(){sendImport('categories',$('catFile').files[0],'',catImpSaid,"));
         assertEquals(1, Sources.count(page, "function sendImport("));
         assertEquals("neither reads the file for itself", 0, Sources.count(page.substring(page.indexOf("function runImport()"), page.indexOf("function runCatImport()") + 200), "FileReader"));
-        assertTrue("and so do Twitch's own follows", Sources.main("WebPage").contains("twSaid('Getting your Twitch follows…');importing('twitch-account','',twSaid)")
+        assertTrue("and so do Twitch's own follows", Sources.main("WebPage").contains("twSaid('{{a:Getting your Twitch follows…}}');importing('twitch-account','',twSaid)")
                 && Sources.main("WebPage").contains("<div class=out id=twOut hidden></div>"));
         assertEquals("no other caller is left to show the reply as it was sent", 0, Sources.count(Sources.main("WebPage"), "go('import"));
         assertEquals("nothing says Importing… or Adding… in a pop-up over the same words below", 0, Sources.count(page, "say('Importing…')") + Sources.count(page, "say('Adding…')"));
@@ -501,7 +501,7 @@ public class InactiveTest {
                 "toggle(label(\"inactiveVideos\"), note(\"inactiveVideos\"), store.inactiveVideos(), store::setInactiveVideos);", "link(label(\"findInactive\"),");
         assertTrue(Sources.main("WebSettings").contains(".only(Inactive.videosOffered(s.inactiveDays()))"));
         assertTrue("not for Never streamed live", Sources.method(Sources.main("Inactive"), "static boolean videosOffered(int days)").contains("return days != NEVER && SettingGates.offered(\"inactiveVideos\");"));
-        assertTrue(WebPage.PAGE.contains("cl=g.items.filter(function(i){return i.id=='inactiveDays'||i.id=='inactiveVideos'});"));
+        assertTrue(Sources.page().contains("cl=g.items.filter(function(i){return i.id=='inactiveDays'||i.id=='inactiveVideos'});"));
         assertTrue(SettingGates.offered("inactiveVideos", x -> x == Service.YOUTUBE));
         assertFalse("Kick and Twitch have no videos apart from streams", SettingGates.offered("inactiveVideos", x -> x == Service.KICK || x == Service.TWITCH));
     }
