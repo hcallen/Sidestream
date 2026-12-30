@@ -78,7 +78,7 @@ public class MenusMatchTest {
         assertTrue("the same column", s.contains("SideBar.column(this)"));
         assertTrue("the same heading", s.contains("SideBar.header(this, gear, heading()[1])") && s.contains("return new String[]{Icons.SETTINGS, \"Settings\"};"));
         assertTrue("the same entries", method(s, "private View navItem(").contains("SideBar.entry(this, icon, label, Ui.CARD_FOCUS)"));
-        assertTrue(Sources.main("SideBar").contains("LinearLayout row = entry(a, icon, label, Ui.CARD);"));
+        assertTrue(Sources.main("SideBar").contains("LinearLayout row = entry(a, icon, label, Ui.CARD, Ui.MUTED);"));
     }
 
     /** Average step between two colours' red, green and blue, 0-255: how far apart they look on a dark screen. */

@@ -155,7 +155,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         LinearLayout left = SideBar.column(this);
         android.widget.ImageView gear = new android.widget.ImageView(this);
         gear.setImageDrawable(Icons.drawable(this, heading()[0], 28));
-        gear.setImageTintList(ColorStateList.valueOf(Ui.ACCENT));
+        gear.setImageTintList(ColorStateList.valueOf(Ui.TEXT));
         gear.setScaleType(android.widget.ImageView.ScaleType.CENTER);
         LinearLayout head = SideBar.header(this, gear, heading()[1]);
         left.addView(head);
@@ -742,7 +742,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         if (note != null) text.addView(note);
         r.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (value != null) {
-            TextView v = Ui.text(this, value, 16, Ui.ACCENT, true);
+            TextView v = Ui.value(this, value, 16);
             v.setPadding(Ui.dp(this, 16), 0, 0, 0);
             r.addView(v);
         }

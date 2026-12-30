@@ -296,10 +296,10 @@ final class Sheet extends FrameLayout {
         addView(panel, lp);
     }
 
-    /** The panel: its fill, with a faint accent edge. */
+    /** The panel: its fill, with a faint edge. */
     private static GradientDrawable panelBg(Activity a, int fill) {
         GradientDrawable bg = Ui.rounded(fill, Ui.dp(a, 12));
-        bg.setStroke(Ui.dp(a, 1), 0x445EE37A);
+        bg.setStroke(Ui.dp(a, 1), Ui.EDGE);
         return bg;
     }
 
@@ -328,7 +328,7 @@ final class Sheet extends FrameLayout {
     static void qr(Activity a, String title, String what, String url, Runnable back) {
         Sheet s = box(a, title, "Point your phone's camera at the code", 340);
         s.onBack = back;
-        TextView name = Ui.rawText(a, what, 15, Ui.ACCENT, true);
+        TextView name = Ui.rawText(a, what, 15, Ui.TEXT, true);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         s.panel.addView(name, 1);
@@ -344,7 +344,7 @@ final class Sheet extends FrameLayout {
     /** A wide box in the middle with {@code what} in large, evenly spaced letters, to read or copy by hand; OK or Back closes it. */
     static void large(Activity a, String title, String line, String what) {
         Sheet s = box(a, title, line, 680);
-        TextView big = Ui.rawText(a, what, 30, Ui.ACCENT, true);
+        TextView big = Ui.rawText(a, what, 30, Ui.TEXT, true);
         big.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD); // 0 and O, 1 and l are told apart
         big.setGravity(Gravity.CENTER);
         big.setPadding(0, Ui.dp(a, 10), 0, Ui.dp(a, 10));
@@ -403,7 +403,7 @@ final class Sheet extends FrameLayout {
         panel.setLayoutParams(pp);
         panel.setBackground(panelBg(a, 0xFF121619)); // solid: nothing shows through the text
         scroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView h = Ui.text(a, heading, 16, Ui.ACCENT, true);
+        TextView h = Ui.text(a, heading, 16, Ui.TEXT, true);
         h.setPadding(Ui.dp(a, 4), Ui.dp(a, 10), 0, Ui.dp(a, 8));
         panel.addView(h);
         TextView t = Ui.rawText(a, "", 15, Ui.TEXT, false);
@@ -1217,7 +1217,7 @@ final class Sheet extends FrameLayout {
         }
         if (r.about != null && !r.about.isEmpty()) row.addView(Ui.text(a, r.about, 12, Ui.MUTED, false));
         if (r.value != null && !r.value.isEmpty()) {
-            TextView v = Ui.text(a, r.value, 12, Ui.ACCENT, true);
+            TextView v = Ui.value(a, r.value, 12);
             v.setMaxLines(linesFor(r.value));
             v.setEllipsize(TextUtils.TruncateAt.END);
             if (r.swatch == 0) row.addView(v);

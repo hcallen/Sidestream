@@ -228,7 +228,7 @@ public class ScreenFocusTest {
         String scroller = Sources.main("TileScroll");
         ScreensTest.inOrder(Sources.method(scroller, "    protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect) {"),
                 "int more = Ui.focusGrowth(rect.height()) + room;",
-                "grown.set(rect.left, rect.top - more, rect.right, rect.bottom + more);",
+                "grown.set(rect.left, Math.min(rect.top - more, from.applyAsInt(rect.top)), rect.right, rect.bottom + more);",
                 "return super.computeScrollDeltaToGetChildRectOnScreen(grown);");
         for (String screen : new String[]{"MainActivity", "SearchActivity", "ChannelActivity"})
             assertTrue(screen, Sources.main(screen).contains(" scroll = new TileScroll(this);"));

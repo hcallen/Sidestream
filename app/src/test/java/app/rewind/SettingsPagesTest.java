@@ -263,7 +263,7 @@ public class SettingsPagesTest {
         assertEquals("an entry (44) and the room under it (4), as measured on the main menu", 48, SideBar.PITCH_DP);
         assertEquals(44, SideBar.ENTRY_DP);
         // Every entry is exactly that tall, whatever its label: nothing above or under the icon can make it taller.
-        String entry = Sources.method(bar, "    static LinearLayout entry(Activity a, String icon, String label, int selectedFill) {");
+        String entry = Sources.method(bar, "    private static LinearLayout entry(Activity a, String icon, String label, int selectedFill, int iconColor) {"); // the one both menus' entries are made by
         assertTrue(entry.contains("new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(a, ENTRY_DP));") && entry.contains("lp.bottomMargin = Ui.dp(a, ENTRY_GAP_DP);"));
         assertTrue(entry.contains("row.setPadding(Ui.dp(a, ENTRY_PAD_DP), 0, Ui.dp(a, ENTRY_PAD_DP), 0);"));
         assertFalse(entry.contains("WRAP_CONTENT"));

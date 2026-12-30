@@ -326,7 +326,7 @@ public class ProgressPillTest {
         String show = Sources.method(pill, "private void showDetail()");
         assertTrue(show.contains("String line = DETAILS.of(waits.current());"));
         assertTrue("shown or hidden only when that changes", show.contains("if (detail.getVisibility() != want) detail.setVisibility(want);"));
-        assertTrue("smaller and lighter than the message", pill.contains("detail = Ui.rawText(c, \"\", 12, INK, false);"));
+        assertTrue("smaller and lighter than the message", pill.contains("detail = Ui.rawText(c, \"\", 12, Ui.MUTED, false);"));
         // The shared check says it under the message every screen's pill already shows: no screen has to ask.
         String said = Sources.method(src("LiveState"), "private static Inactive.Progress onPills()");
         ScreensTest.inOrder(said, "int[] at = total <= 0 ? null : new int[]{Math.min(done, total), total};", "App.MAIN.post(() -> channelsCounted(at));");

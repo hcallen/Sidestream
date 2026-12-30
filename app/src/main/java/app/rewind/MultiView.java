@@ -2181,7 +2181,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         dismissAlert();
         LinearLayout box = Alerts.card(this, c);
         TextView how = Ui.keys(this, panes.size() < MAX ? "OK  watch  ·  Hold OK  add beside  ·  BACK  dismiss" : "OK  watch  ·  BACK  dismiss",
-                13, Ui.ACCENT, true);
+                13, Ui.MUTED, true);
         how.setPadding(0, Ui.dp(this, 8), 0, 0);
         box.addView(how);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.dp(this, 380), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);

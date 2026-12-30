@@ -111,7 +111,7 @@ final class SideBar {
     }
 
     private LinearLayout entry(String icon, String label, Runnable run) {
-        LinearLayout row = entry(a, icon, label, Ui.CARD);
+        LinearLayout row = entry(a, icon, label, Ui.CARD, Ui.MUTED);
         TextView text = (TextView) row.getChildAt(row.getChildCount() - 1);
         text.setVisibility(open ? View.VISIBLE : View.GONE);
         labels.add(text);
@@ -197,13 +197,13 @@ final class SideBar {
         return v;
     }
 
-    /** A menu's heading: a picture and a name in the accent (Home: the logo and "Sidestream"). */
+    /** A menu's heading: a picture and a name (Home: the logo and "Sidestream"). */
     static LinearLayout header(Activity a, ImageView icon, String name) {
         LinearLayout h = new LinearLayout(a);
         h.setGravity(Gravity.CENTER_VERTICAL);
         h.setPadding(Ui.dp(a, 7), 0, 0, Ui.dp(a, 18));
         h.addView(icon, new LinearLayout.LayoutParams(Ui.dp(a, 38), Ui.dp(a, 38)));
-        TextView t = Ui.text(a, name, 22, Ui.ACCENT, true);
+        TextView t = Ui.text(a, name, 22, Ui.TEXT, true);
         t.setPadding(Ui.dp(a, 12), 0, 0, 0);
         h.addView(t);
         return h;
@@ -214,6 +214,14 @@ final class SideBar {
      * accent label while selected (Settings' open section); the colours follow by themselves, so moving costs no redraw work.
      */
     static LinearLayout entry(Activity a, String icon, String label, int selectedFill) {
+        return entry(a, icon, label, selectedFill, Ui.TEXT);
+    }
+
+    /**
+     * The same with its icon in {@code iconColor} otherwise: grey in the main menu (owner, 2026-12-29), so that it stays
+     * in the background and can be told from Settings' white sections beside it.
+     */
+    private static LinearLayout entry(Activity a, String icon, String label, int selectedFill, int iconColor) {
         LinearLayout row = new LinearLayout(a);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(Ui.dp(a, ENTRY_PAD_DP), 0, Ui.dp(a, ENTRY_PAD_DP), 0);
@@ -224,7 +232,7 @@ final class SideBar {
         if (icon != null) {
             ImageView iv = new ImageView(a);
             iv.setImageDrawable(Icons.drawable(a, icon, 24));
-            iv.setImageTintList(colors);
+            iv.setImageTintList(Ui.menuColors(iconColor));
             iv.setDuplicateParentStateEnabled(true);
             row.addView(iv, new LinearLayout.LayoutParams(Ui.dp(a, ICON_DP), Ui.dp(a, ICON_DP)));
         }

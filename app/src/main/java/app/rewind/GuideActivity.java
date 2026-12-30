@@ -412,7 +412,7 @@ public final class GuideActivity extends Activity implements Screens.Told {
             }
             TextView day = (TextView) recycled;
             if (day == null) {
-                day = Ui.rawText(GuideActivity.this, "", 15, Ui.ACCENT, true);
+                day = Ui.rawText(GuideActivity.this, "", 15, Ui.TEXT, true);
                 day.setGravity(Gravity.CENTER_VERTICAL);
                 day.setPadding(Ui.dp(GuideActivity.this, 10), 0, 0, 0);
                 day.setLayoutParams(new AbsListView.LayoutParams(-1, Ui.dp(GuideActivity.this, HEADING_DP)));

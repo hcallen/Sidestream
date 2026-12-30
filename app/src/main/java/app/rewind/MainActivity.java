@@ -72,7 +72,7 @@ public class MainActivity extends Activity implements Screens.Told {
         android.widget.ImageView logo = new android.widget.ImageView(this);
         logo.setImageResource(R.mipmap.ic_launcher);
         box.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 72), Ui.dp(this, 72)));
-        TextView name = Ui.text(this, "Sidestream", 28, Ui.ACCENT, true);
+        TextView name = Ui.text(this, "Sidestream", 28, Ui.TEXT, true);
         name.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 22));
         name.setGravity(android.view.Gravity.CENTER);
         box.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -183,6 +183,7 @@ public class MainActivity extends Activity implements Screens.Told {
         }
         Ui.setText(liveClock, I18n.t("Live checked") + " " + since(liveRefreshedAt)); // ticks every 30 s, changes once a minute
         liveClock.setVisibility(View.VISIBLE);
+        placeClock();
     }
     private int followGen;
     private boolean firstFocusDone;
@@ -207,6 +208,7 @@ public class MainActivity extends Activity implements Screens.Told {
 
         TileScroll scroll = new TileScroll(this);
         scroll.keepsWhen(() -> touched);
+        scroll.showsFrom(this::showFrom); // a row comes on with its title, not cut at the screen's edge
         scroll.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
                 v.removeOnLayoutChangeListener(this);
@@ -221,17 +223,22 @@ public class MainActivity extends Activity implements Screens.Told {
         scroll.setVerticalScrollBarEnabled(false);
         col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 40));
+        col.setPadding(0, Ui.dp(this, TOP_DP), 0, Ui.dp(this, 40));
         col.setClipChildren(false);
         // The page: the rows, with "Live checked …" in its top-right corner (it scrolls away with the page).
-        android.widget.FrameLayout page = new android.widget.FrameLayout(this);
+        android.widget.FrameLayout page = new android.widget.FrameLayout(this) {
+            @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                settleBars(); // only what is hidden, which lays nothing out
+            }
+        };
         page.addView(col, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         liveClock = Ui.rawText(this, "", 12, Ui.MUTED, false);
         liveClock.setVisibility(View.GONE);
         android.widget.FrameLayout.LayoutParams lcp = new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP | android.view.Gravity.END);
-        lcp.topMargin = Ui.dp(this, 34);
-        lcp.rightMargin = Ui.dp(this, 28);
+        lcp.topMargin = Ui.dp(this, TOP_DP + 16); // level with the first row's title
+        lcp.rightMargin = Ui.dp(this, EDGE_DP);
         page.addView(liveClock, lcp);
         scroll.addView(page);
 
@@ -297,6 +304,7 @@ public class MainActivity extends Activity implements Screens.Told {
             if (now == null) return;
             if (Ui.isInside(now, col)) {
                 lastContent = now;
+                barsFollow(now);
                 spots.remove(col);
             } else if (side.contains(now) && !side.contains(was)) holdFocus(lastContent, col); // where to come back to, should its row be drawn again meanwhile
         });
@@ -331,14 +339,24 @@ public class MainActivity extends Activity implements Screens.Told {
     /** Home in the menu: back to the top of the screen. */
     private void toTop() {
         scroll.smoothScrollTo(0, 0);
-        View first = firstIn(col);
+        View first = topTile(col); // not its row's buttons, which come before it
+        if (first == null) first = firstIn(col);
         if (first != null) first.requestFocus();
     }
 
+    /**
+     * The first view in {@code g} that can take the highlight, in the order the views were added. Android's own list
+     * (addFocusables) goes by where they are on screen: a tile drawn again a moment ago has no place yet and came
+     * first, so Home opened with the highlight on the second or third tile when that one's count had changed.
+     */
     private static View firstIn(ViewGroup g) {
-        java.util.ArrayList<View> f = new java.util.ArrayList<>();
-        g.addFocusables(f, View.FOCUS_FORWARD);
-        for (View v : f) if (v.isShown()) return v;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View v = g.getChildAt(i);
+            if (v.getVisibility() != View.VISIBLE) continue;
+            View in = v instanceof ViewGroup ? firstIn((ViewGroup) v) : null;
+            if (in != null) return in;
+            if (v.isFocusable() && v.isShown()) return v;
+        }
         return null;
     }
 
@@ -812,19 +830,190 @@ public class MainActivity extends Activity implements Screens.Told {
 
     // ---------------- accounts ----------------
 
-    /** Adds a compact horizontal service-filter pill bar right below a section's title. */
+    /** From the screen's top edge to the first row. */
+    private static final int TOP_DP = 30;
+    /** From the screen's right edge to "Live checked …", and to a row's buttons where a long title pushes them that far. */
+    private static final int EDGE_DP = 28;
+
+    /** A row's buttons: beside its title, on the same line, shown only on the row with the highlight ({@link #settleBars}). */
     private LinearLayout addFilterBar(LinearLayout sec) {
         android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         hs.setClipToPadding(false);
-        hs.setPadding(Ui.dp(this, 22), Ui.dp(this, 4), Ui.dp(this, 22), Ui.dp(this, 2));
+        hs.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, EDGE_DP - 8), Ui.dp(this, 6)); // level with the title, a little room over the tiles; 8: the room each pill has after it
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         hs.addView(bar);
         hs.setVisibility(View.GONE);
-        // Insert right after the section title (index 1, before the card row's HorizontalScrollView).
-        sec.addView(hs, Math.min(1, sec.getChildCount()));
+        ((LinearLayout) sec.getChildAt(0)).addView(hs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return bar;
+    }
+
+    /** The row with the highlight, or the last that had it (while the menu has it): the one whose buttons show. */
+    private View hereRow;
+
+    /** The row (its title, buttons and tiles; one for each group) that {@code v} is in; null: none. */
+    private View rowOf(View v) {
+        for (; v != null && v != col; v = v.getParent() instanceof View ? (View) v.getParent() : null)
+            if (v != groupsCol && (v.getParent() == col || v.getParent() == groupsCol)) return v;
+        return null;
+    }
+
+    /** Where a row's buttons are; null: it can't have any. */
+    private static View barOf(View row) {
+        View line = row instanceof ViewGroup && ((ViewGroup) row).getChildCount() > 0 ? ((ViewGroup) row).getChildAt(0) : null;
+        return line instanceof LinearLayout ? ((LinearLayout) line).getChildAt(1) : null;
+    }
+
+    /** Where a row's tiles are; null: not made yet. */
+    private static ViewGroup stripOf(View row) {
+        View strip = ((ViewGroup) row).getChildAt(1);
+        return strip instanceof android.widget.HorizontalScrollView ? (ViewGroup) ((ViewGroup) strip).getChildAt(0) : null;
+    }
+
+    private static boolean hasTiles(View row) {
+        ViewGroup strip = stripOf(row);
+        return strip != null && strip.getChildCount() > 0 && ((View) strip.getParent()).getVisibility() == View.VISIBLE;
+    }
+
+    /** The highlight is on {@code now}: its row's buttons show and the last row's go (owner, 2026-12-29). They keep their room, so nothing is laid out. */
+    private void barsFollow(View now) {
+        View row = rowOf(now);
+        if (row == null || row == hereRow) return;
+        View was = hereRow;
+        hereRow = row;
+        if (was != null) showBar(was);
+        showBar(row);
+        placeClock();
+    }
+
+    /** A row's buttons, if it has any (GONE: none), show while it has the highlight. A row without tiles keeps them: there is no other way to them. */
+    private void showBar(View row) {
+        View bar = barOf(row);
+        if (bar == null || bar.getVisibility() == View.GONE) return;
+        int want = row == hereRow || !hasTiles(row) ? View.VISIBLE : View.INVISIBLE;
+        if (bar.getVisibility() != want) bar.setVisibility(want);
+    }
+
+    /** After every layout (a row may have got its first tile or lost its last, a button its name): each row's buttons as they should be. */
+    private void settleBars() {
+        for (int i = 0; i < col.getChildCount(); i++) if (col.getChildAt(i) != groupsCol) showBar(col.getChildAt(i));
+        for (int i = 0; i < groupsCol.getChildCount(); i++) showBar(groupsCol.getChildAt(i));
+        placeClock();
+    }
+
+    /** The rows that show, from the top of the page down. */
+    private List<View> rows() {
+        List<View> all = new ArrayList<>();
+        for (int i = 0; i < col.getChildCount(); i++) {
+            View row = col.getChildAt(i);
+            if (row.getVisibility() != View.VISIBLE) continue;
+            if (row == groupsCol) for (int g = 0; g < groupsCol.getChildCount(); g++) addShown(all, groupsCol.getChildAt(g));
+            else addShown(all, row);
+        }
+        return all;
+    }
+
+    private static void addShown(List<View> all, View row) {
+        TextView title = titleOf(row);
+        if (title != null && title.getVisibility() == View.VISIBLE) all.add(row);
+    }
+
+    /** {@link TileScroll#rowFrom} for Home's rows that can take the highlight: what is above the first of those shows with it. */
+    private int showFrom(int y) {
+        List<View> rows = rows();
+        rows.removeIf(row -> !hasTiles(row) && firstButton(row) == null);
+        int[] tops = new int[rows.size()];
+        for (int i = 0; i < tops.length; i++) tops[i] = rows.get(i).getTop() + (rows.get(i).getParent() == groupsCol ? groupsCol.getTop() : 0);
+        return TileScroll.rowFrom(y, tops, Ui.dp(this, 12));
+    }
+
+    /** A row's title; null: it has none (nothing in it yet). */
+    private static TextView titleOf(View row) {
+        View line = row instanceof ViewGroup ? ((ViewGroup) row).getChildAt(0) : null;
+        View title = line instanceof ViewGroup ? ((ViewGroup) line).getChildAt(0) : null;
+        return title instanceof TextView ? (TextView) title : null;
+    }
+
+    /** "Live checked …" is at the right of the top row's line. Where the row's title, or its buttons while they show, reach that far, it isn't drawn. */
+    private void placeClock() {
+        if (liveClock.getVisibility() != View.VISIBLE) return;
+        List<View> rows = rows();
+        View row = rows.isEmpty() ? null : rows.get(0), bar = barOf(row);
+        TextView title = titleOf(row);
+        int used = title == null || title.getLayout() == null ? 0 : title.getPaddingLeft() + (int) Math.ceil(title.getLayout().getLineWidth(0));
+        if (title != null && bar != null && bar.getVisibility() == View.VISIBLE) used = title.getWidth() + bar.getWidth() - bar.getPaddingRight();
+        liveClock.setAlpha(clockFits(col.getWidth(), used, Ui.dp(this, EDGE_DP) + liveClock.getWidth(), Ui.dp(this, 12)) ? 1 : 0);
+    }
+
+    /** Whether a line {@code width} wide has room for what it starts with and, {@code gap} from that, what is at its other end. */
+    static boolean clockFits(int width, int start, int end, int gap) {
+        return start + gap + end <= width;
+    }
+
+    /** The tile ▲ left for its row's buttons. */
+    private View upFrom;
+
+    /**
+     * ▲ from a tile goes to its row's buttons, wherever along the row it is; ▼ from them goes back to that tile, and
+     * ▲ on to what is above it. A row with buttons and no tiles (its filter leaves none) is stepped into by its buttons:
+     * they are over the first tile or two only, so from further along Android's own search went past it to the next row's tiles.
+     */
+    private boolean barKey(android.view.KeyEvent e) {
+        boolean up = e.getKeyCode() == android.view.KeyEvent.KEYCODE_DPAD_UP;
+        if (e.getAction() != android.view.KeyEvent.ACTION_DOWN || !up && e.getKeyCode() != android.view.KeyEvent.KEYCODE_DPAD_DOWN) return false;
+        View f = getCurrentFocus(), row = rowOf(f), host = barOf(row);
+        if (row == null || f == row) return false;
+        ViewGroup strip = stripOf(row);
+        if (host == null || !Ui.isInside(f, host)) {
+            View button = up && host != null && host.getVisibility() == View.VISIBLE ? firstButton(row) : bareRow(row, up);
+            if (button == null) return false;
+            upFrom = f;
+            scroll.goTo(button);
+            return true;
+        }
+        View tile = upFrom != null && Ui.isInside(upFrom, row) ? upFrom : null;
+        if (tile == null && strip != null) {
+            if (upFrom != null && upFrom.getTag() instanceof String) tile = strip.findViewWithTag(upFrom.getTag()); // drawn again since
+            if (tile == null) tile = firstTile(strip);
+        }
+        View next = !up && tile != null ? tile : bareRow(row, up);
+        if (next == null) next = beyond(row, tile != null ? tile : upFrom != null && Ui.isInside(upFrom, col) ? upFrom : null, up);
+        if (next == null) return false; // nothing to highlight there: Android scrolls to what is left of the page
+        scroll.goTo(next);
+        return true;
+    }
+
+    /** The first of a row's buttons; null: it has none. */
+    private static View firstButton(View row) {
+        View host = barOf(row);
+        return host == null || host.getVisibility() == View.GONE ? null : ((ViewGroup) ((ViewGroup) host).getChildAt(0)).getChildAt(0);
+    }
+
+    /** The first button of the row above or below {@code row}, when that one has buttons and no tiles; else null. */
+    private View bareRow(View row, boolean up) {
+        List<View> rows = rows();
+        int at = rows.indexOf(row), to = up ? at - 1 : at + 1;
+        return at < 0 || to < 0 || to >= rows.size() || hasTiles(rows.get(to)) ? null : firstButton(rows.get(to));
+    }
+
+    /** What is above or below {@code row}, straight over or under {@code from}; null: from the left edge, where a row's first tile is. */
+    private View beyond(View row, View from, boolean up) {
+        android.graphics.Rect at = new android.graphics.Rect(0, 0, Ui.dp(this, Ui.WIDE_W), 0), all = new android.graphics.Rect();
+        if (from != null) {
+            from.getDrawingRect(at);
+            col.offsetDescendantRectToMyCoords(from, at);
+        }
+        row.getDrawingRect(all);
+        col.offsetDescendantRectToMyCoords(row, all);
+        int edge = up ? all.top : all.bottom - 1; // the row's own edge: its buttons aren't beyond that
+        at.set(at.left, edge, at.right, edge + 1);
+        return android.view.FocusFinder.getInstance().findNextFocusFromRect(col, at, up ? View.FOCUS_UP : View.FOCUS_DOWN);
+    }
+
+    /** The row has buttons (again): they show if it has the highlight. */
+    private void offer(View bar) {
+        if (bar.getVisibility() == View.GONE) bar.setVisibility(rowOf(bar) == hereRow ? View.VISIBLE : View.INVISIBLE);
     }
 
     /** Populates service filter pills (All + each service present) when 2+ services exist in the row. */
@@ -866,7 +1055,7 @@ public class MainActivity extends Activity implements Screens.Told {
         View focused = getCurrentFocus();
         boolean hadBarFocus = focused != null && Ui.isInside(focused, bar);
         bar.removeAllViews();
-        barHost.setVisibility(View.VISIBLE);
+        offer(barHost);
 
         int allCount = allTotal >= 0 ? allTotal : total;
         Integer selCount = selected == null ? null : counts.get(selected);
@@ -1392,7 +1581,7 @@ public class MainActivity extends Activity implements Screens.Told {
         int n = Math.min(MultiView.MAX, live.size());
         List<Channel> pick = new ArrayList<>(live.subList(0, n));
         String badge = I18n.upper("Multi-view") + " · " + n;
-        LinearLayout card = Ui.wideCard(this, images, pick.get(0).thumbUrl(), badge, Ui.ACCENT, 0,
+        LinearLayout card = Ui.wideCard(this, images, pick.get(0).thumbUrl(), badge, Ui.LABEL, 0,
                 I18n.f("Watch %d live together", n), Ui.names(pick));
         card.setOnClickListener(v -> MultiView.openChannels(this, latest(pick), store.multiFocus()));
         card.setTag(TOGETHER + rowKey);
@@ -1571,7 +1760,7 @@ public class MainActivity extends Activity implements Screens.Told {
                     groupPillFocus = fk + "|" + (x == null ? "" : x.name());
                     fillGroups(Ui.shownFollowed(store));
                 });
-                else ((View) bar.getParent()).setVisibility(View.VISIBLE);
+                else offer((View) bar.getParent());
                 GroupBar.add(this, bar, store, g, several, shown.together, shown.choices, () -> onGroupChange(false));
                 if (groupPillFocus != null && groupPillFocus.startsWith(fk + "|")) {
                     pillToFocus = bar.findViewWithTag("service");
@@ -1824,7 +2013,7 @@ public class MainActivity extends Activity implements Screens.Told {
     private View guideTile(GuideActivity.Item i) {
         if (i.on) return tagged(liveTile(i.c), "g:" + i.id());
         String category = I18n.t(i.s.category);
-        LinearLayout card = Ui.tag(Ui.wideCard(this, images, i.picture(), guideBadge(i), 0xCC000000, 0,
+        LinearLayout card = Ui.tag(Ui.wideCard(this, images, i.picture(), guideBadge(i), Ui.LABEL, 0,
                 i.s.title.isEmpty() ? i.c.name : i.s.title, i.s.title.isEmpty() ? category : Ui.dots(i.c.name, category)), i.c.service);
         card.setOnClickListener(v -> {
             if (GuideActivity.action(i, System.currentTimeMillis()) == GuideActivity.REMIND) {
@@ -2194,6 +2383,7 @@ public class MainActivity extends Activity implements Screens.Told {
         }
         if (Sheet.key(this, e)) return true;
         if (tileKeys.key(this, e)) return true;
+        if (barKey(e)) return true;
         if (side != null && sideKey(e)) return true;
         return super.dispatchKeyEvent(e);
     }

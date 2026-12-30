@@ -155,7 +155,7 @@ public class PhoneActivity extends Activity {
             addr.setPadding(0, Ui.dp(this, 10), 0, 0);
             left.addView(addr);
             WebAccess web = WebAccess.get();
-            if (web.codeOn()) left.addView(Ui.rawText(this, I18n.f("Code: %s", web.code), 20, Ui.ACCENT, true));
+            if (web.codeOn()) left.addView(Ui.rawText(this, I18n.f("Code: %s", web.code), 20, Ui.TEXT, true));
         } else {
             left.addView(Ui.text(this, "Connect the TV to your home network to use your phone.", 16, Ui.MUTED, false));
         }

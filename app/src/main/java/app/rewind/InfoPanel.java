@@ -372,7 +372,6 @@ final class InfoPanel {
             android.text.SpannableStringBuilder s = new android.text.SpannableStringBuilder(type == LINE ? styled(v.getContext(), it[1]) : it[1]);
             if (!it[2].isEmpty()) s.append("   ").append(it[2]);
             int n = it[1].length();
-            if (type == TITLE) s.setSpan(new ForegroundColorSpan(Ui.ACCENT), 0, n, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             if (type == TITLE || type == SECTION) s.setSpan(new StyleSpan(Typeface.BOLD), 0, n, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             if (type == LINE) s.setSpan(new ForegroundColorSpan(MUTED), 0, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             if (!it[2].isEmpty()) {

@@ -102,7 +102,7 @@ public class IconsTest {
         assertTrue("menu rows say so", Sources.method(icons, "    static void draw(android.text.Spannable text, int from, int to) {").contains("new InText(icon, true)"));
         assertTrue("among words doesn't", Sources.main("TriText").contains("new Icons.InText(icon)"));
         assertTrue("Settings' list and the website: like the words", Icons.svg(Icons.LIVE).contains("<path fill='currentColor' d='"));
-        assertTrue(Sources.main("SideBar").contains("iv.setImageTintList(colors);"));
+        assertTrue(Sources.main("SideBar").contains("iv.setImageTintList(Ui.menuColors(iconColor));"));
     }
 
     /** Where the app's symbols are shown, the icon is drawn; never in chat or Chat stats. */

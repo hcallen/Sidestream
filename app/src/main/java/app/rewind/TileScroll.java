@@ -6,11 +6,12 @@ import android.view.View;
 import android.widget.ScrollView;
 
 /**
- * A screen's up-and-down scroller for rows of tiles (Home, Search, a channel's page). It does two things the plain
+ * A screen's up-and-down scroller for rows of tiles (Home, Search, a channel's page). It does three things the plain
  * one doesn't (owner, 2026-12-24: the highlighted tile of the lowest row was cut by the screen's edge):
  * a highlighted tile is drawn larger than the place it rests in, and is brought on as it is drawn, with a little
  * room; and it stays where it is on the screen when the rows above it grow or shrink, whichever redraw did that
- * (a row growing a moment after its redraw pushed the tile down a little each time, till the edge cut it).
+ * (a row growing a moment after its redraw pushed the tile down a little each time, till the edge cut it);
+ * and Home's rows come on with their title ({@link #showsFrom}).
  */
 final class TileScroll extends ScrollView {
     /** A place in the page that isn't known yet: the view hasn't been laid out. */
@@ -24,6 +25,7 @@ final class TileScroll extends ScrollView {
     private View held;
     private final Place place = new Place();
     private java.util.function.BooleanSupplier keeps = () -> true;
+    private java.util.function.IntUnaryOperator from = y -> y;
     private final Runnable whole = () -> {
         int off = off();
         if (off != 0) smoothScrollBy(0, off);
@@ -37,6 +39,30 @@ final class TileScroll extends ScrollView {
     /** Only while {@code when} says so is the highlight kept in place (Home: once a key was pressed; before that it shows its top). */
     void keepsWhen(java.util.function.BooleanSupplier when) {
         keeps = when;
+    }
+
+    /** Where the page has to show from for a view at a height in it: {@code top} gives that (Home: the title of the view's row). */
+    void showsFrom(java.util.function.IntUnaryOperator top) {
+        from = top;
+    }
+
+    /** The highlight goes to {@code v}, and the page glides there as Android's own ▲ and ▼ do (only asking for the highlight snaps it there). */
+    void goTo(View v) {
+        v.getDrawingRect(spot);
+        offsetDescendantRectToMyCoords(v, spot);
+        int off = computeScrollDeltaToGetChildRectOnScreen(spot);
+        if (off != 0) smoothScrollBy(0, off);
+        v.requestFocus();
+    }
+
+    /**
+     * What the page shows from, for a view at {@code y} in a page with rows at {@code tops}: its row's title, {@code room}
+     * below the screen's edge; for the first row the very top; above every row the view itself.
+     */
+    static int rowFrom(int y, int[] tops, int room) {
+        int row = -1;
+        while (row + 1 < tops.length && tops[row + 1] <= y) row++;
+        return row < 0 ? y : row == 0 ? 0 : tops[row] - room;
     }
 
     /**
@@ -99,7 +125,7 @@ final class TileScroll extends ScrollView {
     @Override
     protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect) {
         int more = Ui.focusGrowth(rect.height()) + room;
-        grown.set(rect.left, rect.top - more, rect.right, rect.bottom + more); // a copy: the rect is the caller's
+        grown.set(rect.left, Math.min(rect.top - more, from.applyAsInt(rect.top)), rect.right, rect.bottom + more); // a copy: the rect is the caller's
         return super.computeScrollDeltaToGetChildRectOnScreen(grown);
     }
 

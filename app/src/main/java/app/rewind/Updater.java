@@ -230,7 +230,7 @@ final class Updater {
             }
             int start = out.length();
             out.append(Ui.bold(line, heading));
-            if (bullet) out.setSpan(new BulletSpan(Ui.dp(c, 9), Ui.ACCENT), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (bullet) out.setSpan(new BulletSpan(Ui.dp(c, 9), Ui.MUTED), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
         return out;
     }

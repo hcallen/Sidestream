@@ -24,17 +24,17 @@ final class ProgressPill {
         view = new LinearLayout(c);
         view.setGravity(Gravity.CENTER_VERTICAL);
         view.setPadding(Ui.dp(c, 14), Ui.dp(c, 8), Ui.dp(c, 16), Ui.dp(c, 8));
-        view.setBackground(Ui.rounded(Ui.ACCENT, Ui.dp(c, 18)));
+        view.setBackground(Ui.rounded(Ui.CARD_FOCUS, Ui.dp(c, 18)));
         spin = new ProgressBar(c);
-        spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(INK));
+        spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.dp(c, 16), Ui.dp(c, 16));
         slp.rightMargin = Ui.dp(c, 10);
         view.addView(spin, slp);
         LinearLayout words = new LinearLayout(c);
         words.setOrientation(LinearLayout.VERTICAL);
-        text = Ui.rawText(c, "", 14, INK, true);
+        text = Ui.rawText(c, "", 14, Ui.TEXT, true);
         words.addView(text);
-        detail = Ui.rawText(c, "", 12, INK, false);
+        detail = Ui.rawText(c, "", 12, Ui.MUTED, false);
         // The count sits centred under the message (owner, 2026-12-22). Each line is as wide as the wider of the two,
         // so it is the text inside that is centred; a message alone is as wide as itself and stays where it was.
         text.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -59,9 +59,6 @@ final class ProgressPill {
         content.setTag(R.id.progress_pill, made);
         return made;
     }
-
-    /** The pill's text and spinner colour, dark on the accent. */
-    private static final int INK = Ui.INK;
 
     /** Every pill, to keep two in the same place (a stream's and its screen's) from covering each other. */
     private static final java.util.Set<ProgressPill> all = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());

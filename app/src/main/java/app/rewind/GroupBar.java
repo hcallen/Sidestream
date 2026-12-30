@@ -17,6 +17,7 @@ final class GroupBar {
         TextView tv = Ui.text(a, "", 12, Ui.TEXT, true);
         tv.setGravity(android.view.Gravity.CENTER);
         tv.setSingleLine(true);
+        Ui.evenLines(tv); // as tall with its name (and its ▾) as with only its icon: the rows under it stay put
         tv.setPadding(Ui.dp(a, 12), Ui.dp(a, 5), Ui.dp(a, 12), Ui.dp(a, 5));
         Ui.chip(tv, Ui.ACCENT, false, false);
         if (icon != null) {

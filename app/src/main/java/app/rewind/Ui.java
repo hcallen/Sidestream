@@ -38,7 +38,7 @@ final class Ui {
     /** Settings' section list: a step lighter than the main menu (PANEL) beside it, so the two read apart. */
     static final int SECTION_PANEL = 0xFF171B1E;
     /** The light a panel's edge catches, and the shadow it throws on what is beside it (owner, 2026-12-29: a bit of depth). */
-    private static final int EDGE = 0xFF2A3035, SHADE = 0x80000000;
+    static final int EDGE = 0xFF2A3035, SHADE = 0x80000000;
 
     /**
      * What a docked menu or the page beside one lies on: {@code color} (0: nothing of its own), the shadow of the panel
@@ -67,6 +67,8 @@ final class Ui {
     static final int RULE = 0xFF3A4147;
     /** Text and icons on the accent (or another light fill). */
     static final int INK = 0xFF0B0D0E;
+    /** Behind a label on a picture ("In progress", a planned time): dark, whatever the picture. */
+    static final int LABEL = 0xCC000000;
     /** A focused row's fill, under its accent ring. */
     static final int FOCUS_FILL = 0xFF1E3224;
 
@@ -199,7 +201,12 @@ final class Ui {
 
     /** A menu entry's text and icon colours (Home's menu, Settings' sections, buttons): dark on the accent while focused. */
     static ColorStateList menuColors() {
-        return stateColors(INK, ACCENT, TEXT);
+        return menuColors(TEXT);
+    }
+
+    /** The same, {@code normal} while it is neither highlighted nor the open one. */
+    static ColorStateList menuColors(int normal) {
+        return stateColors(INK, ACCENT, normal);
     }
 
     /** A menu entry's background (Home's menu, Settings' sections): solid accent while focused; the open section a card. */
@@ -228,7 +235,31 @@ final class Ui {
 
     /** A screen's title: the same size and colour on every screen (Settings' sections, Stats, Phone & computer, sign-in). */
     static TextView title(Context c, String en) {
-        return text(c, en, 26, ACCENT, true);
+        return text(c, en, 26, TEXT, true);
+    }
+
+    /**
+     * What a setting or a menu row is set to: green only for On, so that green always means the highlight, what is
+     * chosen, or something switched on (owner, 2026-12-29); anything else grey, and the "›" after it always.
+     */
+    static TextView value(Context c, String en, float sp) {
+        TextView t = text(c, en, sp, valueColor(en), true);
+        CharSequence shown = t.getText();
+        int arrow = shown.toString().lastIndexOf('›');
+        if (arrow > 0 && t.getCurrentTextColor() != MUTED) {
+            android.text.SpannableString s = new android.text.SpannableString(shown);
+            s.setSpan(new android.text.style.ForegroundColorSpan(MUTED), arrow, arrow + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            t.setText(s);
+        }
+        return t;
+    }
+
+    /** {@link #value}'s colour, for a value in English or already in the TV's language; "On · 1.5× until …" is on too. */
+    static int valueColor(String en) {
+        String word = en.endsWith(" ›") ? en.substring(0, en.length() - 2) : en;
+        int more = word.indexOf(" · ");
+        if (more > 0) word = word.substring(0, more);
+        return word.equals("On") || word.equals(I18n.t("On")) ? ACCENT : MUTED;
     }
 
     /** The small upper-case label over a group of rows (Settings, menu sheets). */
@@ -299,7 +330,7 @@ final class Ui {
     }
 
     /** Keeps every line the same height: emoji and other scripts would otherwise make a tile taller than its neighbours. */
-    private static void evenLines(TextView t) {
+    static void evenLines(TextView t) {
         if (android.os.Build.VERSION.SDK_INT >= 28) t.setFallbackLineSpacing(false);
     }
 
@@ -343,11 +374,17 @@ final class Ui {
         return b;
     }
 
-    /** A titled horizontal row. Cards go into the returned LinearLayout. */
+    /** A titled horizontal row. Cards go into the returned LinearLayout; the title's line has room at its right for the row's buttons (Home). */
     static LinearLayout row(Context c, LinearLayout parent, String title) {
         TextView t = text(c, title, 18, TEXT, true);
-        t.setPadding(dp(c, 22), dp(c, 12), 0, dp(c, 2));
-        parent.addView(t);
+        t.setPadding(dp(c, 22), dp(c, 12), 0, dp(c, 8));
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout line = new LinearLayout(c);
+        line.setBaselineAligned(false);
+        // As wide as what is in it, so the buttons stand right beside the title; too long for the screen, the title gives way (its weight).
+        line.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        parent.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout items = tileStrip(c, 16);
         parent.addView((View) items.getParent());
         items.setTag(t); // title, so callers can hide an empty row
@@ -427,7 +464,7 @@ final class Ui {
         String subtitle = heading.equalsIgnoreCase(channel) ? details
                 : channel.isEmpty() ? details : details.isEmpty() ? channel : channel + " · " + details;
         LinearLayout card = wideCard(c, width, images, thumbnail == null ? "" : thumbnail,
-                live ? "LIVE" : clock(duration), live ? LIVE : 0xCC000000, progress, heading, subtitle);
+                live ? "LIVE" : clock(duration), live ? LIVE : LABEL, progress, heading, subtitle);
         return inProgress(tag(card, service), started);
     }
 
@@ -1283,9 +1320,9 @@ final class Ui {
             return card;
         }
         Context c = card.getContext();
-        TextView t = text(c, "In progress", 9, INK, true);
+        TextView t = text(c, "In progress", 9, TEXT, true);
         t.setTag(IN_PROGRESS);
-        t.setBackground(rounded(ACCENT, dp(c, 4)));
+        t.setBackground(rounded(LABEL, dp(c, 4)));
         t.setPadding(dp(c, 6), dp(c, 1), dp(c, 6), dp(c, 1));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
         lp.setMargins(0, dp(c, 4), dp(c, 4), 0);
