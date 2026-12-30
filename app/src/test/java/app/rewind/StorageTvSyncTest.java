@@ -145,15 +145,18 @@ public class StorageTvSyncTest {
         assertTrue(Sources.method(src, "    static Outcome copy(").contains("post(ip, port, \"/sync-request\","));
         assertFalse(src.contains("/backup"));
         String respond = Sources.method(Sources.main("PhoneLink"), "    private static void respond(");
-        ScreensTest.inOrder(respond, "route.equals(\"/sync-request\")", "Outcome asked = TvSync.handleRequest(text);", "if (asked.ok) sendBackup(out, asked.text);", "else send(out, \"403 Forbidden\"");
+        ScreensTest.inOrder(respond, "route.equals(\"/sync-request\")", "Outcome asked = TvSync.handleRequest(text, from);", "if (asked.ok) sendBackup(out, asked.text);", "else send(out, \"403 Forbidden\"");
         String request = Sources.method(src, "    static Outcome handleRequest(");
         assertEquals("the setup is made only by the answer Allow", 1, Sources.count(request, "Backup.export("));
         assertTrue(request.contains("() -> Backup.export(withKeys).toString());"));
         // Only that row runs it, and only its result is a success; every other end of the question is a failure.
-        String asked = Sources.method(src, "    private static Outcome asked(");
-        assertEquals(1, Sources.count(asked, "then.call()"));
-        assertEquals(1, Sources.count(asked, "Outcome.done("));
-        ScreensTest.inOrder(asked, "new Sheet.Row(yes, what, () -> {", "Outcome.done(then.call())", "\"✕  Decline\", otherwise, declined", ".focusRow(\"✕\")");
+        String asked = Sources.method(src, "    private static Outcome asked("), answer = src.substring(src.indexOf("    static final class Answer {"), src.indexOf("    private static String readUtf8("));
+        assertEquals(1, Sources.count(asked, "work(then)"));
+        assertEquals(0, Sources.count(asked, "Outcome.done("));
+        assertEquals(1, Sources.count(answer, "then.call()"));
+        assertEquals(1, Sources.count(answer, "Outcome.done("));
+        assertTrue(answer.contains("outcome = Outcome.done(then.call());"));
+        ScreensTest.inOrder(asked, "new Sheet.Row(yes, what, () -> {", "if (answer.accept()) new Thread(() -> answer.work(then), \"tv-sync\").start();", "\"✕  Decline\", I18n.sentences(I18n.t(otherwise), I18n.t(\"Decline if you didn't start this on the other TV\")), declined", ".focusRow(\"✕\")");
     }
 
     /** What the other TV answers, over a real connection, when there's no setup in it: its reason, an older version, a failure, and something that's no backup. */
@@ -172,6 +175,10 @@ public class StorageTvSyncTest {
     }
 
     private static String copyFrom(String status, String type, String body) throws Exception {
+        return copyFrom(status, type, body, true);
+    }
+
+    private static String copyFrom(String status, String type, String body, boolean withKeys) throws Exception {
         try (java.net.ServerSocket tv = new java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())) {
             String[] asked = {null, null};
             Thread t = new Thread(() -> {
@@ -186,7 +193,7 @@ public class StorageTvSyncTest {
                 }
             });
             t.start();
-            Outcome got = TvSync.copy("127.0.0.1", tv.getLocalPort(), new org.json.JSONObject().put("from", "Kitchen").put("withKeys", true));
+            Outcome got = TvSync.copy("127.0.0.1", tv.getLocalPort(), new org.json.JSONObject().put("from", "Kitchen").put("withKeys", withKeys));
             t.join(5000);
             assertFalse(got.ok);
             assertEquals("POST /rewind/sync-request", asked[0]);
@@ -203,5 +210,141 @@ public class StorageTvSyncTest {
         assertFalse(sheet.contains("io.execute"));
         assertTrue(Sources.method(src, "    static void openSheet(Activity a, Handler main) {").contains("Workers.run(() -> {\n                List<Peer> peers = discover(force);"));
         assertTrue(Sources.method(src, "    private static void runTransfer(").contains("oneAtATime(() -> {"));
+    }
+
+    /** A setup as another TV sends it: two channels and a group, and maybe keys. */
+    private static org.json.JSONObject setup(org.json.JSONObject keys) throws Exception {
+        org.json.JSONObject follows = new org.json.JSONObject()
+                .put("local", saved("[{\"service\":\"KICK\",\"id\":\"a\"},{\"service\":\"KICK\",\"id\":\"b\"}]")).put("groups", saved("[{\"name\":\"Chess\"}]"));
+        org.json.JSONObject o = new org.json.JSONObject().put("app", Backup.APP).put("settings", new org.json.JSONObject().put("language", saved("en")))
+                .put("follows", follows).put("progress", new org.json.JSONObject());
+        return keys == null ? o : o.put("keys", keys);
+    }
+
+    private static org.json.JSONObject saved(String text) throws Exception {
+        return new org.json.JSONObject().put("t", "s").put("v", text);
+    }
+
+    /**
+     * The question told what the offer said about itself: "no API keys" with keys in it replaced this TV's without a
+     * word, and any name and address could be claimed. Now it's read from the setup, and the address is the real one.
+     */
+    @Test
+    public void theQuestionSaysWhatTheSetupReallyHolds() throws Exception {
+        String keys = "includes API keys";
+        String plain = TvSync.offered(setup(null), "192.168.1.30");
+        assertTrue(plain, plain.startsWith("192.168.1.30 · 2 channels · 1 group · ") && !plain.contains(keys));
+        String with = TvSync.offered(setup(new org.json.JSONObject().put("TWITCH_CLIENT_ID", saved("abc"))), "192.168.1.30");
+        assertTrue(with, with.contains(keys));
+        assertFalse("a blank one replaces nothing", TvSync.offered(setup(new org.json.JSONObject().put("TWITCH_CLIENT_ID", saved(" "))), "192.168.1.30").contains(keys));
+        // The sign-in advice has a line of its own: after the address and the counts it was cut off on the TV.
+        String[] lines = with.split("\n");
+        assertEquals(with, 2, lines.length);
+        assertEquals("Sign-ins like Twitch must be done separately on each TV", lines[1]);
+        assertEquals("room for all of both", 4, Sheet.linesFor(with));
+        assertEquals(2, Sheet.linesFor("Twitch"));
+        org.json.JSONObject damaged = setup(null).put("follows", new org.json.JSONObject().put("local", saved("[".repeat(100_000))));
+        assertTrue(TvSync.offered(damaged, "192.168.1.30").startsWith("192.168.1.30 · 0 channels · "));
+
+        String src = Sources.main("TvSync"), offer = Sources.method(src, "    static String handleOffer("), request = Sources.method(src, "    static Outcome handleRequest(");
+        assertTrue(offer.contains("offered(data, ip),") && request.contains("contents(ip, "));
+        for (String m : new String[]{offer, request}) assertTrue(m.contains("optString(\"from\"), ip)") && !m.contains("optString(\"ip\")"));
+        assertFalse(offer.contains("offer.optInt(") || offer.contains("offer.optBoolean("));
+        String link = Sources.main("PhoneLink");
+        assertTrue(link.contains("String from = PhoneGuard.unmapped(cc.getInetAddress()).getHostAddress();"));
+        assertTrue(link.contains("TvSync.handleOffer(text, from)"));
+    }
+
+    /** A TV that sends its API keys along though they weren't asked for replaces none here. */
+    @Test
+    public void keysNotAskedForAreLeftOut() throws Exception {
+        android.content.Context before = Provider.app;
+        try {
+            for (boolean asked : new boolean[]{false, true}) {
+                FakePrefs.App app = new FakePrefs.App();
+                Provider.app = app;
+                app.file("keys").edit().putString("TWITCH_CLIENT_ID", "mine").apply();
+                String sent = setup(new org.json.JSONObject().put("TWITCH_CLIENT_ID", saved("theirs"))).toString();
+                try {
+                    copyFrom("200 OK", "application/json", sent, asked);
+                } catch (Throwable noScreens) {
+                    // after everything is saved, the app's own parts are told: they need Android
+                }
+                assertEquals("the rest was copied", 2, new Store(app).followed().size());
+                assertEquals(asked ? "theirs" : "mine", app.file("keys").getString("TWITCH_CLIENT_ID", ""));
+            }
+        } finally {
+            Provider.app = before;
+            Store.invalidateCaches();
+        }
+    }
+
+    /** Where a TV says its page is isn't believed: a transfer (with the API keys, maybe) goes to the port that answered. */
+    @Test
+    public void aTvIsReachedWhereItAnswered() throws Exception {
+        try (java.net.ServerSocket tv = new java.net.ServerSocket(0, 5, java.net.InetAddress.getLoopbackAddress())) {
+            Thread t = new Thread(() -> {
+                try (java.net.Socket c = tv.accept()) {
+                    PhoneGuard.serve(c.getInputStream(), c.getOutputStream(), () -> 0, () -> "127.0.0.1", new WebAccess(new FakePrefs(), () -> 0), WebPage::closed,
+                            (method, path, query, text, out) -> PhoneGuard.send(out, "200 OK", "application/json", "{\"app\":\"Rewind\",\"device\":\"Den\",\"port\":8080}"));
+                } catch (Exception ignored) {
+                }
+            });
+            t.start();
+            TvSync.Peer p = TvSync.hello("127.0.0.1", tv.getLocalPort());
+            t.join(5000);
+            assertNotNull(p);
+            assertEquals("Den", p.device);
+            assertEquals(tv.getLocalPort(), p.port);
+        }
+    }
+
+    // ---------------- the answer to a question ----------------
+
+    /** Accepted as the time ran out: it's a yes from that moment on, so what follows is waited for and never called "timed out". */
+    @Test
+    public void acceptedAtTheLastMomentIsWaitedFor() throws Exception {
+        TvSync.Answer a = new TvSync.Answer(Outcome.failed("timed out"));
+        assertTrue(a.accept());
+        assertFalse("only once", a.accept());
+        a.end(Outcome.failed("declined")); // the sheet closing behind the row that was chosen
+        Thread t = new Thread(() -> {
+            try {
+                Thread.sleep(200);
+            } catch (InterruptedException ignored) {
+            }
+            a.work(() -> "restored");
+        });
+        t.start();
+        boolean[] late = {false};
+        Outcome got = a.await(1, 5000, () -> late[0] = true);
+        t.join(5000);
+        assertEquals("restored", got.text);
+        assertTrue(got.ok);
+        assertFalse(late[0]);
+    }
+
+    /** Nobody answered: the question goes, and an OK pressed right then does nothing. */
+    @Test
+    public void afterTheTimeIsUpNothingIsAccepted() {
+        TvSync.Answer a = new TvSync.Answer(Outcome.failed("timed out"));
+        boolean[] late = {false};
+        assertEquals("timed out", a.await(1, 5000, () -> late[0] = true).text);
+        assertTrue(late[0]);
+        assertFalse(a.accept());
+    }
+
+    /** What stops the work, out of memory included, is a failed transfer: it used to close Sidestream, with the other TV left waiting. */
+    @Test
+    public void anErrorFailsTheTransferOnly() {
+        TvSync.Answer a = new TvSync.Answer(Outcome.failed("timed out"));
+        assertTrue(a.accept());
+        a.work(() -> {
+            throw new OutOfMemoryError("too big");
+        });
+        Outcome got = a.await(5000, 5000, () -> {
+        });
+        assertFalse(got.ok);
+        assertEquals("Transfer failed: too big", got.text);
     }
 }

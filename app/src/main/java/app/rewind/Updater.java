@@ -51,6 +51,7 @@ final class Updater {
                 checkedNow(); // today's automatic check isn't needed any more
                 main.post(() -> {
                     pill.end("update");
+                    Screens.tell(App.current()); // About & updates says what was found
                     if (r == null) Ui.notice(Provider.app, I18n.f("Sidestream %s is the latest version.", BuildConfig.VERSION_NAME));
                     else if (!a.isFinishing() && !a.isDestroyed()) offer(a, r, BG);
                 });
@@ -61,6 +62,21 @@ final class Updater {
                 });
             }
         });
+    }
+
+    /** The newer version the last check found; empty: none, null: not checked since Sidestream started. */
+    static volatile String newest;
+
+    /** Under Check for updates: the version here, and a newer one that was found. */
+    static String installed() {
+        String n = newest;
+        return n == null || n.isEmpty() ? I18n.f("Version %s is installed", BuildConfig.VERSION_NAME) : I18n.f("Version %s is installed and %s is available", BuildConfig.VERSION_NAME, n);
+    }
+
+    /** Beside it: up to date, if a check said so today. */
+    static String checked() {
+        boolean today = !due(prefs().getLong("updateCheckedAt", 0), System.currentTimeMillis(), java.util.TimeZone.getDefault());
+        return "".equals(newest) && today ? I18n.t("Up to date") + " ›" : "›";
     }
 
     /** A newer release, or null. */
@@ -94,7 +110,9 @@ final class Updater {
             throw e;
         }
         if (!(raw instanceof JSONObject)) throw new IOException("GitHub answered with something other than a release.");
-        return releaseFrom((JSONObject) raw, BuildConfig.VERSION_NAME);
+        Release r = releaseFrom((JSONObject) raw, BuildConfig.VERSION_NAME);
+        newest = r == null ? "" : r.version;
+        return r;
     }
 
     /**
@@ -160,8 +178,10 @@ final class Updater {
         io.execute(() -> {
             try {
                 Release r = check();
-                if (r != null) new Handler(Looper.getMainLooper()).post(() -> {
-                    if (!a.isFinishing() && !a.isDestroyed()) offer(a, r, io);
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    Activity front = App.current();
+                    if (front instanceof SettingsActivity) Screens.tell(front); // About & updates says what was found; no other screen shows it
+                    if (r != null && !a.isFinishing() && !a.isDestroyed()) offer(a, r, io);
                 });
             } catch (Exception ignored) { // tomorrow again
             }
@@ -172,7 +192,7 @@ final class Updater {
     static void offer(Activity a, Release r, java.util.concurrent.ExecutorService io) {
         CharSequence notes = readable(a, r.notes);
         Sheet s = Sheet.show(a, I18n.f("Sidestream %s is available", r.version), rows -> {
-            rows.add(new Sheet.Row("⬇  Install now", I18n.f("You have %s", BuildConfig.VERSION_NAME) + (r.size > 0 ? " · " + (r.size / 1024) + " KB" : "") + " · " + I18n.t("your follows, settings and keys stay"), () -> install(a, r, io), false));
+            rows.add(new Sheet.Row("⬇  Install now", I18n.sentences(I18n.f("You have %s", BuildConfig.VERSION_NAME) + (r.size > 0 ? " · " + (r.size / 1024) + " KB" : ""), I18n.t("your follows, settings, and keys stay")), () -> install(a, r, io), false));
             rows.add(new Sheet.Row("✕  Not now", null, () -> {
             }, false));
         });
@@ -214,7 +234,7 @@ final class Updater {
     /** Downloads the APK and asks Android to install it. */
     static void install(Activity a, Release r, java.util.concurrent.ExecutorService io) {
         if (Build.VERSION.SDK_INT >= 26 && !a.getPackageManager().canRequestPackageInstalls()) {
-            Ui.notice(a, I18n.t("Allow Sidestream to install apps, then choose Install again."));
+            Ui.notice(a, I18n.t("Allow Sidestream to install apps, then choose Install now again."));
             try {
                 a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + a.getPackageName())));
             } catch (Exception e) {

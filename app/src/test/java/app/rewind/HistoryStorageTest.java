@@ -21,6 +21,7 @@ import static org.junit.Assert.*;
  */
 public class HistoryStorageTest {
     private final android.content.Context appBefore = Provider.app;
+    private final java.util.Map<Service, Provider> providers = new java.util.HashMap<>(Provider.all);
     private File dir;
     private FakePrefs.App app;
 
@@ -29,12 +30,16 @@ public class HistoryStorageTest {
         dir = Files.createTempDirectory("history-storage").toFile();
         app = new FakePrefs.App(dir);
         Provider.app = app;
+        for (Provider p : new Provider[]{new YouTubeProvider(), new BitChuteProvider(), new OdyseeProvider(), new VaughnProvider(), new TwitchProvider(), new KickProvider(), new RumbleProvider()})
+            Provider.all.put(p.service(), p);
     }
 
     @After
     public void putBack() {
         ChatStatsHistory.clear(); // the next test class starts with none saved
         Provider.app = appBefore;
+        Provider.all.clear();
+        Provider.all.putAll(providers);
         delete(dir);
     }
 
@@ -53,6 +58,37 @@ public class HistoryStorageTest {
 
     private File history() {
         return new File(app.getFilesDir(), "chatstats_history.json");
+    }
+
+    /** On the website the saved streams, with their download, are in History & storage, first in Stats, and nowhere else (owner, 2026-12-29). */
+    @Test
+    public void theWebsiteHasSavedChatStatsInHistoryAndStorage() throws Exception {
+        ChatStatsHistory.clear();
+        assertEquals("none saved: nothing to show", "", WebHistory.savedChatStats());
+        ChatStatsHistory.clear(); // read again
+        Files.write(history().toPath(), entries(7).getBytes(StandardCharsets.UTF_8));
+        ScreensTest.inOrder(Sources.method(Sources.main("WebHistory"), "    static String pageHtml() {"), "append(\"</div>\");", "if (it.id.equals(\"chatstats\")) b.append(savedChatStats());", "b.append(\"<div class=card>\");", "WebWords.t(it.does())", "\"histAsk('do=\"", "inAttribute(does)", "escHtml(does)");
+        for (HistoryActions.Item it : HistoryActions.items(new Store(app), 0))
+            assertEquals(it.id, it.label.substring(0, it.label.indexOf(' ')), it.does()); // "Delete session logs": Delete
+        ScreensTest.inOrder(Sources.method(Sources.main("WebHistory"), "    static String apply(String body) {"), "CacheLimit.setMaxMb(mb);", "CacheLimit.size();", "told();");
+        String saved = WebHistory.savedChatStats();
+        assertTrue("where the TV's code leads, folded and named as on the TV", saved.startsWith("<details class=card id=savedAt data-k=saved><summary>Saved chat stats (7)</summary>"));
+        assertTrue(saved.contains("demo0") && saved.contains("demo6"));
+        assertTrue("the download is with them", saved.contains("/chatstats.json'"));
+        assertEquals("each opened by itself", 7, Sources.count(saved, "<details data-k="));
+        assertFalse("not in Chat too", WebSettings.json().toString().contains("demo0") || Sources.main("WebSettings").contains("savedstats"));
+        // Fewer chosen: those over are gone from the answer already.
+        assertTrue(WebHistory.set(new Store(app), "chatStatsKeep=5"));
+        assertEquals(5, savedOnTheWebsite());
+        // A restored backup with a lower number: looking deletes none of them, on the TV or the website.
+        app.file("settings").edit().putInt("chatStatsKeep", 0).apply();
+        ChatStatsHistory.settle();
+        assertEquals(5, savedOnTheWebsite());
+        assertFalse(Sources.method(Sources.main("SettingsActivity"), "    private void readHistory(").contains("trim("));
+    }
+
+    private static int savedOnTheWebsite() {
+        return Sources.count(WebHistory.savedChatStats(), "<details data-k=");
     }
 
     @Test
@@ -91,6 +127,45 @@ public class HistoryStorageTest {
         CacheLimit.setMaxMb(250);
         waitForTrim();
         assertEquals("after a trim it's the trim's own measure", 1500, CacheLimit.size());
+    }
+
+    /** A smaller limit chosen while a trim runs that has already read the one before: the cache is trimmed to the new one too. */
+    @Test(timeout = 20_000)
+    public void aLimitLoweredDuringATrimIsTrimmedTo() throws Exception {
+        waitForTrim();
+        android.content.Context before = Provider.app;
+        FakePrefs settings = app.file("settings");
+        settings.edit().putInt("cacheMaxMb", 100).apply();
+        java.util.concurrent.atomic.AtomicBoolean once = new java.util.concurrent.atomic.AtomicBoolean();
+        // The settings as they are, but the first time a trim has read the limit, 1 MB is chosen before it goes on.
+        android.content.SharedPreferences hooked = (android.content.SharedPreferences) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{android.content.SharedPreferences.class}, (p, m, args) -> {
+                    Object read = m.invoke(settings, args);
+                    if (m.getName().equals("getInt") && "cacheMaxMb".equals(args[0]) && Thread.currentThread().getName().equals("cache-trim") && once.compareAndSet(false, true)) CacheLimit.setMaxMb(1);
+                    return read;
+                });
+        Provider.app = new android.content.ContextWrapper(null) {
+            @Override public File getCacheDir() {
+                return app.getCacheDir();
+            }
+
+            @Override public android.content.SharedPreferences getSharedPreferences(String name, int mode) {
+                return name.equals("settings") ? hooked : app.file(name);
+            }
+        };
+        try {
+            for (int i = 0; i < 5; i++) Files.write(new File(app.getCacheDir(), i + ".png").toPath(), new byte[1 << 20]);
+            CacheLimit.trim(true, false);
+            waitForTrim();
+            assertTrue("chosen during the trim", once.get());
+            long left = CacheLimit.bytesIn(app.getCacheDir());
+            assertTrue(left + " bytes left", left <= 1 << 20);
+            CacheLimit.trim(true, false); // and a trim can run again afterwards
+            waitForTrim();
+            assertEquals(left, CacheLimit.size());
+        } finally {
+            Provider.app = before;
+        }
     }
 
     private static void waitForTrim() throws InterruptedException {
@@ -147,22 +222,50 @@ public class HistoryStorageTest {
         assertTrue(background.contains("ChatStatsHistory.count()"));
         assertTrue(background.contains("HistoryActions.items(store, saved)"));
         assertTrue(background.contains("CacheLimit.size()"));
-        String clear = Sources.method(s, "private void clearRow(String label, String note, boolean any, Runnable clear)");
+        String clear = Sources.method(s, "private void clearRow(String label, String note, boolean any, String yes, Runnable clear)");
         assertFalse("clearing is done in the background too", clear.contains("clear.run()"));
         assertTrue(clear.contains("readHistory(clear, "));
     }
 
     @Test
-    public void aReadThatChangedNothingDoesNotRedraw() {
+    public void aReadThatChangedNothingDoesNotRedraw() throws Exception {
         HistoryActions.Item a = new HistoryActions.Item("recent", null, "Clear Recently watched", "2 channels · 80 B", true, () -> {});
         HistoryActions.Item same = new HistoryActions.Item("recent", null, "Clear Recently watched", "2 channels · 80 B", true, () -> {});
         HistoryActions.Item fewer = new HistoryActions.Item("recent", null, "Clear Recently watched", "1 channel · 40 B", true, () -> {});
         SettingsActivity.Loaded<SettingsActivity.HistoryRows> rows = new SettingsActivity.Loaded<>();
-        assertTrue(rows.loaded(new SettingsActivity.HistoryRows(java.util.Arrays.asList(a), 2, "12 MB")));
-        assertFalse("the same rows read again", rows.loaded(new SettingsActivity.HistoryRows(java.util.Arrays.asList(same), 2, "12 MB")));
-        assertTrue(rows.loaded(new SettingsActivity.HistoryRows(java.util.Arrays.asList(fewer), 2, "12 MB")));
-        assertTrue(rows.loaded(new SettingsActivity.HistoryRows(java.util.Arrays.asList(fewer), 1, "12 MB")));
-        assertTrue(rows.loaded(new SettingsActivity.HistoryRows(java.util.Arrays.asList(fewer), 1, "3 MB")));
+        Store store = new Store(app);
+        assertTrue(rows.loaded(new SettingsActivity.HistoryRows(java.util.Arrays.asList(a), 2, "12 MB", store)));
+        assertFalse("the same rows read again", rows.loaded(new SettingsActivity.HistoryRows(java.util.Arrays.asList(same), 2, "12 MB", store)));
+        assertTrue(rows.loaded(new SettingsActivity.HistoryRows(java.util.Arrays.asList(fewer), 2, "12 MB", store)));
+        assertTrue(rows.loaded(new SettingsActivity.HistoryRows(java.util.Arrays.asList(fewer), 1, "12 MB", store)));
+        assertTrue(rows.loaded(new SettingsActivity.HistoryRows(java.util.Arrays.asList(fewer), 1, "3 MB", store)));
+        // Changed on the website: the TV's rows say it too.
+        for (String key : new String[]{"keepSessions", "keepCrashes", "chatStatsKeep"}) {
+            app.file("settings").edit().putInt(key, key.equals("chatStatsKeep") ? 25 : 10).apply();
+            assertTrue(key, rows.loaded(new SettingsActivity.HistoryRows(java.util.Arrays.asList(fewer), 1, "3 MB", store)));
+        }
+        app.file("settings").edit().putBoolean("lowMemory", !store.lowMemory()).apply();
+        assertFalse("not in this section any more: nothing to draw", rows.loaded(new SettingsActivity.HistoryRows(java.util.Arrays.asList(fewer), 1, "3 MB", store)));
+        // Changed on the TV itself: drawn at once, so the read after it draws nothing again.
+        app.file("settings").edit().putInt("keepSessions", 20).apply();
+        rows.shown.drawn(store);
+        assertFalse(rows.loaded(new SettingsActivity.HistoryRows(java.util.Arrays.asList(fewer), 1, "3 MB", store)));
+        // Two changes in a row: only the newest read draws, whatever was drawn meanwhile.
+        ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private void readHistory("), "final int read = ++historyRead;", "io.execute(", "readHistory(null, null, -1);", "read != historyRead", "historyRows.loaded(now)",
+                "if (Ui.isInside(getCurrentFocus(), pane)) {", "focusAfter = -1;", "build(false);", "else if (keepIdx >= 0) rebuild(keepIdx);");
+        assertTrue("Chat's settings keep the keyboard's place too", Sources.main("WebPage").contains("var back=hold(all);if(typing)aroundS(all,a,h);else all.innerHTML=h;back();"));
+        ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private void history() {"), "shown.drawn(store);", "for (HistoryActions.Item it : shown.items)");
+    }
+
+    /** A smaller limit just chosen: History & storage tells the size of what stays, not of what is being deleted. */
+    @Test(timeout = 20_000) public void theSizeIsToldAfterATrim() throws Exception {
+        File cache = app.getCacheDir();
+        for (int i = 0; i < 6; i++) try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(new File(cache, "big" + i), "rw")) {
+            f.setLength(30L << 20);
+        }
+        CacheLimit.setMaxMb(100);
+        long size = CacheLimit.size();
+        assertTrue("" + size, size > 0 && size <= 100L << 20);
     }
 
     @Test public void aMeasureAClearOvertookIsNotKept() throws Exception {
@@ -184,9 +287,9 @@ public class HistoryStorageTest {
     }
 
     @Test public void theDisplayIsReadEachTime() throws Exception {
-        String d = Sources.main("Diagnostics.java");
-        assertTrue(Sources.method(d, "static Map<String, String> specs(Context c, boolean quick)").contains("rows.put(\"Display\""));
-        assertFalse("not kept for the whole run", Sources.method(d, "private static Map<String, String> fixedSpecs(Context c, boolean decoders)").contains("\"Display\""));
+        String d = Sources.main("TvSpecs.java");
+        assertTrue(Sources.method(d, "static Map<String, String> specs(Context c, boolean quick)").contains("rows.put(\"Screen\""));
+        assertFalse("not kept for the whole run", Sources.method(d, "private static Map<String, String> fixedSpecs(Context c, boolean decoders)").contains("\"Screen\""));
     }
 
     /** Only the ten the row shows were cleared (and counted), and the ones after them took their place. */
@@ -208,15 +311,12 @@ public class HistoryStorageTest {
         assertNotNull(store.get(v));
     }
 
-    /** "Reset stats" promises watch time, streaks, channels and categories: the daily reminder is a setting. */
+    /** "Reset stats" leaves nothing, what the old watch-time reminder saved included. */
     @Test
-    public void resettingStatsKeepsTheReminder() {
+    public void resettingStatsLeavesNothing() {
         app.file("stats").edit().putLong("total", 5_000L).putInt("remindHours", 2).putString("remindedOn", "2026-12-19").apply();
         Stats.reset();
         assertEquals(0, Stats.get("total"));
-        assertEquals(2, Stats.reminderHours());
-        Stats.setReminderHours(0);
-        Stats.reset();
         assertTrue("nothing is left", app.file("stats").getAll().isEmpty());
     }
 

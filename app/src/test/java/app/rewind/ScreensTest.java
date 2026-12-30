@@ -105,19 +105,12 @@ public class ScreensTest {
 
     // ---- Opening home: rows are redrawn as answers come in, and a link from the phone page may open a menu meanwhile
 
-    /** The scroll to a row runs a moment later; a row redrawn by then is no longer in the page, and measuring it closed the app. */
-    @Test
-    public void scrollingToARowRedrawnMeanwhileDoesNothing() throws Exception {
-        String rows = Sources.method(Sources.main("MainActivity"), "    private void collectRows(");
-        inOrder(rows, "scroll.post(() -> {", "if (!Ui.isInside(title, col)) return;", "col.offsetDescendantRectToMyCoords(title, r);");
-    }
-
     /** Home took the highlight from a menu open over it while it was still loading: the menu showed no highlighted row. */
     @Test
     public void openingHomeLeavesAnOpenMenuItsHighlight() throws Exception {
         String main = Sources.main("MainActivity");
         assertTrue(Sources.method(main, "    private void firstFocus(View tile) {").contains("if (!Sheet.isOpen(this)) tile.requestFocus();"));
-        inOrder(Sources.method(main, "    private void focusTopLeft() {"), "if (Sheet.isOpen(this)) return;", "r.get(0).run();");
+        inOrder(Sources.method(main, "    private void focusTopLeft() {"), "if (Sheet.isOpen(this)) return;", "View tile = topTile(l);", "if (tile == null) continue;", "tile.requestFocus();", "scroll.scrollTo(0, 0)");
         int at = -1, first = 0;
         while ((at = main.indexOf("!firstFocusDone", at + 1)) >= 0) {
             String then = main.substring(at, main.indexOf("\n    }\n", at));
@@ -196,7 +189,7 @@ public class ScreensTest {
         assertTrue(load.contains("System.currentTimeMillis() < st.nextLoad"));
     }
 
-    // ---- Hold OK on a hidden channel: Show again, and its tile stays when something else about it changes
+    // ---- Hold OK on a hidden channel: Unhide, and its tile stays when something else about it changes
 
     private static Channel channel(String id) {
         Channel c = new Channel();
@@ -208,17 +201,26 @@ public class ScreensTest {
     }
 
     @Test
-    public void hiddenChannelOffersShowAgain() {
+    public void hiddenChannelOffersUnhide() throws Exception {
         FakePrefs.App app = new FakePrefs.App();
+        android.content.Context before = Provider.app;
         Provider.app = app;
+        try {
         Store store = FakePrefs.store(app);
         Channel c = channel("one");
         Sheet.Row hide = Ui.hideRow(null, store, c, null);
         assertTrue(hide.title, hide.title.endsWith("Hide channel"));
+        // Where to undo it is short and on a line of its own (owner, 2026-12-29), with room for both in the longer languages.
+        assertEquals("Not shown in lists or pop-ups\nUnhide in Settings ▶ Services", hide.value);
+        assertTrue(Sources.method(Sources.main("Sheet"), "    private static LinearLayout option(Activity a, Row r) {").contains("v.setMaxLines(linesFor(r.value));"));
+        assertEquals(4, Sheet.linesFor(hide.value));
         store.setHidden(c, true);
         Sheet.Row show = Ui.hideRow(null, store, c, null);
-        assertTrue("a hidden channel was offered \"Hide channel\" again: " + show.title, show.title.endsWith("Show again"));
+        assertTrue("a hidden channel was offered \"Hide channel\" again: " + show.title, show.title.endsWith("Unhide"));
         assertEquals("Hidden", show.value);
+        } finally {
+            Provider.app = before;
+        }
     }
 
     @Test
@@ -233,7 +235,7 @@ public class ScreensTest {
         store.follow(hidden); // followed from Search while hidden
         changed.run();
         assertEquals("following a hidden channel made its tile vanish", 0, gone[0]);
-        store.setHidden(hidden, false); // Show again
+        store.setHidden(hidden, false); // Unhide
         changed.run();
         assertEquals(0, gone[0]);
         store.setHidden(hidden, true); // and hidden once more

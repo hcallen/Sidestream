@@ -23,8 +23,12 @@ public class StatsActivity extends Activity {
         col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(Ui.dp(this, 48), Ui.dp(this, 24), Ui.dp(this, 48), Ui.dp(this, 40));
-        side = SideBar.secondary(this, this::build);
-        side.readingPage(col);
+        side = SideBar.secondary(this, () -> {
+            build();
+            LiveRefresh.run(this, java.util.Collections.emptyList(), r -> {
+            });
+        });
+        side.readingPage(col, true);
         build();
     }
 

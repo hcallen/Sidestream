@@ -39,11 +39,11 @@ public class ChatMenuTest {
         String optionsBody = s.substring(options, live);
         assertTrue(optionsBody.contains("Chat position"));
         assertTrue(optionsBody.contains("Chat width"));
-        assertTrue(optionsBody.contains("lookRows("));
+        assertTrue(optionsBody.contains("messageRows("));
         // The Chat menu itself never grows when chat is switched on: no position or filters there.
         String menus = s.substring(live, s.indexOf("private Sheet.Row optionsRow("));
         assertFalse(menus.contains("Chat position"));
-        assertFalse(menus.contains("lookRows("));
+        assertFalse(menus.contains("messageRows(") || menus.contains("appearanceRows("));
         assertEquals(2, menus.split("optionsRow\\(", -1).length - 1);
     }
 
@@ -55,10 +55,16 @@ public class ChatMenuTest {
     public void oneStreamsChatOptionsListEachRowOnce() throws Exception {
         String s = DriftTest.src("ChatMenu.java");
         String options = s.substring(s.indexOf("private void options("), s.indexOf("private Runnable back("));
-        ScreensTest.inOrder(options, "if (several || live || v.ownReplayPanel()) {", "lookRows(rows, all, again);",
-                "if (several) namesRow(rows, NameList.HIDDEN, all, again);", "} else {", "rows.add(badgesRow(all));", "supportRow(rows, all);", "}).onBack(onBack);");
-        assertEquals("the page's own rows only where the look rows are not", 1, options.split("\\} else \\{", -1).length - 1);
-        assertEquals(1, options.split("rows.add\\(badgesRow\\(all\\)\\);", -1).length - 1);
+        ScreensTest.inOrder(options, "Sheet.Row.heading(I18n.t(\"Position & size\"))", "Chat position", "Chat width", "textSizeRow(again)",
+                "group(rows, \"Messages\", messageRows(own, all, again));", "group(rows, \"Appearance\", appearanceRows(own, all, again));", "}).onBack(onBack);");
+        for (String row : new String[]{"textSizeRow(again)", "highlightsRow(all, ", "\"😀  Emote-only messages\"", "\"🤖  Bots & !commands\"", "\"💰  Support\"",
+                "namesRow(rows, NameList.HIDDEN, all, again)", "\"Chat background\"", "rows.add(badgesRow(all))", "rows.add(avatarsRow(all))"})
+            assertEquals(row, 1, Sources.count(s, row));
+        ScreensTest.inOrder(Sources.method(s, "    private List<Sheet.Row> messageRows(boolean own, List<StreamView> all, Runnable again) {"),
+                "if (own) {", "highlightsRow(", "Emote-only", "Bots & !commands", "}", "if (hasSupport(all))", "if (all.size() > 1) namesRow(");
+        ScreensTest.inOrder(Sources.method(s, "    private List<Sheet.Row> appearanceRows(boolean own, List<StreamView> all, Runnable again) {"),
+                "if (ChatLayout.overVideo(v.store))", "if (!own || hasBadges(all))", "if (hasAvatars(all))");
+        assertTrue("no name over nothing", s.contains("if (group.isEmpty()) return;"));
     }
 
     /** Back from each choice returns to Chat options on its row, and from Chat options to the Chat menu on its row. */

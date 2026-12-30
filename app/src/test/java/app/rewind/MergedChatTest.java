@@ -60,8 +60,8 @@ public class MergedChatTest {
         assertTrue(web.contains("if (ytFeed != null) out.add(ytFeed);")); // YouTube past streams, read off its chat page
         // the chat menus show and change this stream's own choice
         String menu = DriftTest.src("ChatMenu.java");
-        assertTrue(menu.contains("v.chatWanted(true) ? \"Shown\" : \"Hidden\", () -> v.toggleChat(true)"));
-        assertTrue(menu.contains("v.chatWanted(false) ? \"Shown\" : \"Hidden\", v::toggleReplayChat"));
+        assertTrue(menu.contains("v.chatWanted(true) ? \"On\" : \"Off\", () -> v.toggleChat(true)"));
+        assertTrue(menu.contains("v.chatWanted(false) ? \"On\" : \"Off\", v::toggleReplayChat"));
         // its own panel stays hidden while its lines go to the merged chat
         assertTrue(DriftTest.src("LiveChat.java").contains("boolean shown = on && lines && !nativePanel.merged();"));
         assertTrue(DriftTest.src("NativeStream.java").contains("boolean on = chatWanted(false) && chatHere() && chat.available() && !chat.merged();"));
@@ -130,31 +130,30 @@ public class MergedChatTest {
     @Test
     public void mergedChatOptionsUnderAllStreams() throws Exception {
         String menu = DriftTest.src("ChatMenu.java");
-        assertTrue(menu.contains("if (c.live && lc != null && !v.merging()) rows.add(optionsRow(true));"));
-        assertTrue(menu.contains("if (!v.merging()) rows.add(optionsRow(false));"));
+        assertTrue(menu.contains("if (shown && lc != null && !v.merging()) rows.add(optionsRow(true));"));
+        assertTrue(menu.contains("if (shown && !v.merging()) rows.add(optionsRow(false));"));
         assertTrue(menu.contains("Sheet.show(v.a, several ? \"Merged chat options\" : \"Chat options\", rows -> {"));
-        ScreensTest.inOrder(menu, "if (several || live || v.ownReplayPanel()) {", "lookRows(rows, all, again);");
-        assertTrue(menu.contains("if (hasBadges(all)) rows.add(badgesRow(all));"));
+        ScreensTest.inOrder(menu, "boolean own = several || live || v.ownReplayPanel();", "group(rows, \"Messages\", messageRows(own, all, again));", "group(rows, \"Appearance\", appearanceRows(own, all, again));");
+        assertTrue(menu.contains("if (!own || hasBadges(all)) rows.add(badgesRow(all));"));
         // a setting changed there reaches every stream shown: the player watches the settings
         assertTrue(DriftTest.src("MultiView.java").contains("for (Pane pane : panes) if (pane.s != null && !pane.s.released) pane.s.refreshChatFilters();"));
-        assertTrue(menu.contains("description(ChatLayout.overVideo(v.store),"));
+        assertTrue(menu.contains("ChatLayout.overVideo(v.store) || !own || v.hasBadges() || v.hasAvatars()), () -> options(live), false);"));
         String mv = DriftTest.src("MultiView.java");
         assertTrue(mv.contains("if (chatSizeChanged) for (StreamView s : on) s.chatTextSizeChanged();")); // the player follows the saved size
         int all = mv.indexOf("rows.add(Sheet.Row.heading(I18n.t(\"All streams\")));");
         int row = mv.indexOf("rows.add(new Sheet.Row(\"⚙  Merged chat options\", ChatMenu.mergedDescription(all),");
         assertTrue(all > 0 && row > all);
-        assertTrue(mv.lastIndexOf("if (mergingChats()) {", row) > all); // only while merging
+        // Only while merging, and while a stream in it shows its chat: with every one hidden they have nothing to act on.
+        ScreensTest.inOrder(mv.substring(all, row), "boolean shown = false;", "for (Pane p : panes) shown |= chatShows(p.s);", "if (mergingChats() && shown) {");
         assertTrue(mv.contains("() -> ChatMenu.merged(all, () -> s.reopenMenu(\"⚙\")), false));"));
     }
 
     @Test
     public void descriptionNamesOnlyAvailableChatOptions() {
-        assertEquals("Position & size · Background · Highlights · Badges · Filters", ChatMenu.description(true, true, true, true));
-        assertEquals("Position & size · Background · Highlights · Filters", ChatMenu.description(true, false, true, true));
-        assertEquals("a page's own chat replay has no highlights or filters of ours", "Position & size · Badges", ChatMenu.description(false, true, false, false));
-        assertEquals("Position & size · Highlights · Filters", ChatMenu.mergedDescription(java.util.Collections.emptyList()));
-        assertEquals("Position & size · Highlights · Badges · Filters", ChatMenu.description(false, true, true, true));
-        assertEquals("Twitch's own chat page: its lines get no boxes", "Position & size · Badges · Filters", ChatMenu.description(false, true, false, true));
+        assertEquals("the groups inside, by the names of Settings' pages", "Position & size · Highlights · Messages · Appearance", ChatMenu.description(true, true, true));
+        assertEquals("a page's own chat replay has no highlights of ours", "Position & size · Appearance", ChatMenu.description(false, false, true));
+        assertEquals("Position & size · Highlights · Messages", ChatMenu.mergedDescription(java.util.Collections.emptyList()));
+        assertEquals("Twitch's own chat page: its lines get no boxes", "Position & size · Messages · Appearance", ChatMenu.description(false, true, true));
     }
 
     /**
@@ -164,11 +163,11 @@ public class MergedChatTest {
     @Test
     public void highlightsSitsUnderChatTextSizeInChatOptions() throws Exception {
         String menu = DriftTest.src("ChatMenu.java");
-        String look = Sources.method(menu, "    private void lookRows(List<Sheet.Row> rows, List<StreamView> all, Runnable again) {");
-        ScreensTest.inOrder(look, "rows.add(textSizeRow(again));", "rows.add(highlightsRow(all, back(again, HIGHLIGHTS)));", "Emote-only messages");
-        assertEquals("right under the text size: nothing between them",
-                look.indexOf("rows.add(textSizeRow(again));") + "rows.add(textSizeRow(again));".length(),
-                look.lastIndexOf('\n', look.indexOf("rows.add(highlightsRow(")));
+        String options = Sources.method(menu, "    private void options(boolean live, List<StreamView> all, Runnable onBack) {");
+        assertTrue("right after the text size: only the name of its group between them",
+                options.contains("if (own) rows.add(textSizeRow(again));\n            group(rows, \"Messages\", messageRows(own, all, again));"));
+        String messages = Sources.method(menu, "    private List<Sheet.Row> messageRows(boolean own, List<StreamView> all, Runnable again) {");
+        assertEquals("the first of its group", messages.indexOf("rows.add("), messages.indexOf("rows.add(highlightsRow(all, back(again, HIGHLIGHTS)));"));
         assertEquals("one Highlights row, in Chat options", 1, Sources.count(menu, "rows.add(highlightsRow("));
         for (String rows : new String[]{"    private void liveRows(List<Sheet.Row> rows) {", "    private void replayRows(List<Sheet.Row> rows) {"})
             assertFalse("not in the Chat menu itself", Sources.method(menu, rows).contains("highlightsRow("));

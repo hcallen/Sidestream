@@ -28,7 +28,7 @@ class RewindWebClient extends WebViewClient {
     @android.annotation.TargetApi(android.os.Build.VERSION_CODES.O) // only ever called from Android 8 on
     @Override
     public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-        Crashes.warn("web page's renderer " + (detail.didCrash() ? "crashed" : "was closed for memory"), null); // no address: it could be private
+        Crashes.warn("Web page: Renderer " + (detail.didCrash() ? "crashed" : "was closed for memory"), null); // no address: it could be private
         after(view, WebContext::gone, gone, App.MAIN::post);
         return true;
     }
@@ -46,7 +46,7 @@ class RewindWebClient extends WebViewClient {
             try {
                 gone.accept(page);
             } catch (RuntimeException e) { // carrying on failed: the page is still dealt with, so the app stays up
-                Crashes.warn("after a web page's renderer went", e);
+                Crashes.warn("Web page: Failed after its renderer went", e);
             }
         });
     }

@@ -44,6 +44,7 @@ public class TranslationsTest {
     @After
     public void backToEnglish() {
         I18n.use(Collections.emptyMap(), "en");
+        WebWords.forget();
     }
 
     // ---------------- the table itself ----------------
@@ -71,22 +72,24 @@ public class TranslationsTest {
                 if (!blanks(cols[i]).equals(blanks(cols[0]))) wrong.append(cols[0]).append(" [").append(i).append("]\n");
         }
         assertEquals("", wrong.toString());
-        assertEquals("ds", blanks("%s of %d"));
-        assertEquals("ds", blanks("%2$d / %1$s"));
+        assertEquals("1s 2d", blanks("%s of %d"));
+        assertEquals("the same two, told apart by their numbers", "1s 2d", blanks("%2$d / %1$s"));
+        assertEquals("the other way round without numbers fills a name in as a number", "1d 2s", blanks("%d of %s"));
     }
 
+    /** Which value each blank of a text takes, and as what: "1s 2d". */
     private static String blanks(String text) {
-        Matcher m = Pattern.compile("%(?:\\d\\$)?([sd])").matcher(text);
-        List<String> kinds = new ArrayList<>();
-        while (m.find()) kinds.add(m.group(1));
-        Collections.sort(kinds);
-        return String.join("", kinds);
+        Matcher m = Pattern.compile("%(?:(\\d)\\$)?([sd])").matcher(text);
+        List<String> takes = new ArrayList<>();
+        for (int next = 1; m.find(); ) takes.add((m.group(1) != null ? m.group(1) : String.valueOf(next++)) + m.group(2));
+        Collections.sort(takes);
+        return String.join(" ", takes);
     }
 
     @Test
     public void newTextIsTranslated() throws Exception {
         Set<String> keys = keys();
-        for (String key : new String[]{"Chat options", "Position & size", "Background", "Badges", "Filters", "Manage chat settings", "Prime", "Tier %s",
+        for (String key : new String[]{"Chat options", "Position & size", "Messages", "Appearance", "Manage chat settings", "Prime", "Tier %s",
                 "Upgraded from Prime", "Continued a gifted sub", "1 Bit", "1 Kick", "Raided with 1 viewer", "Hosted with 1 viewer", "Support earnings", "Total",
                 "Portions are muted due to copyright", "Resume at %s", "Remove from recent searches", "Channels you follow",
                 "No past streams yet.", "Open line-up", "Signed in as %s", "Transfer from %s?",
@@ -275,9 +278,9 @@ public class TranslationsTest {
         assertEquals("", found.toString());
         Set<String> keys = keys();
         for (String key : new String[]{"Back to %s", "Save as \"%s\"", "Line-up: %s", "Synced from %s", "Saved to Watch later: %s",
-                "You've watched %s today", "Downloading Sidestream %s…", "Couldn't install the update: %s",
+                "Downloading Sidestream %s…", "Couldn't install the update: %s",
                 "The update wasn't installed.", "The update wasn't installed: %s", "%s doesn't seem to be live; trying anyway…",
-                "Rumble keeps the last %s of a live stream; starting at the earliest point."})
+                "Rumble keeps the last %s of a live stream. Starting at the earliest point."})
             assertTrue(key, keys.contains(key));
     }
 
@@ -306,7 +309,7 @@ public class TranslationsTest {
 
     /** Files whose English is on purpose: tools' plumbing. */
     private static final Set<String> NOT_SCREENS = new HashSet<>(Arrays.asList(
-            "PhoneGuard.java", "Http.java", "WebSocketLite.java", "Crashes.java", "I18n.java"));
+            "PhoneGuard.java", "Http.java", "WebSocketLite.java", "Crashes.java", "TvSpecs.java", "MemoryWatch.java", "I18n.java"));
 
     /** Lines that don't put their text on the TV: errors for logs and reports (crash reports are in English, like Android's log), answers to the phone page, patterns, row lookups. */
     private static final Pattern NOT_SHOWN = Pattern.compile("throw new|Log\\.[a-z]\\(|Crashes\\.(log|warn|note|state)\\(|send\\(out|Pattern\\.compile\\(|SuppressLint|Exception\\("
@@ -321,7 +324,7 @@ public class TranslationsTest {
     private static final Set<String> ENGLISH_ANSWERS = new HashSet<>(Arrays.asList(
             "built in", "Bad request", "Unknown change", " · Android ",
             // names as an example of what to type
-            "@Handle, @Handle", "@ChannelHandle, @AnotherHandle", "@ChannelName, @AnotherChannel", "ChannelName, AnotherChannel"));
+            "@Handle, @Handle"));
 
     /** Names, the same in every language (also with a space before what follows: "Sidestream " + the version). */
     private static final Set<String> NAMES = new HashSet<>(Arrays.asList("Sidestream", "Twitch", "Wi-Fi", "Wi-Fi ·"));
@@ -407,7 +410,7 @@ public class TranslationsTest {
     }
 
     /** Units written after a number, the same in every language the app has. */
-    private static final Set<String> UNITS = new HashSet<>(Arrays.asList("ms", "kbps", "dpi"));
+    private static final Set<String> UNITS = new HashSet<>(Arrays.asList("ms", "kbps"));
 
     /** English joined onto a value (count + " saved", time + " behind") can't be translated: it's a template filled in by I18n.f. */
     @Test
@@ -424,7 +427,7 @@ public class TranslationsTest {
             }
         }
         assertEquals("", glued.toString());
-        assertTrue("found only " + units + " units: the reader no longer sees what's joined on", units > 1);
+        assertTrue("found only " + units + " units: the reader no longer sees what's joined on", units > 0);
         for (String panel : new String[]{"Stream health", "Device status"}) assertEquals(panel + " position", rowFor(panel + " position"));
     }
 
@@ -575,7 +578,8 @@ public class TranslationsTest {
         // Nothing of the TV's own reaches for the page's table: only the page, its answers, and the guide's version for it.
         Set<String> callers = new HashSet<>();
         for (File f : Sources.mainFiles()) if (Sources.main(f.getName()).contains("WebWords.")) callers.add(f.getName());
-        assertEquals(new HashSet<>(Arrays.asList("WebPage.java", "WebFollows.java", "WebTwitch.java", "WebSettings.java", "WebHistory.java", "PhoneLink.java", "PhoneGuard.java", "Links.java", "TwitchGuide.java")), callers);
+        assertEquals(new HashSet<>(Arrays.asList("WebPage.java", "WebFollows.java", "WebTwitch.java", "WebSettings.java", "WebHistory.java", "PhoneLink.java", "PhoneGuard.java", "Links.java", "TwitchGuide.java",
+                "SessionLog.java", "Crashes.java")), callers); // the last two: their lists on the Diagnostics page
         assertEquals("only the page's answer to a link", Sources.count(Sources.main("Links"), "WebWords."),
                 Sources.count(Sources.method(Sources.main("Links"), "static String saveWatchLater("), "WebWords."));
         assertEquals("only the guide for the page", Sources.count(Sources.main("TwitchGuide"), "WebWords."),
@@ -624,7 +628,7 @@ public class TranslationsTest {
             WebWords.use(I18n.parse(web, i), I18n.generation());
             String page = Sources.page();
             assertFalse(langs[i], Pattern.compile("\\{\\{[hjqa]:|\\[\\[\\p{L}").matcher(page).find());
-            assertFalse("still in English in " + langs[i], page.contains("Keep Sidestream open: the page works only while it") || page.contains("Type or paste something first"));
+            assertFalse("still in English in " + langs[i], page.contains("Keep Sidestream open. The website works only while it") || page.contains("Type or paste something first"));
             scripts.add(page.substring(page.lastIndexOf("<script>") + 8, page.lastIndexOf("</script>")));
             if (langs[i].equals("es")) {
                 assertTrue("a text the TV has too", page.contains("<h1>Información y actualizaciones</h1>"));

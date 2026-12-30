@@ -7,6 +7,7 @@ import android.content.res.ColorStateList;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -17,9 +18,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The shared left menu: a slim rail of icons that opens out with labels (and a "Jump to"
- * list of the home rows) when it has focus. It lies over the content, so opening and closing it
- * never re-lays out the rows.
+ * The shared left menu: a slim rail of icons that opens out with labels when it has focus. It lies
+ * over the content, so opening and closing it never re-lays out the rows.
  */
 final class SideBar {
     static final int RAIL_DP = 76;
@@ -29,8 +29,6 @@ final class SideBar {
     final ScrollView view;
     private final LinearLayout col;
     private final List<TextView> labels = new ArrayList<>();
-    private final LinearLayout jump;
-    private final TextView jumpTitle;
     private boolean open;
     private View current; // the entry focus returns to
 
@@ -93,7 +91,7 @@ final class SideBar {
     private SideBar(Activity a) {
         this.a = a;
         col = column(a);
-        view = panel(a, col, Ui.PANEL);
+        view = panel(a, col, Ui.paneBg(a, Ui.PANEL, false, true));
 
         ImageView logo = new ImageView(a);
         logo.setImageResource(R.mipmap.ic_launcher);
@@ -101,10 +99,6 @@ final class SideBar {
         labels.add((TextView) brand.getChildAt(1));
         col.addView(brand);
 
-        jumpTitle = Ui.caps(a, "JUMP TO");
-        jumpTitle.setPadding(Ui.dp(a, 14), Ui.dp(a, 18), 0, Ui.dp(a, 4));
-        jump = new LinearLayout(a);
-        jump.setOrientation(LinearLayout.VERTICAL);
         setOpen(false);
     }
 
@@ -114,30 +108,6 @@ final class SideBar {
         col.addView(row, col.getChildCount());
         if (current == null) current = row;
         return row;
-    }
-
-    private final java.util.Map<View, String> jumpNames = new java.util.WeakHashMap<>();
-
-    /** Fills the "Jump to" list (labels only; shown while the menu is open). */
-    void jumpTo(List<String> names, List<Runnable> actions) {
-        // Keep the highlight on the same entry when the list is rebuilt.
-        // Compared by the English name kept on the row (the label shown may be translated).
-        String was = current != null && current.getParent() == jump ? jumpNames.get(current) : null;
-        for (int i = 0; i < jump.getChildCount(); i++) labels.remove(((LinearLayout) jump.getChildAt(i)).getChildAt(0));
-        jump.removeAllViews();
-        for (int i = 0; i < names.size(); i++) {
-            LinearLayout row = entry(null, names.get(i), actions.get(i));
-            jumpNames.put(row, names.get(i));
-            row.getChildAt(0).setPadding(Ui.dp(a, 2), 0, 0, 0);
-            jump.addView(row);
-            if (names.get(i).equals(was)) current = row;
-        }
-        if (was != null && (current == null || current.getParent() != jump)) current = col.getChildAt(1);
-        if (jumpTitle.getParent() == null) {
-            col.addView(jumpTitle);
-            col.addView(jump);
-        }
-        setOpen(open);
     }
 
     private LinearLayout entry(String icon, String label, Runnable run) {
@@ -202,12 +172,27 @@ final class SideBar {
         return col;
     }
 
-    /** The panel a menu lies on, in {@code color}, scrolling when it's taller than the screen. */
-    static ScrollView panel(Activity a, View content, int color) {
-        ScrollView v = new ScrollView(a);
+    /**
+     * Whether a menu's entries may be next for a key pressed with the highlight on the page ({@code onPage}). Not for ▲▼:
+     * Android takes the nearest below, and an entry beside the page can be nearer than the page's own next row (under
+     * the last box of Add channels, past the More ways heading: owner, 2026-12-29). ◀ is the way into a menu.
+     */
+    static boolean offered(boolean onPage, int direction) {
+        return !onPage || direction != View.FOCUS_UP && direction != View.FOCUS_DOWN;
+    }
+
+    /** What a menu scrolls in when it's taller than the screen, lying on {@code on} (null: on what is under it already). */
+    static ScrollView panel(Activity a, View content, android.graphics.drawable.Drawable on) {
+        ScrollView v = new ScrollView(a) {
+            @Override
+            public void addFocusables(java.util.ArrayList<View> views, int direction, int mode) {
+                View at = getRootView().findFocus();
+                if (offered(at != null && !hasFocus(), direction)) super.addFocusables(views, direction, mode);
+            }
+        };
         v.setVerticalScrollBarEnabled(false);
         v.setFillViewport(true);
-        v.setBackgroundColor(color);
+        v.setBackground(on);
         v.addView(content);
         return v;
     }
@@ -274,9 +259,9 @@ final class SideBar {
         return open;
     }
 
-    /** Runs before the menu opens (to refresh the "Jump to" list). */
+    /** Runs before the menu opens (Search puts its keyboard away). */
     Runnable onOpen;
-    /** Home's way out of the menu, back to its page (the other screens' pages are {@link #wrap}ped here, so it knows them). */
+    /** Home's and Settings' own way out of the menu, back to their page (the other screens' pages are {@link #wrap}ped here, so it knows them). */
     Runnable toContent;
 
     static int nextEntry(int i, int count, boolean down) {
@@ -308,8 +293,6 @@ final class SideBar {
 
     private void setOpen(boolean on) {
         open = on;
-        jumpTitle.setVisibility(on && jump.getChildCount() > 0 ? View.VISIBLE : View.GONE);
-        jump.setVisibility(on ? View.VISIBLE : View.GONE);
         open(a, view, labels, on);
         view.setElevation(on ? Ui.dp(a, 12) : 0);
         if (makesRoom && content != null) {
@@ -324,7 +307,7 @@ final class SideBar {
 
     /**
      * A screen with a menu of its own at its left edge (Settings' and Following's sections) moves over while this menu
-     * is open, so the two stand side by side: lying over it, this one cut that menu's names in half (owner, 2026-12-25).
+     * is open: lying over it, this one cut that menu's names in half (owner, 2026-12-25). Its own menu hides meanwhile.
      * The other screens stay where they are, under the open menu: nothing of theirs is laid out again for it.
      */
     boolean makesRoom;
@@ -345,8 +328,15 @@ final class SideBar {
         }
     }
 
-    /** A read-only page keeps focus on its scroll area, including when the heading has scrolled away. */
-    void readingPage(View page) {
+    /** Back on this screen's page goes to the menu ({@link ReturnKey#back}). */
+    private boolean backToMenu;
+
+    /**
+     * A read-only page keeps focus on its scroll area, including when the heading has scrolled away. {@code backToMenu}:
+     * Back goes to the menu it was chosen from first; false for one opened from another screen, where Back returns there.
+     */
+    void readingPage(View page, boolean backToMenu) {
+        this.backToMenu = backToMenu;
         reading = new ScrollView(a);
         reading.setFocusable(true);
         reading.setFillViewport(true);
@@ -379,6 +369,12 @@ final class SideBar {
         return atEdge && selectionStart <= 0 && selectionEnd <= 0;
     }
 
+    /** The same for whatever has the highlight: a text box by its cursor, anything else by where it is alone. */
+    static boolean leftEnters(View f, boolean atEdge) {
+        EditText box = f instanceof EditText ? (EditText) f : null;
+        return leftEnters(box == null ? 0 : box.getSelectionStart(), box == null ? 0 : box.getSelectionEnd(), atEdge);
+    }
+
     /** Inside a GridView, only the leftmost column steps out into the left menu. */
     static boolean leftEntersGrid(int position, int columns) {
         return position < 0 || position % Math.max(1, columns) == 0;
@@ -387,6 +383,22 @@ final class SideBar {
     /** Back/Right moves focus once. Keep its repeats and release out of the content it just focused. */
     static final class ReturnKey {
         private int held;
+
+        /**
+         * Back on a page there is only to read: into the menu it was chosen from ({@code enter}), as Back in Settings goes
+         * to its section list (owner, 2026-12-29); in the menu it's the screen's own and leaves it. The rest of the press
+         * that opened the menu is eaten by {@link #handle}. Null: not for this.
+         */
+        Boolean back(int key, boolean down, boolean first, boolean inMenu, Runnable enter) {
+            if (key != KeyEvent.KEYCODE_BACK || held == key) return null;
+            if (inMenu) return false;
+            if (!down) return null;
+            if (first) {
+                held = key;
+                enter.run();
+            }
+            return true;
+        }
 
         boolean handle(int key, boolean down, boolean inMenu, Runnable leave) {
             if (key != KeyEvent.KEYCODE_DPAD_RIGHT && key != KeyEvent.KEYCODE_BACK) return false;
@@ -412,6 +424,8 @@ final class SideBar {
         int key = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         View f = a.getCurrentFocus();
+        Boolean back = backToMenu ? returnKey.back(key, down, e.getRepeatCount() == 0, open, this::focus) : null;
+        if (back != null) return back;
         if (returnKey.handle(key, down, open, leave)) return true;
         if (open) {
             if (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -433,10 +447,8 @@ final class SideBar {
                 }
                 return false;
             }
-            android.widget.EditText field = f instanceof android.widget.EditText ? (android.widget.EditText) f : null;
             View next = f.focusSearch(View.FOCUS_LEFT);
-            if (leftEnters(field == null ? 0 : field.getSelectionStart(), field == null ? 0 : field.getSelectionEnd(),
-                    next == null || contains(next))) {
+            if (leftEnters(f, next == null || contains(next))) {
                 if (e.getRepeatCount() == 0) focus();
                 return true;
             }
@@ -449,6 +461,7 @@ final class SideBar {
         FrameLayout root = new FrameLayout(a);
         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         clp.leftMargin = Ui.dp(a, contentLeftDp(false, makesRoom));
+        if (content.getBackground() == null && !makesRoom) content.setBackground(Ui.paneBg(a, 0, true, false)); // beside a second panel, that one has it
         root.addView(content, clp);
         if (secondary) {
             this.content = content;

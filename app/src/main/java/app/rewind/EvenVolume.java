@@ -16,7 +16,7 @@ import java.nio.ByteBuffer;
 import java.util.Locale;
 
 /**
- * Even volume (Settings ▶ Watching): loud and quiet streams play at about the same volume. The level is measured
+ * Even volume (Settings ▶ Playback): loud and quiet streams play at about the same volume. The level is measured
  * over a few seconds and a gain moves slowly towards a target (quick to turn down, slow to turn up, held through
  * silence), and a limiter keeps peaks from clipping. Sidestream's own player runs it as an audio processor; the sites'
  * players (in WebViews, often in another site's frame) run the same steps in Web Audio, from a script added to

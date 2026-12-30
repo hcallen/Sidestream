@@ -40,13 +40,6 @@ final class Options {
         return height <= 0 ? "Best available" : height + "p";
     }
 
-    /** Hours of watching before the break reminder; 0 is off. */
-    static final int[] REMINDER_HOURS = {0, 1, 2, 3, 4};
-
-    static String reminderName(int h) {
-        return h == 0 ? "Off" : h == 1 ? I18n.t("After 1 hour") : I18n.f("After %d hours", h);
-    }
-
     /** Chat text sizes, sp. */
     static final int[] CHAT_SIZES = {11, 13, 16, 19};
 

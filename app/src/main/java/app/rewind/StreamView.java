@@ -81,6 +81,7 @@ abstract class StreamView {
      */
     static StreamView create(Activity a, Host host, FrameLayout box, Store store, Channel c, Video v, long startMs, boolean atLive) {
         Service s = v != null ? v.service : c.service;
+        MemoryWatch.check(a, store, s == Service.TWITCH);
         StreamView view = s == Service.BITCHUTE || s == Service.KICK || s == Service.RUMBLE || s == Service.ODYSEE || (s == Service.VAUGHN && v == null)
                 ? new NativeStream(a, host, box, store, c, v, startMs, atLive)
                 : new WebStream(a, host, box, store, c, v, startMs, atLive);
@@ -141,7 +142,7 @@ abstract class StreamView {
 
     void updateEndChecks() {
         if (released || endSeen || video() != null) return;
-        if (!checks.change(host.started(), store.liveEnd(), SleepTimer.atEnd())) return;
+        if (!checks.change(host.started(), LiveEnd.watched(store, channel()), SleepTimer.atEnd())) return;
         if (!checks.active) main.removeCallbacks(endCheck);
         else if (pendingEnd) liveEnded();
         else main.postDelayed(endCheck, 5000);
@@ -156,7 +157,7 @@ abstract class StreamView {
     static void raidSeen() {
         for (StreamView s : new java.util.ArrayList<>(ON_SCREEN)) {
             Channel c = s.channel();
-            if (!s.released && c != null && s.video() == null && Raids.target(c) != null) s.liveEnded();
+            if (!s.released && c != null && s.video() == null && Raids.target(c) != null && !LiveEnd.OFF.equals(s.store.liveRaid())) s.liveEnded();
         }
     }
 
@@ -167,13 +168,12 @@ abstract class StreamView {
     private void checkLiveEnd() {
         if (released || endSeen || !checks.active) return;
         final Channel c = channel();
-        String mode = store.liveEnd();
-        if (c == null || !c.live || !a.hasWindowFocus() || !LiveEnd.looked(mode, SleepTimer.atEnd())) {
+        if (c == null || !c.live || !a.hasWindowFocus() || !LiveEnd.looked(LiveEnd.watched(store, c), SleepTimer.atEnd())) {
             checks.record(true);
             main.postDelayed(endCheck, END_CHECK_MS);
             return;
         }
-        if (LiveEnd.RAID.equals(mode) || LiveEnd.ASK.equals(mode)) Raids.watch(c);
+        if (!LiveEnd.OFF.equals(store.liveRaid())) Raids.watch(c);
         if (!checkedOnce) {
             checkedOnce = true;
             // The first look comes early only for Twitch (a small request), so its raid can be heard from the start.
@@ -223,7 +223,7 @@ abstract class StreamView {
         Channel c = channel();
         if (released || endSeen || c == null || video() != null) return;
         if (!host.started()) {
-            pendingEnd = !LiveEnd.OFF.equals(store.liveEnd());
+            pendingEnd = !LiveEnd.OFF.equals(LiveEnd.watched(store, c));
             return;
         }
         endSeen = true;
@@ -482,12 +482,12 @@ abstract class StreamView {
         if (released || channel() == null) return;
         centerLongPressed = false;
         main.removeCallbacks(hideOverlay);
-        Sheet.show(a, channel().name, all -> menuRows(all, rows -> {
+        openMenu(channel().name, rows -> {
             Channel channel = channel(); // as it is now: it's filled in after the stream opens
             if (qualityAdjustable()) rows.add(qualityRow());
             moreLiveRows(rows);
             rows.add(audioOnlyRow(this::audioOnlyOn));
-            if (!several() && channel.live && behindFromPause() > 8000) rows.add(new Sheet.Row("🔴  Jump to live", "The stream is still live: go to where it is now", this::playAtLive, false));
+            if (!several() && channel.live && behindFromPause() > 8000) rows.add(new Sheet.Row("🔴  Jump to live", "The stream is still live. Go to where it is now", this::playAtLive, false));
             if (Replays.canStart(channel, liveRec)) rows.add(new Sheet.Row("⏮  Watch from the start", null, this::watchFromStart, false));
             boolean chat = channel.live && channel.service.liveChat();
             if (chat) rows.add(chatMenu.row(true));
@@ -496,7 +496,7 @@ abstract class StreamView {
             if (!chat) rows.add(phoneRow(null));
             rows.add(health().row(a, backTo(true, "📊")));
             if (!several()) rows.add(sleepRow(a, backTo(true, "🌙")));
-        })).options(this::reopenMenu).onClose(this::liveMenuClosed);
+        }, this::liveMenuClosed);
     }
 
     /**
@@ -528,8 +528,10 @@ abstract class StreamView {
     final Runnable backTo(boolean live, String rowStart) {
         return () -> {
             if (released) return; // closed while the sub-menu was up: there's no menu to go back to
+            returnTo = Fold.of(rowStart);
             if (live) liveOptions();
             else showOptions();
+            returnTo = null;
             Sheet s = Sheet.current(a);
             if (s != null) s.focusRow(rowStart);
         };
@@ -1029,6 +1031,7 @@ abstract class StreamView {
             NowOnTv.Now n = new NowOnTv.Now(J.first(v.title, v.channelName), v.channelName, v.service.label, v.live,
                     SiteLinks.link(v, linkMoment(v.live, playedMs(), v.live ? liveEdgeMs() : 0)));
             n.moves = true;
+            n.page = SiteLinks.link(v, 0);
             return n;
         }
         Channel c = channel();
@@ -1417,12 +1420,6 @@ abstract class StreamView {
         return s == Service.YOUTUBE || s == Service.RUMBLE;
     }
 
-    /** Whether any service that's shown has profile pictures in its chat (the setting shows only then). */
-    static boolean avatarsShown() {
-        for (Service s : Service.values()) if (avatarsIn(s) && Provider.shown(s)) return true;
-        return false;
-    }
-
     Service service() {
         Video v = video();
         return v != null ? v.service : channel().service;
@@ -1533,7 +1530,7 @@ abstract class StreamView {
 
     /** False where the stream comes in one quality only, or the site's player can't be told which. */
     boolean qualityAdjustable() {
-        return service() != Service.VAUGHN;
+        return service().qualities();
     }
 
     /** The Audio only row; it saves data only where the quality can be lowered. */
@@ -1576,18 +1573,18 @@ abstract class StreamView {
             "🔴", // Jump to live
             "💬", // Chat
             "🎚", // Quality
-            "🔇", // Skip muted portions (Twitch past streams)
             "⏩", // Speed
             "🏃", // Catch up to live
             "⏮", // Watch from the start / Start from the beginning
             "✓", // Mark as watched and close (owner, 2026-12-23: right below Start from the beginning)
             "📑", // Bookmarks
             "🎬", "🔥", "🔁", "⏳", // Clips, Hype moments, Most replayed (and while they load)
+            "🔇", // Skip muted portions (Twitch past streams)
             "☆", // Follow
             "★", // Unfollow
             "👤", // The channel: its page has its groups and past streams, so neither has a row here (owner, 2026-12-23)
-            "🎧", // Audio only
             "🔤", // Closed captions
+            "🎧", // Audio only
             "🌙", // Sleep timer
             "📱", // Open on your phone
             "📊", // Stream health
@@ -1604,7 +1601,8 @@ abstract class StreamView {
      * Live or past, the same rows sit in the same order: Follow or Unfollow, then the channel row (not a Groups or
      * Past streams row), which opens the channel's page.
      */
-    void menuRows(List<Sheet.Row> rows, java.util.function.Consumer<List<Sheet.Row>> own) {
+    private List<Sheet.Row> menuRows(java.util.function.Consumer<List<Sheet.Row>> own) {
+        List<Sheet.Row> rows = new java.util.ArrayList<>();
         host.topRows(this, rows);
         List<Sheet.Row> mine = new java.util.ArrayList<>();
         own.accept(mine);
@@ -1613,6 +1611,96 @@ abstract class StreamView {
         rows.addAll(mine);
         host.bottomRows(this, rows);
         for (int i = 0; i < rows.size(); i++) rows.set(i, whileOpen(rows.get(i), () -> released));
+        return rows;
+    }
+
+    /**
+     * Rows of the options that share one, which opens them as a menu of its own: a past stream's options, and multi-view's,
+     * had grown to 15 to 22 rows (owner, 2026-12-29). The same in every options menu.
+     */
+    enum Fold {
+        /** Everything that goes to a moment of a past stream, or past one. */
+        JUMP("🕒", "Jump to a moment", "📑", "🎬", "🔥", "🔁", "⏳", "🔇  Skip muted portions"),
+        /** What is seldom changed; last in the menu. */
+        MORE("⋯", "More options", "🎧", "🌙", "📱", "📊", "🖥");
+
+        final String title, name;
+        private final String[] starts;
+
+        Fold(String symbol, String name, String... starts) {
+            this.title = symbol + "  " + name;
+            this.name = name;
+            this.starts = starts;
+        }
+
+        private boolean has(String title) {
+            for (String s : starts) if (title != null && title.startsWith(s)) return true;
+            return false;
+        }
+
+        /** The one a row is in, by its title or its symbol; null: none, it stands in the options themselves. */
+        static Fold of(String title) {
+            for (Fold f : values()) if (f.has(title)) return f;
+            return null;
+        }
+
+        /** Its rows among all the options, under the headings that part them there (multi-view: this stream's, all streams'). */
+        List<Sheet.Row> of(List<Sheet.Row> all) {
+            List<Sheet.Row> out = new java.util.ArrayList<>();
+            Sheet.Row heading = null;
+            int headings = 0;
+            for (Sheet.Row r : all) {
+                if (r.heading) heading = r;
+                else if (has(r.title)) {
+                    if (heading != null) {
+                        out.add(heading);
+                        headings++;
+                    }
+                    heading = null;
+                    out.add(r);
+                }
+            }
+            if (headings == 1) out.removeIf(r -> r.heading); // nothing to tell apart
+            return out;
+        }
+
+        /** What is in it, under its name. */
+        static String says(List<Sheet.Row> rows) {
+            List<String> names = new java.util.ArrayList<>();
+            for (Sheet.Row r : rows) if (!r.heading) names.add(I18n.t(r.title.substring(r.title.indexOf("  ") + 2).replaceFirst(" \\(\\d+\\)$", "")));
+            return I18n.list(names);
+        }
+
+        /** All the options with each fold's rows behind one, which {@code open}s them, however few: every service's options have the same rows in the same place (owner, 2026-12-29). */
+        static List<Sheet.Row> fold(List<Sheet.Row> all, java.util.function.Consumer<Fold> open) {
+            List<Sheet.Row> out = new java.util.ArrayList<>(all);
+            for (Fold f : values()) {
+                List<Sheet.Row> in = f.of(all);
+                if (in.isEmpty()) continue;
+                int first = out.indexOf(in.get(0).heading ? in.get(1) : in.get(0));
+                out.removeIf(r -> !r.heading && f.has(r.title));
+                out.add(f == MORE ? out.size() : first, new Sheet.Row(f.title, says(in), () -> open.accept(f), false));
+            }
+            return out;
+        }
+    }
+
+    /** The fold a sub-menu's Back goes to, while the options are opened again for it. */
+    private Fold returnTo;
+
+    /** Opens the options with this stream's {@code own} rows among the screen's, or the fold that Back returns to. */
+    final void openMenu(String title, java.util.function.Consumer<List<Sheet.Row>> own, Runnable closed) {
+        if (returnTo != null) {
+            openFold(returnTo, own, closed);
+            return;
+        }
+        Sheet.show(a, title, rows -> rows.addAll(Fold.fold(menuRows(own), f -> {
+            if (!released) openFold(f, own, closed);
+        }))).options(this::reopenMenu).onClose(closed);
+    }
+
+    private Sheet openFold(Fold f, java.util.function.Consumer<List<Sheet.Row>> own, Runnable closed) {
+        return Sheet.show(a, f.name, rows -> rows.addAll(f.of(menuRows(own)))).options(this::reopenMenu).onClose(closed).onBack(() -> reopenMenu(f.title));
     }
 
     /**
@@ -1635,7 +1723,10 @@ abstract class StreamView {
         g.iconFirst = r.iconFirst;
         g.icon = r.icon;
         g.tint = r.tint;
+        g.swatch = r.swatch;
         g.about = r.about;
+        g.raw = r.raw;
+        g.holdStays = r.holdStays;
         g.again = r.again;
         g.key = r.key;
         return g;

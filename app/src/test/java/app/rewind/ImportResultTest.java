@@ -43,7 +43,7 @@ public class ImportResultTest {
         assertFalse(all.contains("startsWith(\"Copied\")"));
         assertFalse(all.contains("indexOf('Copied')")); // the phone page's script
         // Each caller goes by the flag: the TV's add box, the TV's transfer, the phone page's copy.
-        assertTrue(Sources.main("SettingsActivity").contains("if (done.ok)"));
+        assertTrue(Sources.main("SettingsActivity").contains("if (!done.ok) return;"));
         assertTrue(Sources.main("TvSync").contains("done.ok"));
         String sync = Sources.main("PhoneLink");
         sync = sync.substring(sync.indexOf("case \"/sync\":"), sync.indexOf("default:", sync.indexOf("case \"/sync\":")));

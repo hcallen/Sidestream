@@ -73,28 +73,35 @@ public class FollowFilterTest {
         assertEquals(6, in(null, null).size());
     }
 
-    @Test public void theChoicesAreTheCleanUpsDaysAndOnlyWhatCanApply() {
+    @Test public void theChoicesAreThreeLengthsAndOnlyWhatCanApply() throws Exception {
         List<String> plain = FollowFilter.shows(false, false, false);
-        assertEquals(Arrays.asList("all", "live", "never", "quiet:30", "quiet:60", "quiet:90", "quiet:180", "quiet:365", "unknown"), plain);
+        assertEquals(Arrays.asList("all", "live", "quiet:30", "quiet:90", "quiet:365", "never", "unknown"), plain);
+        for (String show : plain) if (FollowFilter.days(show) > 0) assertEquals("a length the clean-up has too", FollowFilter.days(show), Inactive.days(FollowFilter.days(show), -1));
         assertFalse("no groups, nobody hidden: neither is offered", plain.contains(FollowFilter.NO_GROUP) || plain.contains(FollowFilter.HIDDEN));
         assertTrue(FollowFilter.shows(false, true, false).contains(FollowFilter.NO_GROUP));
         assertFalse(FollowFilter.shows(false, true, false).contains(FollowFilter.HIDDEN));
         assertTrue(FollowFilter.shows(false, false, true).contains(FollowFilter.HIDDEN));
         // Offered by what the follows themselves are: a hidden channel that isn't followed, or a group none of them is in, offers nothing.
         List<FollowFilter.Entry> six = six();
-        assertEquals("one is hidden and in a group, five aren't", Arrays.asList(FollowFilter.NO_GROUP, FollowFilter.HIDDEN), FollowFilter.shows(six, true).subList(9, 11));
-        assertEquals("the page has its own group chips", 10, FollowFilter.shows(six, false).size());
+        assertEquals("one is hidden and in a group, five aren't", Arrays.asList(FollowFilter.HIDDEN, FollowFilter.NO_GROUP), FollowFilter.shows(six, true).subList(2, 4));
+        assertEquals("the page has its own group chips", 8, FollowFilter.shows(six, false).size());
         assertFalse(FollowFilter.shows(six, false).contains(FollowFilter.NO_GROUP));
         List<FollowFilter.Entry> plainFive = six.subList(0, 5);
         assertEquals("nobody hidden or grouped among them", plain, FollowFilter.shows(plainFive, true));
-        assertEquals("everyone is in a group: nobody to show as not in one", Arrays.asList(FollowFilter.HIDDEN), FollowFilter.shows(six.subList(5, 6), true).subList(9, 10));
-        assertEquals(10, FollowFilter.shows(six.subList(5, 6), true).size());
+        assertEquals("everyone is in a group: nobody to show as not in one", Arrays.asList(FollowFilter.HIDDEN), FollowFilter.shows(six.subList(5, 6), true).subList(2, 3));
+        assertEquals(8, FollowFilter.shows(six.subList(5, 6), true).size());
         assertEquals(90, FollowFilter.days("quiet:90"));
         assertEquals(0, FollowFilter.days("live"));
         assertEquals(0, FollowFilter.days("quiet:abc"));
         assertEquals(0, FollowFilter.days(null));
         assertEquals("Everyone", FollowFilter.showLabel(FollowFilter.ALL));
         assertEquals("Live now", FollowFilter.showLabel(FollowFilter.LIVE));
+        // A hidden channel says so in the list, live or not, also when nothing else is known of it (owner, 2026-12-29).
+        assertEquals("Hidden · Last live 2 days ago", FollowFilter.labelled("Last live 2 days ago", true));
+        assertEquals("Hidden", FollowFilter.labelled("", true));
+        assertEquals("Last live 2 days ago", FollowFilter.labelled("Last live 2 days ago", false));
+        assertTrue(Sources.main("SettingsActivity").contains("FollowFilter.labelled(live != null ? Ui.liveLine(live) : FollowFilter.line(this, e), e.hidden);"));
+        assertTrue(Sources.main("WebPage").contains("(f.hidden?\"<span class=tag>{{q:Hidden}}</span>\":\"\")"));
         assertEquals("Never streamed live", FollowFilter.showLabel(FollowFilter.NEVER));
         assertEquals("No live stream in 90 days", FollowFilter.showLabel(FollowFilter.quiet(90)));
         assertEquals("No live stream in 6 months", FollowFilter.showLabel(FollowFilter.quiet(180)));
@@ -225,10 +232,11 @@ public class FollowFilterTest {
         assertTrue(FollowFilter.filtered(two, Service.TWITCH, FollowFilter.GONE, NOW).isEmpty());
         assertEquals("Possibly banned or deleted", FollowFilter.showLabel(FollowFilter.GONE));
         // Offered only when a check was told so of one of the follows, right after "Last live not known".
-        assertEquals(Arrays.asList("unknown", "gone"), FollowFilter.shows(two, true).subList(8, 10));
-        assertEquals(10, FollowFilter.shows(two, true).size());
+        assertEquals(Arrays.asList("unknown", "gone"), FollowFilter.shows(two, true).subList(6, 8));
+        assertEquals(8, FollowFilter.shows(two, true).size());
         assertFalse(FollowFilter.shows(six(), true).contains(FollowFilter.GONE));
-        assertEquals(Arrays.asList("unknown", "gone", "nogroup", "hidden"), FollowFilter.shows(true, true, true).subList(8, 12));
+        assertEquals("the everyday ones first, then the clean-up's from quiet for a while to not there at all (owner, 2026-12-29)",
+                Arrays.asList("all", "live", "hidden", "nogroup", "quiet:30", "quiet:90", "quiet:365", "never", "unknown", "gone"), FollowFilter.shows(true, true, true));
         // Its row says so instead of when it was last live.
         assertEquals("Channel not found", FollowFilter.line(null, banned));
         assertEquals("", FollowFilter.line(null, e(Service.KICK, "x", false, null, false, false)));
@@ -267,7 +275,7 @@ public class FollowFilterTest {
         assertEquals(1, Sources.count(Sources.main("SettingsActivity"), "LiveState.gone()"));
         assertEquals(1, Sources.count(Sources.main("WebFollows"), "LiveState.gone()"));
         assertTrue(Sources.main("WebFollows").contains(".put(\"last\", FollowFilter.line(Provider.app, e))"));
-        assertTrue(Sources.main("SettingsActivity").contains("String text = live != null ? Ui.liveLine(live) : FollowFilter.line(this, e);"));
+        assertTrue(Sources.main("SettingsActivity").contains("String text = FollowFilter.labelled(live != null ? Ui.liveLine(live) : FollowFilter.line(this, e), e.hidden);"));
     }
 
     private static Store.Followed follow(Service s, String id, String name) {
@@ -295,9 +303,42 @@ public class FollowFilterTest {
         assertFalse(v.end(a));
         assertTrue(v.speaks(b));
         assertTrue(v.end(b));
-        String live = Sources.main("LiveState");
-        assertTrue(live.contains("if (total <= 0 ? !VOICES.end(mine) : !VOICES.speaks(mine)) return;"));
+        // What each one tells: only the one that speaks is heard, and the end only once the last is over.
+        List<String> said = new ArrayList<>();
+        Inactive.Progress older = v.begin((done, total) -> said.add("older " + done + "/" + total));
+        older.at(1, 10);
+        Inactive.Progress newer = v.begin((done, total) -> said.add("newer " + done + "/" + total));
+        older.at(2, 10);
+        newer.at(3, 20);
+        newer.at(0, 0);
+        older.at(4, 10);
+        older.at(0, 0);
+        older.at(5, 10);
+        assertEquals(Arrays.asList("older 1/10", "newer 3/20", "older 4/10", "older 0/0"), said);
+        assertTrue(Sources.method(Sources.main("LiveState"), "private static Inactive.Progress onPills()").contains("return VOICES.begin((done, total) -> {"));
         assertTrue("a pill on a screen that was closed says nothing", Sources.main("ProgressPill").contains("if (p.shown && p.view.isAttachedToWindow() && message.equals(p.waits.current())) return true;"));
+    }
+
+    /** A check ending while a count of it is on its way: the end still comes last, or the line would stay under the next message. */
+    @Test public void theEndOfACountIsTheLastWordOfIt() throws Exception {
+        LiveState.Voices v = new LiveState.Voices();
+        List<String> said = java.util.Collections.synchronizedList(new ArrayList<>());
+        Thread[] end = {null};
+        Inactive.Progress[] check = {null};
+        check[0] = v.begin((done, total) -> {
+            if (total > 0) { // it may speak, and hasn't said it yet: the check ends now, on another thread
+                end[0] = new Thread(() -> check[0].at(0, 0));
+                end[0].start();
+                try {
+                    end[0].join(300);
+                } catch (InterruptedException ignored) {
+                }
+            }
+            said.add(done + "/" + total);
+        });
+        check[0].at(6, 10);
+        end[0].join();
+        assertEquals(Arrays.asList("6/10", "0/0"), said);
     }
 
     /** The count sits centred under the message in every pill that has one (owner, 2026-12-22). */

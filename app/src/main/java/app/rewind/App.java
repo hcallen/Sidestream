@@ -28,7 +28,8 @@ final class App implements Application.ActivityLifecycleCallbacks {
         }
         for (Activity a : open) if (a instanceof Background && !a.isDestroyed()) ((Background) a).toBackground();
         if (Provider.app != null) ReopenAfterUpdate.mark(Provider.app.getFilesDir(), false); // an update now leaves the app in front alone
-        Crashes.note("To the background");
+        Crashes.note("App: To the background");
+        SessionLog.left(System.currentTimeMillis());
     };
     /** The main thread's one shared handler. */
     static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -64,19 +65,21 @@ final class App implements Application.ActivityLifecycleCallbacks {
         a.registerComponentCallbacks(new android.content.ComponentCallbacks2() {
             @Override public void onConfigurationChanged(android.content.res.Configuration config) {}
             @Override public void onLowMemory() {
-                Crashes.note("Android: memory very low");
+                Crashes.note("Memory: Very low");
+                MemoryWatch.low();
                 ImageLoader.trim(true);
                 TwitchWarm.drop();
                 TwitchReady.trim();
             }
             @Override public void onTrimMemory(int level) {
                 // Short of memory, or Sidestream went to the background: let the kept Twitch player go.
-                if (level >= TRIM_MEMORY_RUNNING_LOW) {
-                    Crashes.note("Android: memory low (trim level " + level + ")");
-                    TwitchWarm.drop();
-                    TwitchReady.trim();
-                }
-                if (level >= TRIM_MEMORY_RUNNING_LOW) ImageLoader.trim(level);
+                if (level < TRIM_MEMORY_RUNNING_LOW) return;
+                boolean inUse = ImageLoader.whileInUse(level); // else it only left the screen: no shortage
+                if (inUse) Crashes.note("Memory: Low · Trim level: " + level);
+                TwitchWarm.drop();
+                TwitchReady.trim();
+                ImageLoader.trim(level);
+                if (inUse) MemoryWatch.low();
             }
         });
     }
@@ -99,12 +102,18 @@ final class App implements Application.ActivityLifecycleCallbacks {
         show(a);
     }
 
+    /** Back on screen: a new session in the log when it was away for long. */
+    private static void session(Activity a) {
+        if (SessionLog.back(System.currentTimeMillis())) MemoryWatch.started(new Store(a));
+    }
+
     private static void show(Activity a) {
         boolean first = shown.isEmpty();
         shown.add(a);
         main.removeCallbacks(stopAll);
         PhoneLink.startGlobal();
         if (first) {
+            session(a);
             ReopenAfterUpdate.mark(a.getFilesDir(), true); // so an update now opens Sidestream again
             Alerts.start();
             Reminders.start();
@@ -141,8 +150,7 @@ final class App implements Application.ActivityLifecycleCallbacks {
     @Override
     public void onActivityResumed(Activity a) {
         current = new WeakReference<>(a);
-        String screen = a.getClass().getSimpleName();
-        Crashes.note("Screen: " + screen);
+        Crashes.note("Screen: " + Crashes.screenName(a.getClass()));
         Ui.carryNotice(a); // a message shown just before this screen opened
         show(a); // also counts a screen whose start was missed
         Stats.startDataSampling();
@@ -168,6 +176,7 @@ final class App implements Application.ActivityLifecycleCallbacks {
 
     @Override
     public void onActivityCreated(Activity a, Bundle b) {
+        if (shown.isEmpty()) session(a); // before it makes its streams: what they say belongs to the new session
         I18n.followTv(a);
         language.put(a, I18n.generation());
     }

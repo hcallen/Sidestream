@@ -338,7 +338,7 @@ public class ChatStatsTest {
         assertNull(Emotes.firstTier(null));
     }
 
-    /** "Of chatters" roles wear chat's badges: the site's own, else the icon chat draws (Twitch, Kick); other sites keep emoji. */
+    /** "Chatter roles" roles wear chat's badges: the site's own, else the icon chat draws (Twitch, Kick); other sites keep emoji. */
     @Test
     public void rolesWearChatsBadges() {
         java.util.Map<String, String> twitch = Support.rolePictures(Service.TWITCH, t -> t.equals("moderator") ? "https://p/mod" : null);
@@ -466,10 +466,11 @@ public class ChatStatsTest {
         List<String> rows = new ArrayList<>();
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:new Sheet\\.Row|cornerRow|heading)\\((?:a, )?\"([^\"]+)\"|if \\(!on\\(\\)\\) (return);").matcher(menu);
         while (m.find()) rows.add(m.group(1) != null ? m.group(1) : m.group(2));
-        assertEquals(Arrays.asList("Show chat stats", "Collect chat stats", "return", "Chat stats position", "Keep chat stats history"), rows);
+        assertEquals(Arrays.asList("Show chat stats", "Collect chat stats", "return", "Chat stats position"), rows);
         // …then the stats to display, under their groups' headings as in Settings.
-        ScreensTest.inOrder(menu, "\"Keep chat stats history\"", "ChatMetric.grouped(metric -> metric.availableDuring(source, past), title -> rows.add(Sheet.Row.heading(title)), metric -> {",
+        ScreensTest.inOrder(menu, "\"Chat stats position\"", "ChatMetric.grouped(metric -> metric.availableDuring(source, past), title -> rows.add(Sheet.Row.heading(title)), metric -> {",
                 "() -> store.setChatMetricShown(metric, !enabled), true));");
         assertTrue(menu.contains("if (on()) rows.add(new Sheet.Row(\"Show chat stats\""));
+        assertFalse("how many to keep is in Settings only (owner, 2026-12-29)", menu.contains("hatStatsKeep"));
     }
 }

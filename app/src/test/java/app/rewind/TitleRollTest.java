@@ -171,7 +171,7 @@ public class TitleRollTest {
     public void aBarNobodyLooksAtIsPutAway() throws Exception {
         String stream = Sources.main("StreamView");
         ScreensTest.inOrder(Sources.method(stream, "    final void audioOnlyOn() {"), "hideOverlays();", "dimOverlay.setVisibility(View.VISIBLE);", "setAudioOnly(true);");
-        assertTrue(Sources.method(stream, "    final void liveOptions() {").contains("})).options(this::reopenMenu).onClose(this::liveMenuClosed);"));
+        assertTrue(Sources.method(stream, "    final void liveOptions() {").contains("}, this::liveMenuClosed);"));
         // only a live stream's: an offline channel's bar has the buttons and stays
         assertTrue(Sources.method(stream, "    private void liveMenuClosed() {").contains("if (!released && c != null && c.live) scheduleHide(LIVE_OVERLAY_MS);"));
         // a live stream's bar has its own time, longer than a past stream's

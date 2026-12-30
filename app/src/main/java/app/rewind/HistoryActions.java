@@ -20,6 +20,11 @@ final class HistoryActions {
         }
 
         /** The same row on screen (what it does when chosen aside). */
+        /** What choosing it does, in one word: its button on the website, and the question's on the TV and there. */
+        String does() {
+            return id.equals("stats") ? "Reset" : group.equals(DIAGNOSTICS) ? "Delete" : "Clear";
+        }
+
         @Override
         public boolean equals(Object o) {
             if (!(o instanceof Item)) return false;
@@ -36,7 +41,10 @@ final class HistoryActions {
     private HistoryActions() {
     }
 
-    /** In order; {@code group} is null for the first few (no heading). */
+    /** The group that comes last, under Storage (owner, 2026-12-29). */
+    static final String DIAGNOSTICS = "Diagnostics";
+
+    /** In order, each with the heading of its group. */
     static List<Item> items(Store store) {
         return items(store, ChatStatsHistory.count());
     }
@@ -48,19 +56,22 @@ final class HistoryActions {
                 recent = store.recentChannels().size(), searches = store.recentSearches().size();
         List<Item> out = new ArrayList<>();
         // Each with how much room it takes on the TV, so you can see what's worth clearing.
-        out.add(new Item("continue", null, "Clear Continue watching",
-                I18n.streams(cont) + " · " + Stats.size(store.continueBytes(resumable)) + " · " + I18n.t("past streams start from the beginning again"), cont > 0, store::clearContinueWatching));
-        out.add(new Item("recent", null, "Clear Recently watched", I18n.channels(recent) + " · " + Stats.size(store.recentBytes()), recent > 0, store::clearRecentChannels));
-        out.add(new Item("watchlater", null, "Clear Watch later", I18n.streams(later) + " · " + Stats.size(store.watchLaterBytes()), later > 0, store::clearWatchLater));
-        out.add(new Item("searches", null, "Clear recent searches", I18n.searches(searches) + " · " + Stats.size(store.searchesBytes()), searches > 0, store::clearSearches));
-        out.add(new Item("all", "Everything", "Clear all watch history",
-                I18n.t("Continue watching, resume points, \"watched\" marks and Recently watched") + " · " + Stats.size(store.historyBytes()), true, () -> {
+        out.add(new Item("continue", "Watch history", "Clear Continue watching",
+                I18n.sentences(I18n.streams(cont) + " · " + Stats.size(store.continueBytes(resumable)), I18n.t("past streams start from the beginning again")), cont > 0, store::clearContinueWatching));
+        out.add(new Item("recent", "Watch history", "Clear Recently watched", I18n.channels(recent) + " · " + Stats.size(store.recentBytes()), recent > 0, store::clearRecentChannels));
+        out.add(new Item("watchlater", "Watch history", "Clear Watch later", I18n.streams(later) + " · " + Stats.size(store.watchLaterBytes()), later > 0, store::clearWatchLater));
+        out.add(new Item("searches", "Watch history", "Clear recent searches", I18n.searches(searches) + " · " + Stats.size(store.searchesBytes()), searches > 0, store::clearSearches));
+        out.add(new Item("all", "Watch history", "Clear all watch history",
+                I18n.t("Continue watching, resume points, \"watched\" marks, and Recently watched") + " · " + Stats.size(store.historyBytes()), true, () -> {
             store.clearWatchHistory();
             store.clearRecentChannels();
         }));
-        out.add(new Item("stats", "Everything", "Reset stats", I18n.t("Watch time, streaks, top channels and categories") + " · " + Stats.size(Stats.storedBytes()), true, Stats::reset));
-        out.add(new Item("chatstats", "Chat stats", "Clear saved chat stats", I18n.streams(saved) + " · " + Stats.size(ChatStatsHistory.bytes()),
+        out.add(new Item("chatstats", "Stats", "Clear saved chat stats", I18n.streams(saved) + " · " + Stats.size(ChatStatsHistory.bytes()),
                 saved > 0, ChatStatsHistory::clear));
+        out.add(new Item("stats", "Stats", "Reset stats", I18n.t("Watch time, streaks, top channels, and categories") + " · " + Stats.size(Stats.storedBytes()), true, Stats::reset));
+        long logs = Crashes.bytes(SessionLog.PREFIX), crashes = Crashes.bytes(Crashes.PREFIX);
+        out.add(new Item("sessionlogs", DIAGNOSTICS, "Delete session logs", Stats.size(logs), logs > 0, SessionLog::clear));
+        out.add(new Item("crashes", DIAGNOSTICS, "Delete crash reports", Stats.size(crashes), crashes > 0, Crashes::clear));
         return out;
     }
 

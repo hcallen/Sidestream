@@ -147,7 +147,7 @@ public class LastLiveTest {
         String list = Sources.method(settings, "private void followed()");
         ScreensTest.inOrder(list, "Follows now = new Follows();", "followLine(line, now.live.get(e.key), e);", "followLines.put(e.key, line);", "followCheck();");
         String line = Sources.method(settings, "private void followLine(TextView line, Channel live, FollowFilter.Entry e)");
-        assertTrue("live: the line Groups shows, in red", line.contains("String text = live != null ? Ui.liveLine(live) : FollowFilter.line(this, e);")
+        assertTrue("live: the line Groups shows, in red", line.contains("String text = FollowFilter.labelled(live != null ? Ui.liveLine(live) : FollowFilter.line(this, e), e.hidden);")
                 && line.contains("int color = live != null ? Ui.LIVE : Ui.MUTED"));
         assertTrue(line.contains("if (!text.contentEquals(line.getText())) line.setText(text);"));
         assertTrue(line.contains("if (line.getCurrentTextColor() != color) line.setTextColor(color);"));

@@ -8,7 +8,7 @@ import android.os.Looper;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Keeps the cache folder (pictures, emotes, emote lists, hype maps, web pages) under the size chosen in
@@ -21,7 +21,8 @@ final class CacheLimit {
     /** How often it looks, at most (it's a quick walk over a few hundred files). */
     private static final long EVERY_MS = 30 * 60_000L;
     private static volatile long lastRun;
-    private static final AtomicBoolean running = new AtomicBoolean();
+    /** 0: no trim runs; 1: one does; 2: another follows it, asked for meanwhile (a new limit); 3: one that may clear the web pages' cache too. */
+    private static final AtomicInteger trims = new AtomicInteger();
 
     private CacheLimit() {
     }
@@ -77,6 +78,14 @@ final class CacheLimit {
     private static final Cached<Long> SIZE = new Cached<>(60_000);
 
     static long size() {
+        for (int i = 0; i < 100 && trims.get() > 0; i++) { // a trim is at it (a smaller limit just chosen): the size is of what stays
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
         try {
             return SIZE.get(() -> bytesIn(Provider.app.getCacheDir()));
         } catch (java.io.IOException never) { // the walk throws none
@@ -96,17 +105,24 @@ final class CacheLimit {
     /**
      * Trims in the background. {@code force}: now, not only once in a while. {@code web}: the web pages' cache
      * may be cleared too if the rest isn't enough (only when nothing's playing: at start-up or from Settings).
+     * One asked for now while another runs comes right after it: the one running may be going by the limit before.
      */
     static void trim(boolean force, boolean web) {
         long now = System.currentTimeMillis();
         if (Provider.app == null || (!force && now - lastRun < EVERY_MS)) return;
-        if (!running.compareAndSet(false, true)) return;
+        if (trims.getAndUpdate(n -> n == 0 ? 1 : force ? Math.max(n, web ? 3 : 2) : n) > 0) return;
         lastRun = now;
         new Thread(() -> {
+            boolean pages = web;
+            int next = 2;
             try {
-                trimNow(web);
+                while (next > 1) {
+                    trimNow(pages);
+                    next = trims.getAndUpdate(n -> n > 1 ? 1 : 0);
+                    pages = next == 3;
+                }
             } finally {
-                running.set(false);
+                if (next > 1) trims.set(0); // it failed: a later one can run
             }
         }, "cache-trim").start();
     }

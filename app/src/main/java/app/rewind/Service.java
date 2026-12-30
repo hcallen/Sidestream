@@ -50,9 +50,19 @@ enum Service {
         return this == KICK || this == RUMBLE || this == TWITCH;
     }
 
+    /** Whether the picture's quality can be chosen here: Vaughn's own player has only one. */
+    boolean qualities() {
+        return this != VAUGHN;
+    }
+
     /** Whether a live stream here can be watched from its start (or rewound) while it's on. */
     boolean liveRecordings() {
         return this == KICK || this == RUMBLE || this == TWITCH || this == YOUTUBE;
+    }
+
+    /** Whether a live stream rewound here plays on to live, so it can be caught up with (Kick's recording stops where it was opened). */
+    boolean catchesUp() {
+        return liveRecordings() && this != KICK;
     }
 
     /** Short glyph shown inside the compact colored service icon badge. */

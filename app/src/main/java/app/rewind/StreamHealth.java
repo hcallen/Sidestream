@@ -567,15 +567,15 @@ final class StreamHealth {
                               java.util.function.Consumer<String> setPlace, Runnable back) {
         Runnable[] page = new Runnable[1];
         page[0] = () -> Sheet.show(a, name, rows -> {
-            rows.add(new Sheet.Row(icon + "  " + show, shown.getAsBoolean() ? "Shown" : "Hidden",
+            rows.add(new Sheet.Row(icon + "  " + show, shown.getAsBoolean() ? "On" : "Off",
                     () -> setShown.accept(!shown.getAsBoolean()), true));
-            rows.add(cornerRow(a, name + " position", place.get(), setPlace, () -> {
+            if (shown.getAsBoolean()) rows.add(cornerRow(a, name + " position", place.get(), setPlace, () -> { // as in Settings: only while it is shown
                 page[0].run();
                 Sheet s = Sheet.current(a);
                 if (s != null) s.focusRow("📍");
             }));
         }).onBack(back);
-        return new Sheet.Row(icon + "  " + name, shown.getAsBoolean() ? "Shown" : "Hidden", page[0], false);
+        return new Sheet.Row(icon + "  " + name, shown.getAsBoolean() ? "On" : "Off", page[0], false);
     }
 
     /** A position row: four corners, so a page listing them all. */

@@ -19,7 +19,11 @@ public class SheetRowTest {
         assertEquals("two alike: the one pressed", 2, Sheet.returnIndex(java.util.Arrays.asList(show, collect, show), "Show chat stats", 2));
         assertEquals("no row asked for", 1, Sheet.returnIndex(java.util.Arrays.asList(show, collect), null, 1));
         String sheet = Sources.main("Sheet");
-        assertTrue(Sources.method(sheet, "    private void choose(int i)").contains("refill(i, now -> returnIndex(now, r.title, i), true, true);"));
+        assertTrue(Sources.method(sheet, "    private void inPlace(int i, Row r, Runnable action)").contains("refill(i, now -> returnIndex(now, r.title, i), true, true);"));
+        assertTrue(Sources.method(sheet, "    private void choose(int i)").contains("inPlace(i, r, r.action);"));
+        // Holding OK on a row that stays draws only what changed, and the list keeps its place.
+        ScreensTest.inOrder(Sources.method(sheet, "    private void hold(int i)"), "if (r.holdStays) inPlace(i, r, r.hold);", "else openFrom(r, r.hold);");
+        assertTrue("nowhere before the first row, nor in an empty list", Sources.method(sheet, "    Sheet focusAt(int i)").contains("if (!rows.isEmpty()) setFocus(Math.max(0, Math.min(i, rows.size() - 1)));"));
         assertTrue(sheet.contains("Math.min(place == null ? focusIndex : place.applyAsInt(rows), rows.size() - 1)"));
     }
 

@@ -37,6 +37,32 @@ final class Ui {
     static final int PANEL = 0xFF0A0C0D;
     /** Settings' section list: a step lighter than the main menu (PANEL) beside it, so the two read apart. */
     static final int SECTION_PANEL = 0xFF171B1E;
+    /** The light a panel's edge catches, and the shadow it throws on what is beside it (owner, 2026-12-29: a bit of depth). */
+    private static final int EDGE = 0xFF2A3035, SHADE = 0x80000000;
+
+    /**
+     * What a docked menu or the page beside one lies on: {@code color} (0: nothing of its own), the shadow of the panel
+     * left of it ({@code shaded}), and its own right edge ({@code edge}). Drawn with the view, so nothing moves or is drawn again for it.
+     */
+    static android.graphics.drawable.Drawable paneBg(Context c, int color, boolean shaded, boolean edge) {
+        java.util.List<android.graphics.drawable.Drawable> of = new java.util.ArrayList<>();
+        if (color != 0) of.add(new android.graphics.drawable.ColorDrawable(color));
+        int shade = of.size();
+        if (shaded) of.add(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{SHADE, 0}));
+        int line = of.size();
+        if (edge) of.add(new android.graphics.drawable.ColorDrawable(EDGE));
+        android.graphics.drawable.LayerDrawable d = new android.graphics.drawable.LayerDrawable(of.toArray(new android.graphics.drawable.Drawable[0]));
+        if (shaded) {
+            d.setLayerGravity(shade, Gravity.LEFT | Gravity.FILL_VERTICAL);
+            d.setLayerWidth(shade, dp(c, 14));
+        }
+        if (edge) {
+            d.setLayerGravity(line, Gravity.RIGHT | Gravity.FILL_VERTICAL);
+            d.setLayerWidth(line, dp(c, 1));
+        }
+        return d;
+    }
+
     /** A thin line between two parts of a list on that panel. */
     static final int RULE = 0xFF3A4147;
     /** Text and icons on the accent (or another light fill). */
@@ -205,7 +231,7 @@ final class Ui {
         return text(c, en, 26, ACCENT, true);
     }
 
-    /** The small upper-case label over a group of rows (Settings, menu sheets, Home's "Jump to"). */
+    /** The small upper-case label over a group of rows (Settings, menu sheets). */
     static TextView caps(Context c, String en) {
         TextView t = rawText(c, I18n.upper(en), 13, MUTED, true);
         t.setLetterSpacing(0.1f);
@@ -840,7 +866,7 @@ final class Ui {
     /** Subtitle under a past-stream card, including where you left off. */
     static String videoSubtitle(Context c, Video v, Store.Progress p) {
         if (v.live) {
-            return Replays.canContinue(v, p) ? join("Live now", I18n.f("you're at %s", clock(p.positionMs))) : join("Live now · joins where it is now", v.category);
+            return Replays.canContinue(v, p) ? join("Live now", I18n.f("you're at %s", clock(p.positionMs))) : join("Live now. Joins where it is now", v.category);
         }
         if (p != null && p.finished()) return join("Watched", when(c, v.startedAt), v.category);
         if (p != null && p.resumable()) return join(I18n.f("%s left", clock(p.durationMs - p.positionMs)), when(c, v.startedAt));
@@ -898,6 +924,16 @@ final class Ui {
         iv.setImageDrawable(Icons.drawable(c, icon, sizeDp));
         iv.setImageTintList(android.content.res.ColorStateList.valueOf(color));
         return iv;
+    }
+
+    /** A colour's swatch ({@link Highlight#COLORS}), {@code gapDp} before the words it stands in front of (owner, 2026-12-29); TalkBack says the colour's name. */
+    static ImageView swatch(Context c, int color, int sizeDp, int gapDp) {
+        ImageView dot = icon(c, Icons.DOT, sizeDp, color);
+        dot.setContentDescription(I18n.t(Highlight.colorName(color)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp));
+        lp.setMarginEnd(dp(c, gapDp));
+        dot.setLayoutParams(lp);
+        return dot;
     }
 
     /** Puts the service's favicon badge in the top-left corner of a card's picture. */
@@ -1225,9 +1261,14 @@ final class Ui {
         notice(a, I18n.t("Press OK to try again."));
     }
 
+    /** "Watch live", at the top of a menu: where a stream that's on is now. */
+    static Sheet.Row watchLiveRow(Runnable live) {
+        return new Sheet.Row("🔴  Watch live", "Where the stream is now", live, false);
+    }
+
     /** The same choices for a live tile and a video's long-press menu: unavailable live options stay shown greyed out. */
     static void replayRows(java.util.List<Sheet.Row> rows, Activity a, Video v, Store.Progress p, Boolean saved, long now, Runnable live, boolean checking) {
-        if (v.live) rows.add(new Sheet.Row("🔴  Watch live", "Where the stream is now", live, false));
+        if (v.live) rows.add(watchLiveRow(live));
         String wait = checking ? "Checking the stream…" : null;
         if (p != null && p.resumable()) rows.add(replayRow(resumeRow(a, v, p, null), wait != null ? wait : Replays.canContinue(v, p, saved, now) ? null : Replays.NOT_AVAILABLE));
         rows.add(replayRow(startOverRow(a, v, null), wait != null ? wait : Replays.canPlay(v, saved, 0, now) ? null : Replays.NOT_AVAILABLE));
@@ -1394,12 +1435,12 @@ final class Ui {
 
     /**
      * "Hide channel" for a hold-OK menu: it's no longer suggested or shown in live lists and past streams. For a channel
-     * that is hidden already, the way back: "Show again".
+     * that is hidden already, the way back: "Unhide".
      */
     static Sheet.Row hideRow(Activity a, Store store, Channel c, Runnable changed) {
         boolean hidden = store.isHidden(c);
-        String title = hidden ? "👁  " + I18n.t("Show again") : "🚫  " + I18n.t("Hide channel");
-        String note = I18n.t(hidden ? "Hidden" : "Not shown in live lists, past streams or zapping · Settings ▶ Watching to show again");
+        String title = hidden ? "👁  " + I18n.t("Unhide") : "🚫  " + I18n.t("Hide channel");
+        String note = hidden ? I18n.t("Hidden") : I18n.t("Not shown in lists or pop-ups") + "\n" + I18n.t("Unhide in Settings ▶ Services"); // on a line of its own (owner, 2026-12-29)
         return new Sheet.Row(title, note, () -> {
             store.setHidden(c, !hidden);
             saysHidden(a, c.name == null || c.name.isEmpty() ? c.id : c.name, !hidden);
@@ -1434,7 +1475,7 @@ final class Ui {
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         box.addView(title);
-        TextView hint = text(c, "Audio only · Lowest picture quality · Press any key for the picture", 13, 0xFF3E464D, false);
+        TextView hint = text(c, "Audio only. Lowest picture quality. Press any key for the picture", 13, 0xFF3E464D, false);
         hint.setPadding(0, dp(c, 8), 0, 0);
         box.addView(hint);
         f.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -1525,6 +1566,16 @@ final class Ui {
         };
         if (anchor == null) Sheet.show(a, title, options).onBack(back).focusRow("✓");
         else Sheet.dropdown(a, anchor, options);
+    }
+
+    /** Asks before something is removed or cleared: {@code yes} does it; Keep it leaves it, and goes where Back goes. */
+    static Sheet confirm(Activity a, String question, String yes, Runnable run) {
+        Sheet[] asked = {null};
+        asked[0] = Sheet.show(a, question, rows -> {
+            rows.add(new Sheet.Row(yes, null, run, false));
+            rows.add(new Sheet.Row("✕  Keep it", null, () -> asked[0].wentBack(), false));
+        });
+        return asked[0];
     }
 
     /** Follow / Following button. */
@@ -1630,7 +1681,7 @@ final class Ui {
                 }, false));
             }
             if (all.isEmpty() && q.isEmpty()) {
-                rows.add(new Sheet.Row("📁  No groups yet", WebAccess.words("Type a name above (or from your phone) to create one", "Type a name above to create one"), () -> {}, true));
+                rows.add(new Sheet.Row("📁  No groups yet", WebAccess.words("Type a name above or from your phone to create one", "Type a name above to create one"), () -> {}, true));
             }
             if (c != null && !all.isEmpty()) {
                 rows.add(new Sheet.Row("Sort a group", null, () -> sortGroupSheet(a, store, onChange), false));
@@ -1669,6 +1720,16 @@ final class Ui {
         rows.add(new Sheet.Row(Sheet.tick(current == null) + allLabel, null, () -> {
             if (current != null) onPick.accept(null);
         }, false).iconFirst((Service) null));
+        serviceRows(rows, services, counts, current, onPick);
+    }
+
+    /** A dropdown of these services alone, one always picked: whose list a name goes on. */
+    static void servicePicker(Activity a, View anchor, java.util.List<Service> services, Service current, java.util.function.Consumer<Service> onPick) {
+        Sheet.dropdown(a, anchor, rows -> serviceRows(rows, services, null, current, onPick));
+    }
+
+    private static void serviceRows(java.util.List<Sheet.Row> rows, java.util.List<Service> services, java.util.Map<Service, Integer> counts, Service current,
+                                    java.util.function.Consumer<Service> onPick) {
         for (Service s : services) {
             Integer n = counts == null ? null : counts.get(s);
             String label = s.label + (counts != null ? " (" + (n == null ? 0 : n) + ")" : "");

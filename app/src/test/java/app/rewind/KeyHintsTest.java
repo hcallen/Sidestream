@@ -60,7 +60,7 @@ public class KeyHintsTest {
             java.util.regex.Matcher m = given.matcher(Sources.main(f.getName()));
             while (m.find()) for (int g = 1; g <= 3; g++) if (m.group(g) != null) boxes.add(m.group(g));
         }
-        assertTrue("found " + boxes, boxes.containsAll(java.util.Arrays.asList("Search any streamer…", "Search streamers or categories…", "New group name", "Name (optional)", "Search channels, categories or topics", "One per line…")));
+        assertTrue("found " + boxes, boxes.containsAll(java.util.Arrays.asList("Search any streamer…", "Search streamers or categories…", "New group name", "Name (optional)", "Search channels, categories, or topics", "One per line…")));
         int seen = 0;
         for (String row : (Sources.i18n() + "\n" + Sources.asset("i18n-web.tsv")).split("\n")) {
             String[] c = row.split("\t", -1);
@@ -71,5 +71,51 @@ public class KeyHintsTest {
         assertEquals("a row for each of " + boxes, boxes.size(), seen);
         for (String src : new String[]{"SettingsActivity", "WebPage"})
             assertFalse(src, java.util.regex.Pattern.compile("\"@?[a-z]+, @?[a-z]+\"").matcher(Sources.main(src)).find());
+    }
+
+    private static List<String> named(String text) {
+        List<String> out = new java.util.ArrayList<>();
+        for (int[] at : KeyHints.named(text)) out.add(text.substring(at[0], at[1]));
+        return out;
+    }
+
+    /**
+     * Owner, 2026-12-29: "find all the references to buttons in the settings descriptions and update to icons so it's
+     * uniform with the hints". Every description naming a key does so in every language, on the TV and the website.
+     */
+    @Test public void aDescriptionsKeysAreDrawnAsTheHintsDrawThem() throws Exception {
+        assertEquals(java.util.Arrays.asList("◀", "▶"), named(SettingsActivity.note("seekStep")));
+        assertEquals(java.util.Arrays.asList("OK", "▲"), named("Press OK or ▲ to search"));
+        assertEquals(java.util.Arrays.asList("OK"), named("长按OK查看"));
+        assertEquals("a path, and words that only hold the letters", 0, named("Unhide in Settings ▶ Services. BOOKS, Okay, ok").size());
+
+        List<String> texts = new java.util.ArrayList<>(java.util.Arrays.asList("Settings ▶ Twitch", "长按OK查看", "Press OK or ▲"));
+        List<String> describe = new java.util.ArrayList<>();
+        for (String[] t : SettingsActivity.TEXT.values()) if (t[1] != null && !named(t[1]).isEmpty()) describe.add(t[1]);
+        describe.add(SettingsActivity.HIDDEN_CHANNELS);
+        describe.add("%s. OK on one opens it or unfollows it.");
+        describe.add("%s. OK on one lists its live streams, puts it in groups, or unfollows it.");
+        describe.add("Use your phone or computer. Press OK to see how");
+        assertTrue(describe.toString(), describe.size() >= 6);
+        for (String en : describe) {
+            String row = null;
+            for (String line : Sources.i18n().split("\n")) if (line.startsWith(en + "\t")) row = line;
+            assertTrue(en, row != null);
+            java.util.Set<String> keys = new java.util.TreeSet<>(named(en));
+            assertTrue(en, !keys.isEmpty());
+            for (String text : row.split("\t")) {
+                assertEquals(text, keys, new java.util.TreeSet<>(named(text)));
+                texts.add(text);
+            }
+        }
+        org.json.JSONArray found = new org.json.JSONArray();
+        for (String t : texts) found.put(new org.json.JSONArray(named(t)));
+        EmbedTest.runScript("/key-names.js", Sources.page(), new org.json.JSONArray(texts).toString(), found.toString());
+
+        String settings = Sources.main("SettingsActivity");
+        assertTrue(Sources.method(settings, "    private TextView small(String note) {").contains("small.setText(KeyHints.inText("));
+        assertTrue(Sources.method(settings, "    private TextView under(TextView line) {").contains("line.setText(KeyHints.inText(line.getText()));"));
+        assertEquals("the count under Following, drawn again as it changes", 2, Sources.count(settings, "Ui.setText(followCount, KeyHints.inText(followSaid("));
+        assertEquals("on the page, every note", 0, Sources.count(Sources.main("WebPage"), "esc(it.note"));
     }
 }

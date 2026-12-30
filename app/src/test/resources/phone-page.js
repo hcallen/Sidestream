@@ -113,7 +113,7 @@ assert.equal(yt.slim('<!-- saved --><ytd-app class="a"><script>var a="' + 'x'.re
         window: {}, K: '', F: {follows: [], groups: []}, fsel: {}, fgrp: '', NOGRP: ' none', location: {hash: ''}, Blob,
         $: id => els[id] = els[id] || {value: '', files: [], classList: {contains: () => true}},
         say: t => said.push(t), sayUndo: (t, fn) => { c.undo = fn; }, ask: (q, yes, then) => then(), renderF() {}, loadF() {}, lost: () => said.push('lost'),
-        isCats: s => s.startsWith('categories'), esc: String, watchCheck() {}, endCheck() {}, key: k => said.push('key ' + k),
+        isCats: s => s.startsWith('categories'), esc: String, watchCheck() {}, endCheck() {}, addSaid() {}, key: k => said.push('key ' + k),
         document: {querySelectorAll: () => [], addEventListener: (name, fn) => { if (name === 'keydown') keyed = fn; else if (name === 'click') clicked = fn; }},
         FileReader: class { readAsText(f) { this.result = f.text; this.onload(); } },
     });
@@ -165,12 +165,12 @@ assert.equal(yt.slim('<!-- saved --><ytd-app class="a"><script>var a="' + 'x'.re
     for (const [how, cleared] of [['worked', true], ['failed', false], ['busy', false], ['gone', false]]) {
         gone = how === 'gone';
         reply = () => answers[how];
-        c.$('n_kick').value = 'someone';
-        c.addNames('kick', out);
+        c.$('si_add').value = 'someone';
+        c.addNames({getAttribute: n => n === 'data-id' ? 'add' : 'kick'});
         let emptied = false;
         c.sendImport('kick', null, 'someone', out, '', () => { emptied = true; });
         await settle();
-        assert.equal(c.$('n_kick').value, cleared ? '' : 'someone', how);
+        assert.equal(c.$('si_add').value, cleared ? '' : 'someone', how);
         assert.equal(emptied, cleared, how);
     }
     gone = false;
@@ -196,6 +196,19 @@ assert.equal(yt.slim('<!-- saved --><ytd-app class="a"><script>var a="' + 'x'.re
         await settle();
         assert.equal(c.$('f').value, away ? 'backup.json' : '', 'TV away: ' + away);
     }
+    // It asks first, and nothing is sent unless that's answered with Restore.
+    const yes = c.ask, questions = [];
+    c.ask = (q, label) => questions.push(q, label);
+    c.$('f').files = [{text: '{}', size: 2}];
+    sent.length = 0;
+    c.restore();
+    await settle();
+    assert.deepEqual(questions, ["Replace what's on this TV with this backup? This can't be undone.", 'Restore']);
+    assert.equal(sent.length, 0, 'only asked so far');
+    c.ask = yes;
+    c.restore();
+    await settle();
+    assert.equal(sent.length, 1);
     reply = before;
     said.length = sent.length = 0;
     c.sendImport('auto', {text: '<ytd-app><a href="/@demo">' + 'x'.repeat(9000000)}, '', out, '', out);
@@ -232,3 +245,13 @@ assert.equal(yt.slim('<!-- saved --><ytd-app class="a"><script>var a="' + 'x'.re
     assert.equal(click('div', 1), 0);
     assert.ok(!html.includes('activeElement.blur()'), 'one listener for the whole page, not one per card');
 })().catch(e => { console.error(e); process.exitCode = 1; });
+
+// A link pasted without its https:// is opened on the TV, from every site the TV knows links of (argv: them); anything else is typed.
+{
+    const at = src.indexOf('function isLink('), c = vm.createContext({});
+    vm.runInContext(src.slice(at, src.indexOf('\n', at)), c);
+    const sites = JSON.parse(process.argv[3]);
+    for (const site of sites) for (const start of ['', 'www.', 'm.', 'https://', 'http://www.']) assert.ok(c.isLink(start + site + '/something'), start + site);
+    for (const link of ['old.bitchute.com/channel/a', 'api.bitchute.com/video/a', 'www.old.bitchute.com/video/a']) assert.ok(c.isLink(link), link);
+    for (const text of ['chess', 'odysee.com', 'notkick.com/a', 'old.kick.com/a', 'odyseeXcom/a', 'see kick.com/a', 'example.com/a']) assert.ok(!c.isLink(text), text);
+}

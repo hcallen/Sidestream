@@ -25,7 +25,7 @@ import static org.junit.Assert.assertTrue;
 public class HighlightedWordsTest {
     private static final int YELLOW = 0xFFFFD54A, GREEN = 0xFF5EE37A, RED = 0xFFE57373, BLUE = 0xFF5EA8E3;
 
-    private final FakePrefs.App app = new FakePrefs.App();
+    private final FakePrefs.App app = new FakePrefs.App(new java.io.File(System.getProperty("java.io.tmpdir"), "highlighted-words-test"));
     private final Store store = FakePrefs.store(app);
 
     private void highlight(Service service, String word) {
@@ -283,7 +283,7 @@ public class HighlightedWordsTest {
         assertTrue("only where it was chosen", words(Service.KICK).isEmpty());
         highlight(Service.KICK, "raid");
         highlight(Service.RUMBLE, "elsewhere");
-        assertEquals(Arrays.asList("🗑  gg | Twitch · Remove", "🗑  raid | Kick · Remove"), rows(both, ""));
+        assertEquals(Arrays.asList("🗑  gg | Remove", "🗑  raid | Remove"), rows(both, ""));
         assertEquals("2 highlighted", ChatMenu.namesRow(store, NameList.WORDS, both, () -> { }).value);
         assertEquals("one stream's own chat", Collections.singletonList("🗑  gg | Remove"), rows(Collections.singletonList(Service.TWITCH), ""));
 
@@ -316,9 +316,9 @@ public class HighlightedWordsTest {
         assertTrue("its color can be picked before the first word, as in Settings and on the page", Highlight.WORD.on(store));
         for (String[] p : SettingsActivity.CHAT_PAGES) assertNotEquals("not a page beside Highlights any more: a menu in it", "words", p[0]);
         ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private void highlight(Highlight h) {"),
-                "default:", "listNote(NameList.WORDS);", "colorRow(h);", "if (h == Highlight.WORD) for (Service service : ChatMetric.services()) listRow(NameList.WORDS, service);");
-        ScreensTest.inOrder(Sources.main("WebSettings"), "chat.heading(\"Highlights\");", "chat.sub(h.title);", "color(chat, s, h);",
-                "if (h == Highlight.WORD) for (Service service : chatServices) chat.names(s, NameList.WORDS, service);", "chat.heading(\"Chat stats\")");
+                "default:", "listNote(NameList.WORDS);", "colorRow(h);", "if (h == Highlight.WORD) nameList(NameList.WORDS);");
+        ScreensTest.inOrder(Sources.main("WebSettings"), "chat.heading(\"Highlights\");", "chat.sub(h.title, h == Highlight.WORD ? NameList.WORDS.note : null);", "color(chat, s, h);",
+                "if (h == Highlight.WORD) chat.names(s, NameList.WORDS, chatServices);", "chat.heading(\"Chat stats\")");
         assertTrue("with a service that has chat", Highlight.WORD.offered(s -> s == Service.VAUGHN));
         assertFalse("BitChute has no chat: no words to find", Highlight.WORD.offered(s -> s == Service.BITCHUTE));
         assertTrue("its color is always offered", Highlight.WORD.on(store));
@@ -337,6 +337,28 @@ public class HighlightedWordsTest {
                 assertTrue(said, rows.contains(said));
     }
 
+    /** Owner, 2026-12-29: Add channels and Add categories have one row too, with a drop-down of the services, not a box for each. */
+    @Test
+    public void thePageAddsChannelsAndCategoriesInOneRow() throws Exception {
+        android.content.Context was = Provider.app;
+        java.util.Map<Service, Provider> before = new java.util.EnumMap<>(Provider.all);
+        Provider.app = app;
+        for (Provider p : new Provider[]{new BitChuteProvider(), new KickProvider(), new TwitchProvider(), new YouTubeProvider(), new RumbleProvider(), new OdyseeProvider(), new VaughnProvider()})
+            Provider.all.put(p.service(), p);
+        try {
+            Provider.setShown(Service.ODYSEE, false); // hidden services aren't offered
+            Provider.setShown(Service.VAUGHN, false);
+            store.setAddService(Service.RUMBLE);
+            EmbedTest.runScript("/add-rows.js", Sources.page(), WebPage.adds());
+        } finally {
+            Provider.setShown(Service.ODYSEE, true);
+            Provider.setShown(Service.VAUGHN, true);
+            Provider.app = was;
+            Provider.all.clear();
+            Provider.all.putAll(before);
+        }
+    }
+
     /** The page's box and buttons say what the list says, and what they send changes that list. */
     @Test
     public void thePageAddsAndRemovesWords() throws Exception {
@@ -347,12 +369,12 @@ public class HighlightedWordsTest {
             Provider.all.put(p.service(), p);
         try {
             highlight(Service.KICK, "gg");
-            org.json.JSONObject words = item(NameList.WORDS.key(Service.KICK)), hidden = item(NameList.HIDDEN.key(Service.KICK));
+            org.json.JSONObject words = item(NameList.WORDS.saved), hidden = item(NameList.HIDDEN.saved);
             assertEquals("names", words.getString("type"));
-            assertEquals("[\"gg\"]", words.getString("value"));
+            assertEquals("[[\"KICK\",\"gg\"]]", words.getString("value"));
             assertEquals("Word or phrase, Highlight, Remove", words.getString("hint") + ", " + words.getString("add") + ", " + words.getString("remove"));
             assertEquals("names", hidden.getString("type"));
-            assertEquals("Username, Hide, Show again", hidden.getString("hint") + ", " + hidden.getString("add") + ", " + hidden.getString("remove"));
+            assertEquals("Username, Hide, Unhide", hidden.getString("hint") + ", " + hidden.getString("add") + ", " + hidden.getString("remove"));
             assertEquals(String.valueOf(YELLOW), item("wordColor").getString("value"));
             EmbedTest.runScript("/names-item.js", Sources.page(), words.toString(), hidden.toString());
         } finally {
@@ -360,10 +382,10 @@ public class HighlightedWordsTest {
             Provider.all.clear();
             Provider.all.putAll(before);
         }
-        WebSettings.addOrRemove(store, NameList.WORDS, Service.KICK, "+Good Game");
+        WebSettings.addOrRemove(store, NameList.WORDS, "+KICK:Good Game");
         assertEquals(Arrays.asList("gg", "good game"), words(Service.KICK));
-        WebSettings.addOrRemove(store, NameList.WORDS, Service.KICK, "-gg");
-        WebSettings.addOrRemove(store, NameList.WORDS, Service.KICK, "raid"); // no sign: not a change
+        WebSettings.addOrRemove(store, NameList.WORDS, "-KICK:gg");
+        WebSettings.addOrRemove(store, NameList.WORDS, "KICK:raid"); // no sign: not a change
         assertEquals(Collections.singletonList("good game"), words(Service.KICK));
         assertTrue(store.hiddenChatters(Service.KICK).isEmpty());
     }

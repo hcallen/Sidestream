@@ -105,11 +105,10 @@ public class MultiChatSideTest {
         assertTrue(cl.contains("return columnOn() ? COLUMN_PLACES : PLACES;"));
         // the settings (TV and phone page share them) say how chat and the panels sit with several streams
         String set = DriftTest.src("SettingsActivity.java");
-        assertTrue(set.contains("or floating in a corner (half height). With several streams, always beside them\"}"));
-        assertTrue(set.contains("How wide the chat panel is (all services), and the chat column with several streams\"}"));
-        assertTrue(set.contains("{\"healthPosition\", \"Stream health position\", \"The corner it sits in: of the video, or of the screen with several streams (for the selected one);"));
-        assertTrue(set.contains("{\"chatStatsPosition\", \"Chat stats position\", \"The corner it sits in: of the video, or of the screen with several streams (for the selected one);"));
-        assertTrue(set.contains("with chats merged in multi-view, each stream has its own choice\"},"));
+        assertTrue(set.contains("With several streams it's always beside them\"}"));
+        assertTrue(set.contains("How wide chat is\"}"));
+        assertTrue(set.contains("{\"healthPosition\", \"Stream health position\", \"Which corner it appears in\"}"));
+        assertTrue(set.contains("{\"chatStatsPosition\", \"Chat stats position\", \"Which corner it appears in\"}"));
         // chat turned on or off (on the TV or the phone page) brings or takes away the column
         assertTrue(mv.contains("if (columnWidth() != laidColumn) {"));
         assertTrue(mv.contains("if (\"liveChat\".equals(key) || \"chat\".equals(key)) main.post(this::settle);"));

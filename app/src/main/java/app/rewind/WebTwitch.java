@@ -150,9 +150,10 @@ final class WebTwitch {
                     finish(my, "done", name.isEmpty() ? WebWords.t("Signed in to Twitch") : WebWords.f("Signed in to Twitch as %s", name));
                     new Handler(Looper.getMainLooper()).post(() -> {
                         if (my != gen || d.generation != t.auth().generation()) return;
-                        Ui.notice(Provider.app, I18n.t("Signed in to Twitch from the phone & computer page"));
+                        Ui.notice(Provider.app, I18n.t("Signed in to Twitch from the companion website"));
                         Activity a = App.current();
                         if (a instanceof SettingsActivity || a instanceof MainActivity) a.recreate();
+                        else if (a instanceof MultiView) ((MultiView) a).updateEndChecks(); // a raid can be heard of now
                     });
                     return;
                 }

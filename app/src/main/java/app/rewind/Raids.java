@@ -42,11 +42,17 @@ final class Raids {
     private static final Map<String, Long> twitchWanted = new HashMap<>();
     private static Thread twitchThread;
 
+    /** Whether a raid on this service can be heard of now: Twitch alone sends them, and only to a signed-in account. */
+    static boolean heard(Service s) {
+        if (s != Service.TWITCH) return false;
+        TwitchProvider tp = (TwitchProvider) Provider.of(s);
+        return tp != null && !tp.hasSecret() && tp.signedIn();
+    }
+
     /** While `c` (a live Twitch channel) is on screen: listen for its raid. */
     static void watch(Channel c) {
         if (c == null || c.service != Service.TWITCH || !c.live || !c.id.matches("\\d+")) return;
-        TwitchProvider tp = (TwitchProvider) Provider.of(Service.TWITCH);
-        if (tp.hasSecret() || !tp.signedIn()) return; // Twitch sends these only to a signed-in account
+        if (!heard(Service.TWITCH)) return;
         synchronized (Raids.class) {
             twitchWanted.put(c.id, System.currentTimeMillis());
             if (twitchThread != null) return;
@@ -127,7 +133,7 @@ final class Raids {
                     .optJSONArray("data");
             return data != null && data.length() > 0 && "enabled".equals(data.getJSONObject(0).optString("status"));
         } catch (Exception e) {
-            Crashes.warn("Twitch raid subscription failed, will retry", null);
+            Crashes.warn("Raids: Twitch subscription failed, will retry", null);
             return false;
         }
     }

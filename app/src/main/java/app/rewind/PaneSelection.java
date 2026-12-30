@@ -37,10 +37,24 @@ final class PaneSelection extends AdaptiveTrackSelection.Factory {
         }
     }
 
+    /** What counts as loaded ahead with a small buffer, once this much really is: see {@link #loaded}. */
+    private static final long SOME_US = 3_000_000;
     private final Limit limit;
+    private final java.util.function.BooleanSupplier small;
 
-    PaneSelection(Limit limit) {
+    /** {@code small}: whether only little is loaded ahead now ({@link NativeStream.PaneLoadControl}). */
+    PaneSelection(Limit limit, java.util.function.BooleanSupplier small) {
         this.limit = limit;
+        this.small = small;
+    }
+
+    /**
+     * How much the choice takes to be loaded ahead. Media3 goes up in quality only with 10 s loaded, not counting the
+     * last piece: with a small buffer and a service's long pieces (10 s in Kick's past streams) that never came, and a
+     * stream stayed as blurry as it started. There the connection's speed alone decides, unless playback is about to run out.
+     */
+    static long loaded(long bufferedUs, boolean small) {
+        return small && bufferedUs >= SOME_US ? Math.max(bufferedUs, AdaptiveTrackSelection.DEFAULT_MIN_DURATION_FOR_QUALITY_INCREASE_MS * 1000L) : bufferedUs;
     }
 
     /** Whether a quality is within the limit. One listed without a size or rate can't be judged there, and is. */
@@ -69,7 +83,7 @@ final class PaneSelection extends AdaptiveTrackSelection.Factory {
                 // With plenty loaded it puts off going down, which is right for a slow connection; but a lower
                 // quality that was asked for would then never come, as the buffer stays full.
                 Format now = queue.isEmpty() ? getSelectedFormat() : queue.get(queue.size() - 1).trackFormat;
-                super.updateSelectedTrack(positionUs, fits(now, limit.height, limit.rate) ? bufferedUs : 0, availableUs, queue, next);
+                super.updateSelectedTrack(positionUs, fits(now, limit.height, limit.rate) ? loaded(bufferedUs, small.getAsBoolean()) : 0, availableUs, queue, next);
             }
         };
     }

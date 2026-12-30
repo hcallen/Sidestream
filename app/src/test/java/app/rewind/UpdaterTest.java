@@ -117,6 +117,15 @@ public class UpdaterTest {
         }
     }
 
+    /** About & updates opened before the day's own check had ended never said what it found: only a check from there did. */
+    @Test public void theDailyCheckTellsAboutAndUpdates() throws Exception {
+        String daily = Sources.method(Sources.main("Updater"), "    static void checkDaily(Activity a, java.util.concurrent.ExecutorService io) {");
+        ScreensTest.inOrder(daily, "Release r = check();", ".post(() -> {", "Activity front = App.current();", "if (front instanceof SettingsActivity) Screens.tell(front);",
+                "if (r != null && !a.isFinishing() && !a.isDestroyed()) offer(a, r, io);");
+        assertFalse("also when there is nothing newer", daily.contains("if (r != null) new Handler"));
+        assertEquals("Home, usually in front then, isn't drawn again for it", 1, Sources.count(daily, "Screens."));
+    }
+
     /**
      * Owner, 2026-12-25: "have the release notes scroll up if they are too long for the update prompt", "scroll max
      * of three times". Notes that fit never move; longer ones go from their first lines to their last at reading

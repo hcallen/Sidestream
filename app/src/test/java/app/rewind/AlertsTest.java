@@ -86,7 +86,7 @@ public class AlertsTest {
             java.util.Map<String, Long> alertedAt = new java.util.HashMap<>();
             assertEquals(Arrays.asList(shown), offline.news(Arrays.asList(hidden, shown), 1000 + EVERY, now, EVERY, alertedAt));
             Alerts.Seen live = Alerts.Seen.after(offline, both, result(set(), shown, hidden), 1000 + EVERY);
-            store.setHidden(hidden, false); // Show again, while it's still live
+            store.setHidden(hidden, false); // Unhide, while it's still live
             assertTrue(live.news(Arrays.asList(hidden, shown), 1000 + 2 * EVERY, now + EVERY, EVERY, alertedAt).isEmpty());
             assertEquals("the next time it goes live it does", Arrays.asList(hidden),
                     offline.news(Arrays.asList(hidden), 1000 + EVERY, now + EVERY, EVERY, alertedAt));

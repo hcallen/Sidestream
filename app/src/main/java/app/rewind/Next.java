@@ -66,7 +66,7 @@ final class Next {
                 String heading = primaryFromWl ? "Up next in Watch later" : I18n.f("Up next from %s", primary.channelName);
                 Sheet.show(a, heading, rows -> {
                     rows.add(new Sheet.Row("▶  " + primary.title,
-                            (primaryFromWl ? primary.channelName + " · " : "") + I18n.t("Starts in 10 seconds · OK plays now"),
+                            I18n.sentences(primaryFromWl ? primary.channelName : "", I18n.t("Starts in 10 seconds. OK plays now")),
                             () -> open.accept(primary), false));
                     if (secondary != null) {
                         rows.add(new Sheet.Row(I18n.f("🕒  Watch later: %s", secondary.title), secondary.channelName,

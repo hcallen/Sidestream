@@ -85,9 +85,8 @@ public class ChatAvatarsTest {
         assertTrue(DriftTest.src("WebStream.java").contains("(store.chatAvatars() ? \"\" : \"#author-photo{display:none!important}"));
         // In the chat options of live chat and of chat replay, YouTube's own replay page included
         String menu = DriftTest.src("ChatMenu.java");
-        assertTrue(menu.contains("avatars |= s.hasAvatars();")); // the app's own panels: where any stream has them
-        assertTrue(menu.contains("if (avatars) rows.add(avatarsRow(all));"));
-        assertTrue(menu.indexOf("if (v.hasAvatars()) rows.add(avatarsRow(all));", menu.indexOf("a page's own chat replay")) > 0);
+        assertTrue(Sources.method(menu, "    private static boolean hasAvatars(List<StreamView> all) {").contains("for (StreamView s : all) if (s.hasAvatars()) return true;")); // where any stream has them
+        assertTrue("whoever draws the chat", Sources.method(menu, "    private List<Sheet.Row> appearanceRows(boolean own, List<StreamView> all, Runnable again) {").contains("\n        if (hasAvatars(all)) rows.add(avatarsRow(all));"));
     }
 
     /** Its own switch, on by default like badges, drawn round, and lines already shown follow a change. */
@@ -102,7 +101,7 @@ public class ChatAvatarsTest {
         assertTrue("a past stream's lines follow a change too", DriftTest.src("ChatPanel.java").contains("LiveChat.filterLines(lines(), store, emoteService);")
                 && DriftTest.src("LiveChat.java").contains("store.chatBadges(), store.chatAvatars(), store.streamerMentions(),"));
         // On the TV's settings and the phone page alike
-        assertTrue(DriftTest.src("SettingsActivity.java").contains("toggle(label(\"chatAvatars\"), note(\"chatAvatars\"), store.chatAvatars(), store::setChatAvatars);"));
+        assertTrue(DriftTest.src("SettingsActivity.java").contains("toggle(\"chatAvatars\", store.chatAvatars(), store::setChatAvatars);"));
         assertTrue(DriftTest.src("WebSettings.java").contains("chat.bool(\"chatAvatars\", SettingsActivity.label(\"chatAvatars\"), SettingsActivity.note(\"chatAvatars\"), s::chatAvatars, s::setChatAvatars);"));
     }
 

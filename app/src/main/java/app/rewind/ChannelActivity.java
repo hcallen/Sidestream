@@ -295,11 +295,11 @@ public class ChannelActivity extends Activity implements Screens.Told {
         groups.setOnClickListener(v -> Ui.groupSheet(this, store, c, this::fillHeader));
         actions.addView(groups, Ui.gap(this));
         boolean hidden = store.isHidden(c);
-        TextView hide = Ui.button(this, hidden ? "Hidden ✓" : "Hide");
+        TextView hide = Ui.button(this, hidden ? "Unhide" : "Hide");
         hide.setTag("hide");
         hide.setOnClickListener(v -> {
             store.setHidden(c, !store.isHidden(c));
-            Ui.notice(this, I18n.f(store.isHidden(c) ? "%s won't be suggested in Categories, live lists or zapping" : "%s is shown again", c.name));
+            Ui.notice(this, I18n.f(store.isHidden(c) ? "%s won't appear in lists or pop-ups" : "%s is shown again", c.name));
             fillHeader();
         });
         actions.addView(hide, Ui.gap(this));

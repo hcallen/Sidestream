@@ -62,13 +62,20 @@ final class I18n {
     static Map<String, String> load(Context c, String file) {
         int col = column;
         if (col < 0) return Collections.emptyMap();
-        try (java.io.InputStream in = c.getAssets().open(file)) {
-            java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream(Math.max(1 << 16, in.available()));
-            byte[] buf = new byte[1 << 16];
-            for (int n; (n = in.read(buf)) > 0; ) all.write(buf, 0, n);
-            return parse(all.toByteArray(), col);
+        try {
+            return parse(asset(c, file), col);
         } catch (Exception e) {
             return Collections.emptyMap();
+        }
+    }
+
+    /** One of the app's own files, whole. */
+    static byte[] asset(Context c, String file) throws java.io.IOException {
+        try (java.io.InputStream in = c.getAssets().open(file)) {
+            java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream(Math.max(1 << 14, in.available()));
+            byte[] buf = new byte[1 << 14];
+            for (int n; (n = in.read(buf)) > 0; ) all.write(buf, 0, n);
+            return all.toByteArray();
         }
     }
 
@@ -130,6 +137,47 @@ final class I18n {
         return NAMES[0];
     }
 
+    /** Names after each other, parted as the TV's language does; each is in that language already. */
+    static String list(java.util.List<String> names) {
+        String lang = locale.getLanguage();
+        return String.join(lang.equals("zh") || lang.equals("ja") ? "、" : ", ", names);
+    }
+
+    /**
+     * Pieces of information after each other as sentences, never with a dot between (owner, 2026-12-29); each is in the
+     * TV's language already, and empty ones are left out.
+     */
+    static String sentences(String... parts) {
+        return sentencesIn(locale.getLanguage(), parts);
+    }
+
+    /** Something to do, already in the TV's language ("Clear cache"), as the question before it's done, with that language's marks. */
+    static String asked(String todo) {
+        switch (locale.getLanguage()) {
+            case "es": return "¿" + todo + "?";
+            case "fr": return todo + "\u00a0?";
+            case "zh":
+            case "ja": return todo + "？";
+            case "th": return todo + "หรือไม่";
+            default: return todo + "?";
+        }
+    }
+
+    static String sentencesIn(String lang, String... parts) {
+        boolean wide = lang.equals("zh") || lang.equals("ja");
+        StringBuilder b = new StringBuilder();
+        for (String p : parts) {
+            if (p == null || p.isEmpty()) continue;
+            if (b.length() > 0) {
+                if (".!?…。！？।".indexOf(b.charAt(b.length() - 1)) < 0) b.append(wide ? "。" : lang.equals("hi") ? "।" : lang.equals("th") ? "" : ".");
+                if (!wide) b.append(' ');
+            }
+            int first = p.offsetByCodePoints(0, 1);
+            b.append(b.length() == 0 ? p.substring(0, first) : p.substring(0, first).toUpperCase(Locale.ROOT)).append(p.substring(first));
+        }
+        return b.toString();
+    }
+
     /** Translates text for the screen: whole text, or the words after an emoji, or before " (3)", " ›" and " ✓". */
     static String t(String en) {
         return t(en, table);
@@ -188,14 +236,19 @@ final class I18n {
         return n == 1 ? t("1 search") : f("%d searches", n);
     }
 
+    /** A count in its one or its many form ("1 clip", "%d clips"), both as they stand in the list of texts. */
+    static String many(int n, String one, String more) {
+        return n == 1 ? t(one) : f(more, n);
+    }
+
     /** "1 channel" / "12 channels". */
     static String channels(int n) {
-        return n == 1 ? t("1 channel") : f("%d channels", n);
+        return many(n, "1 channel", "%d channels");
     }
 
     /** "1 group" / "3 groups". */
     static String groups(int n) {
-        return n == 1 ? t("1 group") : f("%d groups", n);
+        return many(n, "1 group", "%d groups");
     }
 
     /** "45 min" / "2 h" / "1 h 9 min". */

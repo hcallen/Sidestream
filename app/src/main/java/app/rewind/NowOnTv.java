@@ -16,6 +16,8 @@ final class NowOnTv {
     /** A stream on the TV, for the phone page: one, or each of several in multi-view ({@code active}: the highlighted one). */
     static final class Now {
         final String title, channel, service, url;
+        /** Its page, for the session's log: {@link #url} without the moment a recording plays at. */
+        String page;
         final boolean live;
         boolean active;
         /** A recording, whose link names the moment it plays at: it is told again when it's asked for. */
@@ -26,7 +28,7 @@ final class NowOnTv {
             this.channel = channel == null ? "" : channel;
             this.service = service == null ? "" : service;
             this.live = live;
-            this.url = url == null ? "" : url;
+            this.url = page = url == null ? "" : url;
         }
     }
 
@@ -47,19 +49,24 @@ final class NowOnTv {
         }
     }
 
-    private static volatile String lastSummary = "";
+    private static volatile String lastSummary = "", lastPages = "";
 
-    /** A change in what plays goes into the crash reports' trail (only when it really changed). */
+    /** A change in what plays goes into the crash reports' trail, and with its link into the session's log (only when it really changed). */
     private static void changed() {
-        String s = summary();
-        if (s.equals(lastSummary)) return;
+        String s = summary(), pages = Crashes.playingTagged(on());
+        if (pages.equals(lastPages)) return;
+        Crashes.note(s.equals(lastSummary) ? null : "Playing: " + s, "Playing: " + pages);
         lastSummary = s;
-        Crashes.note("Playing: " + s);
+        lastPages = pages;
+    }
+
+    private static java.util.List<Now> on() {
+        return nowOwner.get() != null ? nowStreams : Collections.<Now>emptyList();
     }
 
     /** What plays now, for crash reports: services and live or past only, no titles, channels or links. */
     static String summary() {
-        return Crashes.playing(nowOwner.get() != null ? nowStreams : Collections.<Now>emptyList());
+        return Crashes.playing(on());
     }
 
 
@@ -95,7 +102,7 @@ final class NowOnTv {
     static JSONObject json(java.util.function.Consumer<Runnable> onMain) throws org.json.JSONException {
         Runnable again = teller;
         if (again != null && nowOwner.get() != null && moving(nowStreams)) onMain.accept(again);
-        return nowJson(nowOwner.get() != null ? nowStreams : Collections.<Now>emptyList());
+        return nowJson(on());
     }
 
     private static boolean moving(java.util.List<Now> streams) {

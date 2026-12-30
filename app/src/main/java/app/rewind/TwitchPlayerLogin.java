@@ -13,7 +13,7 @@ import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
-import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.json.JSONObject;
@@ -128,7 +128,8 @@ public class TwitchPlayerLogin extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Provider.init(this);
-        FrameLayout root = new FrameLayout(this);
+        LinearLayout root = new LinearLayout(this); // the page starts below the bar: over it, a bar of three lines hid the first box's name
+        root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xFF0E0E10);
 
         CookieManager cm = CookieManager.getInstance();
@@ -158,17 +159,18 @@ public class TwitchPlayerLogin extends Activity {
                 view.evaluateJavascript("(window.__rwEl&&document.contains(window.__rwEl))||" + NAV_JS + "(1)", null);
             }
         });
-        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         String addr = PhoneLink.address().replaceFirst("^http://", "");
         String tip = addr.isEmpty()
                 ? "Sign in for Twitch Turbo / ad-free  ·  ▲ ▼  move  ·  OK  choose  ·  BACK  close"
-                : I18n.f("Sign in for Twitch Turbo · Type from %s (Home & remote tab)  ·  ▲ ▼  move  ·  OK  choose  ·  BACK  close", addr);
+                : I18n.f("Sign in for Twitch Turbo · Type from %s (Remote & keyboard tab)  ·  ▲ ▼  move  ·  OK  choose  ·  BACK  close", addr);
         TextView hint = Ui.keys(this, tip, 14, 0xFFFFFFFF, false);
-        hint.setBackgroundColor(0xDD11161D);
+        if (!addr.isEmpty()) hint.setText(android.text.TextUtils.concat(KeyHints.of(tip), "\n", Ui.bold(I18n.t("Typing from the website isn't encrypted. For extra precaution, use the TV's remote to enter your password"), true)));
+        hint.setBackgroundColor(0xFF11161D);
         hint.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
         hint.setGravity(Gravity.CENTER);
-        root.addView(hint, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+        root.addView(hint, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
         web.loadUrl(LOGIN_URL);

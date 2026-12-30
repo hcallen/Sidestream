@@ -48,35 +48,29 @@ enum Highlight {
 
     /**
      * Whether it can do anything with the services shown ({@code shown}): pinned messages where a chat says what is
-     * pinned, removed messages on Twitch, words where a service has chat; mentions are in every chat.
+     * pinned, removed messages on Twitch, mentions and words where a service has chat.
      */
     boolean offered(java.util.function.Predicate<Service> shown) {
         switch (this) {
             case PINNED: return SettingGates.offered(Store.PINNED_MESSAGES, shown);
             case REMOVED: return SettingGates.offered("removedMessages", shown);
-            case WORD:
-                for (Service s : Service.values()) if (s.liveChat() && shown.test(s)) return true;
-                return false;
-            default: return true;
+            default: return SettingGates.offered(key, shown);
         }
     }
 
     /**
-     * How it is set now, in the TV's language, for its row: what its switch says, then the colour picked for its box
-     * ("Shown · White"), also while it is off or hidden ("Hidden · White"; owner, 2026-12-28): the colour can be picked
-     * either way. {@code services}: whose lists of words count.
+     * How it is set now, in the TV's language, for its row: what its switch says. A swatch of the colour picked for its
+     * box goes in front of it, not the colour's name (owner, 2026-12-29), also while it is off or hidden (owner, 2026-12-28):
+     * the colour can be picked either way. {@code services}: whose lists of words count.
      */
     String state(Store store, java.util.Collection<Service> services) {
-        String set;
         switch (this) {
-            case PINNED: set = I18n.t(store.pinnedMessages() ? "Shown" : "Hidden"); break;
-            case MENTION: set = I18n.t(store.streamerMentions() ? "On" : "Off"); break;
-            case REMOVED: set = I18n.t(Options.removedName(store.removedMessages())); break;
+            case PINNED: return I18n.t(store.pinnedMessages() ? "On" : "Off");
+            case MENTION: return I18n.t(store.streamerMentions() ? "On" : "Off");
+            case REMOVED: return I18n.t(Options.removedName(store.removedMessages()));
             default:
-                int n = NameList.WORDS.count(store, services);
-                set = n == 0 ? I18n.t(NameList.WORDS.none) : I18n.f(NameList.WORDS.count, n);
+                return NameList.WORDS.howMany(store, services);
         }
-        return Ui.dots(set, I18n.t(colorName(store.highlightColor(this))));
     }
 
     /** Whether its box is drawn at all, as the settings are. (Its colour can be picked either way.) */

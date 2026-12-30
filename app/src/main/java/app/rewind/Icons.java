@@ -81,6 +81,7 @@ final class Icons {
     static final String DONE = "M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z";
     static final String LINK = "M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z";
     static final String KEYBOARD = "M20 5H4c-1.1 0-1.99.9-1.99 2L2 17c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z";
+    static final String DIAGNOSTICS = "M15.11,12.45L14,10.24l-3.11,6.21C10.73,16.79,10.38,17,10,17s-0.73-0.21-0.89-0.55L7.38,13H2v5c0,1.1,0.9,2,2,2h16 c1.1,0,2-0.9,2-2v-5h-6C15.62,13,15.27,12.79,15.11,12.45zM20,4H4C2.9,4,2,4.9,2,6v5h6c0.38,0,0.73,0.21,0.89,0.55L10,13.76l3.11-6.21c0.34-0.68,1.45-0.68,1.79,0L16.62,11H22V6 C22,4.9,21.1,4,20,4z";
     static final String DOWNLOAD = "M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z";
     static final String UPLOAD = "M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z";
     static final String FIRE = "M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67zM11.71 19c-1.78 0-3.22-1.4-3.22-3.14 0-1.62 1.05-2.76 2.81-3.12 1.77-.36 3.6-1.21 4.62-2.58.39 1.29.59 2.65.59 4.04 0 2.65-2.15 4.8-4.8 4.8z";
@@ -100,10 +101,10 @@ final class Icons {
     static final String WARNING = "M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z";
     static final String SORT = "M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z";
     static final String GRID = "M4 11h5V5H4v6zm0 7h5v-6H4v6zm6 0h5v-6h-5v6zm6 0h5v-6h-5v6zm-6-7h5V5h-5v6zm6-6v6h5V5h-5z";
+    /** A handle to drag something by. */
+    static final String HANDLE = "M20 9H4v2h16V9zM4 15h16v-2H4v2z";
     static final String UP = "M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z";
     static final String DOWN = "M20 12l-1.41-1.41L13 16.17V4h-2v12.17l-5.58-5.59L4 12l8 8 8-8z";
-    static final String TO_TOP = "M8 11h3v10h2V11h3l-4-4-4 4zM4 3v2h16V3H4z";
-    static final String TO_BOTTOM = "M16 13h-3V3h-2v10H8l4 4 4-4zM4 19v2h16v-2H4z";
     static final String PLAY_PAUSE = "M3 5v14l8-7zM13 19h3V5h-3zM18 5v14h3V5z";
     static final String BACK = "M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z";
     static final String PIN = "M16,9V4l1,0c0.55,0,1-0.45,1-1v0c0-0.55-0.45-1-1-1H7C6.45,2,6,2.45,6,3v0 c0,0.55,0.45,1,1,1l1,0v5c0,1.66-1.34,3-3,3h0v2h5.97v7l1,1l1-1v-7H19v-2h0C17.34,12,16,10.66,16,9z";
@@ -111,6 +112,7 @@ final class Icons {
     /** A filled circle: a colour's swatch, drawn in that colour ({@link Sheet.Row#tint}). */
     static final String DOT = "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z";
     static final String QUOTE = "M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z";
+    static final String MORE = "M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z";
     static final String MENU = "M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z";
 
     /**
@@ -177,8 +179,8 @@ final class Icons {
             {"📤", UPLOAD}, {"🔥", FIRE}, {"🎬", CLIP}, {"🔁", REPEAT}, {"⏳", HOURGLASS}, {"👁", SHOW}, {"🙈", HIDE},
             {"💡", BULB}, {"🎧", HEADPHONES}, {"📌", PIN}, {"🖍", HIGHLIGHT}, {"❝", QUOTE},
             {"🔤", CAPTIONS}, {"🚫", BLOCK}, {"☑", TICKED}, {"☐", UNTICKED}, {"↕", SORT}, {"▲", UP}, {"▼", DOWN},
-            {"⏫", TO_TOP}, {"⏬", TO_BOTTOM}, {"📺", TV}, {"📊", STATS}, {"💬", CHAT}, {"⚙", SETTINGS}, {"📱", PHONE}, {"✕", CLEAR}, {"🔴", LIVE},
-            {"🔎", SEARCH}, {"🔑", KEY}, {"🔄", REFRESH}, {"▶", PLAY}};
+            {"📺", TV}, {"📊", STATS}, {"💬", CHAT}, {"⚙", SETTINGS}, {"📱", PHONE}, {"✕", CLEAR}, {"🔴", LIVE},
+            {"🔎", SEARCH}, {"🔑", KEY}, {"🔄", REFRESH}, {"⋯", MORE}, {"▶", PLAY}};
         for (String[] x : all) SYMBOLS.put(x[0], x[1]);
     }
 

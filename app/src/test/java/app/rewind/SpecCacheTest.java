@@ -8,7 +8,7 @@ import static org.junit.Assert.*;
 
 public class SpecCacheTest {
     @Test public void languageChangeRefreshesFixedRowsAndQuickLookupsNeverStartDecoderDiscovery() {
-        Diagnostics.SpecCache cache = new Diagnostics.SpecCache();
+        TvSpecs.SpecCache cache = new TvSpecs.SpecCache();
         int[] full = {0};
         Function<Boolean, Map<String, String>> read = decoders -> {
             if (decoders) full[0]++;

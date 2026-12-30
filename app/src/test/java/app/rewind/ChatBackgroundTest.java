@@ -109,7 +109,7 @@ public class ChatBackgroundTest {
     /** Offered with chat over the video only: on the TV, the phone page and in the player's chat options. */
     @Test
     public void offeredOnlyOverTheVideo() throws Exception {
-        assertTrue(DriftTest.src("SettingsActivity.java").contains("if (ChatLayout.placedOver(store)) choose(label(\"chatBackground\"), note(\"chatBackground\"),"));
+        assertTrue(DriftTest.src("SettingsActivity.java").contains("if (ChatLayout.placedOver(store)) choose(\"chatBackground\","));
         String phone = DriftTest.src("WebSettings.java");
         int row = phone.indexOf(".ints(\"chatBackground\"");
         assertTrue(row > 0);

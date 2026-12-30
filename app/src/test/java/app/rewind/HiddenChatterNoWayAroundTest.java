@@ -396,15 +396,13 @@ public class HiddenChatterNoWayAroundTest {
         String live = Sources.main("LiveChat"), panel = Sources.main("ChatPanel");
         assertTrue(Sources.method(live, "    private TextView lineView(Held line, Emotes.Rendered r) {").contains("currentChannel.service, line.reply == null ? null : line.reply.to, said);"));
         assertTrue(Sources.method(panel, "    private TextView lineView(ChatSource.Message m) {").contains("store, emoteService, m.reply == null ? null : m.reply.to, m.text);"));
-        // Any chat can @mention a chatter: the switch is there whenever the Hidden chatters page is, with no gate of its own.
+        // Any chat can @mention a chatter: the switch is there whenever someone is hidden, with no gate by service.
         assertFalse(Sources.allMain().contains("offered(\"hiddenReplies\""));
         String chat = Sources.method(Sources.main("SettingsActivity"), "    private void chat() {");
-        ScreensTest.inOrder(chat, "default: // \"hidden\"",
-                "toggle(label(\"hiddenReplies\"), note(\"hiddenReplies\"), store.hideHiddenReplies(), store::setHideHiddenReplies);",
-                "for (Service service : ChatMetric.services()) listRow(NameList.HIDDEN, service);");
-        ScreensTest.inOrder(Sources.main("WebSettings"), "chat.heading(NameList.HIDDEN.title",
-                "chat.bool(Store.HIDE_HIDDEN_REPLIES, SettingsActivity.label(\"hiddenReplies\"), SettingsActivity.note(\"hiddenReplies\"), s::hideHiddenReplies, s::setHideHiddenReplies);",
-                "for (Service service : chatServices) chat.names(s, NameList.HIDDEN, service);");
+        ScreensTest.inOrder(chat, "if (chatters) {", "nameList(NameList.HIDDEN);",
+                "store.hideHiddenReplies(), store::setHideHiddenReplies);");
+        ScreensTest.inOrder(Sources.main("WebSettings"), "chat.sub(NameList.HIDDEN.title", "chat.names(s, NameList.HIDDEN, chatServices);",
+                "chat.bool(Store.HIDE_HIDDEN_REPLIES, SettingsActivity.label(\"hiddenReplies\"), SettingsActivity.note(\"hiddenReplies\"), s::hideHiddenReplies, s::setHideHiddenReplies);");
         assertEquals("Hide replies and mentions of hidden chatters", SettingsActivity.label("hiddenReplies"));
         assertEquals("Messages that answer or @mention a hidden chatter never show either", SettingsActivity.note("hiddenReplies"));
         // The player's pop-up: the row under the box says how it stands and turns it over, in every chat.
@@ -412,16 +410,20 @@ public class HiddenChatterNoWayAroundTest {
         for (Service s : ChatMetric.services()) {
             java.util.List<Sheet.Row> rows = new java.util.ArrayList<>();
             ChatMenu.nameRows(rows, store, NameList.HIDDEN, Collections.singleton(s), "", (name, hidden) -> { });
-            assertEquals(s.name(), 2, rows.size());
-            assertEquals("the empty list still says so", "🙈  No hidden chatters", rows.get(1).title);
-            assertEquals("💬  Replies and mentions of hidden chatters", rows.get(0).title);
-            assertEquals("Hidden", rows.get(0).value);
+            assertEquals(s.name() + ": nobody hidden, nobody to answer", 1, rows.size());
+            assertEquals("🙈  No hidden chatters", rows.get(0).title);
+            store.setChatterHidden(s, "someone", true);
+            rows.clear();
+            ChatMenu.nameRows(rows, store, NameList.HIDDEN, Collections.singleton(s), "", (name, hidden) -> { });
+            assertEquals("💬  Hide replies and mentions of hidden chatters", rows.get(0).title);
+            assertEquals("On", rows.get(0).value);
             rows.get(0).action.run();
             assertFalse(store.hideHiddenReplies());
             rows.clear();
+            store.setChatterHidden(s, "someone", false);
             store.setChatterHidden(s, TROLL, true);
             ChatMenu.nameRows(rows, store, NameList.HIDDEN, Collections.singleton(s), "", (name, hidden) -> { });
-            assertEquals("Shown", rows.get(0).value);
+            assertEquals("Off", rows.get(0).value);
             assertEquals("then the names, and no empty-list row", 2, rows.size());
             assertEquals("👁  trollname", rows.get(1).title);
             rows.get(0).action.run();
@@ -528,12 +530,17 @@ public class HiddenChatterNoWayAroundTest {
         return f.get(on);
     }
 
-    /** Chat stats counting {@code service}, without its panel (these tests have no views): only what counting uses is filled in. */
-    static ChatStats counting(Store store, Service service, boolean replay) throws Exception {
+    /** One of these with nothing in it: its constructor, which needs Android, isn't run. */
+    static <T> T blank(Class<T> of) throws Exception {
         Field theUnsafe = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
         theUnsafe.setAccessible(true);
         Object unsafe = theUnsafe.get(null);
-        ChatStats cs = (ChatStats) unsafe.getClass().getMethod("allocateInstance", Class.class).invoke(unsafe, ChatStats.class);
+        return of.cast(unsafe.getClass().getMethod("allocateInstance", Class.class).invoke(unsafe, of));
+    }
+
+    /** Chat stats counting {@code service}, without its panel (these tests have no views): only what counting uses is filled in. */
+    static ChatStats counting(Store store, Service service, boolean replay) throws Exception {
+        ChatStats cs = blank(ChatStats.class);
         for (Field f : ChatStats.class.getDeclaredFields()) {
             if (Modifier.isStatic(f.getModifiers())) continue;
             f.setAccessible(true);

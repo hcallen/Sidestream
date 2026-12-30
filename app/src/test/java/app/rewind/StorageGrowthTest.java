@@ -158,16 +158,16 @@ public class StorageGrowthTest {
                 .putLong("week:2026-W40", 5L).putString("recapFor", "2026-W40")
                 .putLong("ch:KICK:chess", 5L).putString("chn:KICK:chess", "Chess").putLong("visits:KICK:chess", 2L)
                 .putLong("cats:KICK|Chess", 5L).putLong("cat:Old", 5L).putLong("svc:KICK", 5L).putLong("total", 5L)
-                .putLong("since", now - 900 * DAY).putInt("remindHours", 2).apply();
+                .putLong("since", now - 900 * DAY).putInt("remindHours", 2).putString("remindedOn", "2026-12-19").apply();
 
         Stats.tidy(stats, now);
 
         for (String gone : new String[]{"day:" + old, "net:day:" + Stats.day(now - 40 * DAY), "dsvc:" + Stats.day(now - 20 * DAY) + "|KICK",
-                "net:dsvc:" + Stats.day(now - 20 * DAY) + "|CHAT", "week:2026-W40", "recapFor"})
+                "net:dsvc:" + Stats.day(now - 20 * DAY) + "|CHAT", "week:2026-W40", "recapFor", "remindHours", "remindedOn"})
             assertFalse(gone, stats.contains(gone));
         for (String kept : new String[]{"day:" + recent, "net:day:" + Stats.day(now - 29 * DAY), "dsvc:" + Stats.day(now - 13 * DAY) + "|KICK",
                 "net:dsvc:" + Stats.day(now - 13 * DAY) + "|CHAT", "ch:KICK:chess", "chn:KICK:chess", "visits:KICK:chess",
-                "cats:KICK|Chess", "cat:Old", "svc:KICK", "total", "since", "remindHours"})
+                "cats:KICK|Chess", "cat:Old", "svc:KICK", "total", "since"})
             assertTrue(kept, stats.contains(kept));
 
         int saves = stats.writes;

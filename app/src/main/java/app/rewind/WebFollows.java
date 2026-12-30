@@ -1,7 +1,5 @@
 package app.rewind;
 
-import android.os.Handler;
-import android.os.Looper;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -66,7 +64,7 @@ final class WebFollows {
 
     /**
      * The keys of the followed channels that haven't streamed for the days chosen in "Inactive after" ({@link Inactive}):
-     * the page ticks them, to unfollow or keep. Network.
+     * the page ticks them, to unfollow or keep; and of those it couldn't tell for, which it ticks when asked. Network.
      */
     static JSONObject inactive() throws JSONException {
         Store s = new Store(Provider.app);
@@ -74,7 +72,9 @@ final class WebFollows {
         JSONArray keys = new JSONArray();
         Inactive.Found found = Inactive.followed(s, days);
         for (Channel c : found.quiet) keys.put(c.key());
-        return new JSONObject().put("keys", keys).put("said", Inactive.said(days, keys.length())).put("untold", Inactive.untold(found.unknown));
+        JSONArray unknown = new JSONArray();
+        for (Channel c : found.unknown) unknown.put(c.key());
+        return new JSONObject().put("keys", keys).put("said", Inactive.said(days, keys.length())).put("untold", Inactive.untold(found.unknown.size())).put("unknown", unknown);
     }
 
     /**
@@ -178,6 +178,13 @@ final class WebFollows {
                 reply = WebWords.f("Unfollowed %s", Category.name(category));
                 break;
             }
+            case "category_open": { // everyone live in it, as choosing it on the TV shows (owner, 2026-12-29)
+                List<String> followed = s.categories();
+                int at = Store.nameAt(followed, o.optString("category", "").trim());
+                if (at < 0) return WebWords.t("That category isn't followed any more");
+                App.MAIN.post(() -> SearchActivity.browse(Provider.app, followed.get(at)));
+                return WebWords.f("Opening %s on the TV", Category.name(followed.get(at)));
+            }
             case "category_group": {
                 String category = o.optString("category", "").trim();
                 if (category.isEmpty()) return WebWords.t("Pick a category first");
@@ -188,10 +195,12 @@ final class WebFollows {
                 reply = inGroup(in, group);
                 break;
             }
+            case "watch":
             case "open":
                 if (chosen.isEmpty()) return WebWords.t("That channel isn't followed any more");
-                Channel c0 = chosen.get(0);
-                new Handler(Looper.getMainLooper()).post(() -> ChannelActivity.open(Provider.app, c0));
+                Channel c0 = chosen.get(0), live = "watch".equals(action) ? LiveState.liveNow().get(LiveState.key(c0.service, c0.id)) : null;
+                if (live != null) Links.openLive(live);
+                else App.MAIN.post(() -> ChannelActivity.open(Provider.app, c0)); // ended meanwhile: its page
                 return WebWords.f("Opening %s on the TV", c0.name);
             default:
                 return "Unknown change";

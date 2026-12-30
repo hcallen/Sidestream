@@ -158,26 +158,24 @@ public class CrashReportTest {
 
     @Test public void videoDecodersReadAsOneLine() {
         Map<String, Integer> d = new LinkedHashMap<>();
-        assertEquals("None in hardware", Diagnostics.videoDecoders(d));
+        assertEquals("None in hardware", TvSpecs.videoDecoders(d));
         d.put("H.264", 2160);
         d.put("VP9", 1080);
-        assertEquals("H.264 up to 2160p · VP9 up to 1080p", Diagnostics.videoDecoders(d));
+        assertEquals("H.264 up to 2160p · VP9 up to 1080p", TvSpecs.videoDecoders(d));
         d.put("H.264", 2176); // a Fire TV Stick's own figure (rounded up to its blocks)
         d.put("VP9", 4096); // the emulator's
         d.put("AV1", 1088);
-        assertEquals("H.264 up to 2160p · VP9 up to 2160p · AV1 up to 1080p", Diagnostics.videoDecoders(d));
-        assertEquals("an odd small one stays as it is", 240, Diagnostics.standard(240));
+        assertEquals("H.264 up to 2160p · VP9 up to 2160p · AV1 up to 1080p", TvSpecs.videoDecoders(d));
+        assertEquals("an odd small one stays as it is", 240, TvSpecs.standard(240));
     }
 
     @Test public void thePhonePageShowsTheSpecsNotItsOwnAddress() throws Exception {
         String page = Sources.page();
-        assertTrue(page.contains("<div class=card><h2>{{DEVICE}}</h2>{{SPECS}}</div>"));
         assertFalse(page.contains("{{ADDR}}"));
         assertFalse(page.contains("This page:"));
         Map<String, String> specs = new LinkedHashMap<>();
         specs.put("Model", "Amazon AFTKM (kara)");
         specs.put("Video decoders", "H.264 up to 2160p");
-        assertEquals("<div class=hrow><b>Model</b><span>Amazon AFTKM (kara)</span></div>"
-                + "<div class=hrow><b>Video decoders</b><span>H.264 up to 2160p</span></div>", WebPage.rows(specs));
+        assertEquals("plain text, a line for each", "Model: Amazon AFTKM (kara)\nVideo decoders: H.264 up to 2160p\n", TvSpecs.text(specs));
     }
 }

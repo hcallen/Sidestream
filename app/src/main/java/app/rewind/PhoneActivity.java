@@ -26,19 +26,26 @@ public class PhoneActivity extends Activity {
 
     /** Phone & computer chosen in the menu while it's open for one thing: back to all the website is for. */
     void everything() {
-        if (getIntent().getStringExtra(SECTION) == null) return;
+        if (!getIntent().hasExtra(SECTION)) return;
         getIntent().removeExtra(SECTION);
         recreate();
     }
 
+    /** Pages of the website that aren't a section of Settings: the saved chat stats (in History & storage) and Diagnostics. */
+    static final String CHAT_STATS = "chatstats", DIAGNOSTICS = "diagnostics";
+
     /** What to do on the website for something in that section, after opening it. */
     static List<String> steps(String section, boolean code) {
         List<String> steps = new ArrayList<>();
-        steps.add(I18n.t("Scan the code with your phone, or open the address on the left in any browser on your computer (same network)."));
+        steps.add(I18n.t("Scan the code with your phone, or open the address on the left in any browser on a computer on the same network"));
         if (code) steps.add(I18n.t("Enter the code shown on the left if the website asks for it"));
         for (String[] s : SettingsActivity.SECTIONS)
-            if (s[0].equals(section)) steps.add(I18n.f("Choose %s in the website's menu (the QR code opens it for you)", quoted(s[2])));
-        if (SettingsActivity.BACKUP.equals(section)) {
+            if (s[0].equals(section)) steps.add(choose(s[2]));
+        if (DIAGNOSTICS.equals(section)) steps.add(choose("Diagnostics"));
+        else if (CHAT_STATS.equals(section)) {
+            steps.add(choose("History & storage"));
+            steps.add(I18n.f("Go down to %s", quoted("Saved chat stats")));
+        } else if (SettingsActivity.BACKUP.equals(section)) {
             steps.add(I18n.f("To save a backup, choose %s", quoted("Download backup")));
             steps.add(I18n.f("To restore one, go to %s and choose its file", quoted("Restore")));
         } else if (SettingsActivity.TWITCH.equals(section)) steps.add(I18n.f("Paste your client ID and choose %s", quoted("Save")));
@@ -46,14 +53,34 @@ public class PhoneActivity extends Activity {
         return steps;
     }
 
+    /** The step for a section of the website, by its name in the menu. */
+    private static String choose(String section) {
+        return I18n.f("Choose %s in the website's menu. The QR code takes you directly there", quoted(section));
+    }
+
     private static String quoted(String name) {
         return "“" + I18n.t(name) + "”";
     }
 
-    /** What this screen shows, to draw it again only when that changed: the address, and whether a code is asked for. */
+    /** What this screen shows, to draw it again only when that changed: the address, and the code when one is asked for. */
     private static String shown() {
         WebAccess web = WebAccess.get();
-        return web.siteOn() ? PhoneLink.url() + " " + web.codeOn() : "off";
+        return web.siteOn() ? PhoneLink.url() + " " + (web.codeOn() ? web.code : "") : "off";
+    }
+
+    private String shown;
+
+    /** Back from a screen on top of it (opened from the website, say), where the code may have been turned off and on: never an old one. */
+    @Override
+    protected void onRestart() {
+        super.onRestart();
+        if (!shown.equals(nowBeside(shown, shown()))) recreate();
+    }
+
+    /** What to show now beside what is {@code drawn}: with no network for the moment (a TV just woken up) the address drawn stays, QR code and all. */
+    static String nowBeside(String drawn, String now) {
+        int address = drawn.indexOf(' ');
+        return address > 0 && now.startsWith("null ") ? drawn.substring(0, address) + now.substring(4) : now;
     }
 
     @Override
@@ -65,14 +92,30 @@ public class PhoneActivity extends Activity {
         row.setGravity(Gravity.CENTER);
         row.setPadding(Ui.dp(this, 48), Ui.dp(this, 32), Ui.dp(this, 48), Ui.dp(this, 32));
 
-        String shown = shown();
+        shown = shown();
         side = SideBar.secondary(this, () -> {
             PhoneLink.startGlobal();
-            if (!shown.equals(shown())) recreate();
+            if (shown.equals(shown())) checkLive();
+            else {
+                getIntent().putExtra(CHECK, true); // drawn anew first, then checked there
+                recreate();
+            }
         });
         if (WebAccess.get().siteOn()) address(row);
         else row.addView(off());
-        side.readingPage(row);
+        side.readingPage(row, !getIntent().hasExtra(SECTION)); // there, if only as null, when another screen opened this one: Back returns to it
+        if (getIntent().getBooleanExtra(CHECK, false)) {
+            getIntent().removeExtra(CHECK);
+            checkLive();
+        }
+    }
+
+    /** Refresh was chosen as the address had changed: the page drawn anew still checks who's live. */
+    private static final String CHECK = "check";
+
+    private void checkLive() {
+        LiveRefresh.run(this, java.util.Collections.emptyList(), r -> {
+        });
     }
 
     /** While it's off: only that, and how to turn it on (owner, 2026-12-29). */
@@ -80,7 +123,7 @@ public class PhoneActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.addView(Ui.title(this, "The companion website is turned off"));
-        TextView what = Ui.text(this, "Change settings, add channels, back up and more with a phone or computer", 15, Ui.MUTED, false);
+        TextView what = Ui.text(this, "Control Sidestream from a phone or computer", 15, Ui.MUTED, false);
         what.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 14));
         page.addView(what);
         numbered(page, java.util.Arrays.asList(
@@ -128,7 +171,7 @@ public class PhoneActivity extends Activity {
             right.addView(title);
             numbered(right, steps(section, WebAccess.get().codeOn()));
         }
-        TextView note = Ui.text(this, "This page runs only on your home network while Sidestream is open — nothing is tracked or sent anywhere.", 13, Ui.MUTED, false);
+        TextView note = Ui.text(this, "This website runs only on your home network while Sidestream is open — nothing is tracked or sent anywhere.", 13, Ui.MUTED, false);
         note.setPadding(0, Ui.dp(this, 14), 0, 0);
         right.addView(note);
         row.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -137,16 +180,16 @@ public class PhoneActivity extends Activity {
     /** Everything the website is for. */
     private void uses(LinearLayout right) {
         right.addView(Ui.title(this, "Use your phone or computer"));
-        TextView how = Ui.text(this, "Scan the code with your phone, or open the address on the left in any browser on your computer (same network).", 15, Ui.MUTED, false);
+        TextView how = Ui.text(this, "Scan the code with your phone, or open the address on the left in any browser on a computer on the same network", 15, Ui.MUTED, false);
         how.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 14));
         right.addView(how);
         for (String s : new String[]{
-                "⌨  Type into the TV: searches, group names, line-up names",
+                "⌨  Type searches, group names, and line-up names into the TV",
                 "🔗  Open a stream or channel link on the TV",
                 "🔎  Search on the TV",
-                "⚙  Change languages, services and chat filters, like hidden chatters",
-                "🔑  Paste your Twitch client ID (easiest from a computer)",
-                "📥  Import followed channels from Kick, Rumble & YouTube",
+                "⚙  Change languages, services, and chat filters, like hidden chatters",
+                "🔑  Paste your Twitch client ID, which is easiest from a computer",
+                "📥  Import followed channels from Kick, Rumble, and YouTube",
                 "💾  Back up Sidestream, or restore it here or on another TV"}) {
             TextView t = Ui.rawText(this, "", 17, Ui.TEXT, false);
             t.setText(Sheet.iconSlot(I18n.t(s)));

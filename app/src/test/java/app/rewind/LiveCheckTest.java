@@ -14,6 +14,7 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -299,9 +300,9 @@ public class LiveCheckTest {
         try {
             List<Store.Followed> follows = Arrays.asList(follow(Service.YOUTUBE, "station"), follow(Service.YOUTUBE, "radio"),
                     follow(Service.KICK, "talk"));
-            int[] asked = {0};
+            AtomicInteger asked = new AtomicInteger(); // the services are asked at the same time
             LiveState.Source all = (svc, l) -> {
-                asked[0]++;
+                asked.incrementAndGet();
                 List<Channel> out = new ArrayList<>();
                 for (Store.Followed f : l) out.add(channel(svc, f.id, true));
                 return out;
@@ -310,18 +311,18 @@ public class LiveCheckTest {
             // home's next check: YouTube answers, but leaves "station" out this time
             LiveState.check(follows, null, 0, 0, null, (svc, l) -> svc == Service.YOUTUBE
                     ? Arrays.asList(channel(svc, "radio", true)) : all.refresh(svc, l), s -> true);
-            asked[0] = 0;
+            asked.set(0);
             LiveState.Result shared = LiveState.check(follows, null, 60_000, 0, null, all, s -> true); // a pop-up's check
-            assertEquals("used home's check", 0, asked[0]);
+            assertEquals("used home's check", 0, asked.get());
             assertTrue("station keeps its last answer", shared.channels.get("youtube:station").live);
             // a service that fails: the next screen asks again
             LiveState.check(follows, null, 0, 0, null, (svc, l) -> {
                 if (svc == Service.KICK) throw new java.io.IOException("down");
                 return all.refresh(svc, l);
             }, s -> true);
-            asked[0] = 0;
+            asked.set(0);
             LiveState.check(follows, null, 60_000, 0, null, all, s -> true);
-            assertEquals("asked every service again", 2, asked[0]);
+            assertEquals("asked every service again", 2, asked.get());
         } finally {
             Provider.app = before;
             LiveState.reload();
@@ -494,6 +495,29 @@ public class LiveCheckTest {
             assertEquals(3, asked.get());
             answer.countDown();
             running.join();
+        } finally {
+            Provider.app = before;
+            LiveState.reload();
+        }
+    }
+
+    /** Read again, the channels not found any more are the saved ones too, not those of before. */
+    @Test public void reloadingForgetsWhoWasNotFound() throws Exception {
+        android.content.Context before = Provider.app;
+        Provider.app = new FakePrefs.App();
+        LiveState.reload();
+        try {
+            LiveState.check(Arrays.asList(follow(Service.KICK, "renamed")), null, 0, 0, null, (svc, l) -> {
+                Channel c = channel(svc, "renamed", false);
+                c.gone = true;
+                return Arrays.asList(c);
+            }, s -> true);
+            assertEquals(set("kick:renamed"), LiveState.gone());
+            LiveState.reload();
+            assertEquals("still saved", set("kick:renamed"), LiveState.gone());
+            Provider.app = new FakePrefs.App();
+            LiveState.reload();
+            assertEquals(set(), LiveState.gone());
         } finally {
             Provider.app = before;
             LiveState.reload();

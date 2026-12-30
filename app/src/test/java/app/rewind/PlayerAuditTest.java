@@ -92,8 +92,8 @@ public class PlayerAuditTest {
 
     @Test public void aTimerSetToTheEndStopsALiveStreamInsteadOfGoingOn() throws Exception {
         for (String mode : LiveEnd.MODES) assertEquals(mode, LiveEnd.Then.SLEEP, LiveEnd.then(true, true, mode));
-        assertEquals("a stream beside the highlighted one", LiveEnd.Then.NOTHING, LiveEnd.then(false, true, LiveEnd.RAID));
-        assertEquals(LiveEnd.Then.OFFER, LiveEnd.then(true, false, LiveEnd.RAID));
+        assertEquals("a stream beside the highlighted one", LiveEnd.Then.NOTHING, LiveEnd.then(false, true, LiveEnd.NEXT));
+        assertEquals(LiveEnd.Then.OFFER, LiveEnd.then(true, false, LiveEnd.NEXT));
         assertEquals(LiveEnd.Then.NOTHING, LiveEnd.then(true, false, LiveEnd.OFF));
         assertTrue(Sources.method(Sources.main("LiveEnd"), "    static void offer(").contains("if (then == Then.SLEEP) SleepTimer.onVideoEnded(s.a);"));
     }

@@ -59,7 +59,7 @@ final class Importer {
     static Outcome run(String raw, String defaultService) {
         if ("twitch-account".equalsIgnoreCase(defaultService)) return importTwitchAccount();
         if (Categories.sourced(defaultService)) return Categories.add(new Store(Provider.app), Categories.service(defaultService), raw);
-        if (raw == null || raw.trim().isEmpty()) return Outcome.failed(I18n.t("Nothing to import — paste links, usernames, JSON or HTML first."));
+        if (raw == null || raw.trim().isEmpty()) return Outcome.failed(I18n.t("Nothing to import — paste links, usernames, JSON, or HTML first."));
         String text = raw.trim();
 
         // Saved YouTube "All subscriptions" page (youtube.com/feed/channels): first, as its channels' own texts link anywhere
@@ -74,7 +74,7 @@ final class Importer {
         }
 
         if (text.startsWith("{") && text.contains("Unauthenticated")) {
-            return Outcome.failed(I18n.t("Kick only shows that list on its own site. Save your Following page instead: the steps are under Kick."));
+            return Outcome.failed(I18n.t("Kick only shows that list on its own site. Save your Following page instead. The steps are under Kick."));
         }
 
         // 1. Saved Kick "Following" page (kick.com/following, Channels)
@@ -160,7 +160,7 @@ final class Importer {
             }
             if (svc == null) {
                 if (TWITCH_URL.matcher(text).find() && twitchSetupNeeded() != null) return Outcome.failed(twitchSetupNeeded());
-                return Outcome.failed(I18n.t("Couldn't tell which service those names are from. Pick BitChute, Kick, Odysee, Rumble, Twitch, Vaughn or YouTube in the list, or paste full links or an export file."));
+                return Outcome.failed(I18n.t("Couldn't tell which service those names are from. Pick BitChute, Kick, Odysee, Rumble, Twitch, Vaughn, or YouTube in the list, or paste full links or an export file."));
             }
             for (String token : names(text)) {
                 String name = token.trim().replaceFirst("^@", "");
@@ -188,9 +188,9 @@ final class Importer {
     /** The most names looked up from one pasted list: each costs a request to its service. */
     static final int MAX_NAMES = 500;
 
-    /** A pasted list split at line ends, commas and semicolons, no longer than {@link #MAX_NAMES}. */
+    /** A pasted list split at line ends, commas and semicolons (a Chinese or Japanese keyboard's too), no longer than {@link #MAX_NAMES}. */
     static String[] names(String text) {
-        String[] all = text.split("[\\r\\n,;]+", MAX_NAMES + 1);
+        String[] all = text.split("[\\r\\n,;，、；]+", MAX_NAMES + 1);
         return all.length > MAX_NAMES ? java.util.Arrays.copyOf(all, MAX_NAMES) : all;
     }
 

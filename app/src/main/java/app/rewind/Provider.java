@@ -281,7 +281,7 @@ abstract class Provider {
         if (app != null) return;
         app = c.getApplicationContext();
         Crashes.install(app);
-        Store.detectMemory(app);
+        MemoryWatch.started(new Store(app));
         ImageLoader.configure(new Store(app).lowMemory());
         if (app instanceof android.app.Application) App.register((android.app.Application) app);
         final java.io.File httpCache = new java.io.File(app.getCacheDir(), "http");

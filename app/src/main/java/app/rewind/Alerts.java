@@ -114,7 +114,7 @@ final class Alerts {
         try {
             check();
         } catch (RuntimeException e) {
-            Crashes.note("Live pop-ups: a check failed (" + e.getClass().getSimpleName() + ")");
+            Crashes.note("Live pop-ups: A check failed · Error: " + e.getClass().getSimpleName());
         }
     }
 

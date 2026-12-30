@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import org.json.JSONArray;
@@ -336,11 +337,37 @@ public class StoreTest {
         String inBackup = app.file("progress").getString(v.key(), ""); // the backup has it at 10 s
         store.save(v, 45_000L, 3_600_000L); // then it plays on, in the small file only
         // What Backup.restore does with the files:
-        Store.dropUnsavedPositions();
         app.file("progress").edit().clear().putString(v.key(), inBackup).commit();
+        Store.dropUnsavedPositions();
         Store.invalidateCaches();
         assertEquals(10_000L, FakePrefs.store(app).get(v).positionMs);
         assertTrue(Sources.method(Sources.main("Backup"), "    static int restore(JSONObject o)").contains("Store.dropUnsavedPositions();"));
+    }
+
+    /** A restore that can't be saved leaves everything as it was, the playing stream's latest position included: that was dropped before anything was saved. */
+    @Test
+    public void aFailedRestoreKeepsThePlayingPosition() throws Exception {
+        Video v = video("1", false);
+        store.save(v, 10_000L, 3_600_000L);
+        org.json.JSONObject backup = Backup.export(false);
+        store.save(v, 45_000L, 3_600_000L); // in the small file only
+        assertFalse(app.file("playing").getAll().isEmpty());
+        app.file("follows").full = true;
+        assertThrows(Exception.class, () -> Backup.restore(backup));
+        app.file("follows").full = false;
+        assertEquals(45_000L, FakePrefs.store(app).get(v).positionMs);
+    }
+
+    /** Memory running out in the middle of the save must not leave the first half of the other setup here. */
+    @Test
+    public void aRestoreThatRunsOutOfMemoryChangesNothing() throws Exception {
+        org.json.JSONObject backup = Backup.export(false);
+        for (FakePrefs f : new FakePrefs[]{app.file("settings"), app.file("follows"), app.file("progress")}) f.edit().putString("mine", "here").commit();
+        for (String last : new String[]{"settings", "follows", "progress"}) {
+            app.file(last).fails = new OutOfMemoryError("made up");
+            assertThrows(OutOfMemoryError.class, () -> Backup.restore(backup));
+            for (String f : new String[]{"settings", "follows", "progress"}) assertEquals(f + ", failing at " + last, "here", app.file(f).getString("mine", null));
+        }
     }
 
     // ---- "have I started this live stream?" for every live tile
@@ -447,6 +474,28 @@ public class StoreTest {
                 () -> new Store(app).setHomeRowShown("live", false));
         assertFalse(store.homeRowShown("past"));
         assertFalse("the other change was lost", store.homeRowShown("live"));
+    }
+
+    /** The TV and the website moving rows at once: both moves stay; a reset isn't undone by a move that read the order before it. */
+    @Test
+    public void homeRowsMovedFromTwoPlacesAtOnceBothMove() throws Exception {
+        List<String> first = store.homeRows();
+        String a = first.get(1), b = first.get(first.size() - 1);
+        app.file("settings").inBetween("homeRows", () -> store.moveHomeRow(a, -first.size()), () -> new Store(app).moveHomeRow(b, -first.size()));
+        assertEquals("the other move was lost", Arrays.asList(b, a), store.homeRows().subList(0, 2));
+        app.file("settings").inBetween("homeRows", () -> store.moveHomeRow(b, 1), () -> new Store(app).resetHomeRows());
+        assertEquals("the reset was lost", Arrays.asList(Store.HOME_ROWS), store.homeRows());
+    }
+
+    @Test
+    public void resettingHomesRowsIsOneSave() {
+        store.setHomeRowShown("past", false);
+        store.moveHomeRow("past", -1);
+        int before = app.file("settings").writes;
+        store.resetHomeRows();
+        assertEquals(Arrays.asList(Store.HOME_ROWS), store.homeRows());
+        assertTrue(store.homeRowShown("past"));
+        assertEquals(before + 1, app.file("settings").writes);
     }
 
     private static Store.Lineup lineup(String name) {
@@ -599,7 +648,7 @@ public class StoreTest {
         for (int bad : new int[]{0, -5, Integer.MIN_VALUE}) {
             settings.edit().putInt("liveCheckSec", bad).putInt("chatSize", bad).putInt("chatArea", bad).putInt("chatStatsKeep", bad)
                     .putInt("pastDays", bad).putFloat("catchUpSpeed", bad).apply();
-            assertEquals(30, Store.liveCheckSec());
+            assertEquals(120, Store.liveCheckSec());
             assertEquals(11, store.chatSize());
             assertEquals(0, store.chatArea());
             assertEquals(0, store.chatStatsKeep());
@@ -609,12 +658,19 @@ public class StoreTest {
         int big = 1_000_000;
         settings.edit().putInt("liveCheckSec", big).putInt("chatSize", big).putInt("chatArea", big).putInt("chatStatsKeep", big)
                 .putInt("pastDays", big).putFloat("catchUpSpeed", big).apply();
-        assertEquals(600, Store.liveCheckSec());
+        assertEquals(1800, Store.liveCheckSec());
         assertEquals(19, store.chatSize());
         assertEquals(3, store.chatArea());
         assertEquals(50, store.chatStatsKeep());
         assertEquals(30, store.pastDays());
         assertEquals(2f, store.catchUpSpeed(), 0f);
+        for (int before : new int[]{30, 60}) { // choices there used to be: too often (owner, 2026-12-29)
+            settings.edit().putInt("liveCheckSec", before).apply();
+            assertEquals(120, Store.liveCheckSec());
+        }
+        settings.edit().remove("liveCheckSec").apply();
+        assertEquals("Every 5 min", Store.liveCheckLabel(Store.liveCheckSec()));
+        assertEquals("Every 30 min", Store.liveCheckLabel(1800));
         settings.edit().putInt("liveCheckSec", 120).putInt("chatSize", 16).putInt("chatArea", 2).putInt("chatStatsKeep", 25)
                 .putInt("pastDays", 7).putFloat("catchUpSpeed", 1.75f).apply();
         assertEquals("a choice stays as it is", 120, Store.liveCheckSec());
@@ -667,16 +723,18 @@ public class StoreTest {
 
     @Test
     public void olderRowSizesBecomeTheNearestChoice() {
-        assertEquals(15, Store.nearest(Store.ROW_COUNTS, 16));
-        assertEquals(25, Store.nearest(Store.ROW_COUNTS, 24));
-        assertEquals(30, Store.nearest(Store.ROW_COUNTS, 40)); // as near to 50: the smaller
-        assertEquals(50, Store.nearest(Store.ROW_COUNTS, 500));
-        assertEquals(5, Store.nearest(Store.ROW_COUNTS, 1));
+        assertEquals(20, Store.rowCount(15)); // up, never down: a row gets no shorter
+        assertEquals(50, Store.rowCount(25));
+        assertEquals(50, Store.rowCount(30));
+        assertEquals(20, Store.rowCount(20));
+        assertEquals(50, Store.rowCount(500));
+        assertEquals(5, Store.rowCount(1));
+        assertEquals("a group row nobody changed", 20, store.groupTotal());
         FakePrefs settings = app.file("settings");
         settings.edit().putInt("groupPerStreamer", 3).putInt("pastPerService", 12).putInt("continueLimit", 16).putInt("pastCount", 0).apply();
         assertEquals(1, store.groupPerStreamer()); // 3: as near to 1 as to 5
         assertEquals(10, store.pastPerService());
-        assertEquals(15, store.continueLimit());
+        assertEquals(20, store.continueLimit());
         assertEquals(50, store.pastCount()); // "no limit" then: the most there is now
         settings.edit().putInt("groupPerStreamer", 4).putInt("pastPerService", 3).apply();
         assertEquals(5, store.groupPerStreamer());
@@ -684,6 +742,23 @@ public class StoreTest {
         settings.edit().putInt("groupPerStreamer", 0).putInt("pastPerService", -1).apply();
         assertEquals(0, store.groupPerStreamer()); // no limit stays no limit
         assertEquals(0, store.pastPerService());
+        settings.edit().putInt("groupPerStreamer", 20).putInt("pastPerService", 25).apply(); // no longer offered: the most there is
+        assertEquals(10, store.groupPerStreamer());
+        assertEquals(20, store.pastPerService());
+    }
+
+    /** Few enough to choose from at a glance (owner, 2026-12-29). */
+    @Test
+    public void howManyOffersFourChoices() {
+        for (String row : new String[]{"continue", "past", "groups", "recent"})
+            for (RowOption o : RowOption.of(store, row)) if (!o.id.equals("pastDays")) assertEquals(row + " " + o.id, 4, o.names.length);
+    }
+
+    /** A Recently watched size that is no longer offered keeps every channel it held. */
+    @Test
+    public void fewerSizesForgetNoRecentChannel() {
+        app.file("settings").edit().putInt("recentLimit", 30).apply();
+        assertEquals(50, store.recentLimit());
     }
 
     @Test
@@ -783,18 +858,26 @@ public class StoreTest {
         assertNull(Store.oldChatMetric("chatMetric_KICK_NOPE"));
     }
 
-    /** Settings name each row once for every service, noting which services have it where not all do. */
+    /** Settings name each row once for every service; the services that have it show as icons under its name (owner, 2026-12-29). */
     @Test
-    public void chatStatsSettingsRowsNameTheirServices() {
+    public void chatStatsSettingsRowsNameTheirServices() throws Exception {
         assertEquals("Raids and hosts", ChatMetric.RAIDS.settingLabel());
         assertEquals("Rants and tips", ChatMetric.SUPPORT.settingLabel());
         assertEquals("Hosts", ChatMetric.RAIDS.settingLabel(Service.KICK)); // the player's menu names its own service's
-        assertEquals("Kick, Twitch", ChatMetric.SUBS.servicesNote());
-        assertEquals("YouTube", ChatMetric.SUPER_CHATS.servicesNote());
-        assertNull("every service with a chat has it", ChatMetric.CHATTERS.servicesNote());
-        Provider.setShown(Service.KICK, false); // a hidden service isn't named
-        assertEquals("Twitch", ChatMetric.SUBS.servicesNote());
+        assertEquals(Arrays.asList(Service.KICK, Service.TWITCH), ChatMetric.SUBS.shownIn());
+        assertEquals(Arrays.asList(Service.YOUTUBE), ChatMetric.SUPER_CHATS.shownIn());
+        assertEquals("never on a live stream", "Only on past streams", ChatMetric.BUSIEST.settingNote());
+        assertNull(ChatMetric.SUBS.settingNote());
+        assertEquals("all of them, where every chat has it", ChatMetric.services(), ChatMetric.CHATTERS.shownIn());
+        Provider.setShown(Service.KICK, false); // a hidden service has no icon
+        assertEquals(Arrays.asList(Service.TWITCH), ChatMetric.SUBS.shownIn());
         assertTrue(ChatMetric.KICKS.shownIn().isEmpty()); // so Settings leaves the row out
+        assertTrue(Sources.method(Sources.main("SettingsActivity"), "    private View servicesLines(").contains("for (Service s : e.getValue()) {"));
+        assertTrue(Sources.main("WebSettings").contains(".in(metric.shownIn()));"));
+        ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private View servicesLines("), "lines.setOrientation(LinearLayout.VERTICAL);", "lines.addView(icons);", "if (said != null) {", "lines.addView(said);");
+        // On the website too they have a line of their own, the description under it (owner, 2026-12-29).
+        assertTrue(Sources.page().contains("\"<small class=snote>\"+iconsS(it)+noteS(it.note||'')"));
+        assertTrue(Sources.page().contains(".snote .svs{display:block;"));
     }
 
     private void unfinished(Service service, String id, int minutesAgo) throws Exception {
@@ -818,5 +901,85 @@ public class StoreTest {
         assertEquals(3, row.size());
         for (Store.Progress p : row) assertEquals(Service.KICK, p.video.service);
         assertEquals("KICK:11", row.get(0).video.key()); // newest first
+    }
+
+    /** "separate options" (owner, 2026-12-29): the pop-up while it checks and the note of the last check, both shown at first. */
+    @Test
+    public void thePopUpAndTheLastCheckedNoteHaveSwitchesOfTheirOwn() {
+        android.content.Context before = Provider.app;
+        try {
+            FakePrefs.App app = new FakePrefs.App();
+            Provider.app = app;
+            Store.invalidateCaches();
+            Store store = new Store(app);
+            assertTrue(Store.liveRefreshInfo() && Store.liveCheckedInfo());
+            store.setLiveRefreshInfo(false);
+            assertTrue("the note stays", !Store.liveRefreshInfo() && Store.liveCheckedInfo());
+            Store.invalidateCaches();
+            new Store(app); // the next start
+            assertTrue("and it does after a restart", Store.liveCheckedInfo());
+            store.setLiveRefreshInfo(true);
+            store.setLiveCheckedInfo(false);
+            assertTrue("the pop-up stays", Store.liveRefreshInfo() && !Store.liveCheckedInfo());
+
+            FakePrefs.App old = new FakePrefs.App(); // both hidden with the one switch there was
+            old.file("settings").edit().putBoolean("liveRefreshInfo", false).apply();
+            Provider.app = old;
+            Store.invalidateCaches();
+            new Store(old);
+            assertTrue("both still hidden", !Store.liveRefreshInfo() && !Store.liveCheckedInfo());
+        } finally {
+            Provider.app = before;
+            Store.invalidateCaches();
+        }
+    }
+
+    /** Off until someone turns it on, whatever the TV's size ("leave it off by default", owner, 2026-12-29). */
+    @Test
+    public void lowMemoryModeIsOffUntilTurnedOn() throws Exception {
+        FakePrefs.App app = new FakePrefs.App();
+        Store store = new Store(app);
+        assertFalse(store.lowMemory());
+        app.file("settings").edit().putBoolean("lowMemory", true).apply(); // as the switch does
+        assertTrue(store.lowMemory());
+        assertFalse("no TV is asked its size for it", Sources.main("Store").contains("isLowRamDevice") || Sources.main("Store").contains("totalMem"));
+        assertFalse(SettingsActivity.note("lowMemory").contains("by itself"));
+    }
+
+    /** Adjusts by itself for a while when the TV runs short of memory, but not where the mode was turned off (owner, 2026-12-29). */
+    @Test
+    public void runningShortOfMemoryAdjustsForAWhileUnlessTurnedOff() throws Exception {
+        MemoryWatch.low(5_000);
+        assertTrue(MemoryWatch.isShort(5_000));
+        assertTrue(MemoryWatch.isShort(5_000 + 9 * 60_000));
+        assertFalse("over by itself", MemoryWatch.isShort(5_000 + 10 * 60_000));
+        FakePrefs.App app = new FakePrefs.App();
+        Store store = new Store(app);
+        try {
+            MemoryWatch.low(android.os.SystemClock.uptimeMillis());
+            MemoryWatch.tell(store, () -> 1);
+            assertTrue("nobody chose", store.shortOfMemory());
+            assertTrue("a playing stream loads less", MemoryWatch.adjusting());
+            app.file("settings").edit().putBoolean("lowMemory", false).apply();
+            MemoryWatch.tell(store, () -> 1);
+            assertFalse("turned off: left alone", store.shortOfMemory());
+            assertFalse("also by a stream that is playing", MemoryWatch.adjusting());
+        } finally {
+            MemoryWatch.low(android.os.SystemClock.uptimeMillis() - MemoryWatch.LASTS_MS);
+            MemoryWatch.tell(new Store(new FakePrefs.App()), () -> 1);
+        }
+        // The session's log says when it is used, and why (owner, 2026-12-29).
+        assertTrue(Sources.main("Provider").contains("MemoryWatch.started(new Store(app));"));
+        assertTrue(Sources.method(Sources.main("Store"), "    void setLowMemory(boolean on) {").contains("MemoryWatch.tell(this);"));
+        ScreensTest.inOrder(Sources.main("Backup"), "commit(ready);", "MemoryWatch.tell(now);");
+        assertTrue(Sources.main("App").contains("if (SessionLog.back(System.currentTimeMillis())) MemoryWatch.started(new Store(a));"));
+        ScreensTest.inOrder(Sources.main("NativeStream"), "if (host.count() == 1 && store.shortOfMemory())", "Crashes.note(null, \"Loading: In low memory mode");
+        // Told by Android, or asked as a stream starts.
+        String app_ = Sources.main("App");
+        assertEquals(2, Sources.count(app_, "MemoryWatch.low();"));
+        ScreensTest.inOrder(app_, "boolean inUse = ImageLoader.whileInUse(level); // else it only left the screen", "if (inUse) Crashes.note(\"Memory: Low", "if (inUse) MemoryWatch.low();");
+        assertTrue("a screen makes its streams as it is created: their lines go into the new session", Sources.method(app_, "    public void onActivityCreated(").contains("if (shown.isEmpty()) session(a);"));
+        assertTrue(Sources.method(Sources.main("StreamView"), "    static StreamView create(").contains("MemoryWatch.check(a, store, s == Service.TWITCH);"));
+        ScreensTest.inOrder(Sources.main("MemoryWatch"), "if (!store.mayAdjustMemory()) return;", "if (mem == null || !mem.lowMemory) return;", "low();", "if (twitch) return;", "TwitchWarm.drop();", "TwitchReady.trim();");
     }
 }

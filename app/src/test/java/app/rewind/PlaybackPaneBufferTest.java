@@ -72,9 +72,47 @@ public class PlaybackPaneBufferTest {
     public void theSizeIsAskedAgainWhenStreamsComeOrGo() throws Exception {
         String src = Sources.main("NativeStream");
         String quality = Sources.method(src, "    void applyQuality() {");
-        ScreensTest.inOrder(quality, "smallBuffer = smallBuffer(host.count(), store.lowMemory());", "if (player == null) return;");
-        ScreensTest.inOrder(src, "smallBuffer = smallBuffer(host.count(), store.lowMemory());", "pb.setLoadControl(new PaneLoadControl(() -> smallBuffer));", "player = pb.build();");
+        ScreensTest.inOrder(quality, "streams = host.count();", "if (player == null) return;");
+        ScreensTest.inOrder(src, "streams = host.count();", "pb.setLoadControl(new PaneLoadControl(this::loadsLittle));", "player = pb.build();");
         assertFalse("the size isn't fixed when the player is built", src.contains("if (host.count() > 1 || store.lowMemory()) pb.setLoadControl("));
         ScreensTest.inOrder(Sources.method(Sources.main("MultiView"), "    private void settle() {"), "p.s.applyQuality();");
+    }
+
+    /** One of these without running its constructor, for a class that needs a whole screen to be made: its fields are all empty. */
+    static Object bare(Class<?> kind) throws Exception {
+        Class<?> unsafe = Class.forName("sun.misc.Unsafe"); // by name: Android's own classes, which tests compile against, don't have it
+        java.lang.reflect.Field the = unsafe.getDeclaredField("theUnsafe");
+        the.setAccessible(true);
+        return unsafe.getMethod("allocateInstance", Class.class).invoke(the.get(null), kind);
+    }
+
+    /** Low memory mode turned on or off (on the TV, the website or by a restored setup) while a stream plays: its own player follows, with no new player. */
+    @Test
+    public void lowMemoryModeIsFollowedWhilePlaying() throws Exception {
+        Object playing = bare(NativeStream.class); // no screen or player: only what it asks as it loads
+        java.lang.reflect.Field streams = NativeStream.class.getDeclaredField("streams");
+        streams.setAccessible(true);
+        streams.set(playing, 1);
+        java.lang.reflect.Method small = NativeStream.class.getDeclaredMethod("loadsLittle");
+        small.setAccessible(true);
+        FakePrefs.App app = new FakePrefs.App();
+        Store store = FakePrefs.store(app);
+        android.content.Context before = Provider.app;
+        Provider.app = app;
+        try {
+            MemoryWatch.tell(store, () -> 1);
+            assertEquals(false, small.invoke(playing));
+            app.file("settings").edit().putBoolean("lowMemory", true).apply();
+            MemoryWatch.tell(store, () -> 1); // as Store.setLowMemory and Backup.restore do (StoreTest)
+            assertEquals("turned on", true, small.invoke(playing));
+            app.file("settings").edit().putBoolean("lowMemory", false).apply();
+            MemoryWatch.tell(store, () -> 1);
+            assertEquals("turned off again", false, small.invoke(playing));
+            streams.set(playing, 2);
+            assertEquals("beside another, whatever the mode", true, small.invoke(playing));
+        } finally {
+            Provider.app = before;
+            MemoryWatch.tell(new Store(new FakePrefs.App()), () -> 1);
+        }
     }
 }

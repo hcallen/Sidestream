@@ -210,7 +210,10 @@ public class ScreensToldTest {
         assertFalse(Sources.main("WebFollows").contains("recreate()"));
         assertFalse(Sources.main("WebHistory").contains("recreate()"));
         assertFalse(Sources.main("Links").contains("recreate()"));
-        assertTrue(Sources.method(Sources.main("WebHistory"), "static String apply(").contains("PhoneLink.onMainWait(() -> clear(it, () -> Screens.tell(App.current())), 5);"));
+        assertTrue(Sources.method(Sources.main("WebHistory"), "static String apply(").contains("clear(HistoryActions.find(new Store(Provider.app), id), WebHistory::told);"));
+        assertTrue(Sources.method(Sources.main("WebHistory"), "    static void told() {").contains("PhoneLink.onMainWait(() -> Screens.tell(App.current()), 5);"));
+        assertEquals("the cache, its size and a setting", 3, Sources.count(Sources.method(Sources.main("WebHistory"), "static String apply("), "told();"));
+        for (String logs : new String[]{"SessionLog", "Crashes"}) ScreensTest.inOrder(Sources.main("PhoneLink"), "if (post) {", logs + ".clear();", "WebHistory.told();", logs + ".pageHtml()");
         assertTrue(Sources.method(Sources.main("Links"), "static String saveWatchLater(").contains("Screens.tell(activity());"));
     }
 
@@ -224,7 +227,7 @@ public class ScreensToldTest {
     // ---- Settings changed on the phone page
 
     @Test public void aNewMenuLanguageRedrawsEveryScreenButAPlayer() {
-        for (Class<? extends Activity> c : Arrays.asList(MainActivity.class, SearchActivity.class, SettingsActivity.class,
+        for (Class<? extends Activity> c : Arrays.asList(MainActivity.class, SearchActivity.class, SettingsActivity.class, FollowingActivity.class,
                 PhoneActivity.class, StatsActivity.class, GroupsActivity.class, GuideActivity.class, ChannelActivity.class))
             assertTrue(c.getSimpleName(), WebSettings.redrawn(c, true, true));
         assertFalse(WebSettings.redrawn(MultiView.class, true, true));
@@ -236,6 +239,30 @@ public class ScreensToldTest {
         // A chat setting changes nothing there.
         assertFalse(WebSettings.redrawn(MainActivity.class, false, false));
         assertTrue(WebSettings.redrawn(SettingsActivity.class, false, false));
+    }
+
+    /** Built again it would lose its place in a long list, its filters, and an open menu: only another language needs that. */
+    @Test public void followingIsToldAndKeepsItsPlace() throws Exception {
+        assertFalse(WebSettings.redrawn(FollowingActivity.class, true, false));
+        assertTrue(WebSettings.redrawn(FollowingActivity.class, false, true));
+        ScreensTest.inOrder(Sources.method(Sources.main("WebSettings"), "    static String apply(String body) {"),
+                "cleanUp = in.has(\"inactiveDays\") || in.has(\"inactiveVideos\");", "words != I18n.generation())) a.recreate();", "else if (redraw || unhid || cleanUp) Screens.tell(a);");
+        String src = Sources.main("SettingsActivity");
+        ScreensTest.inOrder(Sources.method(src, "    public void savedChanged() {"), "else if (sectionsNow()) return;", "cleanUpNow();", "else followsNow();");
+        // A section that went with its services: the first one instead, the highlight moved before its row is taken away.
+        String[][] all = SettingsActivity.FOLLOWING, one = {all[0]};
+        assertEquals(SettingsActivity.CLEANUP, SettingsActivity.openSection(all, SettingsActivity.CLEANUP));
+        assertEquals(SettingsActivity.FOLLOWED, SettingsActivity.openSection(one, SettingsActivity.CLEANUP));
+        assertEquals(SettingsActivity.FOLLOWED, SettingsActivity.openSection(all, null));
+        ScreensTest.inOrder(Sources.method(src, "    private boolean sectionsNow() {"), "section = to;", "if (here) focusNav();", "lastPaneIdx = 0;", "build(true);", "listSections();");
+        assertTrue("only when one of them changed", Sources.method(src, "    private void cleanUpNow() {").contains("if (!cleanUpHas(store).equals(cleanUpShown)) build(false);"));
+        ScreensTest.inOrder(Sources.method(src, "    protected void onResume() {"), "if (started) sectionsNow();", "boolean inPane = notePlace();", "build();");
+    }
+
+    /** Android gives the highlight to the scroll area itself past a long text (About): Back and ◀ still go to the sections. */
+    @Test public void backFromALongTextStaysInSettings() throws Exception {
+        ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    public boolean dispatchKeyEvent(KeyEvent e) {"),
+                "if (f == paneScroll && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_BACK)) {", "if (down && e.getRepeatCount() == 0) leavePane();", "return true;", "Ui.isInside(f, nav)");
     }
 
     // ---- "Checking the stream…"

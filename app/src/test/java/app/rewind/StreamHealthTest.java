@@ -65,7 +65,7 @@ public class StreamHealthTest {
         // …and still when the view around it gets its size: a page taken over from another player (Twitch) is laid
         // out at the bounds it had there, which is no change to the page (review, 2026-12-28)
         assertEquals(1, Sources.count(web, "root.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> {\n            if (r - l != or - ol || b - t != ob - ot) main.post(this::placePanels);"));
-        ScreensTest.inOrder(web, "web.removeOnLayoutChangeListener(pageLaid);", "TwitchWarm.keep(web, store.lowMemory());");
+        ScreensTest.inOrder(web, "web.removeOnLayoutChangeListener(pageLaid);", "TwitchWarm.keep(web, store.shortOfMemory());");
         ScreensTest.inOrder(Sources.method(web, "    private void playerGone(WebView dead) {"), "dead.removeOnLayoutChangeListener(pageLaid);", "web = TwitchWarm.make(a);");
     }
 }

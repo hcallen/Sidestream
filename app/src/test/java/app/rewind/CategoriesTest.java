@@ -38,7 +38,10 @@ public class CategoriesTest {
         store = FakePrefs.store(app);
     }
 
+    private final long wholeBefore = LiveRefresh.wholeAt;
+
     @After public void putBack() {
+        LiveRefresh.wholeAt = wholeBefore;
         Provider.app = appBefore;
     }
 
@@ -326,6 +329,10 @@ public class CategoriesTest {
         assertEquals(Arrays.asList(k("Music"), t("Chess")), new Store(app).group("Evening").cats);
         WebFollows.edit(new JSONObject().put("action", "category_group").put("category", t("Chess")).put("group", "Evening").put("in", false).toString(), () -> told[0]++);
         assertEquals(Arrays.asList(k("Music")), new Store(app).group("Evening").cats);
+        assertEquals("That category isn't followed any more", WebFollows.edit(new JSONObject().put("action", "category_open").put("category", k("Gone")).toString(), () -> told[0]++));
+        assertEquals("nothing changed by one that is gone", 2, told[0]);
+        ScreensTest.inOrder(Sources.main("WebFollows"), "case \"category_open\"", "Store.nameAt(followed, ", "if (at < 0) return", "SearchActivity.browse(Provider.app, followed.get(at))", "return WebWords.f(\"Opening %s on the TV\", Category.name(followed.get(at)));", "case \"category_group\"");
+        ScreensTest.inOrder(Sources.page(), "onTv({action:'category_open',category:this.dataset.c})", "Open on TV", "action:'category_group'", "action:'category_unfollow'");
         assertEquals("Unfollowed Music", WebFollows.edit(new JSONObject().put("action", "category_unfollow").put("category", k("Music")).toString(), () -> told[0]++));
         assertEquals(3, told[0]);
         assertEquals("That category isn't followed any more", WebFollows.edit(new JSONObject().put("action", "category_unfollow").put("category", k("Music")).toString(), () -> told[0]++));
@@ -333,8 +340,7 @@ public class CategoriesTest {
         assertEquals(T("Chess"), new Store(app).categories());
         String page = Sources.page();
         assertTrue(page.contains("<section class=tab id=t_addcategories><h1>Add categories</h1>"));
-        assertTrue("a box per service, where the one box was", page.contains("{{CAT_NAMES}}<div class=out id=catOut hidden></div></div>"));
-        assertEquals(0, Sources.count(page, "id=n_categories "));
+        assertTrue(page.contains("<div id=box_cat></div><div class=out id=catOut hidden></div></div>"));
         assertTrue(page.contains("<div id=fcats></div>"));
         assertTrue(page.contains("editF({action:'category_unfollow',category:this.dataset.c})"));
         assertEquals("12 channels", Store.holds(12, 0));
@@ -481,25 +487,12 @@ public class CategoriesTest {
         String settings = Sources.main("SettingsActivity");
         assertTrue(settings.contains("badged(row(Ui.rawText(this, Category.name(ref), 17, Ui.TEXT, true), null, \"›\", () -> Ui.categorySheet(this, store, ref, this::categoriesNow)), Category.service(ref));"));
         assertEquals("the badge in front of a row is built once", 1, Sources.count(settings, "ServiceIcons.badge(this, s, 22, false)"));
-        // Add categories: a box per service, as Add channels has, on the TV and on the page.
-        ScreensTest.inOrder(Sources.method(settings, "    private void addCategories() {"), "for (Service s : Categories.services()) {", "boolean setup = twitchFirst(s);",
-                "namesRow(\"add:\" + Categories.source(s), Ui.serviceLabel(this, s, 14), setup ? twitchFirstHint() : \"Game or category, another one\", setup, Categories.source(s));");
-        Provider.setShown(Service.TWITCH, false); // its box waits for Twitch to be set up, which a test can't be
-        String boxes;
-        try {
-            boxes = WebPage.categoryNames();
-        } finally {
-            Provider.setShown(Service.TWITCH, true);
-        }
-        assertFalse("a hidden service has no box", boxes.contains("categories:twitch"));
-        for (Service s : new Service[]{Service.KICK, Service.RUMBLE}) {
-            assertTrue(boxes, boxes.contains("<input type=text id='n_" + Categories.source(s) + "' placeholder='Game or category, another one'"));
-            assertTrue(boxes, boxes.contains("onclick=\"addNames('" + Categories.source(s) + "',catSaid)\""));
-            assertTrue(boxes, boxes.contains("/favicon/" + s.name() + "'"));
-        }
-        assertFalse("none for a service whose categories can't be followed", boxes.contains("categories:youtube") || boxes.contains("categories:odysee"));
+        // Add categories and Add channels: one row, with a dropdown of the services (owner, 2026-12-29), on the TV and on the page.
+        assertTrue(Sources.method(settings, "    private void addCategories() {").contains("addByName(Categories.services(), true);"));
+        ScreensTest.inOrder(Sources.method(settings, "    private void addByName(List<Service> services, boolean categories) {"), "Service service = store.addService(services);",
+                "serviceBox(services, service, store::setAddService, key, addHint(service, categories), setup ? \"Set up Twitch\" : \"Add\", setup, field -> {", "section = TWITCH;",
+                "Importer.run(names, addSource(service, categories));", "if (!done.ok) return;", ".trim().equals(names)) return;", "drafts.done(key);", "box.setText(\"\");");
         String page = Sources.main("WebPage");
-        assertEquals("one box's markup, for channels and categories", 1, Sources.count(page, "<label class=lbl for='n_"));
         assertTrue(page.contains("function isCats(svc){return svc.indexOf('categories')==0}"));
     }
 
@@ -775,9 +768,10 @@ public class CategoriesTest {
         for (int i = 0; i < 40; i++) many.add("Game " + i);
         assertEquals(CategoryLive.MOST, MainActivity.homeCategories(Collections.emptyList(), many, true, false).size());
         String home = Sources.main("MainActivity");
-        ScreensTest.inOrder(Sources.method(home, "    private void loadFollowing() {"), "checkCategories(!list.isEmpty() || !extra.isEmpty());", "if (list.isEmpty() && extra.isEmpty()) {");
-        ScreensTest.inOrder(Sources.method(home, "    private void checkCategories(boolean channelsToo) {"), "int n = CategoryLive.refresh(ask, manualRefresh, () -> {",
-                "catsChecking = false;", "showLiveClock();", "catsChecking = n > 0;", "if (n > 0 && !channelsToo) {", "int[] at = CategoryLive.progress();", "LiveState.categoriesCounted(at[0], at[1]);");
+        ScreensTest.inOrder(Sources.method(home, "    private void loadFollowing() {"), "boolean everyCategory = everyCategory(manualRefresh, lastFollowLoad, liveCheckDue());", "lastFollowLoad = System.currentTimeMillis();", "for (Store.Followed c : list) asked |= Provider.usable(c.service);", "for (Store.Followed c : extra) asked |= Provider.usable(c.service);", "checkCategories(everyCategory, asked);", "if (list.isEmpty() && extra.isEmpty()) {");
+        ScreensTest.inOrder(Sources.method(home, "    private void checkCategories(boolean all, boolean channelsToo) {"), "catsChecking = LiveRefresh.categories(store, java.util.Collections.emptyList(), all, channelsToo, () -> {",
+                "catsChecking = false;", "showLiveClock();", "}) > 0;");
+        ScreensTest.inOrder(Sources.method(Sources.main("LiveRefresh"), "    static int categories("), "ask.isEmpty() ? 0 : CategoryLive.refresh(ask, whole(all, System.currentTimeMillis(), LiveState.freshMs()), done);", "if (n > 0 && !channelsToo) {", "int[] at = CategoryLive.progress();", "LiveState.categoriesCounted(at[0], at[1]);");
         assertArrayEquals("nothing is asked about", new int[]{0, 0}, CategoryLive.progress());
     }
 
@@ -793,14 +787,31 @@ public class CategoriesTest {
         assertEquals("asked for: all of them", followed, CategoryLive.due(followed, true, now, fresh, askedAt));
         String home = Sources.main("MainActivity");
         ScreensTest.inOrder(Sources.method(home, "    private void refresh() {"), "manualRefresh = true;", "if (!followLoading) loadFollowing();");
-        assertTrue(Sources.method(home, "    private void checkCategories(boolean channelsToo) {").contains("CategoryLive.refresh(ask, manualRefresh, () -> {"));
+        // The timed check too: a category that answered 20 s into the last one isn't due by its own age when the next begins.
+        assertEquals(Collections.emptyList(), CategoryLive.due(Arrays.asList("Chess"), false, now, fresh, c -> now - fresh + 10_000));
+        // So the time between checks goes by when all of them were last asked about.
+        long t = 50_000_000_000_000L; // past any check another test made
+        assertTrue(LiveRefresh.whole(false, t, fresh));
+        assertFalse("Home opened again a moment later: only the ones due", LiveRefresh.whole(false, t + fresh - 1, fresh));
+        assertTrue("the next timed check", LiveRefresh.whole(false, t + fresh, fresh));
+        assertTrue("asked for", LiveRefresh.whole(true, t + fresh + 1, fresh));
+        assertFalse("which counts as the last one", LiveRefresh.whole(false, t + 2 * fresh, fresh));
+        // Home's own timed check asks about all of them even when they were asked about since (back from a stream, say):
+        // it was of the channels only then, and its pill listed no categories.
+        assertTrue(MainActivity.everyCategory(false, t, true));
+        assertTrue(LiveRefresh.whole(MainActivity.everyCategory(false, t, true), t + fresh + 2, fresh));
+        assertFalse("not due: a channel was just followed", MainActivity.everyCategory(false, t, false));
+        assertFalse("Home just opened", MainActivity.everyCategory(false, 0, true));
+        assertTrue("asked for", MainActivity.everyCategory(true, 0, false));
+        // Using the pop-ups' check, which is of the channels only, doesn't leave the categories out.
+        ScreensTest.inOrder(Sources.method(home, "    private boolean adoptShared() {"), "if (!snap.covers(mine)) return false;", "checkCategories(false, false);", "showLiveClock();");
         assertTrue(Sources.method(Sources.main("CategoryLive"), "    static int refresh(List<String> categories, boolean all, Runnable done) {")
                 .contains("List<String> due = due(categories, all, System.currentTimeMillis(), LiveState.freshMs());"));
     }
 
     // ---------------- Settings ----------------
 
-    /** Add channels and Add categories lead Settings, set apart from the settings; on the page they sit below Following. */
+    /** Add channels and Add categories lead Settings, set apart from the settings; on the page they sit above Following. */
     @Test public void theAddingSectionsComeFirst() throws Exception {
         assertEquals(Arrays.asList(SettingsActivity.CHANNELS, Icons.ADD_PERSON, "Add channels"), Arrays.asList(SettingsActivity.SECTIONS[0]));
         assertEquals(Arrays.asList(SettingsActivity.ADD_CATEGORIES, Icons.GRID, "Add categories"), Arrays.asList(SettingsActivity.SECTIONS[1]));
@@ -810,9 +821,9 @@ public class CategoriesTest {
         assertEquals("only the adding ones: nothing to set them apart from", 0, SettingsActivity.setApart(new String[][]{SettingsActivity.SECTIONS[0], SettingsActivity.SECTIONS[1]}));
         assertEquals(0, SettingsActivity.setApart(new String[][]{SettingsActivity.SECTIONS[2], SettingsActivity.SECTIONS[0]}));
         String settings = Sources.main("SettingsActivity");
-        assertTrue("a line under the last of them", settings.contains("nav = new SectionList(this, setApart(sections()) - 1);"));
+        assertTrue("a line under the last of them", settings.contains("nav.lineUnder = setApart(sections()) - 1;"));
         assertTrue(settings.contains("case ADD_CATEGORIES:") && settings.contains("case CATEGORIES:"));
-        assertTrue(Sources.main("WebPage").contains("SettingsActivity.adds(sec[0]) != belowFollowing || !SettingsActivity.sectionOffered(sec[0], false)) continue;"));
+        assertTrue(Sources.main("WebPage").contains("SettingsActivity.adds(sec[0]) != withFollowing) continue;"));
         // A category's menu: its live streams, a tick for each group, unfollow.
         ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static void categorySheet(Activity a, Store store, String name, Runnable changed) {"),
                 "\"🔴  Live streams\"", "java.util.List<String> followed = store.categories();", "for (Store.Group g : store.groups()) rows.add(categoryGroupRow(store, followed, name, g, changed));", "\"★  Unfollow\"");
@@ -999,7 +1010,7 @@ public class CategoriesTest {
         String page = Sources.main("WebPage");
         assertTrue(page.contains(".gl.cat{flex-wrap:wrap}"));
         assertTrue("its service's icon before its name", page.contains("return \"<div class='gl cat'><span><b>\"+svIcon(c.service)+esc(c.name)"));
-        assertEquals("what's sent back is the category whole, not its name", 2, Sources.count(page, "data-c=\\\\\"\"+esc(c.ref)+"));
+        assertEquals("what's sent back is the category whole, not its name", 3, Sources.count(page, "data-c=\\\\\"\"+esc(c.ref)+"));
         assertTrue(page.contains("cs=JSON.stringify([cats,F.groups.map(function(g){return g.name}),C.length]);if(cl&&cl.sig!==cs){cl.sig=cs;cl.innerHTML="));
         ScreensTest.inOrder(page, "function importing(svc,body,out){var chk=!isCats(svc);if(chk)watchCheck(out);", "if(chk)endCheck();var o;", ".catch(function(){if(chk)endCheck();out('');lost();return false})}");
         assertEquals("12 channels · 1 category", Store.holds(12, 1));
@@ -1351,13 +1362,13 @@ public class CategoriesTest {
         assertEquals("2 of 2 categories", c.categories(2, 2));
         assertTrue("its own end is one", c.ended);
         // A refresh asked for: the tiles hear of the categories that weren't due (nothing was waiting for those).
-        ScreensTest.inOrder(Sources.method(Sources.main("MainActivity"), "    private void checkCategories(boolean channelsToo) {"), "catsChecking = false;", "showLiveClock();", "catTiles.count();", "drawGroupsAgain.run();");
+        ScreensTest.inOrder(Sources.method(Sources.main("MainActivity"), "    private void checkCategories(boolean all, boolean channelsToo) {"), "catsChecking = false;", "showLiveClock();", "catTiles.count();", "drawGroupsAgain.run();");
         // Answers that come together are drawn once, on each screen that waits for them.
         assertTrue(Sources.main("MainActivity").contains("private final Runnable groupsAgain = CategoryLive.gathered(drawGroupsAgain);"));
         assertTrue(Sources.main("GroupsActivity").contains("private final Runnable catsIn = CategoryLive.gathered(catsDraw);"));
         assertTrue(Sources.main("MultiView").contains("groupCats[0] = CategoryLive.gathered(() -> {"));
         ScreensTest.inOrder(Sources.method(Sources.main("CategoryLive"), "    static Runnable gathered(Runnable draw) {"), "App.MAIN.removeCallbacks(draw);", "App.MAIN.postDelayed(draw, GATHER_MS);");
-        ScreensTest.inOrder(Sources.method(Sources.main("MainActivity"), "    private void checkCategories(boolean channelsToo) {"), "catsChecking = n > 0;", "if (n > 0 && channelsToo) LiveState.channelsComing();");
+        ScreensTest.inOrder(Sources.method(Sources.main("LiveRefresh"), "    static int categories("), "CategoryLive.refresh(", "if (n > 0 && channelsToo) LiveState.channelsComing();");
 
         String live = Sources.main("LiveState");
         ScreensTest.inOrder(Sources.method(live, "    static void categoriesCounted(int done, int total) {"),
@@ -1407,7 +1418,7 @@ public class CategoriesTest {
     /** Owner, 2026-12-24: the search hints name categories where categories are found; a chosen category has its name over the pop-up's list. */
     @Test public void theSearchHintsNameCategories() throws Exception {
         String search = Sources.main("SearchActivity"), mv = Sources.main("MultiView"), texts = Sources.i18n();
-        assertTrue(search.contains("field.setHint(I18n.t(\"Search channels, categories or topics\"));"));
+        assertTrue(search.contains("field.setHint(I18n.t(\"Search channels, categories, or topics\"));"));
         assertTrue(mv.contains("}).search(\"Search streamers or categories…\", text -> {"));
         assertTrue(mv.contains("\"Press OK or ▲ to search streamers or categories\""));
         assertTrue(mv.contains("\"Followed live & past streams, or search streamers and categories\""));
@@ -1480,7 +1491,7 @@ public class CategoriesTest {
     @Test public void thePagesFiltersWorkForCategoriesToo() throws Exception {
         String page = Sources.page();
         ScreensTest.inOrder(page.substring(page.indexOf("function renderF(){")), "F.shown=list;",
-                "var C=F.categories||[],cats=C.filter(function(c){return show=='all'&&(!fsvc||c.service==fsvc)&&inGrp(c)&&(!q||c.name.toLowerCase().indexOf(q)>=0)});",
+                "var C=F.categories||[],cats=C.filter(function(c){return show=='all'&&!onlyF&&(!fsvc||c.service==fsvc)&&inGrp(c)&&(!q||c.name.toLowerCase().indexOf(q)>=0)});",
                 // the line over the list counts both, and says when the filters leave fewer
                 "$('fcount').textContent=of(list.length,F.follows.length,chans(F.follows.length))+(C.length?' · '+of(cats.length,C.length,many(C.length,'1 category','%d categories')):'');",
                 "cl.innerHTML=cats.length?cats.map(function(c){", "editF({action:'category_group',category:this.dataset.c,group:this.dataset.g,in:\"+(!has)+\"})",
@@ -1510,5 +1521,17 @@ public class CategoriesTest {
         boolean went = Workers.asTheyFinish(Arrays.<java.util.concurrent.Callable<Integer>>asList(() -> asked[0]++, () -> asked[0]++), (sofar, failures, last) -> true);
         assertTrue("still marked as cancelled, so the next step stops too", Thread.interrupted());
         assertFalse(went);
+    }
+
+    /** Nothing on Home to ask about: the check counts none, and whoever waits for the categories isn't told twice. */
+    @Test public void aCheckWithoutCategoriesAsksNobody() {
+        FakePrefs.App app = new FakePrefs.App();
+        Provider.app = app;
+        Store store = FakePrefs.store(app);
+        int[] done = {0};
+        LiveRefresh.wholeAt = 0;
+        assertEquals(0, LiveRefresh.categories(store, Collections.emptyList(), true, false, () -> done[0]++));
+        assertEquals("the caller goes on by itself", 0, done[0]);
+        assertEquals("nothing was asked, so the next check still asks about all", 0, LiveRefresh.wholeAt);
     }
 }

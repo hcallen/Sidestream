@@ -108,9 +108,73 @@ public class ScreenFocusTest {
         String back = keys.substring(keys.indexOf("KeyEvent.KEYCODE_BACK"));
         assertFalse("text boxes are no exception", back.contains("EditText"));
         assertTrue(back.contains("if (Ui.keyboardShowing(this)) Ui.hideKeyboard(f);\n                    else leavePane();"));
-        assertTrue("which goes to the sections, from a page to its section's list first",
-                Sources.method(Sources.main("SettingsActivity"), "    private void leavePane() {").contains("if (page != null) closePage();\n        else focusNav();"));
+        // To the sections: from a page to its section's list first, from a Home row's open settings to that row.
+        ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private void leavePane() {"), "if (page != null) closePage();", "else if (inOpenRow(getCurrentFocus())) {", "} else focusNav();");
         assertTrue("Search asks the same way", Sources.method(Sources.main("SearchActivity"), "private boolean keyboardShowing()").contains("Ui.keyboardShowing(this)"));
+    }
+
+    /** A held ▼ passing onto About & updates as an update check ended (or the website changed something) closed Sidestream: its rows weren't there yet. */
+    @Test public void aCheckThatEndsBeforeAboutIsDrawnIsNoError() throws Exception {
+        SettingsActivity settings = HiddenChatterNoWayAroundTest.blank(SettingsActivity.class);
+        java.lang.reflect.Field section = SettingsActivity.class.getDeclaredField("section");
+        section.setAccessible(true);
+        section.set(settings, SettingsActivity.ABOUT);
+        settings.savedChanged(); // a NullPointerException before
+    }
+
+    /** Each change to a setting had the section list scroll and the line about the keys written twice, for a highlight that never left the settings. */
+    @Test public void drawingTheSettingsAgainLeavesTheSectionListAlone() throws Exception {
+        String src = Sources.main("SettingsActivity");
+        ScreensTest.inOrder(Sources.method(src, "    private View navItem(String id, String icon, String label) {"), "t.setOnFocusChangeListener((v, has) -> {",
+                "if (building) return;", "SideBar.revealHeading(navScroll);", "SideBar.snapToRows(navScroll, v);", "styleNav();");
+        ScreensTest.inOrder(src, "root.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> {", "if (building) return;", "showKeys(keysAt(", "navPanel.setVisibility(");
+        // The highlight is put back once: by build, or after it when it wasn't among the settings.
+        String build = Sources.method(src, "    private void build(boolean resetScroll) {"), rebuild = Sources.method(src, "    private void rebuild(int keepIdx) {");
+        assertEquals("with the one focusPane does", 1, Sources.count(build, "styleNav();"));
+        ScreensTest.inOrder(build, "if (refocus) {", "focusAfter = keep;", "focusPane();", "building = false;", "styleNav();");
+        ScreensTest.inOrder(rebuild, "focusAfter = keepIdx;", "build(false);", "focusAfter = -1;",
+                "if (!inNav && !Sheet.isOpen(this) && !Ui.isInside(getCurrentFocus(), pane)) focusPane();");
+        assertEquals(1, Sources.count(rebuild, "focusPane();"));
+    }
+
+    /** Back on Settings with a menu or a QR code open over it, the highlight went to a row behind that. */
+    @Test public void comingBackLeavesTheHighlightInAnOpenMenu() throws Exception {
+        String resume = Sources.method(Sources.main("SettingsActivity"), "    protected void onResume() {");
+        ScreensTest.inOrder(resume, "Sheet open = Sheet.current(this);", "} else if ((inPane || !inNav) && open == null) focusPane();", "if (open != null) open.refresh();");
+        assertEquals("the other one is for a language just changed", 2, Sources.count(resume, "focusPane();"));
+    }
+
+    /** An icon beside a row of Home that has nothing to do any more (turned off from the website meanwhile) can't take the highlight: its row does. */
+    @Test public void anIconThatIsGoneHandsTheHighlightToItsRow() throws Exception {
+        int first = 3; // three settings above Home's rows
+        assertEquals("the first row's icons", 3, SettingsActivity.rowOf(first + SettingsActivity.DOWN, first));
+        assertEquals("the third row's settings", 11, SettingsActivity.rowOf(12, first));
+        assertEquals("a row itself", 11, SettingsActivity.rowOf(11, first));
+        ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private void focusPane() {"), "View v = pane.findViewWithTag(rowToFocus(want, idx));",
+                "if (v != null && v.getVisibility() != View.VISIBLE) v = pane.findViewWithTag(rowOf(want, homeAt));", "v.requestFocus();");
+    }
+
+    /**
+     * ◀ out of the box under Add by name and ▶ back went to a row above it, and a check of who's live took the
+     * highlight from Following's pills to a row: only rows noted that they had it.
+     */
+    @Test public void boxesAndPillsGetTheHighlightBackToo() throws Exception {
+        String src = Sources.main("SettingsActivity");
+        ScreensTest.inOrder(Sources.method(src, "    private boolean notePlace() {"), "View f = getCurrentFocus();", "if (f == null || !Ui.isInside(f, pane)) return false;",
+                "if (f.getTag() instanceof Integer) lastPaneIdx = (Integer) f.getTag();", "return true;");
+        // Asked when leaving for the sections, before the settings are drawn again, and on coming back to the screen.
+        ScreensTest.inOrder(Sources.method(src, "    private void focusNav() {"), "notePlace();", "n.requestFocus();");
+        ScreensTest.inOrder(Sources.method(src, "    private void build(boolean resetScroll) {"), "boolean refocus = notePlace();", "pane.removeAllViews();");
+        ScreensTest.inOrder(Sources.method(src, "    protected void onResume() {"), "boolean inPane = notePlace();", "build();");
+        // Each has a place: the box, its dropdown and button, and the three pills.
+        String box = Sources.method(src, "    private int serviceBox(");
+        for (String part : new String[]{"pick", "field", "go"}) assertTrue(part, box.contains(part + ".setTag(idx++);"));
+        ScreensTest.inOrder(Sources.method(src, "    private void followPills("), "GroupBar.sortPill(", "followBar.getChildAt(i).setTag(idx++);", "pane.addView(followBar);");
+        // A row pressed long ago isn't where the highlight goes back to.
+        String row = Sources.method(src, "    private View row(View label, View note, String value, Runnable run) {");
+        assertTrue(row.contains("lastPaneIdx = my;"));
+        assertFalse(row.contains("focusAfter"));
+        ScreensTest.inOrder(Sources.method(src, "    private void addByName("), "section = TWITCH;", "focusAfter = 0;", "build(true);", "focusNav();");
     }
 
     // ---- Line-ups on Home

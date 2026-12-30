@@ -25,8 +25,12 @@ final class Sheet extends FrameLayout {
         final String title, value;
         final Runnable action;
         final boolean keepOpen;
+        /** Its words are a name (a channel's), shown as they are: not put into the TV's language. */
+        boolean raw;
         /** What holding OK on the row does (null: the same as a press). */
         Runnable hold;
+        /** Holding OK changes this row only: the menu stays, and what changed is drawn again where it is. */
+        boolean holdStays;
         /** Set: the row can't work right now; it shows greyed and pressing it says this instead. */
         String off;
         /** Optional service + live icons on the row: after its words, or before them ({@link #iconFirst}). */
@@ -66,7 +70,7 @@ final class Sheet extends FrameLayout {
         boolean sameView(Row other) {
             return heading == other.heading && (off == null) == (other.off == null)
                     && (hold == null) == (other.hold == null)
-                    && service == other.service && live == other.live && iconFirst == other.iconFirst && tint == other.tint
+                    && service == other.service && live == other.live && iconFirst == other.iconFirst && tint == other.tint && swatch == other.swatch
                     && java.util.Objects.equals(icon, other.icon) && java.util.Objects.equals(about, other.about) && java.util.Objects.equals(title, other.title)
                     && java.util.Objects.equals(value, other.value);
         }
@@ -98,6 +102,14 @@ final class Sheet extends FrameLayout {
             return this;
         }
 
+        /** A colour whose swatch goes in front of the row's value; 0: none. */
+        int swatch;
+
+        Row swatch(int color) {
+            swatch = color;
+            return this;
+        }
+
         Row again() {
             again = true;
             return this;
@@ -105,6 +117,11 @@ final class Sheet extends FrameLayout {
 
         Row hold(Runnable r) {
             hold = r;
+            return this;
+        }
+
+        Row holdStays() {
+            holdStays = true;
             return this;
         }
 
@@ -309,17 +326,8 @@ final class Sheet extends FrameLayout {
 
     /** A box in the middle with a QR code to scan; OK or Back closes it and runs {@code back} (the menu it came from). */
     static void qr(Activity a, String title, String what, String url, Runnable back) {
-        Sheet open = current(a);
-        View focus = a.getCurrentFocus();
-        close(a);
-        Sheet s = new Sheet(a, title, rows -> {
-        });
-        s.comeFrom(open, focus);
-        s.popup = true;
+        Sheet s = box(a, title, "Point your phone's camera at the code", 340);
         s.onBack = back;
-        s.panel.removeView(s.scroll);
-        s.panel.setGravity(Gravity.CENTER_HORIZONTAL);
-        s.hint.setText(I18n.t("Point your phone's camera at the code"));
         TextView name = Ui.rawText(a, what, 15, Ui.ACCENT, true);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
@@ -330,10 +338,41 @@ final class Sheet extends FrameLayout {
         TextView keys = Ui.keys(a, "OK or BACK  back to options", 12, Ui.MUTED, false);
         keys.setPadding(0, Ui.dp(a, 14), 0, 0);
         s.panel.addView(keys);
-        s.panel.setLayoutParams(new LayoutParams(Ui.dp(a, 340), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        s.setOnClickListener(v -> s.back());
-        s.attach();
-        s.requestFocus(); // on the code, not on the menu's row underneath: closing hands it back there
+        s.open();
+    }
+
+    /** A wide box in the middle with {@code what} in large, evenly spaced letters, to read or copy by hand; OK or Back closes it. */
+    static void large(Activity a, String title, String line, String what) {
+        Sheet s = box(a, title, line, 680);
+        TextView big = Ui.rawText(a, what, 30, Ui.ACCENT, true);
+        big.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD); // 0 and O, 1 and l are told apart
+        big.setGravity(Gravity.CENTER);
+        big.setPadding(0, Ui.dp(a, 10), 0, Ui.dp(a, 10));
+        s.panel.addView(big, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        s.open();
+    }
+
+    /** A box in the middle, only to look at, {@code widthDp} wide: its title and the line under it (null: none). {@link #open} shows it once it's filled. */
+    private static Sheet box(Activity a, String title, String line, int widthDp) {
+        Sheet open = current(a);
+        View focus = a.getCurrentFocus();
+        close(a);
+        Sheet s = new Sheet(a, title, rows -> {
+        });
+        s.comeFrom(open, focus);
+        s.popup = true;
+        s.panel.removeView(s.scroll);
+        s.panel.setGravity(Gravity.CENTER_HORIZONTAL);
+        s.hint.setText(I18n.t(line));
+        if (line == null) s.hint.setVisibility(GONE); // no empty line under the title
+        s.panel.setLayoutParams(new LayoutParams(Ui.dp(a, widthDp), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        return s;
+    }
+
+    private void open() {
+        setOnClickListener(v -> back());
+        attach();
+        requestFocus(); // on the box, not on the row underneath: closing hands it back there
     }
 
     /** Only something to look at: OK and Back both go back. */
@@ -508,6 +547,12 @@ final class Sheet extends FrameLayout {
         return this;
     }
 
+    /** Puts the focus on the row at {@code i}, or on the last one when there are fewer by now. */
+    Sheet focusAt(int i) {
+        if (!rows.isEmpty()) setFocus(Math.max(0, Math.min(i, rows.size() - 1)));
+        return this;
+    }
+
     /** Something of the menu's own that Back undoes before it closes (a category chosen from its search); true: it did, and the menu stays. */
     private java.util.function.BooleanSupplier backFirst;
 
@@ -516,11 +561,16 @@ final class Sheet extends FrameLayout {
         return this;
     }
 
+    /** What Back does once the menu is gone: the one before it, or nothing. */
+    void wentBack() {
+        if (onBack != null) onBack.run();
+    }
+
     /** Back: returns to the previous menu or closes. */
     private void back() {
         if (backFirst != null && backFirst.getAsBoolean()) return;
         dismiss();
-        if (onBack != null) onBack.run();
+        wentBack();
     }
 
     /** Adds a search box above the rows; onChange gets the text as it is typed. */
@@ -1121,6 +1171,11 @@ final class Sheet extends FrameLayout {
         return row;
     }
 
+    /** How many lines a row's description may take: two for each of its parts, each on a line of its own. */
+    static int linesFor(String value) {
+        return 2 * value.split("\n").length;
+    }
+
     private static LinearLayout option(Activity a, Row r) {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.VERTICAL);
@@ -1128,7 +1183,7 @@ final class Sheet extends FrameLayout {
         row.setBackground(Ui.rowBg(a));
         row.setFocusable(true);
         TextView t = Ui.rawText(a, "", 15, Ui.TEXT, true);
-        String title = I18n.t(r.title);
+        String title = r.raw ? r.title : I18n.t(r.title);
         t.setText(r.iconFirst ? unticked(title) : iconSlot(title));
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
@@ -1163,9 +1218,16 @@ final class Sheet extends FrameLayout {
         if (r.about != null && !r.about.isEmpty()) row.addView(Ui.text(a, r.about, 12, Ui.MUTED, false));
         if (r.value != null && !r.value.isEmpty()) {
             TextView v = Ui.text(a, r.value, 12, Ui.ACCENT, true);
-            v.setMaxLines(2);
+            v.setMaxLines(linesFor(r.value));
             v.setEllipsize(TextUtils.TruncateAt.END);
-            row.addView(v);
+            if (r.swatch == 0) row.addView(v);
+            else {
+                LinearLayout set = new LinearLayout(a);
+                set.setGravity(Gravity.CENTER_VERTICAL);
+                set.addView(Ui.swatch(a, r.swatch, 12, 6));
+                set.addView(v);
+                row.addView(set);
+            }
         }
         if (r.off != null) for (int i = 0; i < row.getChildCount(); i++) row.getChildAt(i).setAlpha(0.4f);
         return row;
@@ -1210,8 +1272,7 @@ final class Sheet extends FrameLayout {
             return;
         }
         if (r.keepOpen) {
-            r.action.run();
-            if (getParent() != null) refill(i, now -> returnIndex(now, r.title, i), true, true); // the row that was pressed, wherever it is now
+            inPlace(i, r, r.action);
         } else {
             openFrom(r, r.action);
         }
@@ -1220,7 +1281,14 @@ final class Sheet extends FrameLayout {
     private void hold(int i) {
         if (i < 0 || i >= rows.size() || rows.get(i).hold == null) return;
         Row r = rows.get(i);
-        openFrom(r, r.hold);
+        if (r.holdStays) inPlace(i, r, r.hold);
+        else openFrom(r, r.hold);
+    }
+
+    /** What a row does while the menu stays: then only the rows that say something else are drawn again. */
+    private void inPlace(int i, Row r, Runnable action) {
+        action.run();
+        if (getParent() != null) refill(i, now -> returnIndex(now, r.title, i), true, true); // the row that was pressed, wherever it is now
     }
 
     private void openFrom(Row row, Runnable action) {

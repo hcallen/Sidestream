@@ -3,6 +3,7 @@ package app.rewind;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -180,9 +181,9 @@ public class MutedPartsTest {
         assertEquals(3065_000 + 10_000, SeekMaps.seekOver(SeekMaps.runs(real), 2335_000, 2355_000)); // 39:05 to 51:05 in one step
     }
 
-    /** Off unless switched on; a switch in the options (under Quality) only where portions are muted; readings only while playing. */
+    /** Off unless switched on; a switch in the options (with the other jumps) only where portions are muted; readings only while playing. */
     @Test
-    public void offByDefaultAndUnderQuality() throws Exception {
+    public void offByDefaultAndAmongTheJumps() throws Exception {
         Store store = FakePrefs.store(new FakePrefs.App());
         assertFalse(store.skipMuted());
         SeekMaps disabled = new SeekMaps(null, store, mutedTwitchVideo(), null, PLAYER);
@@ -190,7 +191,8 @@ public class MutedPartsTest {
         assertEquals(605_000, disabled.seekOver(595_000, 605_000));
         store.setSkipMuted(true);
         assertTrue(store.skipMuted());
-        assertEquals(StreamView.menuRank("🎚  Quality") + 1, StreamView.menuRank("🔇  Skip muted portions"));
+        assertEquals(StreamView.Fold.JUMP, StreamView.Fold.of("🔇  Skip muted portions"));
+        assertNull("multi-view's own switch is no jump", StreamView.Fold.of("🔇  Mute all streams"));
         String maps = DriftTest.src("SeekMaps.java");
         assertTrue(maps.contains("if (hasMuted())\n            rows.add(new Sheet.Row(\"🔇  Skip muted portions\", store.skipMuted() ? \"On\" : \"Off\", this::toggleSkipMuted, true));"));
         String web = DriftTest.src("WebStream.java");

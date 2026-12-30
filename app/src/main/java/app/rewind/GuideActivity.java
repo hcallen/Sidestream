@@ -108,7 +108,8 @@ public final class GuideActivity extends Activity implements Screens.Told {
         });
         side = SideBar.secondary(this, () -> {
             Planned.askAgain();
-            check(0);
+            checking = true;
+            LiveRefresh.run(this, java.util.Collections.emptyList(), this::checked);
         });
         setContentView(side.wrap(page.root));
         checking = true;
@@ -327,26 +328,25 @@ public final class GuideActivity extends Activity implements Screens.Told {
 
     // ---------------- keeping up ----------------
 
-    /** Who's live, and the schedules that are due; the list follows as answers come in. {@code maxAgeMs} 0: asked anew. */
-    private void check(long maxAgeMs) {
+    /** Who's live, and the schedules that are due; the list follows as answers come in. A check still fresh is used as it is. */
+    private void check() {
         checking = true;
-        ProgressPill pill = ProgressPill.of(this);
-        if (maxAgeMs == 0 && Store.liveRefreshInfo()) pill.begin("live", I18n.t("Checking who's live…"));
         io.execute(() -> {
-            LiveState.Result r = LiveState.check(store.allFollowed(), null, maxAgeMs, 0, null);
-            if (r.interrupted) return;
-            App.MAIN.post(() -> {
-                pill.end("live");
-                catchUp();
-            });
-            Planned.whenAsked(() -> App.MAIN.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                checking = false;
-                reached = r.answered;
-                if (items.isEmpty()) reload(); // the message says what was found
-                else catchUp();
-            }));
+            LiveState.Result r = LiveState.check(store.allFollowed(), null, LiveState.freshMs(), 0, null);
+            if (!r.interrupted) App.MAIN.post(() -> checked(r));
         });
+    }
+
+    /** Who's live is known; the schedules asked about with it may still be answering. Main thread. */
+    private void checked(LiveState.Result r) {
+        catchUp();
+        Planned.whenAsked(() -> App.MAIN.post(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            checking = false;
+            reached = r.answered;
+            if (items.isEmpty()) reload(); // the message says what was found
+            else catchUp();
+        }));
     }
 
     /** Reads the list again only when something it shows may have changed. */
@@ -377,7 +377,7 @@ public final class GuideActivity extends Activity implements Screens.Told {
     @Override protected void onResume() {
         super.onResume();
         savedChanged();
-        check(LiveState.freshMs());
+        check();
         App.MAIN.postDelayed(tick, untilTick());
     }
 

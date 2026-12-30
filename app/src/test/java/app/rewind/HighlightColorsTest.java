@@ -144,14 +144,14 @@ public class HighlightColorsTest {
         }
     }
 
-    /** Each highlight's row says how it is set: what its switch says, then the color picked for it, on or off. */
+    /** Each highlight's row says how it is set: what its switch says, with a swatch of the color picked for it in front, not the color's name (owner, 2026-12-29), on or off. */
     @Test
-    public void aHighlightsRowSaysHowItIsSet() {
+    public void aHighlightsRowSaysHowItIsSet() throws Exception {
         java.util.List<Service> kick = java.util.Collections.singletonList(Service.KICK);
-        assertEquals("Shown · White", Highlight.PINNED.state(store, kick));
-        assertEquals("On · Green", Highlight.MENTION.state(store, kick));
-        assertEquals("only dimmed, its color said all the same", "Shown · Red", Highlight.REMOVED.state(store, kick));
-        assertEquals("No highlighted words · Yellow", Highlight.WORD.state(store, kick));
+        assertEquals("On", Highlight.PINNED.state(store, kick));
+        assertEquals("On", Highlight.MENTION.state(store, kick));
+        assertEquals("Shown", Highlight.REMOVED.state(store, kick));
+        assertEquals("No highlighted words", Highlight.WORD.state(store, kick));
         store.setPinnedMessages(false);
         store.setStreamerMentions(false);
         store.setRemovedMessages(Options.REMOVED_HIGHLIGHTED);
@@ -159,14 +159,20 @@ public class HighlightColorsTest {
         store.setName(NameList.WORDS, Service.KICK, "gg", true);
         store.setName(NameList.WORDS, Service.KICK, "good game", true);
         store.setName(NameList.WORDS, Service.TWITCH, "hello", true);
-        // Off or hidden, each still says the color picked for it (owner, 2026-12-28)
-        assertEquals("Hidden · White", Highlight.PINNED.state(store, kick));
-        assertEquals("Off · Green", Highlight.MENTION.state(store, kick));
-        store.setHighlightColor(Highlight.PINNED, Highlight.COLORS[7]);
-        assertEquals("a color picked while hidden", "Hidden · Pink", Highlight.PINNED.state(store, kick));
-        assertEquals("Highlighted · Blue", Highlight.REMOVED.state(store, kick));
-        assertEquals("this chat's words, not another service's", "2 highlighted · Yellow", Highlight.WORD.state(store, kick));
-        assertEquals("3 highlighted · Yellow", Highlight.WORD.state(store, java.util.Arrays.asList(Service.KICK, Service.TWITCH)));
+        assertEquals("Off", Highlight.PINNED.state(store, kick));
+        assertEquals("Off", Highlight.MENTION.state(store, kick));
+        assertEquals("Highlighted", Highlight.REMOVED.state(store, kick));
+        assertEquals("this chat's words, not another service's", "2 highlighted", Highlight.WORD.state(store, kick));
+        assertEquals("3 highlighted", Highlight.WORD.state(store, java.util.Arrays.asList(Service.KICK, Service.TWITCH)));
+        // The swatch: in Settings and the player's menu, whatever the switch says; a new color makes the row anew.
+        String settings = Sources.main("SettingsActivity"), sheet = Sources.main("Sheet");
+        assertTrue(settings.contains("row(h.title, about(h), h.state(store, ChatMetric.services()), store.highlightColor(h), () -> openSub(h.id, my));"));
+        ScreensTest.inOrder(Sources.method(settings, "    private void row(String label, View note, String value, int color, Runnable run) {"), "row(name(label), note, value + \" ›\", run);", "Ui.swatch(this, color,", "r.addView(dot, 1);");
+        assertTrue(Sources.main("ChatMenu").contains("h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false).swatch(v.store.highlightColor(h)));"));
+        ScreensTest.inOrder(Sources.method(sheet, "    private static LinearLayout option(Activity a, Row r) {"), "if (r.swatch == 0) row.addView(v);", "Ui.swatch(a, r.swatch,", "set.addView(v);");
+        Sheet.Row green = new Sheet.Row("Pinned messages", "Shown", () -> { }, false).swatch(GREEN), again = new Sheet.Row("Pinned messages", "Shown", () -> { }, false).swatch(GREEN);
+        assertTrue(green.sameView(again));
+        assertFalse(green.sameView(again.swatch(BLUE)));
         assertEquals("📌  Pinned messages", Highlight.PINNED.row());
     }
 
@@ -177,7 +183,8 @@ public class HighlightColorsTest {
         assertFalse("Twitch tells only moderators what is pinned", Highlight.PINNED.offered(s -> s == Service.TWITCH));
         assertTrue(Highlight.REMOVED.offered(s -> s == Service.TWITCH));
         assertFalse(Highlight.REMOVED.offered(s -> s == Service.YOUTUBE));
-        assertTrue("every chat can mention its streamer", Highlight.MENTION.offered(s -> false));
+        assertTrue("every chat can mention its streamer", Highlight.MENTION.offered(s -> s == Service.VAUGHN));
+        assertFalse("BitChute has no chat", Highlight.MENTION.offered(s -> s == Service.BITCHUTE));
         assertTrue(Highlight.WORD.offered(s -> s == Service.ODYSEE));
         assertFalse(Highlight.WORD.offered(s -> false));
     }

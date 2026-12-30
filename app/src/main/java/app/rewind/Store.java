@@ -44,6 +44,7 @@ final class Store {
                     trimRecent(); // lists from before they were kept to their row's size
                     oneChatMetricSwitch();
                     chattersByService();
+                    ownLastCheckedSwitch();
                     migrated = true; // only now: a Store made meanwhile on another thread waits for the moves to finish
                 }
             }
@@ -51,6 +52,11 @@ final class Store {
     }
 
     private static volatile boolean migrated;
+
+    /** One switch was for both the pop-up and the corner note until 2026-12-29: off then keeps both off now. */
+    private void ownLastCheckedSwitch() {
+        if (!settings.getBoolean("liveRefreshInfo", true) && !settings.contains("liveCheckedInfo")) settings.edit().putBoolean("liveCheckedInfo", false).apply();
+    }
 
     /**
      * Streams watched while live and ended since were dropped from Continue watching as if finished (a live
@@ -185,6 +191,13 @@ final class Store {
         return readList(settings.getString("hidden", "[]"));
     }
 
+    /** The hidden channels as the TV and the website list them: in alphabetical order, like the hidden chatters (owner, 2026-12-29). */
+    List<Followed> hiddenByName() {
+        List<Followed> list = new ArrayList<>(hiddenChannels());
+        list.sort((a, b) -> NameList.ORDER.compare(a.name.toLowerCase(java.util.Locale.ROOT), b.name.toLowerCase(java.util.Locale.ROOT)));
+        return list;
+    }
+
     boolean isHidden(Channel c) {
         for (Followed f : hiddenChannels()) if (f.key().equalsIgnoreCase(c.key())) return true;
         return false;
@@ -303,8 +316,11 @@ final class Store {
         settings.edit().putInt("chatBackground", color).apply();
     }
 
-    /** How often to check who's live (home Live now and live pop-ups). */
-    static final int[] LIVE_CHECK_SECS = {30, 60, 120, 300, 600};
+    /**
+     * How often to check who's live (home Live now and live pop-ups). Never under 2 minutes: a check asks every service
+     * about everyone followed (owner, 2026-12-29); a shorter time chosen before reads as 2 minutes.
+     */
+    static final int[] LIVE_CHECK_SECS = {120, 300, 600, 900, 1800};
 
     static int liveCheckSec() {
         // Always one of the choices, whatever a backup brought: a time of 0 between checks can't be scheduled, and closed the app at every start.
@@ -316,17 +332,27 @@ final class Store {
         Alerts.restart();
     }
 
-    /** The home screen's corner note: "Checking who's live…", then when it last checked. */
+    /** Home's pop-up while a check runs that nobody asked for: "Checking who's live…". */
     static boolean liveRefreshInfo() {
         return Provider.app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("liveRefreshInfo", true);
     }
 
     void setLiveRefreshInfo(boolean on) {
-        settings.edit().putBoolean("liveRefreshInfo", on).apply();
+        // The other's value is written beside it: off here alone must not look like the old switch for both.
+        settings.edit().putBoolean("liveRefreshInfo", on).putBoolean("liveCheckedInfo", settings.getBoolean("liveCheckedInfo", true)).apply();
+    }
+
+    /** Home's note at the top right: when it last checked who's live. */
+    static boolean liveCheckedInfo() {
+        return Provider.app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("liveCheckedInfo", true);
+    }
+
+    void setLiveCheckedInfo(boolean on) {
+        settings.edit().putBoolean("liveCheckedInfo", on).apply();
     }
 
     static String liveCheckLabel(int sec) {
-        return sec < 60 ? I18n.f("Every %d s", sec) : sec == 60 ? I18n.t("Every minute") : I18n.f("Every %d min", sec / 60);
+        return I18n.f("Every %d min", sec / 60);
     }
 
     /** How fast "Catch up to live" plays (1.25× to 2×). */
@@ -387,19 +413,24 @@ final class Store {
         settings.edit().putBoolean("captions", on).apply();
     }
 
+    /** Off until someone turns it on, whatever the TV (owner, 2026-12-29). */
     boolean lowMemory() {
-        return settings.getBoolean("lowMemory", lowRamDevice);
+        return settings.getBoolean("lowMemory", false);
     }
 
-    private static boolean lowRamDevice;
+    /** Whether to spare memory now: in low memory mode, or for a while after the TV ran short of it. */
+    boolean shortOfMemory() {
+        return lowMemory() || mayAdjustMemory() && MemoryWatch.isShort();
+    }
 
-    static void detectMemory(Context context) {
-        android.app.ActivityManager am = context.getSystemService(android.app.ActivityManager.class);
-        lowRamDevice = am != null && am.isLowRamDevice();
+    /** Not where someone turned low memory mode off: it's left alone there. */
+    boolean mayAdjustMemory() {
+        return settings.getBoolean("lowMemory", true);
     }
 
     void setLowMemory(boolean on) {
         settings.edit().putBoolean("lowMemory", on).apply();
+        MemoryWatch.tell(this);
         ImageLoader.configure(on);
     }
 
@@ -419,14 +450,32 @@ final class Store {
         settings.edit().putBoolean("autoNext", on).apply();
     }
 
-    /** What happens when a live stream ends: one of LiveEnd.MODES. */
+    /**
+     * What happens when a live stream ends without a raid: one of LiveEnd.MODES. Until 2026-12-29 raids had no setting
+     * of their own: "Follow the raid" saved here went to the next live channel when there was none.
+     */
     String liveEnd() {
-        String m = settings.getString("liveEnd", LiveEnd.RAID);
-        return java.util.Arrays.asList(LiveEnd.MODES).contains(m) ? m : LiveEnd.RAID;
+        String m = settings.getString("liveEnd", LiveEnd.NEXT);
+        return java.util.Arrays.asList(LiveEnd.MODES).contains(m) ? m : LiveEnd.NEXT;
     }
 
+    /** The raids' setting is saved with it: until then that one is read from the old choice here. */
     void setLiveEnd(String m) {
-        settings.edit().putString("liveEnd", m).apply();
+        settings.edit().putString("liveRaid", liveRaid()).putString("liveEnd", m).apply();
+    }
+
+    /** What happens when a streamer raids: one of LiveEnd.RAID_MODES. Not chosen yet: as the old setting had it, which left raids alone unless it followed them or showed the choices. */
+    String liveRaid() {
+        String m = settings.getString("liveRaid", null);
+        if (m == null) {
+            String old = settings.getString("liveEnd", LiveEnd.RAID);
+            m = LiveEnd.NEXT.equals(old) ? LiveEnd.OFF : old;
+        }
+        return java.util.Arrays.asList(LiveEnd.RAID_MODES).contains(m) ? m : LiveEnd.RAID;
+    }
+
+    void setLiveRaid(String m) {
+        settings.edit().putString("liveRaid", m).apply();
     }
 
 
@@ -481,6 +530,31 @@ final class Store {
 
     void setImportDays(int days) {
         settings.edit().putInt("importDays", days).apply();
+    }
+
+    /** How many {@link SessionLog}s are kept (0: off). */
+    int keepSessions() {
+        return keepSessions(settings);
+    }
+
+    /** The same without making a Store, which can wait for {@link #WRITE_LOCK}: the log asks at every event. */
+    static int keepSessions(SharedPreferences settings) {
+        return nearestOrNone(SessionLog.KEEP, settings.getInt("keepSessions", SessionLog.DEFAULT));
+    }
+
+    void setKeepSessions(int n) {
+        settings.edit().putInt("keepSessions", n).apply();
+        Workers.run(SessionLog::prune);
+    }
+
+    /** How many crash reports are kept (0: off). */
+    int keepCrashes() {
+        return nearestOrNone(SessionLog.KEEP, settings.getInt("keepCrashes", SessionLog.DEFAULT));
+    }
+
+    void setKeepCrashes(int n) {
+        settings.edit().putInt("keepCrashes", n).apply();
+        Workers.run(Crashes::prune);
     }
 
     /** Find inactive channels: how many days without a stream ({@link Inactive#DAYS}). */
@@ -543,6 +617,30 @@ final class Store {
             settings.edit().putString(list.key(service), String.join(", ", all)).apply();
         }
         return entry;
+    }
+
+    /** Whose list what's typed in Settings goes on: the service picked there last, or the first of {@code services} while that one isn't among them. */
+    Service nameService(List<Service> services) {
+        return lastService("nameService", services);
+    }
+
+    /** The one channels and categories were last added to by name: apart from the chat lists' own, or a chatter could be hidden on the wrong service. */
+    Service addService(List<Service> services) {
+        return lastService("addService", services);
+    }
+
+    void setAddService(Service s) {
+        settings.edit().putString("addService", s.name()).apply();
+    }
+
+    private Service lastService(String key, List<Service> services) {
+        String last = settings.getString(key, "");
+        for (Service s : services) if (s.name().equals(last)) return s;
+        return services.get(0);
+    }
+
+    void setNameService(Service s) {
+        settings.edit().putString("nameService", s.name()).apply();
     }
 
     /** Hidden chatters are kept by service (owner, 2026-12-25): a name is hidden in one service's chat. */
@@ -2068,7 +2166,23 @@ final class Store {
     }
 
     void setHomeRows(List<String> order) {
-        settings.edit().putString("homeRows", android.text.TextUtils.join(",", order)).apply();
+        settings.edit().putString("homeRows", String.join(",", order)).apply();
+    }
+
+    /** Moves Home's row {@code id} {@code step} places (up: less than 0) in the order saved now, which the TV or the website may have changed since it was drawn; the new order. */
+    List<String> moveHomeRow(String id, int step) {
+        synchronized (WRITE_LOCK) { // the TV's settings and the phone page both change this
+            List<String> now = homeRows(), o = SettingsActivity.movedRow(now, id, step);
+            if (!o.equals(now)) setHomeRows(o);
+            return o;
+        }
+    }
+
+    /** Home's rows as they were at first: all shown, in the original order. */
+    void resetHomeRows() {
+        synchronized (WRITE_LOCK) { // not between another change's read and its save, which would bring back what was
+            settings.edit().putString("homeRows", String.join(",", HOME_ROWS)).remove("homeHidden").apply();
+        }
     }
 
     boolean homeRowShown(String id) {
@@ -2080,14 +2194,15 @@ final class Store {
     // Defaults: a row shows 4–5 tiles at a time, so 10–20 fill a couple of screens without loading lots of pictures
     // (Recently watched also checks each channel for live, so it stays small).
     /** How many tiles a row shows: the same choices for every row (Continue watching, Recently watched, Past streams, groups). */
-    static final int[] ROW_COUNTS = {5, 10, 15, 20, 25, 30, 50};
+    static final int[] ROW_COUNTS = {5, 10, 20, 50};
     static final int[] CONTINUE_COUNTS = ROW_COUNTS, RECENT_COUNTS = ROW_COUNTS, PAST_COUNTS = ROW_COUNTS, GROUP_TOTALS = ROW_COUNTS;
     /** Most streams from one streamer in a group row (0 = no limit; 1 = each streamer's newest). */
-    static final int[] GROUP_PER_STREAMER = {0, 1, 5, 10, 15, 20};
+    static final int[] GROUP_PER_STREAMER = {0, 1, 5, 10};
 
-    /** A saved row size from an older version (16, 24, "no limit"…) as the nearest choice there is now. */
-    private static int rowCount(int v) {
-        return v <= 0 ? ROW_COUNTS[ROW_COUNTS.length - 1] : nearest(ROW_COUNTS, v);
+    /** A saved row size from an older version (15, 30, "no limit"…) as the next choice up, so no row gets shorter and Recently watched forgets no one. */
+    static int rowCount(int v) {
+        if (v > 0) for (int c : ROW_COUNTS) if (c >= v) return c;
+        return ROW_COUNTS[ROW_COUNTS.length - 1];
     }
 
     /** The choice nearest to a saved number (the smaller of two equally near); a 0 among them means "no limit" and is never it. */
@@ -2103,7 +2218,7 @@ final class Store {
     }
 
     int groupTotal() {
-        return rowCount(settings.getInt("groupTotal", 15));
+        return rowCount(settings.getInt("groupTotal", 20));
     }
 
     void setGroupTotal(int n) {
@@ -2141,7 +2256,7 @@ final class Store {
     }
     static final int[] PAST_DAYS = {0, 1, 3, 7, 14, 30};
     /** Most past streams from one service within the row (0 = no limit): steps like the rows' own counts. */
-    static final int[] PAST_PER_SERVICE = {0, 5, 10, 15, 20, 25};
+    static final int[] PAST_PER_SERVICE = {0, 5, 10, 20};
 
     /** How many unfinished streams the Continue watching row shows (resume points beyond it stay). */
     int continueLimit() {

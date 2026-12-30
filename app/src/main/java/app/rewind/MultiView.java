@@ -775,7 +775,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             try {
                 found = loadFollowedLive(s.store);
             } catch (RuntimeException e) { // else no press would zap again until Sidestream restarts
-                Crashes.warn("zap: who's live couldn't be checked", e);
+                Crashes.warn("Zap: Who's live couldn't be checked", e);
             }
             final List<Channel> fresh = found;
             App.MAIN.post(() -> {
@@ -927,7 +927,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     private FrameLayout chatColumn;
     private TextView columnNote;
     private static final String COLUMN_NOTE = "The picked stream's chat shows here";
-    private static final String COLUMN_NOTE_IN_PAGE = "Twitch shows this past stream's chat in its own player: watch it full screen to see the chat";
+    private static final String COLUMN_NOTE_IN_PAGE = "Twitch shows this past stream's chat in its own player. Watch it full screen to see the chat";
     private boolean chatSizeChanged;
 
     /** Lays the chat of everything that's playing out again, as its settings are now. */
@@ -946,7 +946,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     /** Settings changed while something plays (in its options, in Settings or on the phone page): what's on screen follows. */
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener columnPrefs = (sp, key) -> {
         if (key == null || "evenVolume".equals(key)) store.evenVolume();
-        if ("liveEnd".equals(key) || key == null) updateEndChecks();
+        if ("liveEnd".equals(key) || "liveRaid".equals(key) || key == null) updateEndChecks();
         if (chatFilterKey(key)) {
             main.removeCallbacks(refreshFilters); // one choice can be saved in two parts (messages moderators remove): gone through once for both
             main.post(refreshFilters);
@@ -1449,7 +1449,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             rows.add(new Sheet.Row("➖  Remove this stream", null, () -> closeStream(s), false));
             rows.add(Sheet.Row.heading(I18n.t("This stream") + " · " + s.name()));
             Runnable toLive = s.liveJump();
-            if (toLive != null) rows.add(new Sheet.Row("🔴  Jump to live", "The stream is still live: go to where it is now", toLive, false));
+            if (toLive != null) rows.add(new Sheet.Row("🔴  Jump to live", "The stream is still live. Go to where it is now", toLive, false));
             if (s.canSeek() && p != null) rows.add(new Sheet.Row("⏩  Rewind & fast-forward", "◀ ▶ move through this stream, OK when done", () -> startSeek(p), false));
         }
     }
@@ -1582,9 +1582,11 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                         store.setMultiMergeChat(!store.multiMergeChat());
                         settle();
                     }, true));
-            if (mergingChats()) { // the merged chat's own options, for every stream in it
+            boolean shown = false; // every stream's chat hidden: its options have nothing to act on, as with one stream's (ChatMenu.liveRows)
+            for (Pane p : panes) shown |= chatShows(p.s);
+            if (mergingChats() && shown) { // the merged chat's own options, for every stream in it
                 List<StreamView> all = new ArrayList<>();
-                for (Pane p : panes) if (!p.s.released) all.add(p.s);
+                for (Pane p : panes) if (p.s != null && !p.s.released) all.add(p.s);
                 rows.add(new Sheet.Row("⚙  Merged chat options", ChatMenu.mergedDescription(all),
                         () -> ChatMenu.merged(all, () -> s.reopenMenu("⚙")), false));
             }
@@ -1728,7 +1730,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     private final PaneUpdates updates = new PaneUpdates(tellNow);
 
     private void publishNow() {
-        if (panes.isEmpty()) return;
+        if (!started || panes.isEmpty()) return; // gone from the screen (onStop said so): an answer that comes late mustn't put it back
         List<NowOnTv.Now> now = new ArrayList<>();
         Pane on = activePane();
         for (Pane p : panes) {

@@ -81,7 +81,14 @@ public final class GroupsActivity extends Activity implements Screens.Told {
             @Override public void onNothingSelected(AdapterView<?> parent) {
             }
         });
-        side = SideBar.secondary(this, () -> reload(true));
+        side = SideBar.secondary(this, () -> {
+            reload(true);
+            List<String> its = group == null ? new ArrayList<>() : CategoryLive.first(Store.shownCats(group, store.categories()));
+            LiveRefresh.run(this, its, r -> {
+                if (stopped) catsDue = true; // behind another screen: coming back draws it
+                else reload(false);
+            });
+        });
         setContentView(side.wrap(page.root));
         reload(true);
     }
@@ -462,7 +469,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
             out.add("OK  watch");
             out.add(canMove ? "Hold OK  move it, or change its groups" : "Hold OK  options");
         }
-        out.add("▲ at the top  choose, sort or edit the group");
+        out.add("▲ at the top  choose, sort, or edit the group");
         out.add("◀  show the menu");
         return out;
     }

@@ -49,13 +49,17 @@ public class PlaybackFixesTest {
         // whileOpen copies a row field by field: a field added to Row must be copied there too
         int fields = 0;
         for (java.lang.reflect.Field f : Sheet.Row.class.getDeclaredFields()) if (!f.isSynthetic() && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) fields++;
-        assertEquals("Sheet.Row has a new field: copy it in StreamView.whileOpen", 15, fields);
+        assertEquals("Sheet.Row has a new field: copy it in StreamView.whileOpen", 18, fields);
         assertEquals("a color's swatch keeps its color", 0xFF5EA8E3,
                 StreamView.whileOpen(new Sheet.Row("X", null, () -> {}, false).iconFirst(Icons.DOT).tint(0xFF5EA8E3), () -> false).tint);
+        assertEquals("the swatch in front of its value too", 0xFF5EA8E3, StreamView.whileOpen(new Sheet.Row("X", "Shown", () -> {}, false).swatch(0xFF5EA8E3), () -> false).swatch);
         assertEquals("what it stands for is copied too", "kick:a", StreamView.whileOpen(new Sheet.Row("X", null, () -> {}, false).key("kick:a"), () -> false).key);
         assertTrue("a ticked choice that still does something stays one", StreamView.whileOpen(new Sheet.Row("X", null, () -> {}, false).again(), () -> false).again);
         Sheet.Row told = new Sheet.Row("X", null, () -> {}, false);
         told.about = "what it is";
+        told.raw = true;
+        assertTrue("one held in place stays so", StreamView.whileOpen(new Sheet.Row("X", null, () -> {}, false).hold(() -> {}).holdStays(), () -> false).holdStays);
+        assertTrue("a name stays one", StreamView.whileOpen(told, () -> false).raw);
         assertEquals("the line under a row's name is copied too", "what it is", StreamView.whileOpen(told, () -> false).about);
     }
 

@@ -130,7 +130,7 @@ public class SearchActivity extends Activity implements Screens.Told {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
         field = new EditText(this);
-        field.setHint(I18n.t("Search channels, categories or topics"));
+        field.setHint(I18n.t("Search channels, categories, or topics"));
         field.setHintTextColor(Ui.MUTED);
         field.setTextColor(Ui.TEXT);
         field.setTextSize(15);

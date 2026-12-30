@@ -283,7 +283,6 @@ final class Stats {
         names.clear();
         pendingSessions = 0;
         pendingSince = 0;
-        remindIfDue(p);
         // Looking through the whole file for what no screen shows any more: once a day, not at every save, and not on
         // the main thread (saves come from the players there every minute).
         String today = day(System.currentTimeMillis());
@@ -518,16 +517,13 @@ final class Stats {
         pendingSince = 0;
     }
 
-    /** Forgets what was watched; the daily reminder is a setting and stays. */
+    /** Forgets what was watched. */
     static synchronized void reset() {
         clearPending();
         netLast = -1;
         exactPending = 0;
         chatRead.set(0);
-        int remind = reminderHours();
-        SharedPreferences.Editor e = prefs().edit().clear();
-        if (remind > 0) e.putInt("remindHours", remind);
-        e.apply();
+        prefs().edit().clear().apply();
     }
 
     /** "3 h 20 m", "45 m" or "under a minute". */
@@ -749,29 +745,11 @@ final class Stats {
 
     /**
      * What the weekly recap kept (week totals, each channel's week, the week it last showed), from before the stats
-     * opened only when asked for: dropped when the stats are saved and when a backup is restored.
+     * opened only when asked for, and the watch-time reminder's hours and last day (removed; owner, 2026-12-29):
+     * dropped when the stats are saved and when a backup is restored.
      */
     static boolean retired(String key) {
-        return key.equals("recapFor") || key.startsWith("week:") || key.startsWith("wch:");
-    }
-
-    /** Hours of watching a day before a reminder; 0 = off. */
-    static int reminderHours() {
-        return prefs().getInt("remindHours", 0);
-    }
-
-    static void setReminderHours(int h) {
-        prefs().edit().putInt("remindHours", h).apply();
-    }
-
-    private static void remindIfDue(SharedPreferences p) {
-        int h = p.getInt("remindHours", 0);
-        if (h <= 0) return;
-        String today = day(System.currentTimeMillis());
-        if (today.equals(p.getString("remindedOn", ""))) return;
-        if (p.getLong("day:" + today, 0) < h * 3_600_000L) return;
-        p.edit().putString("remindedOn", today).apply();
-        Ui.notice(Provider.app, Icons.ALARM_HERE + " " + I18n.f("You've watched %s today", Stats.time(p.getLong("day:" + today, 0))));
+        return key.equals("recapFor") || key.equals("remindHours") || key.equals("remindedOn") || key.startsWith("week:") || key.startsWith("wch:");
     }
 
     /**

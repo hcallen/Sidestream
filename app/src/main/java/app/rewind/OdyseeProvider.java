@@ -71,7 +71,7 @@ final class OdyseeProvider extends Provider {
                     // Odysee's own reason, for the log; the screen just says it didn't answer.
                     JSONObject err = r.optJSONObject("error");
                     android.util.Log.w("Sidestream", "Odysee " + method + ": " + (err == null ? "no result" : J.str(err, "message")));
-                    Crashes.note("Odysee " + method + ": " + (err == null ? "no result" : "error")); // its reason may name a channel or video
+                    Crashes.note("Odysee: " + (err == null ? "No result" : "Error") + " · Asked: " + method); // its reason may name a channel or video
                     throw new IOException("Odysee didn't answer");
                 }
                 try {

@@ -55,11 +55,12 @@ public class InactiveTest {
         Function<Service, Inactive.Teller> tellers = s -> s == Service.KICK || s == Service.BITCHUTE ? null : (ids, answered) -> {
             asked.put(s, new ArrayList<>(ids));
             if (s == Service.ODYSEE) throw new IOException("Odysee is down"); // can't be told: they stay
-            return new Inactive.Answer(new HashSet<>(Arrays.asList("UCvideos", "c/Clips", "not asked about")), s == Service.RUMBLE ? 0 : 1);
+            return new Inactive.Answer(new HashSet<>(Arrays.asList("UCvideos", "c/Clips", "not asked about")),
+                    s == Service.RUMBLE ? Collections.emptySet() : Collections.singleton("UCstreams"));
         };
         Inactive.Found found = Inactive.among(all, tellers, quietly());
         assertEquals(Arrays.asList("YOUTUBE:UCvideos", "RUMBLE:c/Clips"), ids(found.quiet));
-        assertEquals("one YouTube couldn't say for, and Odysee's one", 2, found.unknown);
+        assertEquals("one YouTube couldn't say for, and Odysee's one", Arrays.asList("YOUTUBE:UCstreams", "ODYSEE:abc"), ids(found.unknown));
         assertEquals("one question for a service's channels together", Arrays.asList("UCvideos", "UCstreams"), asked.get(Service.YOUTUBE));
         assertFalse("where every channel is a stream, nothing is asked", asked.containsKey(Service.KICK));
         assertFalse("nor where the service can't say", asked.containsKey(Service.BITCHUTE));
@@ -157,7 +158,7 @@ public class InactiveTest {
         assertEquals("one that couldn't be told isn't in the answer, so it stays", Collections.emptySet(), Inactive.older(new HashMap<>(), cutoff));
         Inactive.Answer a = Inactive.since(Arrays.asList("yesterday", "91 days", "never", "keeps no past streams", "request failed"), last, cutoff);
         assertEquals(new HashSet<>(Arrays.asList("91 days", "never")), a.quiet);
-        assertEquals("and it is counted, to say so", 2, a.unknown);
+        assertEquals("and it is among those it couldn't tell for", new HashSet<>(Arrays.asList("keeps no past streams", "request failed")), a.unknown);
         assertEquals("Couldn't tell for 2 channels.", Inactive.untold(2));
         assertEquals("Couldn't tell for 1 channel.", Inactive.untold(1));
         assertEquals("", Inactive.untold(0));
@@ -185,27 +186,30 @@ public class InactiveTest {
         }
         String settings = Sources.main("SettingsActivity");
         String find = Sources.method(settings, "private void findInactive()");
-        assertTrue("asks before unfollowing, with the one question every removal asks", find.contains("confirm(said, I18n.f(\"Unfollow %s\", who), () -> {"));
-        assertEquals("one Keep it row, in the shared question", 1, Sources.count(settings, "\"✕  Keep it\""));
+        assertTrue("shows them before unfollowing any", find.contains("CleanUp.show(this, store, days, found, last);"));
+        assertEquals("one Keep it row, in the shared question", 1, Sources.count(settings, "\"✕  Keep it\"") + Sources.count(Sources.main("Ui"), "\"✕  Keep it\""));
+        ScreensTest.inOrder(find, "if (finding) return;", "finding = true;", "Inactive.followed(store, days)", "finding = false;"); // a second press doesn't replace the list
         // What was found is said once, for the TV's list and the page alike.
         assertEquals("No inactive channels found.", Inactive.said(90, 0));
         assertEquals("Inactive (90 days): 1 channel", Inactive.said(90, 1));
         assertEquals("Inactive (1 year): 15 channels", Inactive.said(365, 15));
         assertEquals("Inactive (Never streamed live): 2 channels", Inactive.said(Inactive.NEVER, 2));
-        assertTrue(find.contains("String said = Inactive.said(days, never.size());"));
+        assertTrue(Sources.main("CleanUp").contains("Inactive.said(days, found.quiet.size())") && find.contains("Inactive.said(days, found.quiet.size())"));
+        // Another menu opened while it looked stays, and a notice says what was found.
+        ScreensTest.inOrder(find, "Sheet before = Sheet.current(this);", "Workers.run(", "boolean busy = Sheet.current(this) != before;", "if (busy || found.quiet.isEmpty()) Ui.notice(", "if (!busy) CleanUp.show(");
         assertTrue(Sources.main("WebFollows").contains(".put(\"said\", Inactive.said(days, keys.length()))"));
         assertTrue(Sources.page().contains("var m=o.said;say(m);"));
         assertFalse("the page doesn't put the sentence together itself", Sources.page().contains("'Inactive ('"));
         // The clean-up's description is written once, and so is the rule for when posted videos are a choice.
-        assertEquals(1, Sources.count(settings, "Fewer channels make the check of who's live shorter."));
-        assertFalse(Sources.main("WebPage").contains("Fewer channels make the check"));
+        assertEquals(1, Sources.count(settings, "Find channels that have stopped streaming."));
+        assertFalse(Sources.main("WebPage").contains("Find channels that have stopped streaming"));
         assertTrue(Sources.main("WebPage").contains("<p class=sub>{{CLEAN_NOTE}}</p>"));
         assertTrue(Sources.main("WebPage").contains("vars.put(\"CLEAN_NOTE\", J.escHtml(WebWords.t(SettingsActivity.CLEANUP_NOTE)));"));
         assertTrue(Sources.method(settings, "private void cleanUp()").contains("if (Inactive.videosOffered(store.inactiveDays()))"));
         assertTrue(Sources.main("WebSettings").contains(".only(Inactive.videosOffered(s.inactiveDays())));"));
         assertEquals("only Inactive spells the rule out", 1, Sources.count(settings + Sources.main("WebSettings") + Sources.main("Inactive"), "SettingGates.offered(\"inactiveVideos\")"));
-        assertTrue(find.contains("store.unfollowAll(never);"));
-        assertTrue("nothing found says so, and how many couldn't be told", find.contains("Ui.notice(this, Outcome.done(said).plus(untold).text);"));
+        assertTrue(Sources.main("CleanUp").contains("unfollowTheRest();"));
+        assertTrue("nothing found says so", find.contains("if (busy || found.quiet.isEmpty()) Ui.notice(this, Outcome.done(Inactive.said(days, found.quiet.size())).text);"));
         // Many unfollowed at once: one save, and none when none of them was followed.
         String all = Sources.method(Sources.main("Store"), "void unfollowAll(java.util.Collection<Channel> channels)");
         assertTrue(all.contains("if (list.removeIf(f -> going.contains(f.key().toLowerCase(java.util.Locale.ROOT)))) follows.edit().putString(\"local\", toJson(list)).apply();"));
@@ -249,7 +253,7 @@ public class InactiveTest {
         Inactive.among(Arrays.asList(channel(Service.YOUTUBE, "UCa"), channel(Service.YOUTUBE, "UCb"), channel(Service.RUMBLE, "c/x")), s -> (ids, answered) -> {
             if (s == Service.YOUTUBE) throw new IOException("down");
             answered.accept(ids.size());
-            return new Inactive.Answer(new HashSet<>(), 0);
+            return new Inactive.Answer(new HashSet<>(), Collections.emptySet());
         }, t);
         assertEquals("0/3", said.get(0));
         assertEquals("3/3", said.get(said.size() - 1));
@@ -296,9 +300,8 @@ public class InactiveTest {
         // On unless turned off, and shown on the TV and the page.
         assertTrue(Sources.method(Sources.main("Store"), "boolean streamersOnly()").contains("settings.getBoolean(\"streamersOnly\", true)"));
         assertTrue(Sources.method(Sources.main("SettingsActivity"), "private void channels()")
-                .contains("if (streamers) toggle(label(\"streamersOnly\"), note(\"streamersOnly\"), store.streamersOnly(), store::setStreamersOnly);"));
-        assertTrue("it says the live check gets shorter", SettingsActivity.note("streamersOnly").contains("make the check of who's live shorter"));
-        assertTrue(SettingsActivity.note("findInactive").contains("make the check of who's live shorter"));
+                .contains("if (streamers) toggle(\"streamersOnly\", store.streamersOnly(), store::setStreamersOnly);"));
+        assertTrue("it says what is skipped, and when", SettingsActivity.note("streamersOnly").equals("Skips channels that never streamed live when you add or import"));
         assertTrue(Sources.main("WebSettings").contains(".bool(\"streamersOnly\", SettingsActivity.label(\"streamersOnly\"), SettingsActivity.note(\"streamersOnly\"), s::streamersOnly, s::setStreamersOnly)"));
     }
 
@@ -365,12 +368,12 @@ public class InactiveTest {
         assertTrue("the switch, on the Add channels tab", page.contains("<div id=sChan class=card hidden></div>"));
         assertTrue("with how lately they must have streamed under it", page.contains("add=g.items.filter(function(i){return i.id=='streamersOnly'||i.id=='importDays'})"));
         assertTrue("the summary stays under the button after the pop-up has gone", page.contains("<div class=out id=impOut hidden></div>"));
-        assertTrue("and under the names typed", page.contains("{{NAMES}}<div class=out id=addOut hidden></div>"));
+        assertTrue("and under the names typed", page.contains("<div id=box_add></div><div class=out id=addOut hidden></div>"));
         assertTrue(page.contains("<button class=go onclick='findInactive(this)'>Find inactive channels</button></div><div class=out id=cleanOut hidden></div>"));
         assertTrue("one piece keeps both the import's and the clean-up's words", page.contains("var impSaid=keeps('impOut'),addSaid=keeps('addOut'),twSaid=keeps('twOut'),cleanSaid=keeps('cleanOut'),catSaid=keeps('catOut'),catImpSaid=keeps('catImpOut');"));
         assertTrue("the pop-up says what was found; what to do with them, and how many couldn't be told, stays under the button",
-                page.contains("say(m);cleanSaid(m+(n?'. Unfollow the ticked ones in the bar below, or untick the ones to keep.':'')+(o.untold?' '+o.untold:''))})"));
-        assertTrue("while it checks, only the line under the button says so", page.contains("function findInactive(b){b.disabled=true;cleanSaid('Checking who has streamed live…');watchCheck(cleanSaid);"));
+                page.contains("say(m);cleanF=[m+(n?'. Unfollow the ticked ones in the bar below, or untick the ones to keep.':'')+(o.untold?' '+o.untold:''),o.untold];cleanSaid(cleanF[0])})"));
+        assertTrue("while it checks, only the line under the button says so", page.contains("function findInactive(b){b.disabled=true;untoldF=null;if(onlyF){onlyF=null;renderF()}sayUntold();cleanSaid('Checking who has streamed live…');watchCheck(cleanSaid);"));
         assertTrue(page.contains("watchCheck(cleanSaid);"));
         assertTrue("the ones found are ticked, to unfollow or keep", page.contains("fsel={};o.keys.forEach(function(k){fsel[k]=1});"));
         assertTrue("and come first in the list", page.contains("var x=ftop?!fsel[a.key]-!fsel[b.key]:0;"));
@@ -398,8 +401,8 @@ public class InactiveTest {
         String store = Sources.main("Store");
         assertTrue("off until chosen", store.contains("return Inactive.days(settings.getInt(\"importDays\", Inactive.NEVER), Inactive.NEVER);"));
         String settings = Sources.main("SettingsActivity");
-        ScreensTest.inOrder(Sources.method(settings, "private void channels()"), "toggle(label(\"streamersOnly\"),",
-                "if (SettingGates.offered(\"importDays\")) days(\"importDays\", Inactive::within, store.importDays(), store::setImportDays);", "group(\"Add by name\");");
+        ScreensTest.inOrder(Sources.method(settings, "private void channels()"), "toggle(\"streamersOnly\",",
+                "if (SettingGates.offered(\"importDays\")) days(\"importDays\", Inactive::within, store.importDays(), store::setImportDays);", "addByName(addServices(), false);");
         assertTrue(Sources.method(settings, "private void cleanUp()").contains("days(\"inactiveDays\", Inactive::label, store.inactiveDays(), store::setInactiveDays);"));
         assertEquals("one piece draws both choices of days", 1, Sources.count(settings, "int[] days = Inactive.DAYS;"));
         assertTrue(Sources.main("WebSettings").contains(".ints(\"importDays\", SettingsActivity.label(\"importDays\"), SettingsActivity.note(\"importDays\"), Inactive.DAYS, Inactive::within, s::importDays, s::setImportDays)\n"
@@ -470,10 +473,35 @@ public class InactiveTest {
         assertEquals("nothing says Importing… or Adding… in a pop-up over the same words below", 0, Sources.count(page, "say('Importing…')") + Sources.count(page, "say('Adding…')"));
     }
 
+    /** A service that says who streamed but not who posted: the channels that streamed lately stay off both lists, or "Unfollow" on the ones it couldn't tell for would take them too. */
+    @Test public void noAnswerAboutVideosLeavesActiveChannelsAlone() throws Exception {
+        Inactive.Answer quiet = new Inactive.Answer(new HashSet<>(Arrays.asList("silent")), new HashSet<>(Arrays.asList("no answer")));
+        List<String> asked = new ArrayList<>();
+        Inactive.Answer left = Inactive.notPosting(quiet, ids -> {
+            asked.addAll(ids);
+            throw new java.io.IOException("down");
+        }, 5L);
+        assertEquals("the one that streamed lately isn't asked about", Arrays.asList("silent"), asked);
+        assertTrue(left.quiet.isEmpty());
+        assertEquals(new HashSet<>(Arrays.asList("silent", "no answer")), left.unknown);
+        try {
+            Inactive.notPosting(quiet, ids -> {
+                throw new java.io.InterruptedIOException();
+            }, 5L);
+            org.junit.Assert.fail("a check that was stopped went on");
+        } catch (java.io.InterruptedIOException stopped) {
+            // as it should
+        }
+        Inactive.Answer none = new Inactive.Answer(Collections.emptySet(), Collections.emptySet());
+        assertTrue("nobody to ask about: nothing is asked", none == Inactive.notPosting(none, ids -> {
+            throw new java.io.IOException("asked");
+        }, 5L));
+    }
+
     /** With "Posted videos count too", a channel without a stream in the days chosen stays off the list if it has posted a video since (owner, 2026-12-22). */
     @Test public void aChannelThatStillPostsVideosIsNotInactiveWhenVideosCount() throws Exception {
         long cutoff = 1_000_000L;
-        Inactive.Answer quiet = new Inactive.Answer(new HashSet<>(Arrays.asList("posts", "stopped", "nothing", "untold")), 2);
+        Inactive.Answer quiet = new Inactive.Answer(new HashSet<>(Arrays.asList("posts", "stopped", "nothing", "untold")), new HashSet<>(Arrays.asList("no answer")));
         Map<String, Long> posted = new HashMap<>();
         posted.put("posts", cutoff + 5);
         posted.put("stopped", cutoff - 1);
@@ -481,15 +509,15 @@ public class InactiveTest {
         posted.put("someoneElse", cutoff + 9);
         Inactive.Answer left = Inactive.notPosting(quiet, posted, cutoff);
         assertEquals("neither streaming nor posting", new HashSet<>(Arrays.asList("stopped", "nothing")), left.quiet);
-        assertEquals("one whose videos can't be told isn't listed, and is counted with the others that couldn't", 3, left.unknown);
-        Inactive.Answer onTheDay = Inactive.notPosting(new Inactive.Answer(new HashSet<>(Arrays.asList("a")), 0), Collections.singletonMap("a", cutoff), cutoff);
+        assertEquals("one whose videos can't be told isn't listed, and joins the others that couldn't", new HashSet<>(Arrays.asList("no answer", "untold")), left.unknown);
+        Inactive.Answer onTheDay = Inactive.notPosting(new Inactive.Answer(new HashSet<>(Arrays.asList("a")), Collections.emptySet()), Collections.singletonMap("a", cutoff), cutoff);
         assertTrue("posted on the very day: still active", onTheDay.quiet.isEmpty());
 
         String since = Sources.method(Sources.main("Inactive"), "private static Function<Service, Teller> since(long cutoff, boolean videos)");
         assertTrue("without the switch, or where a service has no videos apart from streams, nothing more is asked",
                 since.contains("if (streams == null || !videos || !p.tellsLastVideo()) return streams;"));
         assertTrue("only the channels without a stream are asked about their videos",
-                since.contains("return quiet.quiet.isEmpty() ? quiet : notPosting(quiet, p.lastPosted(new ArrayList<>(quiet.quiet), n -> {}), cutoff);"));
+                since.contains("return notPosting(quiet, silent -> p.lastPosted(silent, n -> {}), cutoff);"));
         assertTrue("not for Never streamed live, which asks only whether a channel ever has", Sources.method(Sources.main("Inactive"),
                 "private static Function<Service, Teller> tellers(int days, boolean videos)").contains("return days == NEVER ? NEVER_STREAMED : since(cutoff(days, System.currentTimeMillis()), videos);"));
         assertTrue(Sources.method(Sources.main("Inactive"), "static Found followed(Store store, int days)").contains("store.inactiveVideos() && videosOffered(days));"));
@@ -498,8 +526,8 @@ public class InactiveTest {
         assertTrue("off unless chosen", Sources.main("Store").contains("return settings.getBoolean(\"inactiveVideos\", false);"));
         String channels = Sources.method(Sources.main("SettingsActivity"), "private void cleanUp()");
         ScreensTest.inOrder(channels, "days(\"inactiveDays\",", "if (Inactive.videosOffered(store.inactiveDays()))",
-                "toggle(label(\"inactiveVideos\"), note(\"inactiveVideos\"), store.inactiveVideos(), store::setInactiveVideos);", "link(label(\"findInactive\"),");
-        assertTrue(Sources.main("WebSettings").contains(".only(Inactive.videosOffered(s.inactiveDays()))"));
+                "toggle(\"inactiveVideos\", store.inactiveVideos(), store::setInactiveVideos);", "row(name(label(\"findInactive\")),");
+        assertTrue(Sources.main("WebSettings").contains("s::setInactiveVideos)\n                .only(Inactive.videosOffered(s.inactiveDays()))"));
         assertTrue("not for Never streamed live", Sources.method(Sources.main("Inactive"), "static boolean videosOffered(int days)").contains("return days != NEVER && SettingGates.offered(\"inactiveVideos\");"));
         assertTrue(Sources.page().contains("cl=g.items.filter(function(i){return i.id=='inactiveDays'||i.id=='inactiveVideos'});"));
         assertTrue(SettingGates.offered("inactiveVideos", x -> x == Service.YOUTUBE));
@@ -576,7 +604,7 @@ public class InactiveTest {
                     } catch (InterruptedException e) {
                         throw new java.io.InterruptedIOException();
                     }
-                    return new Inactive.Answer(new HashSet<>(), 0);
+                    return new Inactive.Answer(new HashSet<>(), Collections.emptySet());
                 }, say);
             } catch (Throwable e) {
                 broken.add(e);
@@ -590,7 +618,7 @@ public class InactiveTest {
             Inactive.Found[] added = {null};
             Thread adding = new Thread(() -> {
                 try {
-                    added[0] = Inactive.aloud(Collections.singletonList(channel(Service.RUMBLE, "c/new")), s -> (ids, answered) -> new Inactive.Answer(new HashSet<>(ids), 0), say);
+                    added[0] = Inactive.aloud(Collections.singletonList(channel(Service.RUMBLE, "c/new")), s -> (ids, answered) -> new Inactive.Answer(new HashSet<>(ids), Collections.emptySet()), say);
                 } catch (Throwable e) {
                     broken.add(e);
                 }

@@ -288,7 +288,7 @@ public class ChatReplyTest {
         assertTrue(SettingGates.offered("removedMessages", s -> s == Service.TWITCH));
         assertEquals("Messages moderators remove", SettingsActivity.label("removedMessages"));
         // A list of its own in all three places, each built from the one list of choices.
-        assertTrue("TV", Sources.main("SettingsActivity").contains("choose(label(\"removedMessages\"), note(\"removedMessages\"), Options.removedName(store.removedMessages()),"));
+        assertTrue("TV", Sources.main("SettingsActivity").contains("choose(\"removedMessages\", Options.removedName(store.removedMessages()),"));
         assertTrue("page", Sources.main("WebSettings").contains("chat.ints(\"removedMessages\", SettingsActivity.label(\"removedMessages\"), SettingsActivity.note(\"removedMessages\"),"));
         assertTrue("chat menu", Sources.main("ChatMenu").contains("choiceRow(\"🛡\", \"Messages moderators remove\", Options.REMOVED, Options::removedName,"));
         for (String screen : new String[]{"SettingsActivity", "WebSettings", "ChatMenu", "SettingGates"}) {

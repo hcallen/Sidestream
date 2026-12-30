@@ -19,6 +19,10 @@ final class FakePrefs implements SharedPreferences {
     int writes;
     /** How many times the whole file was read (getAll: a copy of everything in it). */
     int reads;
+    /** Nothing can be saved (the storage is full, say): commit() says so. */
+    volatile boolean full;
+    /** What the next save fails with, once. */
+    volatile Error fails;
     /** Run once, right after that key is next read: for doing something "in between" a read and a save. */
     private String hookKey;
     private Runnable hook;
@@ -239,6 +243,10 @@ final class FakePrefs implements SharedPreferences {
         public boolean commit() {
             Set<String> changed = new HashSet<>(); // only values that really differ are told about, as Android does
             Set<OnSharedPreferenceChangeListener> told;
+            Error failure = fails;
+            fails = null;
+            if (failure != null) throw failure;
+            if (full) return false;
             synchronized (FakePrefs.this) {
                 if (clear) values.clear(); // first, as Android does
                 for (String k : removed) if (values.remove(k) != null) changed.add(k);

@@ -11,6 +11,8 @@ import android.text.style.ReplacementSpan;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * The lines that say what the remote's keys do, as in WorldTV: each key is drawn as a small keycap, so it can't be
@@ -54,6 +56,26 @@ final class KeyHints {
             out.add(gap > 0 ? new String[]{part.substring(0, gap), capital(part.substring(gap).trim())} : new String[]{null, capital(part)});
         }
         return out;
+    }
+
+    // Not the OK inside another word; Chinese and Japanese write it with no space around it.
+    private static final Pattern NAMED = Pattern.compile("(?<![A-Za-z])OK(?![A-Za-z])|[◀▲▼]"), NAMED_OR_RIGHT = Pattern.compile(NAMED.pattern() + "|▶");
+
+    /** Where a sentence names a key, as {start, end}. A ▶ is one only beside a ◀: elsewhere it's a path ("Settings ▶ Twitch"). */
+    static List<int[]> named(CharSequence text) {
+        List<int[]> out = new ArrayList<>();
+        Matcher m = (text.toString().indexOf('◀') >= 0 ? NAMED_OR_RIGHT : NAMED).matcher(text);
+        while (m.find()) out.add(new int[]{m.start(), m.end()});
+        return out;
+    }
+
+    /** A sentence (a setting's description) with the keys it names drawn as the hints draw them (owner, 2026-12-29). */
+    static CharSequence inText(CharSequence text) {
+        List<int[]> keys = named(text);
+        if (keys.isEmpty()) return text;
+        SpannableStringBuilder b = new SpannableStringBuilder(text);
+        for (int[] k : keys) b.setSpan(new Keycap(text.subSequence(k[0], k[1]).toString()), k[0], k[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return b;
     }
 
     static String capital(String text) {

@@ -148,46 +148,36 @@ public class MainActivity extends Activity implements Screens.Told {
     }
 
     /**
-     * The categories' part of a check of who's live: the ones due are asked about (all of them when the refresh was
-     * asked for), the pill stays until they've answered, and counts them as it counts channels.
+     * The categories' part of a check of who's live ({@code all}: every one now, else when their time has come): the pill stays until
+     * they've answered, and counts them as it counts channels.
      */
-    private void checkCategories(boolean channelsToo) {
+    private void checkCategories(boolean all, boolean channelsToo) {
         final int gen = followGen;
-        List<String> ask = homeCategories(store.groups(), store.categories(), store.homeRowShown("categories"), store.homeRowShown("groups"));
-        int n = CategoryLive.refresh(ask, manualRefresh, () -> {
+        catsChecking = LiveRefresh.categories(store, java.util.Collections.emptyList(), all, channelsToo, () -> {
             if (gen != followGen || gone()) return;
             catsChecking = false;
             showLiveClock();
             // A refresh asked for counts the ones that weren't due too: no tile was waiting for those, so they're told.
             catTiles.count();
             drawGroupsAgain.run();
-        });
-        catsChecking = n > 0;
-        // The channels are counted next: the categories' count waits for theirs, however soon the categories answer.
-        if (n > 0 && channelsToo) LiveState.channelsComing();
-        // Nobody followed, only categories: the pill's line is theirs alone, from none of them answered.
-        if (n > 0 && !channelsToo) {
-            int[] at = CategoryLive.progress();
-            LiveState.categoriesCounted(at[0], at[1]);
-        }
+        }) > 0;
     }
 
     /**
      * Whether Home's pill says it's checking who's live: while a check runs, not over the loading screen (that says so
-     * itself); with the "last checked" note on, a refresh chosen from the menu, or the first check still going once
+     * itself); with the pop-up on, a refresh chosen from the menu, or the first check still going once
      * the loading screen has gone (a slow service), when there's nothing on screen yet to go by.
      */
-    static boolean livePill(boolean noteOn, boolean manual, boolean checking, boolean loadingScreen, boolean checkedBefore) {
-        return checking && !loadingScreen && (noteOn || manual || !checkedBefore);
+    static boolean livePill(boolean popUpOn, boolean manual, boolean checking, boolean loadingScreen, boolean checkedBefore) {
+        return checking && !loadingScreen && (popUpOn || manual || !checkedBefore);
     }
 
     private void showLiveClock() {
         if (liveClock == null) return;
-        boolean on = Store.liveRefreshInfo();
         if (!followLoading && !catsChecking) manualRefresh = false;
-        if (livePill(on, manualRefresh, followLoading || catsChecking, holdKeys, liveRefreshedAt != 0)) livePopup.begin("live", I18n.t("Checking who's live…"));
+        if (livePill(Store.liveRefreshInfo(), manualRefresh, followLoading || catsChecking, holdKeys, liveRefreshedAt != 0)) livePopup.begin("live", I18n.t("Checking who's live…"));
         else livePopup.end("live");
-        if (!on || liveRefreshedAt == 0) {
+        if (!Store.liveCheckedInfo() || liveRefreshedAt == 0) {
             liveClock.setVisibility(View.GONE);
             return;
         }
@@ -248,7 +238,6 @@ public class MainActivity extends Activity implements Screens.Told {
         // Left menu (WorldTV-style): a slim rail of icons that opens with labels when focused.
         side = SideBar.home(this, this::toTop, this::refresh);
         this.scroll = scroll;
-        side.onOpen = this::fillJump;
         side.toContent = this::backToContent;
 
         continueRow = Ui.row(this, section("continue"), "Continue watching");
@@ -320,7 +309,7 @@ public class MainActivity extends Activity implements Screens.Told {
     private void refresh() {
         pastAll.nextLoad = 0; // loaded again when the check is in, whichever it is
         // Before the check starts: it asks about every category then, not only the ones due, and the pill says so
-        // even with the top-right note off.
+        // even with the pop-up off.
         manualRefresh = true;
         if (!followLoading) loadFollowing();
         showLiveClock();
@@ -351,48 +340,6 @@ public class MainActivity extends Activity implements Screens.Told {
         g.addFocusables(f, View.FOCUS_FORWARD);
         for (View v : f) if (v.isShown()) return v;
         return null;
-    }
-
-    /** "Jump to" in the menu: exactly the rows on the screen (each with a title and a card), named as shown, in order. */
-    private void fillJump() {
-        List<String> names = new ArrayList<>();
-        List<Runnable> runs = new ArrayList<>();
-        for (String id : store.homeRows()) {
-            LinearLayout l = sections.get(id);
-            if (l == null || l.getVisibility() != View.VISIBLE) continue;
-            collectRows(l, names, runs);
-        }
-        side.jumpTo(names, runs);
-    }
-
-    /** Finds the rows made by Ui.row (their card strip carries the title as its tag), however deep. */
-    private void collectRows(ViewGroup g, List<String> names, List<Runnable> runs) {
-        for (int i = 0; i < g.getChildCount(); i++) {
-            View v = g.getChildAt(i);
-            if (v.getVisibility() != View.VISIBLE) continue;
-            if (v instanceof android.widget.HorizontalScrollView && ((ViewGroup) v).getChildCount() > 0
-                    && ((ViewGroup) v).getChildAt(0).getTag() instanceof TextView) {
-                ViewGroup items = (ViewGroup) ((ViewGroup) v).getChildAt(0);
-                TextView title = (TextView) items.getTag();
-                if (title.getVisibility() != View.VISIBLE || firstIn(items) == null) continue;
-                names.add(title.getText().toString());
-                runs.add(() -> {
-                    View f = firstIn(items);
-                    if (together(f)) f = firstTile(items);
-                    if (f != null) f.requestFocus();
-                    // Show the row from its title down.
-                    scroll.post(() -> {
-                        if (!Ui.isInside(title, col)) return; // its row was redrawn meanwhile (who's live came in)
-                        android.graphics.Rect r = new android.graphics.Rect();
-                        title.getDrawingRect(r);
-                        col.offsetDescendantRectToMyCoords(title, r);
-                        scroll.smoothScrollTo(0, Math.max(0, r.top - Ui.dp(this, 8)));
-                    });
-                });
-            } else if (v instanceof ViewGroup && !(v instanceof android.widget.HorizontalScrollView)) {
-                collectRows((ViewGroup) v, names, runs);
-            }
-        }
     }
 
     /** Followed channels' pictures were looked up: redraw the channel cards. */
@@ -504,7 +451,6 @@ public class MainActivity extends Activity implements Screens.Told {
             l.setVisibility(store.homeRowShown(id) ? View.VISIBLE : View.GONE);
             col.addView(l);
         }
-        if (side != null) fillJump();
     }
 
     /** While home is on screen: look again for who's live, as often as Settings says. */
@@ -575,6 +521,7 @@ public class MainActivity extends Activity implements Screens.Told {
         main.postDelayed(liveTick, nextLiveCheck());
         main.removeCallbacks(clockTick);
         main.postDelayed(clockTick, 30_000);
+        showLiveClock(); // as Settings has it now, and not as old as when Home was left: the tick is half a minute away
         applyLayout();
         String shown = shownServices();
         boolean otherServices = lastShown != null && !lastShown.equals(shown);
@@ -640,6 +587,7 @@ public class MainActivity extends Activity implements Screens.Told {
         fresh = LiveState.adopt(fresh, snap.live, mine);
         lastFollowLoad = snap.at;
         liveRefreshedAt = snap.at;
+        checkCategories(false, false); // the pop-ups' check is of the channels only
         showLiveClock();
         main.removeCallbacks(liveTick);
         main.postDelayed(liveTick, Math.max(1000L, interval - snap.age()));
@@ -678,20 +626,42 @@ public class MainActivity extends Activity implements Screens.Told {
         for (String id : store.homeRows()) {
             LinearLayout l = sections.get(id);
             if (l == null || l.getVisibility() != View.VISIBLE) continue;
-            List<String> n = new ArrayList<>();
-            List<Runnable> r = new ArrayList<>();
-            collectRows(l, n, r);
-            if (!r.isEmpty()) {
-                r.get(0).run();
-                scroll.post(() -> scroll.scrollTo(0, 0));
-                return;
-            }
+            View tile = topTile(l);
+            if (tile == null) continue;
+            tile.requestFocus();
+            scroll.post(() -> scroll.scrollTo(0, 0));
+            return;
         }
+    }
+
+    /** The first tile of the first row made by Ui.row (its card strip carries the title as its tag) in {@code g}, however deep; null: none shows. */
+    private static View topTile(ViewGroup g) {
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View v = g.getChildAt(i);
+            if (v.getVisibility() != View.VISIBLE || !(v instanceof ViewGroup)) continue;
+            View tile;
+            if (v instanceof android.widget.HorizontalScrollView) {
+                if (((ViewGroup) v).getChildCount() == 0 || !(((ViewGroup) v).getChildAt(0).getTag() instanceof TextView)) continue;
+                ViewGroup items = (ViewGroup) ((ViewGroup) v).getChildAt(0);
+                tile = ((TextView) items.getTag()).getVisibility() != View.VISIBLE ? null : firstTile(items);
+            } else tile = topTile((ViewGroup) v);
+            if (tile != null) return tile;
+        }
+        return null;
     }
 
     private long nextLiveCheck() {
         long age = System.currentTimeMillis() - lastFollowLoad;
         return age < 0 ? 1000L : Math.max(1000L, Store.liveCheckSec() * 1000L - age);
+    }
+
+    /**
+     * Whether Home's check asks about every category now: a refresh asked for, or its own time has come, however lately
+     * another check asked about them (coming back from a stream does). Just opened ({@code lastLoad} 0): no, that goes by
+     * when they were last asked about ({@link LiveRefresh#whole}).
+     */
+    static boolean everyCategory(boolean manual, long lastLoad, boolean due) {
+        return manual || lastLoad > 0 && due;
     }
 
     private boolean liveCheckDue() {
@@ -1250,7 +1220,7 @@ public class MainActivity extends Activity implements Screens.Told {
             Ui.setRowVisible(liveRow, false);
             if (liveRow.getTag() instanceof View) ((View) liveRow.getTag()).setVisibility(View.VISIBLE);
             boolean checking = followLoading && fresh == null;
-            // While it checks, the top-right note says so (one indicator); this line only when that's turned off.
+            // While it checks, the pop-up says so (one indicator); this line only when that's turned off.
             liveStatus.setVisibility(checking && Store.liveRefreshInfo() ? View.GONE : View.VISIBLE);
             liveStatus.setText(!checking && unreached ? Ui.couldntReach(null)
                     : I18n.t(checking ? "Checking who's live…" : "None of your followed channels are live right now."));
@@ -1962,6 +1932,7 @@ public class MainActivity extends Activity implements Screens.Told {
     private void loadFollowing() {
         startup.checking();
         final int gen = ++followGen;
+        boolean everyCategory = everyCategory(manualRefresh, lastFollowLoad, liveCheckDue());
         lastFollowLoad = System.currentTimeMillis();
         lastFollowKeys = followKeys();
         List<Store.Followed> list = store.allFollowed();
@@ -1977,7 +1948,10 @@ public class MainActivity extends Activity implements Screens.Told {
                 if (Provider.shown(rc.service) && have.add(rc.key().toLowerCase(java.util.Locale.ROOT))) extra.add(Store.Followed.of(rc));
             }
         }
-        checkCategories(!list.isEmpty() || !extra.isEmpty());
+        boolean asked = false; // a channel of a service that isn't set up is on the list, but no check counts it
+        for (Store.Followed c : list) asked |= Provider.usable(c.service);
+        for (Store.Followed c : extra) asked |= Provider.usable(c.service);
+        checkCategories(everyCategory, asked);
         if (list.isEmpty() && extra.isEmpty()) {
             followLoading = false;
             showLiveClock();
@@ -1997,11 +1971,14 @@ public class MainActivity extends Activity implements Screens.Told {
         final boolean shownBefore = fresh != null; // services answering meanwhile fill fresh in, but that's this check
         io.execute(() -> {
             // Always a new check here (home decides for itself when a saved one will do); the others then share it.
+            java.util.Set<Service> services = java.util.concurrent.ConcurrentHashMap.newKeySet();
             LiveState.Result r = LiveState.check(all, null, 0, 0, (service, got, ms) -> {
+                services.add(service);
                 Diagnostics.serviceChecked(service, ms);
                 if (got != null) main.post(() -> serviceAnswered(gen, got)); // each service shows as soon as it answers
             });
             if (r.interrupted) return; // home was closed: nothing to show it on
+            Diagnostics.tellUnanswered(services);
             main.post(() -> {
                 if (gen != followGen || gone()) return;
                 followLoading = false;

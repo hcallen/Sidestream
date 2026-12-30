@@ -227,6 +227,24 @@ public class HiddenChattersTest {
         for (Service s : Service.values()) assertTrue(s.name(), MultiView.chatFilterKey(Store.hiddenChattersKey(s)));
     }
 
+    /** The hidden channels are listed in the same order (owner, 2026-12-29), whatever order they were hidden in: on the TV and on the website. */
+    @Test
+    public void hiddenChannelsAreInAlphabeticalOrderToo() throws Exception {
+        Store store = FakePrefs.store(new FakePrefs.App());
+        for (String name : new String[]{"Zoo", "nasa", "Élan", "Chess"}) {
+            Channel c = new Channel();
+            c.service = Service.KICK;
+            c.id = c.login = name.toLowerCase(java.util.Locale.ROOT);
+            c.name = name;
+            store.setHidden(c, true);
+        }
+        List<String> names = new ArrayList<>();
+        for (Store.Followed f : store.hiddenByName()) names.add(f.name);
+        assertEquals(Arrays.asList("Chess", "Élan", "nasa", "Zoo"), names);
+        ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private void hiddenChannels() {"), "for (Store.Followed f : store.hiddenByName()) {", "\"Unhide\"");
+        ScreensTest.inOrder(Sources.method(Sources.main("WebSettings"), "        Group hidden(Store s) {"), "for (Store.Followed f : s.hiddenByName()) {", "a.put(new JSONObject()");
+    }
+
     /** Owner, 2026-12-25: "have the hidden chatters be sorted alphabetically": as listed everywhere, and as saved, whatever order they were hidden in. */
     @Test
     public void hiddenChattersAreInAlphabeticalOrder() throws Exception {
@@ -240,22 +258,31 @@ public class HiddenChattersTest {
         app.file("settings").edit().putString(Store.hiddenChattersKey(Service.KICK), "zed, alder, mossy_owl").apply();
         assertEquals(Arrays.asList("alder", "mossy_owl", "zed"), new ArrayList<>(store.hiddenChatters(Service.KICK)));
         assertTrue(store.chatterHidden(Service.KICK, "Zed"));
+        // An accented letter goes beside the plain one, not after "z"; names that differ only by it both stay, across services too.
+        for (String name : new String[]{"Zed", "Ezra", "Élodie", "elodie", "fern"}) store.setChatterHidden(Service.YOUTUBE, name, true);
+        assertEquals(Arrays.asList("elodie", "élodie", "ezra", "fern", "zed"), new ArrayList<>(store.hiddenChatters(Service.YOUTUBE)));
+        List<String> both = new ArrayList<>();
+        for (NameList.Entry e : NameList.HIDDEN.all(store, Arrays.asList(Service.KICK, Service.YOUTUBE))) both.add(e.name + " " + e.service);
+        assertEquals(Arrays.asList("alder KICK", "elodie YOUTUBE", "élodie YOUTUBE", "ezra YOUTUBE", "fern YOUTUBE", "mossy_owl KICK", "zed KICK", "zed YOUTUBE"), both);
         // The pop-up: one service, and a merged chat's two in one list.
         List<Sheet.Row> rows = new ArrayList<>();
         ChatMenu.nameRows(rows, store, NameList.HIDDEN, Collections.singleton(Service.ODYSEE), "", (n, h) -> { });
+        for (Sheet.Row r : rows) assertEquals("a name is shown as it is, one that is also a word of the menus too: " + r.title, r.title.startsWith(NameList.HIDDEN.entrySymbol + "  "), r.raw);
         store.setChatterHidden(Service.ODYSEE, "walnut", true);
         store.setChatterHidden(Service.ODYSEE, "cedar", true);
         rows.clear();
         ChatMenu.nameRows(rows, store, NameList.HIDDEN, Collections.singleton(Service.ODYSEE), "", (n, h) -> { });
+        for (Sheet.Row r : rows) assertEquals("a name is shown as it is, one that is also a word of the menus too: " + r.title, r.title.startsWith(NameList.HIDDEN.entrySymbol + "  "), r.raw);
         assertEquals("the switch first, then the names", "👁  cedar", rows.get(1).title);
         assertEquals("👁  walnut", rows.get(2).title);
         rows.clear();
         ChatMenu.nameRows(rows, store, NameList.HIDDEN, Arrays.asList(Service.KICK, Service.ODYSEE), "", (n, h) -> { });
         List<String> listed = new ArrayList<>();
-        for (Sheet.Row r : rows.subList(1, rows.size())) listed.add(r.title.replace("👁  ", "") + " " + r.value);
-        assertEquals(Arrays.asList("alder Kick · Show again", "cedar Odysee · Show again", "mossy_owl Kick · Show again", "walnut Odysee · Show again", "zed Kick · Show again"), listed);
-        // The screens list what the store gives, in its order.
-        assertTrue(Sources.method(Sources.main("SettingsActivity"), "    private void listRow(NameList list, Service service) {").contains("store.names(list, service)"));
+        for (Sheet.Row r : rows.subList(1, rows.size())) listed.add(r.title.replace("👁  ", "") + " " + r.service.label + " · " + r.value);
+        assertEquals(Arrays.asList("alder Kick · Unhide", "cedar Odysee · Unhide", "mossy_owl Kick · Unhide", "walnut Odysee · Unhide", "zed Kick · Unhide"), listed);
+        // Settings and the website read the same one list.
+        assertTrue(Sources.method(Sources.main("SettingsActivity"), "    private void nameList(NameList list) {").contains("list.all(store, services)"));
+        assertTrue(Sources.method(Sources.main("WebSettings"), "        Group names(Store s, NameList list, List<Service> services) {").contains("list.all(s, services)"));
     }
 
     /**
@@ -279,12 +306,12 @@ public class HiddenChattersTest {
         java.util.function.BiConsumer<String, Boolean> hear = (name, hidden) -> heard.add(name + (hidden ? " hidden" : " shown"));
         List<Sheet.Row> rows = new ArrayList<>();
         ChatMenu.nameRows(rows, store, NameList.HIDDEN, both, "", hear);
-        assertEquals("the replies switch (both chats have replies), then the empty list", 2, rows.size());
-        assertEquals("🙈  No hidden chatters", rows.get(1).title);
+        assertEquals("the empty list alone: the replies switch comes with the first name", 1, rows.size());
+        assertEquals("🙈  No hidden chatters", rows.get(0).title);
 
         rows.clear();
         ChatMenu.nameRows(rows, store, NameList.HIDDEN, both, "@Troll", hear);
-        assertEquals("a Hide row for each chat, then the switch", 3, rows.size());
+        assertEquals("a Hide row for each chat", 2, rows.size());
         assertEquals("🙈  Hide \"troll\"", rows.get(0).title);
         assertEquals("Their messages never show in Kick chat", rows.get(0).value);
         assertEquals("🙈  Hide \"troll\"", rows.get(1).title);
@@ -299,7 +326,8 @@ public class HiddenChattersTest {
         assertEquals("Kick's Hide row, the switch, the name on Twitch's list", 3, rows.size());
         assertEquals("Their messages never show in Kick chat", rows.get(0).value);
         assertEquals("👁  troll", rows.get(2).title);
-        assertEquals("each name says whose list it is on", "Twitch · Show again", rows.get(2).value);
+        assertEquals("each name has the icon of the service whose list it is on", Service.TWITCH, rows.get(2).service);
+        assertEquals("Unhide", rows.get(2).value);
         rows.get(0).action.run();
         assertTrue(NameList.HIDDEN.without(store, both, "troll").isEmpty());
         store.setChatterHidden(Service.TWITCH, "other", true);
@@ -308,30 +336,31 @@ public class HiddenChattersTest {
         rows.clear();
         ChatMenu.nameRows(rows, store, NameList.HIDDEN, both, "troll", hear);
         List<String> listed = new ArrayList<>();
-        for (Sheet.Row r : rows) listed.add(r.title + " | " + r.value);
-        assertEquals(Arrays.asList("💬  Replies and mentions of hidden chatters | Hidden", "👁  other | Twitch · Show again", "👁  troll | Kick · Show again", "👁  troll | Twitch · Show again"), listed); // one alphabetical list
+        for (Sheet.Row r : rows) listed.add(r.title + " | " + (r.service == null ? "" : r.service.label + " · ") + r.value);
+        assertEquals(Arrays.asList("💬  Hide replies and mentions of hidden chatters | On", "👁  other | Twitch · Unhide", "👁  troll | Kick · Unhide", "👁  troll | Twitch · Unhide"), listed); // one alphabetical list
         assertEquals("every service in the chat", "3 hidden", ChatMenu.namesRow(store, NameList.HIDDEN, both, () -> { }).value);
         assertEquals("one stream's own row counts its service", "2 hidden", ChatMenu.namesRow(store, NameList.HIDDEN, Collections.singleton(Service.TWITCH), () -> { }).value);
-        rows.get(2).action.run(); // Show again on Kick's "troll"
+        rows.get(2).action.run(); // Unhide on Kick's "troll"
         assertFalse(store.chatterHidden(Service.KICK, "troll"));
         assertTrue("the same name on the other list stays", store.chatterHidden(Service.TWITCH, "troll"));
         assertEquals(Arrays.asList("troll hidden", "troll hidden", "troll shown"), heard);
-        // The switch in every chat (any of them can @mention a chatter); one service alone needs no service beside "Show again".
+        // The switch in every chat (any of them can @mention a chatter); one service alone needs no service beside "Unhide".
         rows.clear();
         ChatMenu.nameRows(rows, store, NameList.HIDDEN, Arrays.asList(Service.ODYSEE, Service.RUMBLE), "", hear);
         assertEquals(2, rows.size());
-        assertEquals("💬  Replies and mentions of hidden chatters", rows.get(0).title);
-        assertEquals("Rumble · Show again", rows.get(1).value);
+        assertEquals("💬  Hide replies and mentions of hidden chatters", rows.get(0).title);
+        assertEquals(Service.RUMBLE, rows.get(1).service);
         rows.clear();
         ChatMenu.nameRows(rows, store, NameList.HIDDEN, Arrays.asList(Service.ODYSEE, Service.KICK), "", hear);
-        assertEquals("💬  Replies and mentions of hidden chatters", rows.get(0).title);
+        assertEquals("nobody hidden in either, whoever is elsewhere", "🙈  No hidden chatters", rows.get(0).title);
         rows.clear();
         ChatMenu.nameRows(rows, store, NameList.HIDDEN, Collections.singleton(Service.TWITCH), "", hear);
-        assertEquals("Show again", rows.get(1).value);
+        assertEquals("Unhide", rows.get(1).value);
+        assertNull(rows.get(1).service);
         // Where it sits, which chats it covers, and what the keyboard's Done does with several of them.
         String menu = Sources.main("ChatMenu");
-        ScreensTest.inOrder(Sources.method(menu, "    private void options(boolean live, List<StreamView> all, Runnable onBack) {"),
-                "if (several || live || v.ownReplayPanel()) {", "lookRows(rows, all, again);", "if (several) namesRow(rows, NameList.HIDDEN, all, again);", "} else {");
+        assertTrue("the merged chat's options have it, among Messages", Sources.method(menu, "    private List<Sheet.Row> messageRows(boolean own, List<StreamView> all, Runnable again) {")
+                .contains("if (all.size() > 1) namesRow(rows, NameList.HIDDEN, all, again);"));
         assertTrue(Sources.method(menu, "    private static java.util.Set<Service> chatServices(List<StreamView> all) {")
                 .contains("for (StreamView s : all) if (s.chatMenu.hasChat()) services.add(s.service());"));
         ScreensTest.inOrder(Sources.method(menu, "    private void namesRow(List<Sheet.Row> rows, NameList list, List<StreamView> all, Runnable again) {"),
@@ -385,19 +414,18 @@ public class HiddenChattersTest {
 
         List<Sheet.Row> rows = new ArrayList<>();
         ChatMenu.nameRows(rows, store, NameList.HIDDEN, Collections.singleton(Service.ODYSEE), "", hear);
-        assertEquals("the switch, then the empty list: the same in every chat", 2, rows.size());
+        assertEquals("the empty list: the same in every chat", 1, rows.size());
         rows.clear();
         ChatMenu.nameRows(rows, store, NameList.HIDDEN, Collections.singleton(Service.TWITCH), "", hear);
-        assertEquals("the switch, then the empty list", 2, rows.size());
-        assertEquals("💬  Replies and mentions of hidden chatters", rows.get(0).title);
-        assertEquals("🙈  No hidden chatters", rows.get(1).title);
-        rows.get(1).action.run();
+        assertEquals("the empty list", 1, rows.size());
+        assertEquals("🙈  No hidden chatters", rows.get(0).title);
+        rows.get(0).action.run();
         assertTrue(heard.isEmpty());
 
         store.setChatterHidden(Service.KICK, "kicker", true); // another service's: not listed here
         rows.clear();
         ChatMenu.nameRows(rows, store, NameList.HIDDEN, Collections.singleton(Service.TWITCH), " @Troll", hear);
-        assertEquals("the name to hide first, under the box", 2, rows.size());
+        assertEquals("the name to hide, under the box", 1, rows.size());
         assertEquals("🙈  Hide \"troll\"", rows.get(0).title);
         assertEquals("Their messages never show in Twitch chat", rows.get(0).value);
         assertTrue("the pop-up stays for the next name", rows.get(0).keepOpen);
@@ -411,7 +439,7 @@ public class HiddenChattersTest {
         assertEquals("one name, whatever is in it", "🙈  Hide \"other name\"", rows.get(0).title);
         assertEquals(3, rows.size());
         assertEquals("👁  troll", rows.get(2).title);
-        assertEquals("Show again", rows.get(2).value);
+        assertEquals("Unhide", rows.get(2).value);
 
         rows.clear();
         ChatMenu.nameRows(rows, store, NameList.HIDDEN, Collections.singleton(Service.TWITCH), "troll", hear);
@@ -438,41 +466,78 @@ public class HiddenChattersTest {
         assertTrue("its icon is drawn like the others", Icons.of("🙈") != null && Icons.of("👁") != null);
     }
 
-    /** Settings on the TV and the page: a box and Hide per service, the names under it with Show again; no list for all services. */
+    /**
+     * Owner, 2026-12-29: "having a bunch of fields in a column is a pain to use", "maybe have a drop down for the
+     * service?", "then just one list of hidden chatters with the service icon next to" them. Settings on the TV and the page.
+     */
     @Test
-    public void settingsListTheNamesByService() throws Exception {
+    public void settingsHaveOneBoxAndOneList() throws Exception {
         String tv = Sources.main("SettingsActivity"), web = Sources.main("WebSettings"), page = Sources.main("WebPage");
-        String box = Sources.method(tv, "    private void listRow(NameList list, Service service) {");
-        ScreensTest.inOrder(box, "TextView add = Ui.button(this, list.add);", "store.setName(list, service, field.getText().toString(), true);", "Ui.onEntered(field, add::performClick);",
-                "for (String name : store.names(list, service)) {", "I18n.t(list.remove) + \" ›\"", "store.setName(list, service, name, false);");
+        String box = Sources.method(tv, "    private void nameList(NameList list) {");
+        assertEquals("one box, whatever the services", 1, Sources.count(box, "serviceBox("));
+        String row = Sources.method(tv, "    private int serviceBox(List<Service> services, Service service, java.util.function.Consumer<Service> picked, String key, String hint, String add, boolean off,\n");
+        assertEquals(1, Sources.count(row, "textBox("));
+        ScreensTest.inOrder(row, "if (services.size() == 1) r.addView(Ui.serviceLabel(this, service, 14)", "final int next = idx + 1;", "Ui.servicePicker(this, pick, services, service, s -> {",
+                "picked.accept(s);", "rebuild(next);", "EditText field = textBox(key, hint, \"\");", "TextView go = Ui.button(this, add);", "entered.accept(field)", "Ui.onEntered(field, go::performClick);", "return box;");
+        // Hidden chatters, Highlighted words, Add channels and Add categories: the one row, and no other box but the Twitch client ID's.
+        assertEquals("serviceBox itself and its two callers", 3, Sources.count(tv, "serviceBox("));
+        assertEquals("the page's: boxS itself and its two callers", 3, Sources.count(page, "boxS("));
+        ScreensTest.inOrder(box, "Service service = store.nameService(services);", "final int box = serviceBox(services, service, store::setNameService, list.saved, list.hint, list.add, false, field -> {",
+                "store.setName(list, service, field.getText().toString(), true);", "rebuild((int) field.getTag());", "for (NameList.Entry e : entries) {", "final int next = e != entries.get(entries.size() - 1) ? idx : entries.size() > 1 ? idx - 1 : box;", "badged(row(", "I18n.t(list.remove) + \" ›\"", "store.setName(list, e.service, e.name, false);", "rebuild(next);", "e.service);");
+        assertFalse("a name is hidden on one service", box.contains("All services") || Sources.method(Sources.main("Ui"), "    private static void serviceRows(java.util.List<Sheet.Row> rows, java.util.List<Service> services, java.util.Map<Service, Integer> counts, Service current,\n").contains("All services"));
         assertEquals("Hide", NameList.HIDDEN.add);
-        assertEquals("Show again", NameList.HIDDEN.remove);
-        assertFalse(box.contains("All services"));
-        assertTrue(tv.contains("for (Service service : ChatMetric.services()) listRow(NameList.HIDDEN, service);"));
-        assertFalse(tv.contains("listRow(NameList.HIDDEN, null)"));
-        assertTrue(web.contains("for (Service service : chatServices) chat.names(s, NameList.HIDDEN, service);"));
-        assertFalse("the page has no list for all services either", Sources.method(web, "        Group names(Store s, NameList list, Service service) {").contains("All services"));
-        assertTrue("the note is said once, under the heading", web.contains("chat.heading(NameList.HIDDEN.title, NameList.HIDDEN.note);")
-                && page.contains("if(it.note)cur=\"<p class=sub>\"+esc(it.note)+\"</p>\""));
-        // A name's row is laid out as the box's: the name where the box is, Show again where Hide is, at one width.
-        assertTrue(page.contains("\"<div class=addn><div class=nm>\"+esc(n)+\"</div><button class=ghost data-id='\"+id+\"' data-n='\"+esc(n)+\"' onclick='removeN(this)'>\"+esc(it.remove)+\"</button></div>\""));
-        assertTrue(page.contains(".addn input,.addn .nm{flex:1;min-width:0}.addn button{margin:0;flex:none;width:132px;"));
-        assertTrue(page.contains("onclick='addN(this)'>\"+esc(it.add)+\"</button>"));
-        assertTrue(page.contains("function addN(el){") && page.contains("o[id]='+'+b.value;"));
-        assertTrue(page.contains("function removeN(el){") && page.contains("='-'+el.getAttribute('data-n');"));
-        assertTrue("a name being typed isn't wiped when the settings are read again", page.contains("if(a&&a.tagName=='INPUT'&&a.type=='text'&&$('sAll').contains(a))return;"));
+        assertEquals("Unhide", NameList.HIDDEN.remove);
+        assertTrue(web.contains("chat.names(s, NameList.HIDDEN, chatServices);"));
+        assertTrue("the note is said under the heading", web.contains("chat.sub(NameList.HIDDEN.title, NameList.HIDDEN.note);")
+                && page.contains("(it.note?\"<p class=sub>\"+noteS(it.note)+\"</p>\":\"\")"));
+        assertTrue("a hint that is still too long ends in dots, not in half a letter", page.contains(".addn input{text-overflow:ellipsis}"));
+        assertTrue("a phone has room for the hint in the longer languages", page.contains(".addto{flex-wrap:wrap}.addto>.pick,.addto>.svl,.addto>input,.addto>button{width:100%;flex:none}"));
+        assertTrue("Unhide takes three words in Italian: the button grows with them, on one line", page.contains(".addn button{margin:0;flex:none;min-width:132px;padding-left:10px;padding-right:10px;white-space:nowrap}")
+                && page.contains(".addn{gap:6px}") && page.contains(".addn button{min-width:112px;font-size:15px}"));
+        assertTrue("the icon is in the drop-down, so that starts where the box under it does (owner, 2026-12-29)", page.contains(".pick>.svl{position:absolute;") && page.contains(".addto .pick select{width:100%;padding-left:42px}"));
+        assertTrue("a name being typed isn't wiped when the settings are read again", page.contains("typing=a&&a.tagName=='INPUT'&&a.type=='text'&&all.contains(a);") && page.contains("if(typing)aroundS(all,a,h);else all.innerHTML=h;"));
 
         FakePrefs.App app = new FakePrefs.App();
         Store store = FakePrefs.store(app);
-        WebSettings.addOrRemove(store, NameList.HIDDEN, Service.YOUTUBE, "+Some Name");
-        WebSettings.addOrRemove(store, NameList.HIDDEN, Service.YOUTUBE, "+@other");
+        WebSettings.addOrRemove(store, NameList.HIDDEN, "+YOUTUBE:Some Name");
+        WebSettings.addOrRemove(store, NameList.HIDDEN, "+YOUTUBE:@other");
         assertEquals(Arrays.asList("other", "some name"), names(store, Service.YOUTUBE));
-        WebSettings.addOrRemove(store, NameList.HIDDEN, Service.YOUTUBE, "-some name");
+        WebSettings.addOrRemove(store, NameList.HIDDEN, "-YOUTUBE:some name");
         assertEquals(Collections.singletonList("other"), names(store, Service.YOUTUBE));
-        WebSettings.addOrRemove(store, NameList.HIDDEN, Service.YOUTUBE, "[\"other\"]"); // the list as the page was sent it: not a change
-        WebSettings.addOrRemove(store, NameList.HIDDEN, Service.YOUTUBE, "");
+        WebSettings.addOrRemove(store, NameList.HIDDEN, "[\"other\"]"); // the list as the page was sent it: not a change
+        WebSettings.addOrRemove(store, NameList.HIDDEN, "");
         assertEquals(Collections.singletonList("other"), names(store, Service.YOUTUBE));
-        WebSettings.addOrRemove(store, NameList.HIDDEN, Service.YOUTUBE, "+-dash"); // a name may begin with a sign
+        WebSettings.addOrRemove(store, NameList.HIDDEN, "+YOUTUBE:-dash"); // a name may begin with a sign
         assertTrue(store.chatterHidden(Service.YOUTUBE, "-dash"));
+        WebSettings.addOrRemove(store, NameList.HIDDEN, "+YOUTUBE:a:b"); // only the first colon ends the service
+        assertTrue(store.chatterHidden(Service.YOUTUBE, "a:b"));
+        assertEquals("the website's pick is remembered too", Service.YOUTUBE, store.nameService(Arrays.asList(Service.KICK, Service.YOUTUBE)));
+        WebSettings.addOrRemove(store, NameList.HIDDEN, "-KICK:nobody");
+        assertEquals("taking one off picks nothing", Service.YOUTUBE, store.nameService(Arrays.asList(Service.KICK, Service.YOUTUBE)));
+        WebSettings.addOrRemove(store, NameList.HIDDEN, "+NOPE:ghost");
+        WebSettings.addOrRemove(store, NameList.HIDDEN, "+ghost");
+        for (Service s : Service.values()) assertFalse(s.name(), store.chatterHidden(s, "ghost"));
+    }
+
+    /** The drop-down opens on the service picked last; while that one is hidden, on the first shown. */
+    @Test
+    public void theServicePickedLastIsRemembered() {
+        FakePrefs.App app = new FakePrefs.App();
+        Store store = FakePrefs.store(app);
+        List<Service> shown = Arrays.asList(Service.TWITCH, Service.KICK);
+        assertEquals(Service.TWITCH, store.nameService(shown));
+        store.setNameService(Service.KICK);
+        assertEquals(Service.KICK, store.nameService(shown));
+        assertEquals(Service.RUMBLE, store.nameService(Arrays.asList(Service.RUMBLE, Service.TWITCH)));
+        assertEquals("back once it is shown again", Service.KICK, FakePrefs.store(app).nameService(shown));
+        assertTrue("a backup brings it", Backup.valid("settings", "nameService", "s", "KICK"));
+        assertFalse("as text only", Backup.valid("settings", "nameService", "b", true));
+        // Adding channels to a service leaves whose chatters are hidden alone, and the other way round.
+        assertEquals(Service.TWITCH, store.addService(shown));
+        store.setAddService(Service.RUMBLE);
+        assertEquals(Service.KICK, store.nameService(shown));
+        assertEquals(Service.RUMBLE, store.addService(Arrays.asList(Service.KICK, Service.RUMBLE)));
+        assertTrue(Backup.valid("settings", "addService", "s", "RUMBLE"));
+        assertFalse(Backup.valid("settings", "addService", "b", true));
     }
 }

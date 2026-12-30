@@ -1,6 +1,8 @@
 package app.rewind;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.util.Map;
@@ -8,6 +10,7 @@ import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.Test;
 
 /**
@@ -53,6 +56,31 @@ public class BackupTypesTest {
             if (!kind.equals("s")) assertFalse(key + " as text", Backup.valid("settings", key, "s", "true"));
             String other = kind.equals("b") ? "i" : "b";
             assertFalse(key + " as another kind", Backup.valid("settings", key, other, sample(other)));
+        }
+    }
+
+    /**
+     * Saved lists are JSON as text inside the backup's own JSON, so the check of the whole file doesn't see into them:
+     * one nested too deep closed Sidestream while restoring, or each time a screen read it afterwards.
+     */
+    @Test
+    public void aSavedListNestedTooDeepIsRefused() throws Exception {
+        android.content.Context before = Provider.app;
+        FakePrefs.App app = new FakePrefs.App();
+        Provider.app = app;
+        try {
+            app.file("settings").edit().putString("language", "de").apply();
+            String deep = "[".repeat(100_000);
+            for (String[] at : new String[][]{{"follows", "local"}, {"follows", "groups"}, {"progress", "TWITCH:1"}, {"settings", "bookmarks"}}) {
+                JSONObject o = new JSONObject().put("app", Backup.APP).put("settings", new JSONObject()).put("follows", new JSONObject()).put("progress", new JSONObject());
+                o.getJSONObject(at[0]).put(at[1], new JSONObject().put("t", "s").put("v", at[0].equals("progress") ? "{\"a\":" + deep : deep));
+                assertFalse("not seen from outside", PhoneGuard.tooDeep(o.toString()));
+                Exception e = assertThrows(at[1], Exception.class, () -> Backup.restore(o));
+                assertEquals("Invalid value in " + at[0], e.getMessage());
+            }
+            assertEquals("nothing was restored", "de", app.file("settings").getString("language", ""));
+        } finally {
+            Provider.app = before;
         }
     }
 }

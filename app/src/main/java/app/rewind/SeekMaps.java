@@ -181,15 +181,17 @@ final class SeekMaps {
     void rows(List<Sheet.Row> rows) {
         if (hype != null ? !hype.moments(video.durationMs).isEmpty() : hypePossible()) {
             rows.add(new Sheet.Row("🔥  Hype moments", hype != null
-                    ? I18n.f("%d busy moments in chat", hype.moments(video.durationMs).size())
+                    ? I18n.many(hype.moments(video.durationMs).size(), "1 busy moment in chat", "%d busy moments in chat")
                     : I18n.t("Jump to chat's busiest moments"), this::hypeMoments, false));
         }
         if (Clips.possible(video) && (clips == null || !clips.isEmpty())) {
-            rows.add(new Sheet.Row("🎬  Clips", clips != null ? I18n.f("%d clips from this stream", clips.size())
+            rows.add(new Sheet.Row("🎬  Clips", clips != null ? I18n.many(clips.size(), "1 clip from this stream", "%d clips from this stream")
                     : I18n.t("Jump to the moments people clipped"), this::clipList, false));
         }
         if (Hype.replaysPossible(video) && (replays != null ? !replays.moments(video.durationMs).isEmpty() : !replaysNone)) {
-            rows.add(new Sheet.Row("🔁  Most replayed", I18n.t("Jump to the parts people watch again most"), this::replayMoments, false));
+            rows.add(new Sheet.Row("🔁  Most replayed", replays != null
+                    ? I18n.many(replays.moments(video.durationMs).size(), "1 part people watch again most", "%d parts people watch again most")
+                    : I18n.t("Jump to the parts people watch again most"), this::replayMoments, false));
         }
         if (hasMuted())
             rows.add(new Sheet.Row("🔇  Skip muted portions", store.skipMuted() ? "On" : "Off", this::toggleSkipMuted, true));
@@ -370,7 +372,7 @@ final class SeekMaps {
             Ui.notice(a, I18n.t("Chat was too steady here to pick out hype moments"));
             return;
         }
-        momentSheet("Hype moments", "🔥", ms, "Busiest", "%d%% as busy", () -> new Sheet.Row("🔥  Hype map", store.hypeMap() ? "Shown" : "Hidden", () -> {
+        momentSheet("Hype moments", "🔥", ms, "Busiest", "%d%% as busy", () -> new Sheet.Row("🔥  Hype map", store.hypeMap() ? "On" : "Off", () -> {
             store.setHypeMap(!store.hypeMap());
             apply();
         }, true), back);
@@ -390,7 +392,7 @@ final class SeekMaps {
             return;
         }
         momentSheet("Most replayed", "🔁", ms, "Most replayed", "%d%% as often", () -> new Sheet.Row("🔁  Show on the seek bar",
-                store.replaysShown() ? "Shown" : "Hidden", () -> {
+                store.replaysShown() ? "On" : "Off", () -> {
             store.setReplaysShown(!store.replaysShown());
             apply();
         }, true), back);
@@ -427,7 +429,7 @@ final class SeekMaps {
         List<Clips.Clip> byViews = new ArrayList<>(clips);
         java.util.Collections.sort(byViews, (x, y) -> Long.compare(y.views, x.views));
         Sheet.show(a, "Clips", rows -> {
-            rows.add(new Sheet.Row("🎬  Clips on the seek bar", store.clipsShown() ? "Shown" : "Hidden", () -> {
+            rows.add(new Sheet.Row("🎬  Clips on the seek bar", store.clipsShown() ? "On" : "Off", () -> {
                 store.setClipsShown(!store.clipsShown());
                 if (store.clipsShown()) withClips(this::apply);
                 else apply();

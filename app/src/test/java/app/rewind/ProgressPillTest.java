@@ -74,18 +74,20 @@ public class ProgressPillTest {
         assertNull(w.current()); // none left: the pill goes
     }
 
-    /** Home's pill: a slow first check says so once the loading screen goes, even with the "last checked" note off. */
+    /** Home's pill: a slow first check says so once the loading screen goes, even with the pop-up off. */
     @Test
     public void homeSaysSoWhenTheFirstCheckIsSlow() throws Exception {
         assertTrue(MainActivity.livePill(false, false, true, false, false)); // first check still going, loading screen gone
         assertFalse(MainActivity.livePill(false, false, true, true, false)); // the loading screen says so itself
-        assertFalse(MainActivity.livePill(false, false, true, false, true)); // later checks: only with the note on
+        assertFalse(MainActivity.livePill(false, false, true, false, true)); // later checks: only with the pop-up on
         assertTrue(MainActivity.livePill(true, false, true, false, true));
         assertTrue(MainActivity.livePill(false, true, true, false, true)); // Refresh from the menu
         assertFalse(MainActivity.livePill(true, true, false, false, false)); // nothing being checked
         String home = src("MainActivity");
+        assertTrue("the corner note has a switch of its own", home.contains("if (!Store.liveCheckedInfo() || liveRefreshedAt == 0) {"));
+        ScreensTest.inOrder(Sources.method(home, "    protected void onResume() {"), "main.postDelayed(clockTick, 30_000);", "showLiveClock();"); // back from Settings: hidden or shown at once
         // The groups' and the Categories row's categories are part of the check: the pill stays until they've answered too.
-        assertTrue(home.contains("if (livePill(on, manualRefresh, followLoading || catsChecking, holdKeys, liveRefreshedAt != 0)) livePopup.begin(\"live\", "));
+        assertTrue(home.contains("if (livePill(Store.liveRefreshInfo(), manualRefresh, followLoading || catsChecking, holdKeys, liveRefreshedAt != 0)) livePopup.begin(\"live\", "));
         assertTrue(home.matches("(?s).*holdKeys = false;\\s*showLiveClock\\(\\);.*")); // taken over as the loading screen goes
     }
 
@@ -330,7 +332,7 @@ public class ProgressPillTest {
         ScreensTest.inOrder(said, "int[] at = total <= 0 ? null : new int[]{Math.min(done, total), total};", "App.MAIN.post(() -> channelsCounted(at));");
         ScreensTest.inOrder(Sources.method(src("LiveState"), "private static void channelsCounted(int[] at)"), "String line = COUNTED.channels(at, CategoryLive.progress());",
                 "if (line == null) ProgressPill.detailOver(I18n.t(\"Checking who's live…\"));", "else ProgressPill.detail(I18n.t(\"Checking who's live…\"), line);");
-        assertTrue("one check says it at a time (FollowFilterTest.theCountIsSaidByOneCheckAtATime)", said.contains("if (total <= 0 ? !VOICES.end(mine) : !VOICES.speaks(mine)) return;"));
+        assertTrue("one check says it at a time (FollowFilterTest.theCountIsSaidByOneCheckAtATime)", said.contains("return VOICES.begin((done, total) -> {"));
         assertEquals("38 of 207 channels", LiveState.count(38, 207));
     }
 

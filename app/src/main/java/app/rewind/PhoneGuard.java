@@ -16,6 +16,8 @@ import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -81,6 +83,47 @@ final class PhoneGuard {
     /** The same, with the name of the network interface that has {@code own}, and the size of its network. */
     static boolean fromHome(InetAddress from, InetAddress own, String at, int prefix) {
         return !vpn(at) && inNetwork(from.getAddress(), own.getAddress(), prefix);
+    }
+
+    /**
+     * Whether {@code ip} is another device on a network this TV itself is on (cable or Wi-Fi), for what this TV sends or
+     * asks by itself: the same rule as for callers ({@link #fromHome}), so no address of a VPN or of another network.
+     */
+    static boolean homeIp(String ip) {
+        if (!lanIp(ip, ip)) return false; // an IPv4 address in numbers: no name is looked up below
+        try {
+            List<Network> mine = new ArrayList<>();
+            for (NetworkInterface at : java.util.Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!at.isUp() || at.isLoopback()) continue;
+                for (InterfaceAddress own : at.getInterfaceAddresses()) mine.add(new Network(at.getName(), own.getAddress(), own.getNetworkPrefixLength()));
+            }
+            return homeIp(InetAddress.getByName(ip), mine);
+        } catch (Exception notTold) { // no network, or it can't be told
+            return false;
+        }
+    }
+
+    /** The same, among the networks this TV is on. */
+    static boolean homeIp(InetAddress to, List<Network> mine) {
+        boolean home = false;
+        for (Network n : mine) {
+            if (to.equals(n.own)) return false; // this TV itself
+            home |= fromHome(to, n.own, n.name, n.prefix);
+        }
+        return home;
+    }
+
+    /** One network this TV is on: the name of its interface, this TV's address there, and the network's size. */
+    static final class Network {
+        final String name;
+        final InetAddress own;
+        final int prefix;
+
+        Network(String name, InetAddress own, int prefix) {
+            this.name = name;
+            this.own = own;
+            this.prefix = prefix;
+        }
     }
 
     /** Whether two addresses share their first {@code prefix} bits; never for a "network" of everything, or of one address. */
@@ -174,9 +217,9 @@ final class PhoneGuard {
         return route.equals("/hello") || route.equals("/sync-offer") || route.equals("/sync-request");
     }
 
-    /** The website's downloads: links a browser follows by itself, so what stands in the way is said as a page. */
+    /** The website's files: links a browser follows by itself, so what stands in the way is said as a page. */
     static boolean download(String route) {
-        return route != null && (route.equals("/backup") || route.equals("/chatstats.json"));
+        return route != null && (route.equals("/backup") || route.equals("/chatstats.json") || route.equals("/diagnostics.txt") || route.equals("/licenses.txt"));
     }
 
     /** Sent by the page with everything it asks for ({@link WebPage}); a link or a picture can't send one. In lower case. */
@@ -382,6 +425,11 @@ final class PhoneGuard {
             send(out, "403 Forbidden", "text/plain", elsewhere ? "Forbidden" : OLD_PAGE);
             return;
         }
+        // Nothing of this website's: said before anything of it is read, and whether or not the website is on.
+        if (route == null && !path.equals("/")) {
+            refuse(in, out, len, clock, "404 Not Found", "text/plain", "Not found. Open /" + PhoneLink.KEY);
+            return;
+        }
         boolean page = route != null && (route.isEmpty() || route.equals("/"));
         if (page || (!openToLinks(route) && !forTvs(route))) {
             WebAccess.Door door = access.door(cookies);
@@ -399,7 +447,7 @@ final class PhoneGuard {
             return;
         }
         // Only imports, restores and TV-to-TV transfers carry big bodies; everything else is a line of text.
-        boolean big = path.endsWith("/import") || path.endsWith("/restore") || path.endsWith("/sync-offer");
+        boolean big = method.equals("POST") && ("/import".equals(route) || "/restore".equals(route) || "/sync-offer".equals(route));
         if (len > (big ? PhoneLink.MAX_BODY_BYTES : MAX_SMALL_BODY)) {
             refuse(in, out, len, clock, "413 Payload Too Large", "text/plain", big ? WebWords.t("That's too large (8 MB at most)") : "Too large");
             return;

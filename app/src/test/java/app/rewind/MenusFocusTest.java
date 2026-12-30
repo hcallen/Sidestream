@@ -36,7 +36,8 @@ public class MenusFocusTest {
         assertTrue(made.contains("setFocusable(true);"));
         assertTrue(made.contains("if (android.os.Build.VERSION.SDK_INT >= 26) setDefaultFocusHighlightEnabled(false);"));
         String qr = Sources.method(sheet(), "    static void qr(Activity a, String title, String what, String url, Runnable back) {");
-        ScreensTest.inOrder(qr, "s.attach();", "s.requestFocus();");
+        assertTrue(qr.contains("s.open();"));
+        ScreensTest.inOrder(Sources.method(sheet(), "    private void open() {"), "attach();", "requestFocus();");
     }
 
     /** Closing: the focus goes back to where the menu was opened from (or the screen) while the menu is still there. */

@@ -49,7 +49,7 @@ public class HomeFocusHeldTest {
         assertFalse("not only what it remembered", close.contains("from.requestFocus()"));
         // Where it sat is noted as the menu opens, for a menu opened from a menu too.
         assertTrue(Sources.method(sheet, "static Sheet show(Activity a, String title, Rows rows)").contains("s.comeFrom(open, focus);"));
-        assertTrue(Sources.method(sheet, "static void qr(").contains("s.comeFrom(open, focus);"));
+        assertTrue(Sources.method(sheet, "private static Sheet box(").contains("s.comeFrom(open, focus);"));
         String came = Sources.method(sheet, "private void from(View v)");
         assertTrue(came.contains("fromAt = fromIn == null ? -1 : fromIn.indexOfChild(v);"));
     }

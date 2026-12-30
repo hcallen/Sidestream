@@ -113,7 +113,9 @@ final class PhoneLink {
                     // Throwable: a request must never close Sidestream (a stack overflow or a body too big for memory included).
                     try (Socket cc = c) {
                         cc.setSoTimeout(READ_TIMEOUT_MS);
-                        PhoneGuard.serve(cc.getInputStream(), CALLERS.out(cc), CLOCK, PhoneLink::localIp, WebAccess.get(), WebPage::closed, PhoneLink::answer);
+                        String from = PhoneGuard.unmapped(cc.getInetAddress()).getHostAddress();
+                        PhoneGuard.serve(cc.getInputStream(), CALLERS.out(cc), CLOCK, PhoneLink::localIp, WebAccess.get(), WebPage::closed,
+                                (method, path, query, text, out) -> answer(from, method, path, query, text, out));
                     } catch (Throwable ignored) {
                     } finally {
                         CALLERS.done(c);
@@ -142,16 +144,18 @@ final class PhoneLink {
     /** Everyone being answered or in line: let go when the page stops, or when they stop taking their answer. */
     private static final PhoneGuard.Callers CALLERS = new PhoneGuard.Callers(CLOCK);
 
-    private static void answer(String method, String path, String query, String text, OutputStream out) throws Exception {
-        boolean serializeEdit = method.equals("POST")
-                && (path.endsWith("/follows/edit") || path.endsWith("/keys") || path.endsWith("/restore") || path.endsWith("/settings")
-                || path.endsWith("/twitch/signout") || path.endsWith("/twitch/player-signout"));
+    /** What changes the settings or follows directly: one at a time. */
+    private static final java.util.List<String> ONE_AT_A_TIME = java.util.Arrays.asList("/follows/edit", "/keys", "/restore", "/settings", "/twitch/signout", "/twitch/player-signout");
+
+    /** @param from the address the request really came from */
+    private static void answer(String from, String method, String path, String query, String text, OutputStream out) throws Exception {
+        boolean serializeEdit = method.equals("POST") && ONE_AT_A_TIME.contains(PhoneGuard.route(path));
         try {
             if (serializeEdit) {
                 synchronized (EDITS) { // serialize direct config/follow mutations without blocking remote keys or slow imports
-                    respond(method, path, query, text, out);
+                    respond(from, method, path, query, text, out);
                 }
-            } else respond(method, path, query, text, out);
+            } else respond(from, method, path, query, text, out);
         } catch (Exception e) {
             if (!PhoneGuard.badRequest(e)) throw e;
             send(out, "400 Bad Request", "text/plain", "Bad request");
@@ -183,18 +187,14 @@ final class PhoneLink {
     /** Twelve requests at once and a short queue; more than that are turned away rather than piling up. Gone after 30 s idle. */
     private static final ExecutorService POOL = PhoneGuard.pool(12, 24, 30, "phone-page");
 
-    private static void respond(String method, String path, String query, String text, OutputStream out) throws Exception {
+    private static void respond(String from, String method, String path, String query, String text, OutputStream out) throws Exception {
         String base = "/" + KEY;
         if (path.equals("/")) {
             out.write(("HTTP/1.1 302 Found\r\nLocation: " + base + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
             out.flush();
             return;
         }
-        String route = PhoneGuard.route(path);
-        if (route == null) {
-            send(out, "404 Not Found", "text/plain", "Not found. Open " + base);
-            return;
-        }
+        String route = PhoneGuard.route(path); // one of this website's: PhoneGuard turns away the rest
         boolean post = method.equals("POST");
         switch (route) {
             case "":
@@ -249,9 +249,7 @@ final class PhoneLink {
                 send(out, "200 OK", "text/html; charset=utf-8", Stats.pageHtml());
                 return;
             case "/chatstats.json": { // every saved stream's chat stats, as a file to keep or analyse
-                java.io.Writer writer = new java.io.BufferedWriter(new java.io.OutputStreamWriter(out, StandardCharsets.UTF_8));
-                out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Disposition: attachment; filename=\"sidestream-chat-stats.json\""
-                        + "\r\nCache-Control: no-store\r\n" + PhoneGuard.HEADERS + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+                java.io.Writer writer = file(out, "application/json; charset=utf-8", "sidestream-chat-stats.json");
                 ChatStatsHistory.export(writer);
                 writer.flush();
                 return;
@@ -267,11 +265,33 @@ final class PhoneLink {
             }
             case "/diagnostics": {
                 java.util.Map<String, String> about = new java.util.HashMap<>();
-                send(out, "200 OK", "text/html; charset=utf-8", WebPage.diagnostics("Diagnostics", Diagnostics.rows(about), about));
+                send(out, "200 OK", "text/html; charset=utf-8", WebPage.rows(Diagnostics.rows(about), about));
                 return;
             }
+            case "/diagnostics.txt": { // all of that page, as a file to keep or add to a problem report
+                java.io.Writer writer = file(out, "text/plain; charset=utf-8", "sidestream-diagnostics.txt");
+                Crashes.export(Provider.app, writer);
+                writer.flush();
+                return;
+            }
+            case "/licenses.txt":
+                send(out, "200 OK", "text/plain; charset=utf-8", Licenses.all(Provider.app));
+                return;
+            case "/tv":
+                send(out, "200 OK", "text/html; charset=utf-8", "<pre tabindex=0 translate=no style='margin:0'>" + J.escHtml(TvSpecs.text(TvSpecs.system(Provider.app)).trim()) + "</pre>");
+                return;
+            case "/sessions":
+                if (post) {
+                    SessionLog.clear();
+                    WebHistory.told();
+                }
+                send(out, "200 OK", "text/html; charset=utf-8", SessionLog.pageHtml());
+                return;
             case "/crashes":
-                if (post) Crashes.clear();
+                if (post) {
+                    Crashes.clear();
+                    WebHistory.told();
+                }
                 send(out, "200 OK", "text/html; charset=utf-8", Crashes.pageHtml());
                 return;
             case "/settings": {
@@ -330,7 +350,7 @@ final class PhoneLink {
             return;
         }
         if (route.equals("/sync-request")) { // another TV asks for this one's setup: sent only once allowed here
-            Outcome asked = TvSync.handleRequest(text);
+            Outcome asked = TvSync.handleRequest(text, from);
             if (asked.ok) sendBackup(out, asked.text);
             else send(out, "403 Forbidden", "text/plain; charset=utf-8", asked.text);
             return;
@@ -375,6 +395,8 @@ final class PhoneLink {
                     if (part.startsWith("service=")) svc = URLDecoder.decode(part.substring(8), "UTF-8");
                 }
                 final String source = svc;
+                Service addedTo = Categories.sourced(svc) ? Categories.service(svc) : Service.tryOf(svc.toUpperCase(java.util.Locale.ROOT));
+                if (addedTo != null) new Store(Provider.app).setAddService(addedTo); // picked again next time, here and on the TV
                 Outcome imported = Importer.run(text, svc);
                 reply = imported.json(); // the page lays the summary out; the TV says it in a sentence
                 final String toastMsg = imported.text;
@@ -395,11 +417,12 @@ final class PhoneLink {
                 main.post(() -> {
                     Activity a = App.current();
                     if (a instanceof SettingsActivity) a.recreate();
+                    else if (a instanceof MultiView) ((MultiView) a).updateEndChecks(); // no raid can be heard of any more
                 });
                 break;
             case "/twitch/player-login":
                 main.post(() -> TwitchPlayerLogin.open(Provider.app));
-                reply = WebWords.t("Opened the Twitch player sign-in on the TV. You can type into it from Home & remote here.");
+                reply = WebWords.t("Opened the Twitch player sign-in on the TV. You can type into it from Remote & keyboard here.");
                 break;
             case "/twitch/player-signout":
                 TwitchPlayerLogin.signOut();
@@ -431,7 +454,7 @@ final class PhoneLink {
                 }
                 break;
             case "/sync-offer":
-                reply = TvSync.handleOffer(text);
+                reply = TvSync.handleOffer(text, from);
                 break;
             case "/sync":
                 try {
@@ -465,6 +488,13 @@ final class PhoneLink {
                 reply = "Not found";
         }
         send(out, status, "text/plain; charset=utf-8", reply);
+    }
+
+    /** Begins a file for the browser to save; its text goes to what this returns. */
+    private static java.io.Writer file(OutputStream out, String type, String name) throws java.io.IOException {
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: " + type + "\r\nContent-Disposition: attachment; filename=\"" + name + "\""
+                + "\r\nCache-Control: no-store\r\n" + PhoneGuard.HEADERS + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        return new java.io.BufferedWriter(new java.io.OutputStreamWriter(out, StandardCharsets.UTF_8));
     }
 
     /** A setup as a file, sent as it's encoded: never a second copy as bytes. */

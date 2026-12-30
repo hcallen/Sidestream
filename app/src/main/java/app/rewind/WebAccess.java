@@ -39,8 +39,8 @@ final class WebAccess {
     private final SharedPreferences prefs;
     private final LongSupplier clock;
     private final SecureRandom random = new SecureRandom();
-    /** The same while Sidestream runs, so it can be read on the TV and then entered. */
-    final String code = String.format(Locale.ROOT, "%0" + DIGITS + "d", random.nextInt(1_000_000));
+    /** The same while Sidestream runs, so it can be read on the TV and then entered, until asking for one is turned off and on. */
+    volatile String code = newCode();
     private int wrong;
     private long wrongAt;
 
@@ -58,8 +58,13 @@ final class WebAccess {
         return tv;
     }
 
+    /** What opening it from a menu shows (the QR code's screen), said the same everywhere. */
+    static String shows() {
+        return get().codeOn() ? "Shows the QR code, the address, and the code to enter" : "Shows the QR code and the address";
+    }
+
     /** The small line of a menu row that leads to the website, while it's off. */
-    static final String HOW = "The companion website is off: OK shows how to turn it on";
+    static final String HOW = "The companion website is off. Turn it on in Settings ▶ Companion website";
 
     /** This TV's words for something the website can do too: what's said {@code off} leaves the website out, or says how to turn it on. */
     static String words(String on, String off) {
@@ -78,8 +83,19 @@ final class WebAccess {
         return prefs.getBoolean(CODE, true);
     }
 
-    /** Either way the browsers are forgotten: when it's turned on again, each has to enter the code anew. */
+    private String newCode() {
+        return String.format(Locale.ROOT, "%0" + DIGITS + "d", random.nextInt(1_000_000));
+    }
+
+    /**
+     * Either way the browsers are forgotten: when it's turned on again, each has to enter the code anew. It's another
+     * one then, so nobody who knew the old one gets back in, and the wrong tries at that one don't count.
+     */
     synchronized void turnCode(boolean on) {
+        if (on) {
+            code = newCode();
+            wrong = 0;
+        }
         prefs.edit().putBoolean(CODE, on).remove(BROWSERS).apply();
     }
 

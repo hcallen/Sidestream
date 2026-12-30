@@ -162,7 +162,7 @@ public class ServicesSharedTest {
         lines.setAccessible(true);
         @SuppressWarnings("unchecked") List<String> said = (List<String>) lines.invoke(trail);
         String all = String.join("\n", said);
-        assertTrue(all, all.contains("Live pop-ups: a check failed (NullPointerException)"));
+        assertTrue(all, all.contains("Live pop-ups: A check failed · Error: NullPointerException"));
         assertTrue(Sources.method(Sources.main("Alerts"), "    static synchronized void start()").contains("scheduleWithFixedDelay(Alerts::checkKeepingOn,"));
     }
 }

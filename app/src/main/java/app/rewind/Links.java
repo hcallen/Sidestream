@@ -200,7 +200,7 @@ final class Links {
         if (u.isEmpty()) return WebWords.t("Paste a video link first");
         try {
             Video v = resolveVideo(u);
-            if (v == null || v.id.isEmpty()) return WebWords.t("Paste a BitChute, Kick, Odysee, Rumble, Twitch or YouTube video link to save to Watch later.");
+            if (v == null || v.id.isEmpty()) return WebWords.t("Paste a BitChute, Kick, Odysee, Rumble, Twitch, or YouTube video link to save to Watch later.");
             App.MAIN.post(() -> {
                 new Store(Provider.app).addWatchLater(v);
                 Ui.notice(Provider.app, I18n.f("Saved to Watch later: %s", J.first(v.title, v.channelName)));
@@ -264,7 +264,8 @@ final class Links {
         App.MAIN.post(() -> ChannelActivity.open(activity() != null ? activity() : Provider.app, c));
     }
 
-    private static void openLive(Channel c) {
+    /** Plays it on the screen in front; with Sidestream behind another app its channel's page opens instead. */
+    static void openLive(Channel c) {
         App.MAIN.post(() -> {
             Activity a = activity();
             if (a != null) {

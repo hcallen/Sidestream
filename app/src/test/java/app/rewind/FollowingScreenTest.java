@@ -45,11 +45,10 @@ public class FollowingScreenTest {
         String following = Sources.main("FollowingActivity");
         assertTrue("the clean-up only where a service can say when a channel last streamed", following.contains("return offered(FOLLOWING, !store.categories().isEmpty());"));
         assertTrue(Sources.method(Sources.main("SettingsActivity"), "    static boolean sectionOffered(String id, boolean anyCategories) {").contains("if (CLEANUP.equals(id)) return SettingGates.offered(\"findInactive\");"));
-        assertTrue("its keys choose a channel rather than change a setting", following.contains("return new String[]{Icons.STAR, \"Following\", \"OK  choose  ·  ◀ ▶  switch sides\"};"));
-        assertTrue(Sources.main("SettingsActivity").contains("navHint = Ui.keys(this, heading()[2], 13, Ui.MUTED, false);"));
+        assertTrue(following.contains("return new String[]{Icons.STAR, \"Following\"};"));
         String settings = Sources.main("SettingsActivity");
-        assertTrue("each screen opens on its own first section, also for a saved one it doesn't have (any more)", settings.contains("section = sections()[0][0];\n        for (String[] sec : sections()) if (sec[0].equals(s)) section = s;"));
-        assertTrue(settings.contains("for (String[] sec : sections()) {") && settings.contains("View item = navItem(sec[0], sec[1], sec[2]);"));
+        assertTrue("each screen opens on its own first section, also for a saved one it doesn't have (any more)", settings.contains("        section = openSection(sections(), s);"));
+        assertTrue(settings.contains("List<String[]> now = java.util.Arrays.asList(sections());") && settings.contains("View item = navItem(sec[0], sec[1], sec[2]);"));
         // Following's own sections have none that add: nothing is set apart there.
         assertEquals(0, SettingsActivity.setApart(SettingsActivity.FOLLOWING));
         assertTrue(settings.contains("gear.setImageDrawable(Icons.drawable(this, heading()[0], 28));"));
@@ -67,16 +66,25 @@ public class FollowingScreenTest {
                 "row.addView(serviceIcon(c, s));", "row.addView(name);", "return row;");
         String page = Sources.main("WebPage"), rowF = page.substring(page.indexOf("function rowF(f){"));
         ScreensTest.inOrder(rowF.substring(0, rowF.indexOf("\n}") < 0 ? rowF.length() : rowF.indexOf("\n}")), "<div class=fm><img class=sv-ic src='\"+K+\"/favicon/\"+esc(f.service)+\"'", "<b>\"+esc(f.name)+\"</b>", "Live now");
-        assertTrue("the menu every channel has, without its groups row", list.contains("Ui.channelSheet(this, store, c, this::followsNow, null, new Sheet.Row[0], false)"));
-        assertTrue(list.contains("link(\"Add channels\", \"By name, or from another app or site\", () -> open(this, CHANNELS));"));
+        assertTrue("the menu every channel has, without its groups row", list.contains("() -> followMenu(c, e.key));"));
+        // While it's live, Watch live comes first and plays at once, on the TV and on the page (owner, 2026-12-29).
+        ScreensTest.inOrder(Sources.method(settings, "    private void followMenu(Channel c, String key) {"), "Channel live = LiveState.liveNow().get(key);",
+                "live == null ? null : Ui.watchLiveRow(() -> Ui.openLive(this, live));", "Ui.channelSheet(this, store, c, this::followsNow, watch, new Sheet.Row[0], false);");
+        // On the page every channel's buttons are beside its name (owner, 2026-12-29), at the right, a live one's extra first: the others line up in every row.
+        // Where five don't fit beside a name, every channel's go below it, not only a live one's.
+        ScreensTest.inOrder(rowF, "<div class=fa>", "(f.live?\"<button class=ghost", "action:'watch'", "Watch live on TV", ":\"\")", "action:'open'", "Open on TV", "Groups", "(f.hidden?\"{{q:Unhide}}\":\"{{q:Hide}}\")", "Unfollow", "</div>\"+gp");
+        assertTrue(page.contains(".fr>.fa{justify-content:flex-end;max-width:calc(100% - 256px)}@media(max-width:1200px){.fr>.fa{flex:0 0 100%;max-width:none;justify-content:flex-start}}"));
+        ScreensTest.inOrder(Sources.method(Sources.main("WebFollows"), "    private static String apply(JSONObject o, Store s) {"), "case \"watch\":", "LiveState.liveNow().get(LiveState.key(c0.service, c0.id))",
+                "if (live != null) Links.openLive(live);", "ChannelActivity.open(Provider.app, c0)");
+        assertTrue(list.contains("link(\"Add channels\", \"By name or from another app or site\", () -> open(this, CHANNELS));"));
         String sheet = Sources.method(Sources.main("Ui"), "static void channelSheet(Activity a, Store store, Channel c, Runnable changed, Sheet.Row first, Sheet.Row[] extra, boolean groups)");
         assertTrue(sheet.contains("if (groups) addGroupsRow(rows, a, store, c);"));
         assertEquals("one Follow or Unfollow row", 1, Sources.count(sheet, "followRow("));
         ScreensTest.inOrder(sheet, "Open channel", "rows.add(followRow(store, () -> c, x -> {", "if (changed != null) changed.run();", "}, false));", "hideRow(a, store, c, changed)");
         assertTrue("everywhere else it stays", Sources.main("Ui").contains("channelSheet(a, store, c, changed, first, extra, true);"));
         // The clean-up's settings are here now, not under Settings ▶ Add channels.
-        ScreensTest.inOrder(Sources.method(settings, "private void cleanUp()"), "title(\"Clean up\",", "days(\"inactiveDays\",", "toggle(label(\"inactiveVideos\"),",
-                "link(label(\"findInactive\"), note(\"findInactive\"), this::findInactive);");
+        ScreensTest.inOrder(Sources.method(settings, "private void cleanUp()"), "title(\"Clean up\",", "days(\"inactiveDays\",", "toggle(\"inactiveVideos\",",
+                "row(name(label(\"findInactive\")), about(\"findInactive\"), \"›\", this::findInactive);");
         assertEquals(0, Sources.count(Sources.method(settings, "private void channels()"), "findInactive"));
     }
 
@@ -106,8 +114,8 @@ public class FollowingScreenTest {
                 "if (gone == null || !now.shows.equals(followShows) || !now.sort.equals(followSorted)",
                 "|| (!gone.isEmpty() && (keys.isEmpty() || (FollowFilter.BY_SERVICE.equals(now.sort) && FollowList.emptied(gone, keys))))) {",
                 "build(false);", "boolean mine = row.hasFocus() || Integer.valueOf(lastPaneIdx).equals(row.getTag());", "pane.removeView(row);",
-                "lastPaneIdx = (Integer) next.getTag();", "if (focusAfter >= 0) focusAfter = lastPaneIdx;", "if (!Sheet.isOpen(this)) next.requestFocus();",
-                "Ui.setText(followCount, followSaid(followRows.size(), followTotal));",
+                "lastPaneIdx = (Integer) next.getTag();", "if (held && !Sheet.isOpen(this)) next.requestFocus();",
+                "Ui.setText(followCount, KeyHints.inText(followSaid(followRows.size(), followTotal)));",
                 "for (FollowFilter.Entry e : now.shown) followLine(followLines.get(e.key), now.live.get(e.key), e);");
         assertEquals("nowhere else is the whole list drawn again for it", 1, Sources.count(changed, "build(false);"));
         assertTrue("the phone & computer page's changes reach the list too", Sources.method(settings, "public void savedChanged()").contains("else followsNow();"));
@@ -122,6 +130,9 @@ public class FollowingScreenTest {
         String settings = Sources.main("SettingsActivity");
         assertTrue(Sources.method(settings, "    private void firstToPills()").contains("followRows.values().iterator().next().setNextFocusUpId(followBar.getChildAt(0).getId());"));
         ScreensTest.inOrder(Sources.method(settings, "    private void followed()"), "followRows.put(e.key, row);", "firstToPills();");
+        // A highlight that has moved on to a menu isn't pulled back into the list when a check ends.
+        ScreensTest.inOrder(Sources.method(settings, "private boolean followsNow()"), "boolean held = row.hasFocus() || getCurrentFocus() == null;", "pane.removeView(row);",
+                "lastPaneIdx = (Integer) next.getTag();", "if (held && !Sheet.isOpen(this)) next.requestFocus();");
         ScreensTest.inOrder(Sources.method(settings, "private boolean followsNow()"), "pane.removeView(row);", "if (!gone.isEmpty()) firstToPills();");
     }
 

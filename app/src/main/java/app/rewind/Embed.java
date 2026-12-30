@@ -176,7 +176,7 @@ final class Embed {
     }
 
     /** A YouTube video (also a live one) from startMs. */
-    /** The Closed captions setting (Settings → Watching). */
+    /** The Closed captions setting (Settings → Playback). */
     private static boolean captionsOn() {
         try {
             return Provider.app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("captions", false);

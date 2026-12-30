@@ -3,6 +3,7 @@ package app.rewind;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
@@ -35,21 +36,20 @@ final class Inactive {
         Answer quiet(List<String> ids, IntConsumer answered) throws IOException;
     }
 
-    /** What a service said of its channels: the ones that don't stream, and how many it couldn't tell for. */
+    /** What a service said of its channels: the ones that don't stream, and the ones it couldn't tell for. */
     static final class Answer {
         final Set<String> quiet;
-        final int unknown;
+        final Set<String> unknown;
 
-        Answer(Set<String> quiet, int unknown) {
+        Answer(Set<String> quiet, Set<String> unknown) {
             this.quiet = quiet;
             this.unknown = unknown;
         }
     }
 
-    /** What a check found: the channels that don't stream, in the order asked, and how many couldn't be told. */
+    /** What a check found: the channels that don't stream, and those that couldn't be told, each in the order asked. */
     static final class Found {
-        final List<Channel> quiet = new ArrayList<>();
-        int unknown;
+        final List<Channel> quiet = new ArrayList<>(), unknown = new ArrayList<>();
     }
 
     /** "Inactive after": days without a stream, {@link #NEVER} for only the ones that never streamed. */
@@ -107,7 +107,7 @@ final class Inactive {
     /** Each service's teller of who has never streamed; none (null) where every channel is a stream, or the service can't say. */
     private static final Function<Service, Teller> NEVER_STREAMED = s -> {
         Provider p = Provider.of(s);
-        return p != null && p.tellsStreamers() ? (ids, answered) -> new Answer(p.neverStreamed(ids, answered), 0) : null;
+        return p != null && p.tellsStreamers() ? (ids, answered) -> new Answer(p.neverStreamed(ids, answered), Collections.emptySet()) : null;
     };
 
     /**
@@ -122,21 +122,40 @@ final class Inactive {
             if (streams == null || !videos || !p.tellsLastVideo()) return streams;
             return (ids, answered) -> {
                 Answer quiet = streams.quiet(ids, answered);
-                return quiet.quiet.isEmpty() ? quiet : notPosting(quiet, p.lastPosted(new ArrayList<>(quiet.quiet), n -> {}), cutoff);
+                return notPosting(quiet, silent -> p.lastPosted(silent, n -> {}), cutoff);
             };
         };
     }
 
+    /** Asks a service when channels last posted a video ({@link Provider#lastPosted}). */
+    interface Posted {
+        Map<String, Long> of(List<String> ids) throws IOException;
+    }
+
+    /** Asks {@code posted} about the channels without a stream only. No answer at all: those can't be told, and the ones that streamed lately stay known as active. */
+    static Answer notPosting(Answer quiet, Posted posted, long cutoff) throws java.io.InterruptedIOException {
+        if (quiet.quiet.isEmpty()) return quiet;
+        Map<String, Long> said;
+        try {
+            said = posted.of(new ArrayList<>(quiet.quiet));
+        } catch (java.io.InterruptedIOException stopped) {
+            throw stopped;
+        } catch (IOException failed) {
+            said = Collections.emptyMap();
+        }
+        return notPosting(quiet, said, cutoff);
+    }
+
     /**
      * Of the channels without a stream since {@code cutoff}: the ones that haven't posted a video since then either
-     * ({@code posted}: {@link Provider#lastPosted}). One whose videos can't be told isn't listed: it counts as unknown.
+     * ({@code posted}: {@link Provider#lastPosted}). One whose videos can't be told isn't listed: it is among the unknown.
      */
     static Answer notPosting(Answer quiet, Map<String, Long> posted, long cutoff) {
         Set<String> still = new HashSet<>();
-        int untold = quiet.unknown;
+        Set<String> untold = new HashSet<>(quiet.unknown);
         for (String id : quiet.quiet) {
             Long at = posted.get(id);
-            if (at == null) untold++;
+            if (at == null) untold.add(id);
             else if (at < cutoff) still.add(id);
         }
         return new Answer(still, untold);
@@ -144,9 +163,9 @@ final class Inactive {
 
     /** Of the channels asked about ({@code ids}): the ones whose last stream was before {@code cutoff}; the ones without an answer can't be told. */
     static Answer since(List<String> ids, Map<String, Long> last, long cutoff) {
-        int told = 0;
-        for (String id : ids) if (last.get(id) != null) told++;
-        return new Answer(older(last, cutoff), ids.size() - told);
+        Set<String> untold = new HashSet<>();
+        for (String id : ids) if (last.get(id) == null) untold.add(id);
+        return new Answer(older(last, cutoff), untold);
     }
 
     /**
@@ -203,17 +222,17 @@ final class Inactive {
         int total = 0, before = 0;
         for (List<String> l : ids.values()) total += l.size();
         tally.begin(total);
-        Map<Service, Set<String>> never = new EnumMap<>(Service.class);
+        Map<Service, Set<String>> never = new EnumMap<>(Service.class), untold = new EnumMap<>(Service.class);
         Found out = new Found();
         for (Map.Entry<Service, List<String>> e : ids.entrySet()) {
             try {
                 Answer a = asked.get(e.getKey()).quiet(e.getValue(), tally::more);
                 never.put(e.getKey(), a.quiet);
-                out.unknown += a.unknown;
+                untold.put(e.getKey(), a.unknown);
             } catch (java.io.InterruptedIOException stopped) {
                 throw stopped;
             } catch (IOException failed) { // that service's channels stay
-                out.unknown += e.getValue().size();
+                untold.put(e.getKey(), new HashSet<>(e.getValue()));
             }
             before += e.getValue().size();
             tally.reached(before); // whatever its requests said, or didn't
@@ -221,6 +240,8 @@ final class Inactive {
         for (Channel c : channels) {
             Set<String> of = never.get(c.service);
             if (of != null && of.contains(c.id)) out.quiet.add(c);
+            of = untold.get(c.service);
+            if (of != null && of.contains(c.id)) out.unknown.add(c);
         }
         return out;
     }

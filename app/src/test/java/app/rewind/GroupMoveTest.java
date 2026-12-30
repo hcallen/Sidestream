@@ -66,7 +66,7 @@ public class GroupMoveTest {
                 GroupsActivity.hintLines(true, true, true));
         List<String> none = GroupsActivity.hintLines(false, false, false);
         for (String line : none) assertFalse(line, line.startsWith("OK") || line.startsWith("Hold OK"));
-        assertTrue(none.contains("▲ at the top  choose, sort or edit the group"));
+        assertTrue(none.contains("▲ at the top  choose, sort, or edit the group"));
     }
 
     @Test public void rowSaysLiveStateOrLastStream() {

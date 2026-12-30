@@ -523,16 +523,16 @@ final class LiveState {
         else ProgressPill.detail(I18n.t("Checking who's live…"), line);
     }
 
-    /**
-     * The categories' part of a check: {@code done} of {@code total} have answered (as it begins: none). The line
-     * says so after the channels, or alone when none are counted; once the last has answered and the channels' count
-     * is over, the line goes with the pills. Main thread.
-     */
     /** A check that counts channels as well as categories has begun: {@link Counted#channelsComing}. Main thread. */
     static void channelsComing() {
         COUNTED.channelsComing();
     }
 
+    /**
+     * The categories' part of a check: {@code done} of {@code total} have answered (as it begins: none). The line
+     * says so after the channels, or alone when none are counted; once the last has answered and the channels' count
+     * is over, the line goes with the pills. Main thread.
+     */
     static void categoriesCounted(int done, int total) {
         ProgressPill.detail(I18n.t("Checking who's live…"), COUNTED.categories(done, total));
         if (COUNTED.ended) ProgressPill.detailOver(I18n.t("Checking who's live…"));
@@ -560,6 +560,19 @@ final class LiveState {
             open.remove(mine);
             return open.isEmpty();
         }
+
+        /**
+         * A check begins that tells {@code say} how far it is while it's the one that speaks, and 0 of 0 once the last of
+         * them is over. Said while no other can begin, speak or end: words on their way can't come after the end.
+         */
+        Inactive.Progress begin(Inactive.Progress say) {
+            Object mine = begin();
+            return (done, total) -> {
+                synchronized (this) {
+                    if (total <= 0 ? end(mine) : speaks(mine)) say.at(done, total);
+                }
+            };
+        }
     }
 
     private static final Voices VOICES = new Voices();
@@ -570,12 +583,10 @@ final class LiveState {
      * mustn't end without its count), and goes with it.
      */
     private static Inactive.Progress onPills() {
-        Object mine = VOICES.begin();
-        return (done, total) -> {
-            if (total <= 0 ? !VOICES.end(mine) : !VOICES.speaks(mine)) return;
+        return VOICES.begin((done, total) -> {
             int[] at = total <= 0 ? null : new int[]{Math.min(done, total), total};
             App.MAIN.post(() -> channelsCounted(at));
-        };
+        });
     }
 
     /** Checks of every service running now. */
@@ -706,6 +717,7 @@ final class LiveState {
         live = null;
         answered = new HashSet<>();
         seen = new HashMap<>();
+        gone.clear();
     }
 
     private static void load() {

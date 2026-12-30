@@ -35,18 +35,18 @@ public class MenusMatchTest {
         String nav = WebPage.nav();
         for (String[] sec : SettingsActivity.SECTIONS)
             assertEquals(sec[2] + " is listed once, with the TV's icon (but for who may use the page: only the TV says that)", sec[0].equals("website") ? 0 : 1, Sources.count(nav, Icons.svg(sec[1]) + "</i>" + J.escHtml(sec[2]) + "</a>"));
-        // The page's own sections (Home & remote, Following, Stats) are drawn the same way: no emoji left anywhere.
+        // The page's own sections (Remote & keyboard, Following, Stats) are drawn the same way: no emoji left anywhere.
         assertTrue(nav, nav.codePoints().noneMatch(cp -> cp > 0x2000));
         assertTrue(nav.contains(Icons.svg(Icons.REMOTE)) && nav.contains(Icons.svg(Icons.STAR) + "</i>Following") && nav.contains(Icons.svg(Icons.STATS)));
     }
 
-    /** Owner, 2026-12-23: on the page, Add channels comes right below Following; the settings keep the TV's order under their heading. */
-    @Test public void phonePageHasAddChannelsBelowFollowing() {
+    /** Owner, 2026-12-29: on the page, Following comes right below Add channels and Add categories; the settings keep the TV's order under their heading. */
+    @Test public void phonePageHasFollowingBelowAddCategories() {
         java.util.List<String> shown = new java.util.ArrayList<>();
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("<a href='#([a-z]+)'><i>.*?</i>([^<]+)</a>|<span class=navsep>([^<]+)</span>").matcher(WebPage.nav());
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("<a href='#([a-z]+)'(?: data-s='')?><i>.*?</i>([^<]+)</a>|<span class=navsep>([^<]+)</span>").matcher(WebPage.nav());
         while (m.find()) shown.add(m.group(3) != null ? "-- " + m.group(3) : m.group(1) + ": " + m.group(2));
-        assertEquals(java.util.Arrays.asList("home: Home &amp; remote", "following: Following", "channels: Add channels", "addcategories: Add categories", "stats: Stats", "-- Settings",
-                "language: Language", "services: Services", "homescreen: Home screen", "watching: Watching", "live: Live streams", "chat: Chat",
+        assertEquals(java.util.Arrays.asList("home: Remote &amp; keyboard", "channels: Add channels", "addcategories: Add categories", "following: Following", "diagnostics: Diagnostics", "stats: Stats", "-- Settings",
+                "language: Language", "services: Services", "homescreen: Home screen", "watching: Playback", "live: Live streams", "chat: Chat",
                 "twitch: Twitch", "backup: Backup &amp; sync", "history: History &amp; storage", "about: About &amp; updates"), shown);
     }
 
@@ -74,9 +74,9 @@ public class MenusMatchTest {
 
     @Test public void settingsListIsBuiltFromHomesMenu() throws Exception {
         String s = Sources.main("SettingsActivity");
-        assertTrue("the same panel", s.contains("SideBar.panel(this, list, Ui.SECTION_PANEL)"));
+        assertTrue("the same panel", s.contains("SideBar.panel(this, list, null)"));
         assertTrue("the same column", s.contains("SideBar.column(this)"));
-        assertTrue("the same heading", s.contains("SideBar.header(this, gear, heading()[1])") && s.contains("return new String[]{Icons.SETTINGS, \"Settings\", \"OK  change  ·  ◀ ▶  switch sides\"};"));
+        assertTrue("the same heading", s.contains("SideBar.header(this, gear, heading()[1])") && s.contains("return new String[]{Icons.SETTINGS, \"Settings\"};"));
         assertTrue("the same entries", method(s, "private View navItem(").contains("SideBar.entry(this, icon, label, Ui.CARD_FOCUS)"));
         assertTrue(Sources.main("SideBar").contains("LinearLayout row = entry(a, icon, label, Ui.CARD);"));
     }
@@ -92,7 +92,7 @@ public class MenusMatchTest {
         // The section list sits right beside the main menu (and under it when it opens), so it gets its own lighter
         // surface, and the open section a chip that still shows up on that surface.
         String s = Sources.main("SettingsActivity");
-        assertTrue(s.contains("SideBar.panel(this, list, Ui.SECTION_PANEL)"));
+        assertTrue(s.contains("left.setBackground(Ui.paneBg(this, Ui.SECTION_PANEL, true, true));"));
         assertTrue(method(s, "private View navItem(").contains("Ui.CARD_FOCUS"));
         assertTrue("sections vs main menu", step(Ui.SECTION_PANEL, Ui.PANEL) >= 12);
         assertTrue("open section vs sections", step(Ui.CARD_FOCUS, Ui.SECTION_PANEL) >= 12);
@@ -168,5 +168,171 @@ public class MenusMatchTest {
         for (String f : new String[]{"SettingsActivity", "Sheet", "MainActivity", "SearchActivity", "SideBar"})
             assertFalse(f + " builds no focus drawables of its own", Sources.main(f).contains("new StateListDrawable()")
                     || Sources.main(f).contains("new android.graphics.drawable.StateListDrawable()"));
+    }
+
+    /** A section says the same of itself on the TV and on the website; Playback's names all it holds, not only past streams (owner, 2026-12-29). */
+    @Test
+    public void aSectionsDescriptionIsTheSameOnTheWebsite() throws Exception {
+        String tv = Sources.main("SettingsActivity"), web = Sources.main("WebSettings");
+        for (String section : new String[]{"\"Playback\", \"How streams play and what shows over the video.\"", "\"Live streams\", \"How often Sidestream checks who's live and how it tells you.\""}) {
+            assertTrue(section, tv.contains("title(" + section + ");"));
+            assertTrue(section, web.contains(section + ")"));
+        }
+    }
+
+    /** A hidden channel's service is its icon, not its name written out as well (owner, 2026-12-29), on the TV and on the website. */
+    @Test
+    public void aHiddenChannelsServiceIsItsIcon() throws Exception {
+        ScreensTest.inOrder(Sources.main("SettingsActivity"), "Sheet.show(this, \"Hidden channels\"", "new Sheet.Row(\"👁  \" + f.name, \"Unhide\", () -> {", "store.setHidden(f.channel(), false);", ".badge(f.service, false)");
+        String page = Sources.main("WebPage"), list = page.substring(page.indexOf("if(it.type=='hidden')"));
+        ScreensTest.inOrder(list.substring(0, list.indexOf('\n')), "<b>\"+svIcon(c.service,true)+esc(c.name)+\"</b></div>", "{{q:Unhide}}");
+        assertTrue("its name only where the icon can't be loaded", page.contains("data-l='\"+esc(s)+\"' onerror='\"+(named?\"svErr(this)\":\"this.remove()\")+\"'>\"}"));
+    }
+
+    /** Stream health and Device status share one heading in Playback (owner, 2026-12-29), with all four rows under it, on the TV and on the website. */
+    @Test
+    public void thePanelsShareOneHeading() throws Exception {
+        String heading = "(\"Stream health & device status\")";
+        ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private void watching() {"), "group(\"Seek bar\");", "group" + heading, "\"healthShown\"", "\"healthPosition\"", "\"deviceShown\"", "\"devicePosition\"");
+        ScreensTest.inOrder(Sources.main("WebSettings"), "watching.heading(\"Seek bar\");", "watching.heading" + heading, "\"healthShown\"", "\"healthPosition\"", "watching.bool(\"deviceShown\"", "\"devicePosition\"");
+        assertFalse(Sources.main("SettingsActivity").contains("group(\"Device status\")") || Sources.main("WebSettings").contains("heading(\"Device status\")"));
+    }
+
+    /** What a list is for is said on the website too, and Hidden chatters, as on the TV, only where a service shown has chat (owner's review of the descriptions, 2026-12-29). */
+    @Test
+    public void theWebsiteSaysWhatTheWordAndChatterListsDo() throws Exception {
+        String web = Sources.main("WebSettings");
+        assertTrue(web.contains("chat.sub(SettingsActivity.STAT_ROWS[1], SettingsActivity.STAT_ROWS[2]);"));
+        assertTrue(web.contains("chat.sub(h.title, h == Highlight.WORD ? NameList.WORDS.note : null);"));
+        assertTrue(web.matches("(?s).*if \\(!chatServices\\.isEmpty\\(\\)\\) \\{[^\n]*\n\\s*chat\\.sub\\(NameList\\.HIDDEN\\.title, NameList\\.HIDDEN\\.note\\);.*"));
+        assertTrue(Sources.main("WebPage").contains("(it.note?\"<p class=sub>\"+noteS(it.note)+\"</p>\":\"\")"));
+    }
+
+    /** "don't use colons or semi-colons in descriptions" (owner, 2026-12-29): in no language. */
+    @Test
+    public void descriptionsHaveNoColonsOrSemicolons() throws Exception {
+        java.util.Map<String, String[]> rows = new java.util.HashMap<>();
+        for (String row : (Sources.i18n() + "\n" + Sources.asset("i18n-web.tsv")).split("\n")) rows.put(row.split("\t", -1)[0], row.split("\t", -1));
+        java.util.List<String> said = new java.util.ArrayList<>();
+        for (String[] t : SettingsActivity.TEXT.values()) said.add(t[1]);
+        for (String[] p : SettingsActivity.CHAT_PAGES) said.add(p[2]);
+        said.add(SettingsActivity.STAT_ROWS[2]);
+        said.add(SettingsActivity.HIDDEN_CHATTERS[2]);
+        for (String row : Store.HOME_ROWS) said.add(RowOption.summary(row));
+        for (String[][] card : new String[][][]{SettingsActivity.SOURCES, SettingsActivity.HOSTS, SettingsActivity.PRIVACY, SettingsActivity.LICENSE}) for (String[] note : card) said.addAll(java.util.Arrays.asList(note));
+        for (NameList l : NameList.values()) said.add(l.note);
+        for (ChatMetric m : ChatMetric.values()) said.add(m.settingNote());
+        said.addAll(java.util.Arrays.asList(SettingsActivity.HIDDEN_CHANNELS, SettingsActivity.CLEANUP_NOTE, SettingsActivity.ICONS_NOTE));
+        for (Highlight h : Highlight.values()) said.add(SettingsActivity.highlightNote(h));
+        android.content.Context before = Provider.app;
+        Provider.app = new FakePrefs.App();
+        try {
+            Store store = FakePrefs.store((FakePrefs.App) Provider.app);
+            for (String row : Store.HOME_ROWS) for (RowOption o : RowOption.of(store, row)) said.add(o.note);
+        } finally {
+            Provider.app = before;
+        }
+        // The rows a screen writes out itself: link("Name", "Description", …), row(…) with a value that isn't put together, and the page of the Twitch steps.
+        java.util.regex.Matcher own = java.util.regex.Pattern.compile("(?:\\blink|\\brow|\\bonWebsite|\\btoggle)\\(\"[^\"]+\", \"((?:[^\"\\\\]|\\\\.)+)\"").matcher(Sources.main("SettingsActivity"));
+        while (own.find()) said.add(own.group(1).replace("\\\"", "\""));
+        java.util.regex.Matcher step = java.util.regex.Pattern.compile("String step = (.*?);").matcher(Sources.main("SettingsActivity"));
+        assertTrue(step.find());
+        java.util.regex.Matcher steps = java.util.regex.Pattern.compile("\"([^\"]+)\"").matcher(step.group(1));
+        while (steps.find()) said.add(steps.group(1));
+        java.util.regex.Matcher section = java.util.regex.Pattern.compile("new Group\\(\"\\w+\", \"[^\"]+\", \"([^\"]+)\"\\)|title\\(\"[^\"]+\", \"([^\"]+)\"\\)")
+                .matcher(Sources.main("WebSettings") + Sources.main("SettingsActivity"));
+        while (section.find()) said.add(section.group(1) != null ? section.group(1) : section.group(2));
+        // A section's line that is another one while the website is off: title("Name", WebAccess.words("on", "off")).
+        java.util.regex.Matcher either = java.util.regex.Pattern.compile("\\btitle\\(\"[^\"]+\", WebAccess\\.words\\(\"([^\"]+)\",\\s*\"([^\"]+)\"\\)").matcher(Sources.main("SettingsActivity"));
+        int lines = 0;
+        for (; either.find(); lines++) said.addAll(java.util.Arrays.asList(either.group(1), either.group(2)));
+        assertEquals("every such line", Sources.count(Sources.main("SettingsActivity"), ", WebAccess.words(\"") , lines);
+        assertTrue("both switches of the website", said.stream().filter(s -> s != null && s.contains("**")).count() == 2);
+        assertTrue("found only " + said.size(), said.size() > 70);
+        for (String text : said) {
+            if (text == null) continue;
+            assertFalse(text, text.matches(".*[;:].*"));
+            assertFalse("nor a dot between two pieces of information (owner, the same day): " + text, text.contains(" · "));
+            assertFalse("with an Oxford comma: " + text, text.matches(".*\\b\\w+, \\w+ and \\w+.*"));
+            String[] row = rows.get(text);
+            assertNotNull("no translations to look at: " + text, row);
+            if (row != null) for (String t : row) assertFalse(t, t.matches(".*[;:\uff1a\uff1b].*") || t.contains(" · "));
+            assertFalse("nor anything in brackets, which goes in the sentence (owner, the same day): " + text, text.matches(".*[(\\[].*"));
+            if (row != null) for (String t : row) assertFalse("in brackets in one language: " + t, t.matches(".*[(\\[\uff08\uff3b\u3010].*"));
+        }
+    }
+
+    /** Two pieces of information are two sentences, stopped as each language does (owner, 2026-12-29: no dot between them). */
+    @Test
+    public void piecesPutTogetherReadAsSentences() throws Exception {
+        assertEquals("You have 1.2 · 900 KB. Your follows stay", I18n.sentencesIn("en", "You have 1.2 · 900 KB", "your follows stay"));
+        assertEquals("Shown. Sign in first.", I18n.sentencesIn("en", "Shown", "", null, "Sign in first."));
+        assertEquals("Done! OK goes now", I18n.sentencesIn("en", "Done!", "OK goes now"));
+        // The words' own language says how, also when they are given with it.
+        I18n.use(java.util.Collections.emptyMap(), "zh");
+        try {
+            assertEquals("甲、乙", I18n.list(java.util.Arrays.asList("甲", "乙")));
+            assertEquals("甲。乙", I18n.sentences("甲", "乙"));
+            assertEquals("清除缓存？", I18n.asked("清除缓存"));
+            I18n.use(java.util.Collections.emptyMap(), "es");
+            assertEquals("a, b", I18n.list(java.util.Arrays.asList("a", "b")));
+            assertEquals("¿Borrar caché?", I18n.asked("Borrar caché"));
+            I18n.use(java.util.Collections.emptyMap(), "fr");
+            assertEquals("Vider le cache\u00a0?", I18n.asked("Vider le cache"));
+            I18n.use(java.util.Collections.emptyMap(), "th");
+            assertEquals("ล้างแคชหรือไม่", I18n.asked("ล้างแคช"));
+        } finally {
+            I18n.use(java.util.Collections.emptyMap(), "en");
+        }
+        assertEquals("Clear cache?", I18n.asked("Clear cache"));
+        assertFalse("no question mark put on by itself", Sources.allMain().contains(") + \"?\"") || Sources.page().contains("+'?'"));
+        assertEquals("one alone is left as it is", "kicking", I18n.sentencesIn("en", "", "kicking"));
+        assertEquals("已显示。请先登录", I18n.sentencesIn("zh", "已显示", "请先登录"));
+        assertEquals("दिखाया गया। पहले साइन इन करें", I18n.sentencesIn("hi", "दिखाया गया", "पहले साइन इन करें"));
+        assertEquals("แสดงอยู่ ลงชื่อเข้าใช้ก่อน", I18n.sentencesIn("th", "แสดงอยู่", "ลงชื่อเข้าใช้ก่อน"));
+        assertTrue(Sources.main("Updater").contains("I18n.t(\"your follows, settings, and keys stay\"))"));
+        for (String row : Sources.i18n().split("\n")) { // no text of its own joins sentences with a dot either: only key hints, layouts and values
+            String en = row.split("\t", -1)[0];
+            if (en.contains(" · ") && !en.contains("  ·  ")) assertTrue(en, en.matches("(Grid|Focus|Resubscribed|On|Groups|LIVE) · .*"));
+        }
+    }
+
+    /** What points at the website's first section calls it as its menu and its title do (owner, 2026-12-29). */
+    @Test
+    public void theRemotesSectionHasOneName() throws Exception {
+        String page = Sources.main("WebPage"), name = "Remote & keyboard";
+        assertTrue(page.contains("navLink(nav, \"home\", Icons.REMOTE, \"" + name + "\");"));
+        assertTrue(page.contains("<section class=tab id=t_home><h1>{{h:" + name + "}}</h1>"));
+        assertTrue("the Twitch steps", page.contains("<i>[[" + name + "]]</i>"));
+        assertTrue("the button beside them", page.contains("{{h:Type on TV (" + name + ")}}"));
+        assertTrue("the hint on the TV's sign-in", Sources.main("TwitchPlayerLogin").contains("Type from %s (" + name + " tab)"));
+        assertTrue("the website's reply", Sources.main("PhoneLink").contains("You can type into it from " + name + " here."));
+    }
+
+    /** The steps beside the QR code are a list: none ends with a full stop, also where a step is two sentences. */
+    @Test public void phoneStepsEndWithoutAFullStop() throws Exception {
+        java.util.Map<String, String> rows = new java.util.HashMap<>();
+        for (String row : Sources.i18n().split("\n")) rows.put(row.split("\t", -1)[0], row);
+        String src = Sources.main("PhoneActivity");
+        for (String list : new String[]{"    static List<String> steps(", "    private static String choose(", "    private LinearLayout off("}) {
+            String made = Sources.method(src, list);
+            java.util.regex.Matcher step = java.util.regex.Pattern.compile("I18n\\.[tf]\\(\"((?:[^\"\\\\]|\\\\.)+)\"").matcher(made);
+            int n = 0;
+            for (; step.find(); n++) {
+                String row = rows.get(step.group(1).replace("\\\"", "\""));
+                assertNotNull("no translations to look at: " + step.group(1), row);
+                for (String said : row.split("\t", -1)) assertFalse(said, said.trim().matches("(?s).*[.。।]"));
+            }
+            assertTrue(list, n > 0);
+            assertEquals("each of them was looked at: " + list, Sources.count(made, "I18n."), n);
+        }
+    }
+
+    /** Catching up is offered where it can work: live, at a speed that can change, and not there already. */
+    @Test public void catchUpIsOfferedOnlyBehindLive() throws Exception {
+        String web = Sources.main("WebStream");
+        assertEquals("one row", 1, Sources.count(web, "\"🏃  Catch up to live\""));
+        assertTrue(web.contains("if (video.live && speedable() && !caughtUp()) rows.add(new Sheet.Row(\"🏃  Catch up to live\""));
+        assertTrue("Twitch's own live player has no speeds", Sources.method(web, "    private boolean speedable() {").contains("video.service != Service.TWITCH || twitchVodPage"));
     }
 }

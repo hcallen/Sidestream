@@ -283,6 +283,7 @@ public class EfficiencyTest {
      */
     @Test public void aLowerQualityDoesNotWaitForTheBuffer() {
         long[] speed = {50_000_000};
+        boolean[] little = {false};
         androidx.media3.exoplayer.upstream.BandwidthMeter meter = new androidx.media3.exoplayer.upstream.BandwidthMeter() {
             @Override public long getBitrateEstimate() { return speed[0]; }
             @Override public androidx.media3.datasource.TransferListener getTransferListener() { return null; }
@@ -291,7 +292,7 @@ public class EfficiencyTest {
         };
         androidx.media3.common.TrackGroup group = new androidx.media3.common.TrackGroup("video", picture(1920, 1080, 8_000_000), picture(852, 480, 1_000_000));
         PaneSelection.Limit limit = new PaneSelection.Limit();
-        androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection chosen = new PaneSelection(limit).createAdaptiveTrackSelection(
+        androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection chosen = new PaneSelection(limit, () -> little[0]).createAdaptiveTrackSelection(
                 group, new int[]{0, 1}, 0, meter, com.google.common.collect.ImmutableList.of());
         assertEquals(1080, after(chosen, 0));
         assertEquals(1080, after(chosen, 50));
@@ -302,6 +303,16 @@ public class EfficiencyTest {
         speed[0] = 2_000_000;
         assertEquals("slower, with 50 s loaded", 1080, after(chosen, 50));
         assertEquals("slower, with 5 s loaded", 480, after(chosen, 5));
+        // Low memory mode, or several streams at once: at most 15 s is loaded, and a last piece of 10 s doesn't count, so
+        // the 10 s Media3 waits for never came and the picture stayed blurry (a Kick past stream, 2026-12-29).
+        speed[0] = 50_000_000;
+        assertEquals("the usual buffer waits for more", 480, after(chosen, 4));
+        little[0] = true;
+        assertEquals("the small one goes up", 1080, after(chosen, 4));
+        speed[0] = 2_000_000;
+        assertEquals("and down again on a slow connection", 480, after(chosen, 4));
+        speed[0] = 50_000_000;
+        assertEquals("not while playback is about to run out", 480, after(chosen, 2));
     }
 
     private static androidx.media3.common.Format picture(int w, int h, int bitrate) {
@@ -390,7 +401,7 @@ public class EfficiencyTest {
     /** Native players take the pane's limit in the quality choice, never in their track settings. */
     @Test public void paneQualityNeverResetsTheBuffer() throws Exception {
         String src = Sources.main("NativeStream");
-        assertTrue(src.contains("new PaneSelection(limit)"));
+        assertTrue(src.contains("new PaneSelection(limit, this::loadsLittle)"));
         assertFalse(src.contains("setMaxVideoSize("));
         assertFalse(src.contains("setMaxVideoBitrate(MultiView"));
     }
@@ -446,6 +457,6 @@ public class EfficiencyTest {
         ScreensTest.inOrder(left, "if (whileInUse(level)) trim(level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL);", "else cache.trimToSize(0);");
         assertEquals("only a shortage makes the next pictures small", 1, Sources.count(images, "pressureUntil = "));
         assertTrue(Sources.method(images, "static void trim(boolean critical)").contains("pressureUntil = "));
-        assertTrue(Sources.method(Sources.main("App"), "@Override public void onTrimMemory(int level)").contains("if (level >= TRIM_MEMORY_RUNNING_LOW) ImageLoader.trim(level);"));
+        ScreensTest.inOrder(Sources.method(Sources.main("App"), "@Override public void onTrimMemory(int level)"), "if (level < TRIM_MEMORY_RUNNING_LOW) return;", "ImageLoader.trim(level);");
     }
 }

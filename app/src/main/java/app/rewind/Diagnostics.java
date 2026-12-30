@@ -44,6 +44,32 @@ final class Diagnostics {
         SERVICE_MS.put(s, ms);
     }
 
+    private static final java.util.Set<Service> unanswered = java.util.EnumSet.noneOf(Service.class);
+
+    /** A check of who's live went through: which services didn't answer goes into the log. Those not {@code asked} any more are forgotten. */
+    static void tellUnanswered(java.util.Set<Service> asked) {
+        SERVICE_MS.keySet().retainAll(asked);
+        synchronized (Diagnostics.class) {
+            unanswered.retainAll(asked); // not asked isn't answering again
+        }
+        String none = unansweredNow();
+        if (none != null) Crashes.note(none.isEmpty() ? "Live check: Every service answers again" : "Live check: No answer · Service: " + none);
+    }
+
+    /** The services that didn't answer (empty: all did) when that has changed; null when it is as it was (a TV that is offline would say it at every check). */
+    static synchronized String unansweredNow() {
+        java.util.Set<Service> none = java.util.EnumSet.noneOf(Service.class);
+        synchronized (SERVICE_MS) {
+            for (Map.Entry<Service, Long> e : SERVICE_MS.entrySet()) if (e.getValue() < 0) none.add(e.getKey());
+        }
+        if (none.equals(unanswered)) return null;
+        unanswered.clear();
+        unanswered.addAll(none);
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (Service s : none) names.add(s.label);
+        return String.join(", ", names);
+    }
+
     void ready() {
         if (ready < 0) ready = SystemClock.uptimeMillis() - start;
     }
@@ -57,7 +83,7 @@ final class Diagnostics {
     }
 
     /**
-     * The Diagnostics box: the last start's steps, then the newest Twitch playback and live check (not only the start's).
+     * The Load times box: the last start's steps, then the newest Twitch playback and live check (not only the start's).
      * {@code about} gets, for each row's name, the line shown under it saying what it measures.
      */
     static Map<String, String> rows(Map<String, String> about) {
@@ -88,129 +114,6 @@ final class Diagnostics {
     private static void timing(Map<String, String> rows, Map<String, String> about, String label, long ms, String what) {
         about.put(label, what);
         rows.put(label, ms < 0 ? "…" : ms + " ms");
-    }
-
-    // ---------------- the device's specs: the phone page's "This TV" and every crash report ----------------
-
-    private static final SpecCache fixedSpecs = new SpecCache();
-
-    /** Cache a single translation of the stable rows. Crash reports must never wait for codec discovery. */
-    static final class SpecCache {
-        private static final class Snapshot {
-            final java.util.Locale language = I18n.locale();
-            final Map<String, String> rows;
-
-            Snapshot(java.util.function.Function<Boolean, Map<String, String>> read) {
-                rows = read.apply(true);
-            }
-        }
-
-        private volatile Snapshot snapshot;
-
-        Map<String, String> get(boolean quick, java.util.function.Function<Boolean, Map<String, String>> read) {
-            Snapshot known = snapshot;
-            if (quick) return known != null && known.language.equals(I18n.locale()) ? known.rows : read.apply(false);
-            synchronized (this) {
-                if (snapshot == null || !snapshot.language.equals(I18n.locale())) snapshot = new Snapshot(read);
-                return snapshot.rows;
-            }
-        }
-    }
-
-    /** Hardware capabilities survive language changes. Only a full lookup initializes this class. */
-    private static final class Decoders {
-        static final Map<String, Integer> heights = hardwareDecoders();
-    }
-
-    /**
-     * The TV's specs as {label, value}: model, Android, processor, memory, storage, display, video decoders, web
-     * engine, network and Sidestream. {@code quick}: leave out what isn't known yet rather than look it up (in a crash).
-     */
-    static Map<String, String> specs(Context c, boolean quick) {
-        Map<String, String> rows = new LinkedHashMap<>(fixedSpecs.get(quick, full -> fixedSpecs(c, full)));
-        // Read each time: matching a stream's frame rate changes the TV's mode while Sidestream runs.
-        rows.put("Display", Device.join(Device.display(c), c.getResources().getDisplayMetrics().densityDpi + " dpi"));
-        File data = c.getFilesDir();
-        rows.put("Storage", I18n.f("%1$s free of %2$s", Stats.bytes(data.getUsableSpace()), Stats.bytes(data.getTotalSpace())));
-        rows.put("Network", Device.network(c));
-        rows.put("Sidestream", BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")");
-        rows.values().removeIf(v -> v == null || v.isEmpty());
-        return rows;
-    }
-
-    private static Map<String, String> fixedSpecs(Context c, boolean decoders) {
-        Map<String, String> rows = new LinkedHashMap<>();
-        rows.put("Model", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + " (" + android.os.Build.DEVICE + ")");
-        rows.put("Android", android.os.Build.VERSION.RELEASE + " · API " + android.os.Build.VERSION.SDK_INT
-                + (android.os.Build.VERSION.SECURITY_PATCH.isEmpty() ? "" : " · " + I18n.f("security patch %s", android.os.Build.VERSION.SECURITY_PATCH)));
-        String soc = android.os.Build.VERSION.SDK_INT >= 31 && !android.os.Build.SOC_MODEL.equals(android.os.Build.UNKNOWN)
-                ? android.os.Build.SOC_MANUFACTURER + " " + android.os.Build.SOC_MODEL : android.os.Build.HARDWARE;
-        rows.put("Processor", Device.join(soc, I18n.f("%s cores", String.valueOf(Runtime.getRuntime().availableProcessors())),
-                android.os.Build.SUPPORTED_ABIS.length > 0 ? android.os.Build.SUPPORTED_ABIS[0] : ""));
-        android.app.ActivityManager am = (android.app.ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
-        if (am != null) {
-            android.app.ActivityManager.MemoryInfo mem = new android.app.ActivityManager.MemoryInfo();
-            am.getMemoryInfo(mem);
-            rows.put("Memory", Device.join(Stats.bytes(mem.totalMem), I18n.f("Sidestream may use %s", Stats.bytes(Runtime.getRuntime().maxMemory())),
-                    am.isLowRamDevice() ? I18n.t("Low-memory device") : ""));
-        }
-        if (decoders) rows.put("Video decoders", videoDecoders(Decoders.heights));
-        try {
-            android.content.pm.PackageInfo web = androidx.webkit.WebViewCompat.getCurrentWebViewPackage(c);
-            if (web != null) rows.put("Web engine", web.packageName + " " + web.versionName);
-        } catch (RuntimeException ignored) {
-        }
-        return rows;
-    }
-
-    /** The codecs Sidestream's streams use, with the tallest picture each hardware decoder takes. */
-    private static final String[][] CODECS = {{"video/avc", "H.264"}, {"video/hevc", "H.265"}, {"video/x-vnd.on2.vp9", "VP9"}, {"video/av01", "AV1"}};
-
-    /** {codec name, tallest height} of the TV's hardware video decoders, in {@link #CODECS} order. */
-    private static Map<String, Integer> hardwareDecoders() {
-        Map<String, Integer> tallest = new LinkedHashMap<>();
-        try {
-            for (android.media.MediaCodecInfo info : new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
-                if (info.isEncoder() || !hardware(info)) continue;
-                for (String[] codec : CODECS) {
-                    for (String type : info.getSupportedTypes()) {
-                        if (!type.equalsIgnoreCase(codec[0])) continue;
-                        int h = info.getCapabilitiesForType(type).getVideoCapabilities().getSupportedHeights().getUpper();
-                        Integer was = tallest.get(codec[1]);
-                        if (was == null || h > was) tallest.put(codec[1], h);
-                    }
-                }
-            }
-        } catch (RuntimeException ignored) {
-        }
-        Map<String, Integer> ordered = new LinkedHashMap<>();
-        for (String[] codec : CODECS) if (tallest.containsKey(codec[1])) ordered.put(codec[1], tallest.get(codec[1]));
-        return ordered;
-    }
-
-    private static boolean hardware(android.media.MediaCodecInfo info) {
-        if (android.os.Build.VERSION.SDK_INT >= 29) return info.isHardwareAccelerated();
-        String n = info.getName().toLowerCase(java.util.Locale.ROOT);
-        return !n.startsWith("omx.google.") && !n.startsWith("c2.android.") && !n.contains(".sw.");
-    }
-
-    /** "H.264 up to 2160p · H.265 up to 2160p"; "None in hardware" when there are none. */
-    static String videoDecoders(Map<String, Integer> tallest) {
-        if (tallest.isEmpty()) return I18n.t("None in hardware");
-        StringBuilder b = new StringBuilder();
-        for (Map.Entry<String, Integer> e : tallest.entrySet()) {
-            if (b.length() > 0) b.append(" · ");
-            b.append(I18n.f("%1$s up to %2$s", e.getKey(), standard(e.getValue()) + "p"));
-        }
-        return b.toString();
-    }
-
-    private static final int[] HEIGHTS = {4320, 2160, 1440, 1080, 720, 576, 480, 360};
-
-    /** A decoder's limit as the picture size it plays: 2176 (rounded up to its blocks) is 2160p, 4096 is still 2160p. */
-    static int standard(int height) {
-        for (int h : HEIGHTS) if (height >= h) return h;
-        return height;
     }
 
     /** Built on a worker thread by both History screens. Values are sizes on disk. */

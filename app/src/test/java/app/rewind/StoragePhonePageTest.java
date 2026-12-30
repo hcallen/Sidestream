@@ -323,7 +323,7 @@ public class StoragePhonePageTest {
         for (String open : new String[]{"", "/", "/icon.png", "/favicon/TWITCH"}) assertTrue(open, PhoneGuard.openToLinks(open));
         assertTrue("not the page: answered 404 or sent to it", PhoneGuard.openToLinks(null));
         for (String closed : new String[]{"/peers", "/follows", "/backup", "/keys", "/now", "/history", "/settings", "/stats",
-                "/chatstats.json", "/crashes", "/diagnostics", "/twitch/state", "/hello", "/status"})
+                "/chatstats.json", "/crashes", "/diagnostics", "/diagnostics.txt", "/sessions", "/tv", "/twitch/state", "/hello", "/status"})
             assertFalse(closed, PhoneGuard.openToLinks(closed));
     }
 
@@ -365,7 +365,7 @@ public class StoragePhonePageTest {
             assertEquals(ANSWERED, ask("GET /rewind" + path)[0]);
         }
         // The page, its pictures and its downloads are links; an open page of the version before must hear the TV is there.
-        for (String path : new String[]{"", "/icon.png", "/favicon/KICK", "/backup?keys=1", "/chatstats.json", "/now", "/status"})
+        for (String path : new String[]{"", "/icon.png", "/favicon/KICK", "/backup?keys=1", "/chatstats.json", "/diagnostics.txt", "/now", "/status"})
             assertEquals(path, ANSWERED, ask("GET /sidestream" + path, BROWSER)[0]);
         // Where a browser does say, that decides, mark or not; and a POST from elsewhere says so in its Origin.
         assertEquals(REFUSED, ask("GET /sidestream/backup", BROWSER, "Sec-Fetch-Site: cross-site")[0]);
@@ -614,19 +614,15 @@ public class StoragePhonePageTest {
 
         java.util.Map<String, String> one = new java.util.LinkedHashMap<>();
         one.put("App setup", "120 ms");
-        assertEquals("<details class=card><summary>Diagnostics</summary><div class=hrow><div><b>App setup</b>"
-                        + "<p class=sub>From opening Sidestream until its own setup was done</p></div><span>120 ms</span></div></details>",
-                WebPage.diagnostics("Diagnostics", one, about));
+        assertEquals("<div class=hrow><div><b>App setup</b>"
+                        + "<p class=sub>From opening Sidestream until its own setup was done</p></div><span>120 ms</span></div>",
+                WebPage.rows(one, about));
         assertEquals("a box whose rows need no explaining stays as it was", "<details class=card><summary>Storage dashboard</summary>"
-                + "<div class=hrow><b>App setup</b><span>120 ms</span></div></details>", WebPage.diagnostics("Storage dashboard", one, java.util.Collections.emptyMap()));
+                + "<div class=hrow><b>App setup</b><span>120 ms</span></div></details>", WebPage.box("Storage dashboard", one));
         assertEquals("the old name is gone from the TV and the page, and so is the long line under the title", 0,
                 Sources.count(Sources.main("SettingsActivity") + Sources.main("PhoneLink") + Sources.main("Diagnostics") + Sources.page(), "Startup diagnostics")
                         + Sources.count(Sources.main("Diagnostics"), "Timings on this TV") + Sources.count(Sources.page(), "summary .sub"));
-        assertTrue(Sources.main("PhoneLink").contains("WebPage.diagnostics(\"Diagnostics\", Diagnostics.rows(about), about)"));
-        String settings = Sources.main("SettingsActivity");
-        assertTrue(settings.contains("diagnostics(\"Diagnostics\", Diagnostics.rows(about), about);"));
-        assertTrue(Sources.method(settings, "private void diagnostics(String title, java.util.Map<String, String> data, java.util.Map<String, String> about)")
-                .contains("r.about = about.get(e.getKey());"));
+        assertTrue(Sources.main("PhoneLink").contains("WebPage.rows(Diagnostics.rows(about), about)"));
         String option = Sources.method(Sources.main("Sheet"), "private static LinearLayout option(Activity a, Row r)");
         ScreensTest.inOrder(option, "row.addView(t);", "if (r.about != null && !r.about.isEmpty()) row.addView(Ui.text(a, r.about, 12, Ui.MUTED, false));",
                 "TextView v = Ui.text(a, r.value, 12, Ui.ACCENT, true);");
@@ -635,8 +631,8 @@ public class StoragePhonePageTest {
     /** On the TV the switch comes first, as on the page, and the rows for typing names have their own title (owner, 2026-12-22). */
     @Test public void theSwitchComesBeforeTheTitledNameRowsOnTheTv() throws Exception {
         String channels = Sources.method(Sources.main("SettingsActivity"), "private void channels()");
-        ScreensTest.inOrder(channels, "title(\"Add channels\",", "if (streamers) toggle(label(\"streamersOnly\"),", "group(\"Add by name\");",
-                "namesRow(s);", "group(\"More ways\");");
+        ScreensTest.inOrder(channels, "title(\"Add channels\",", "if (streamers) toggle(\"streamersOnly\",", "addByName(addServices(), false);",
+                "group(\"More ways\");", "link(\"Find a channel\", \"Search by name and choose Follow\", () -> SearchActivity.browse(this, null));", "link(\"Import my Twitch follows\"", "onWebsite(\"Import from a computer or phone\"");
         assertFalse("the clean-up is on the Following screen now", channels.contains("inactiveDays"));
         assertTrue("the page's order and title are the same", Sources.page().indexOf("<div id=sChan class=card hidden></div>") < Sources.page().indexOf("<div class=grp>Add by name</div>"));
     }

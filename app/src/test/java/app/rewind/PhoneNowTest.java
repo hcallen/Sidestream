@@ -85,6 +85,45 @@ public class PhoneNowTest {
         assertTrue(Sources.main("PhoneLink").contains("JSONObject o = NowOnTv.json(again -> onMainWait(again, 1));"));
     }
 
+    /**
+     * A stream's answer that comes after its screen went away (it was still loading) doesn't put it back on the list,
+     * nor keep the closed screen in memory; back on screen, it's told again.
+     */
+    @Test
+    public void aScreenThatIsGoneTellsNothing() throws Exception {
+        MultiView player = (MultiView) PlaybackPaneBufferTest.bare(MultiView.class); // it can't be made without a screen: only what telling uses is filled in
+        java.util.List<Object> panes = new java.util.ArrayList<>();
+        panes.add(PlaybackPaneBufferTest.bare(Class.forName("app.rewind.MultiView$Pane"))); // a pane whose stream isn't known yet
+        field(MultiView.class, "panes").set(player, panes);
+        Runnable again = () -> { };
+        field(MultiView.class, "tellNow").set(player, again);
+        java.lang.reflect.Field started = field(MultiView.class, "started"), teller = field(NowOnTv.class, "teller");
+        java.lang.reflect.Method tell = MultiView.class.getDeclaredMethod("publishNow"); // what reportNow comes down to
+        tell.setAccessible(true);
+        try {
+            started.set(player, true);
+            tell.invoke(player);
+            org.junit.Assert.assertSame("on screen: the list is this player's to tell", again, teller.get(null));
+            started.set(player, false);
+            NowOnTv.clearNow(player); // as onStop does
+            tell.invoke(player); // the late answer
+            org.junit.Assert.assertNull("it's gone, and nothing holds on to it", teller.get(null));
+            started.set(player, true);
+            tell.invoke(player);
+            org.junit.Assert.assertSame("back on screen", again, teller.get(null));
+        } finally {
+            NowOnTv.clearNow(player);
+        }
+        ScreensTest.inOrder(Sources.method(Sources.main("MultiView"), "    protected void onStop() {"), "started = false;", "NowOnTv.clearNow(this);");
+        ScreensTest.inOrder(Sources.method(Sources.main("MultiView"), "    protected void onStart() {"), "started = true;", "updates.resumeAll(");
+    }
+
+    private static java.lang.reflect.Field field(Class<?> of, String name) throws Exception {
+        java.lang.reflect.Field f = of.getDeclaredField(name);
+        f.setAccessible(true);
+        return f;
+    }
+
     /** The page draws a row per stream from the list (redrawn only when it changes), and multi-view reports them all. */
     @Test
     public void pageAndScreenUseTheList() throws Exception {

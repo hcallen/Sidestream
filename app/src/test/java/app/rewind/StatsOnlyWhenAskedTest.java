@@ -12,15 +12,15 @@ import org.junit.Test;
 public class StatsOnlyWhenAskedTest {
     /**
      * Stats is what counts the watching: it runs on its own (at start-up, while playing, when saving), so it must
-     * never put a sheet or a screen in front of the viewer. Its only notice is the watch-time reminder, which is
-     * off until the viewer picks a number of hours.
+     * never put a sheet, a screen or a notice in front of the viewer (the watch-time reminder is gone; owner, 2026-12-29).
      */
     @Test
     public void theCountingNeverOpensASheetOrScreen() throws Exception {
         String stats = Sources.main("Stats");
         assertFalse("Stats opens a sheet", stats.contains("Sheet.show("));
         assertFalse("Stats opens a screen", stats.contains("startActivity("));
-        assertTrue("the reminder starts off", stats.contains("prefs().getInt(\"remindHours\", 0)"));
+        assertFalse("Stats shows a notice", stats.contains("Ui.notice("));
+        assertFalse("no setting for it", SettingsActivity.TEXT.containsKey("reminder"));
     }
 
     /** Starting the app opens the start screen and nothing from the stats. */
@@ -37,10 +37,11 @@ public class StatsOnlyWhenAskedTest {
     @Test
     public void onlyTheRecapsTotalsAreDropped() {
         assertTrue(Stats.retired("recapFor"));
+        assertTrue("the watch-time reminder's", Stats.retired("remindHours") && Stats.retired("remindedOn"));
         assertTrue(Stats.retired("week:2026-W50"));
         assertTrue(Stats.retired("wch:2026-W50|TWITCH:somechannel"));
         for (String kept : new String[]{"day:2026-12-16", "dsvc:2026-12-16|KICK", "ch:TWITCH:somechannel", "chn:TWITCH:somechannel",
-                "svc:YOUTUBE", "total", "sessions", "since", "remindHours", "remindedOn", "hour:21", "net:day:2026-12-16"})
+                "svc:YOUTUBE", "total", "sessions", "since", "hour:21", "net:day:2026-12-16"})
             assertFalse(kept, Stats.retired(kept));
     }
 
@@ -49,5 +50,6 @@ public class StatsOnlyWhenAskedTest {
     public void oldBackupsWithTheRecapStillRestore() {
         assertTrue(Backup.valid("stats", "recapFor", "s", "2026-W50"));
         assertTrue(Backup.valid("stats", "week:2026-W50", "l", 3_600_000L));
+        assertTrue("and one with the watch-time reminder", Backup.valid("stats", "remindHours", "i", 2) && Backup.valid("stats", "remindedOn", "s", "2026-12-19"));
     }
 }

@@ -65,7 +65,7 @@ final class ChatMenu {
         Runnable again = () -> highlights(all, onBack);
         Sheet.show(v.a, "Highlights", rows -> {
             for (Highlight h : Highlight.values())
-                if (offered(h, all)) rows.add(new Sheet.Row(h.row(), h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false));
+                if (offered(h, all)) rows.add(new Sheet.Row(h.row(), h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false).swatch(v.store.highlightColor(h)));
         }).onBack(onBack);
     }
 
@@ -76,7 +76,7 @@ final class ChatMenu {
         Sheet.show(v.a, h.title, rows -> {
             switch (h) {
                 case PINNED:
-                    rows.add(switchRow("📌  Pinned messages", store.pinnedMessages(), "Shown", "Hidden", store::setPinnedMessages));
+                    rows.add(switchRow("📌  Pinned messages", store.pinnedMessages(), "On", "Off", store::setPinnedMessages));
                     break;
                 case MENTION:
                     rows.add(switchRow("📣  Highlight streamer mentions", store.streamerMentions(), "On", "Off", store::setStreamerMentions));
@@ -117,7 +117,7 @@ final class ChatMenu {
     private void colorRow(List<Sheet.Row> rows, Highlight h, Runnable again) {
         String title = "🎨  " + SettingsActivity.label(h.key);
         int now = v.store.highlightColor(h);
-        rows.add(new Sheet.Row(title, Highlight.colorName(now), () -> Ui.colorSheet(v.a, h, now, i -> v.store.setHighlightColor(h, Highlight.COLORS[i]), back(again, title)), false));
+        rows.add(new Sheet.Row(title, Highlight.colorName(now), () -> Ui.colorSheet(v.a, h, now, i -> v.store.setHighlightColor(h, Highlight.COLORS[i]), back(again, title)), false).swatch(now));
     }
 
     /** Whether any of {@code all} is a live chat that says what is pinned ({@link Service#pins}). */
@@ -142,20 +142,15 @@ final class ChatMenu {
         Runnable again = () -> options(live, all, onBack);
         // Place, width, background and text size are only saved here: the player follows them (MultiView.placeChat), whoever changed them.
         Sheet.show(v.a, several ? "Merged chat options" : "Chat options", rows -> {
+            boolean own = several || live || v.ownReplayPanel(); // else a page's own chat replay (YouTube): only what that page can do
+            rows.add(Sheet.Row.heading(I18n.t("Position & size")));
             rows.add(new Sheet.Row("📍  Chat position", ChatLayout.label(ChatLayout.menuPlace(v.store)), () -> Ui.choiceSheet(v.a, "Chat position",
                     ChatLayout.menuLabels(), ChatLayout.menuIcons(), ChatLayout.menuIndex(v.store), i -> ChatLayout.menuSet(v.store, i), back(again, "📍")), false));
             rows.add(new Sheet.Row("↔  Chat width", ChatLayout.sizeLabel(v.store.chatArea()), () -> Ui.choiceSheet(v.a, "Chat width",
                     ChatLayout.sizeLabels(), ChatLayout.sizeIcons(), v.store.chatArea(), v.store::setChatArea, back(again, "↔")), false));
-            if (ChatLayout.overVideo(v.store)) rows.add(choiceRow("🎨", "Chat background", Options.CHAT_BACKGROUNDS, Options::chatBackgroundName,
-                    v.store.chatBackground(), v.store::setChatBackground, again));
-            if (several || live || v.ownReplayPanel()) {
-                lookRows(rows, all, again);
-                if (several) namesRow(rows, NameList.HIDDEN, all, again);
-            } else { // a page's own chat replay (YouTube): only its badges, profile pictures and support
-                rows.add(badgesRow(all));
-                if (v.hasAvatars()) rows.add(avatarsRow(all));
-                supportRow(rows, all);
-            }
+            if (own) rows.add(textSizeRow(again));
+            group(rows, "Messages", messageRows(own, all, again));
+            group(rows, "Appearance", appearanceRows(own, all, again));
         }).onBack(onBack);
     }
 
@@ -189,25 +184,27 @@ final class ChatMenu {
     private void liveRows(List<Sheet.Row> rows) {
         Channel c = v.channel();
         LiveChat lc = v.liveChatView();
-        if (c.live) rows.add(new Sheet.Row("💬  Live chat", v.chatWanted(true) ? "Shown" : "Hidden", () -> v.toggleChat(true), true));
-        if (c.live && lc != null && !v.merging()) rows.add(optionsRow(true)); // merged: under All streams
+        if (c.live) rows.add(new Sheet.Row("💬  Live chat", v.chatWanted(true) ? "On" : "Off", () -> v.toggleChat(true), true));
+        boolean shown = c.live && v.chatWanted(true); // hidden: its options and lists have nothing to act on (owner, 2026-12-29), as in Settings
+        if (shown && lc != null && !v.merging()) rows.add(optionsRow(true)); // merged: under All streams
         ChatStats stats = v.chatStatsView();
         if (lc != null && stats != null && c.live && c.service.liveChat())
             rows.add(stats.row(c.service, false, back(true, false, "📈"), () -> stats.live(c)));
-        namesRow(rows, NameList.HIDDEN, only(), () -> show(true));
+        if (shown) namesRow(rows, NameList.HIDDEN, only(), () -> show(true));
         rows.add(new Sheet.Row("📱  Chat on your phone", "A QR code to open the channel and chat there",
                 () -> Sheet.qr(v.a, "Chat on your phone", c.name, SiteLinks.link(c), back(true, false, "📱")), false));
     }
 
     private void replayRows(List<Sheet.Row> rows) {
         if (!v.replayChatHere()) return;
-        rows.add(new Sheet.Row("💬  Chat replay", v.chatWanted(false) ? "Shown" : "Hidden", v::toggleReplayChat, true));
-        if (!v.merging()) rows.add(optionsRow(false)); // merged: under All streams
+        rows.add(new Sheet.Row("💬  Chat replay", v.chatWanted(false) ? "On" : "Off", v::toggleReplayChat, true));
+        boolean shown = v.chatWanted(false); // as for live chat
+        if (shown && !v.merging()) rows.add(optionsRow(false)); // merged: under All streams
         ChatStats stats = v.chatStatsView();
         Video video = v.video();
         if (stats != null && video != null)
             rows.add(stats.row(video.service, true, back(false, false, "📈"), () -> stats.past(video, v.replayChatSource())));
-        namesRow(rows, NameList.HIDDEN, only(), () -> show(false));
+        if (shown) namesRow(rows, NameList.HIDDEN, only(), () -> show(false));
     }
 
     /** Whether this stream has a chat that hidden chatters are kept out of: a live one, or a past stream's replay shown here. */
@@ -276,47 +273,51 @@ final class ChatMenu {
     /**
      * The pop-up's rows, for one chat's service or every service of a merged chat: the name {@code typed}, to add for
      * each service whose list doesn't have it yet (the row says which chat); for hidden chatters, whether what answers
-     * or mentions them goes too; then every name on the list, taken off with OK (with several services, each says
-     * whose list it is on). {@code changed} is told each name added or taken off.
+     * or mentions them goes too; then every name on the list, taken off with OK (with several services, each has the
+     * icon of the one whose list it is on, as in Settings). {@code changed} is told each name added or taken off.
      */
     static void nameRows(List<Sheet.Row> rows, Store store, NameList list, java.util.Collection<Service> services, String typed, java.util.function.BiConsumer<String, Boolean> changed) {
         String fresh = list.entry(typed);
         if (!fresh.isEmpty()) for (Service service : list.without(store, services, fresh))
             rows.add(new Sheet.Row(list.symbol + "  " + I18n.f(list.addThis, fresh), I18n.f(list.addsWhere, service.label),
                     () -> addTyped(store, list, service, typed, changed), true));
-        if (list == NameList.HIDDEN) { // above the names, as in Settings
+        List<NameList.Entry> names = list.all(store, services);
+        if (list == NameList.HIDDEN && !names.isEmpty()) { // above the names, however many there are; with none, nothing to answer or mention
             boolean hides = store.hideHiddenReplies();
-            rows.add(new Sheet.Row("💬  Replies and mentions of hidden chatters", hides ? "Hidden" : "Shown", () -> store.setHideHiddenReplies(!hides), true));
+            rows.add(new Sheet.Row("💬  Hide replies and mentions of hidden chatters", hides ? "On" : "Off", () -> store.setHideHiddenReplies(!hides), true));
         }
-        // One alphabetical list (owner, 2026-12-25): a name on two of the chats' lists has its rows together.
-        java.util.Map<String, List<Service>> names = new java.util.TreeMap<>();
-        for (Service service : services)
-            for (String name : store.names(list, service)) names.computeIfAbsent(name, n -> new ArrayList<>()).add(service);
-        for (java.util.Map.Entry<String, List<Service>> e : names.entrySet())
-            for (Service service : e.getValue()) {
-                String name = e.getKey();
-                rows.add(new Sheet.Row(list.entrySymbol + "  " + name, services.size() > 1 ? Ui.dots(service.label, I18n.t(list.remove)) : list.remove, () -> {
-                    if (store.setName(list, service, name, false) != null) changed.accept(name, false);
-                }, true));
-            }
+        for (NameList.Entry e : names) {
+            Sheet.Row row = new Sheet.Row(list.entrySymbol + "  " + e.name, list.remove, () -> {
+                if (store.setName(list, e.service, e.name, false) != null) changed.accept(e.name, false);
+            }, true);
+            row.raw = true; // a name or words of the viewer's own
+            rows.add(services.size() > 1 ? row.badge(e.service, false) : row);
+        }
         if (names.isEmpty() && fresh.isEmpty())
             rows.add(new Sheet.Row(list.symbol + "  " + list.none, list.noneHint, () -> {
             }, true));
     }
 
     private Sheet.Row optionsRow(boolean live) {
-        boolean filters = live || v.ownReplayPanel();
-        return new Sheet.Row("⚙  Chat options", description(ChatLayout.overVideo(v.store),
-                !filters || v.hasBadges(), filters && anyOffered(Collections.singletonList(v)), filters), () -> options(live), false);
+        boolean own = live || v.ownReplayPanel();
+        List<StreamView> only = only();
+        return new Sheet.Row("⚙  Chat options", description(own && anyOffered(only), own || hasSupport(only),
+                ChatLayout.overVideo(v.store) || !own || v.hasBadges() || v.hasAvatars()), () -> options(live), false);
     }
 
-    /** Merged chats always sit beside the video, with one set of filters for all streams. */
+    /** Merged chats always sit beside the video, with one set of options for all streams. */
     static String mergedDescription(List<StreamView> all) {
-        return description(false, hasBadges(all), true, true);
+        return description(true, true, hasBadges(all) || hasAvatars(all));
     }
 
-    static String description(boolean background, boolean badges, boolean highlights, boolean filters) {
-        return Ui.join("Position & size", background ? "Background" : null, highlights ? "Highlights" : null, badges ? "Badges" : null, filters ? "Filters" : null);
+    /** What the options hold: their groups, by name. */
+    static String description(boolean highlights, boolean messages, boolean appearance) {
+        return Ui.join("Position & size", highlights ? "Highlights" : null, messages ? "Messages" : null, appearance ? "Appearance" : null);
+    }
+
+    private static boolean hasAvatars(List<StreamView> all) {
+        for (StreamView s : all) if (s.hasAvatars()) return true;
+        return false;
     }
 
     private static boolean hasBadges(List<StreamView> all) {
@@ -329,43 +330,58 @@ final class ChatMenu {
         return new Sheet.Row(title, on ? onWord : offWord, () -> set.accept(!on), true);
     }
 
-    /**
-     * Text size, highlights and what chat leaves out, for the app's own chat panels: each row where any of {@code all}
-     * can use it, changing it for all of them. Highlights sits right under the text size (owner, 2026-12-28).
-     */
-    private void lookRows(List<Sheet.Row> rows, List<StreamView> all, Runnable again) {
-        rows.add(textSizeRow(again));
-        if (anyOffered(all)) rows.add(highlightsRow(all, back(again, HIGHLIGHTS)));
-        rows.add(switchRow("😀  Emote-only messages", !v.store.hideEmoteOnly(), "Shown", "Hidden", on -> v.store.setHideEmoteOnly(!on)));
-        rows.add(switchRow("🤖  Bots & !commands", !v.store.hideBots(), "Shown", "Hidden", on -> v.store.setHideBots(!on)));
-        supportRow(rows, all);
-        boolean avatars = false;
-        for (StreamView s : all) avatars |= s.hasAvatars();
-        if (hasBadges(all)) rows.add(badgesRow(all));
-        if (avatars) rows.add(avatarsRow(all));
+    /** {@code group}'s rows under its name, the page of Settings ▶ Chat that has them too (owner, 2026-12-29); nothing when there are none. */
+    private static void group(List<Sheet.Row> rows, String name, List<Sheet.Row> group) {
+        if (group.isEmpty()) return;
+        rows.add(Sheet.Row.heading(I18n.t(name)));
+        rows.addAll(group);
     }
 
-    /** Support in chat, where any of {@code all} shows it. */
-    private static void supportRow(List<Sheet.Row> rows, List<StreamView> all) {
+    /**
+     * Which messages show and which stand out: each row where any of {@code all} can use it, changing it for all of
+     * them. Highlights comes first, right after the text size (owner, 2026-12-28). {@code own}: Sidestream draws the chat.
+     */
+    private List<Sheet.Row> messageRows(boolean own, List<StreamView> all, Runnable again) {
+        List<Sheet.Row> rows = new ArrayList<>();
+        if (own) {
+            if (anyOffered(all)) rows.add(highlightsRow(all, back(again, HIGHLIGHTS)));
+            rows.add(switchRow("😀  Emote-only messages", !v.store.hideEmoteOnly(), "On", "Off", on -> v.store.setHideEmoteOnly(!on)));
+            rows.add(switchRow("🤖  Bots & !commands", !v.store.hideBots(), "On", "Off", on -> v.store.setHideBots(!on)));
+        }
+        if (hasSupport(all)) rows.add(switchRow("💰  Support", v.store.showSupport(), "On", "Off", v.store::setShowSupport));
+        if (all.size() > 1) namesRow(rows, NameList.HIDDEN, all, again); // one stream's is in its Chat menu
+        return rows;
+    }
+
+    /** How the chat looks: what is behind it over the video, and what comes before the names. */
+    private List<Sheet.Row> appearanceRows(boolean own, List<StreamView> all, Runnable again) {
+        List<Sheet.Row> rows = new ArrayList<>();
+        if (ChatLayout.overVideo(v.store)) rows.add(choiceRow("🎨", "Chat background", Options.CHAT_BACKGROUNDS, Options::chatBackgroundName,
+                v.store.chatBackground(), v.store::setChatBackground, again));
+        if (!own || hasBadges(all)) rows.add(badgesRow(all));
+        if (hasAvatars(all)) rows.add(avatarsRow(all));
+        return rows;
+    }
+
+    /** Whether any of {@code all} shows support in its chat. */
+    private static boolean hasSupport(List<StreamView> all) {
         for (StreamView s : all) {
             Video video = s.video();
             Channel c = s.channel();
-            if (video != null ? Support.inChat(video.service, true) : c != null && Support.inChat(c.service, false)) {
-                rows.add(new Sheet.Row("💰  Support", s.store.showSupport() ? "Shown" : "Hidden", () -> s.store.setShowSupport(!s.store.showSupport()), true));
-                return;
-            }
+            if (video != null ? Support.inChat(video.service, true) : c != null && Support.inChat(c.service, false)) return true;
         }
+        return false;
     }
 
     private Sheet.Row avatarsRow(List<StreamView> all) {
-        return new Sheet.Row("👤  Profile pictures", v.store.chatAvatars() ? "Shown" : "Hidden", () -> {
+        return new Sheet.Row("👤  Profile pictures", v.store.chatAvatars() ? "On" : "Off", () -> {
             v.store.setChatAvatars(!v.store.chatAvatars());
             apply(all);
         }, true);
     }
 
     private Sheet.Row badgesRow(List<StreamView> all) {
-        return new Sheet.Row("🏷  Chat badges", v.store.chatBadges() ? "Shown" : "Hidden", () -> {
+        return new Sheet.Row("🏷  Chat badges", v.store.chatBadges() ? "On" : "Off", () -> {
             v.store.setChatBadges(!v.store.chatBadges());
             apply(all);
         }, true);

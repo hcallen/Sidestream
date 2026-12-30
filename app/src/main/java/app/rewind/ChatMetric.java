@@ -9,7 +9,7 @@ import java.util.List;
  */
 enum ChatMetric {
     CHATTERS("Chatters"), MESSAGES("Messages"), BUSIEST("Busiest moment"),
-    TOP_CHATTER("Top chatter"), TOP_EMOTE("Top emote"), ROLES("Of chatters"),
+    TOP_CHATTER("Top chatter"), TOP_EMOTE("Top emote"), ROLES("Chatter roles"),
     BANS("Bans"), TIMEOUTS("Timeouts"), DELETED("Deleted messages"),
     CLEARED("Chat cleared"), SUBS("Subs"), TIERS("Sub tiers"), GIFTS("Gifted subs"), BITS("Bits"), KICKS("Kicks"), RAIDS("Raids"),
     SUPER_CHATS("Super Chats"), STICKERS("Super Stickers"), MEMBERS("Memberships"),
@@ -56,20 +56,26 @@ enum ChatMetric {
 
     /**
      * Lists the switches among those {@code offered} by group: a group's title goes to {@code heading}, then its
-     * switches to {@code row} in the order they are declared in (Subs before Sub tiers: owner, 2026-12-25). A group with
-     * nothing offered isn't named.
+     * switches to {@code row}, those the most services have first, else in the order they are declared in (Subs
+     * before Sub tiers: owner, 2026-12-25); so Support earnings leads its group and Busiest moment ends its own. The order
+     * is the same whichever services are shown (owner, 2026-12-29). A group with nothing offered isn't named.
      */
     static void grouped(java.util.function.Predicate<ChatMetric> offered, java.util.function.Consumer<String> heading,
             java.util.function.Consumer<ChatMetric> row) {
         for (Group group : Group.values()) {
-            boolean named = false;
-            for (ChatMetric metric : values()) {
-                if (metric.group() != group || !offered.test(metric)) continue;
-                if (!named) heading.accept(group.title);
-                named = true;
-                row.accept(metric);
-            }
+            List<ChatMetric> all = new ArrayList<>();
+            for (ChatMetric metric : values()) if (metric.group() == group && offered.test(metric)) all.add(metric);
+            all.sort(java.util.Comparator.comparingInt(ChatMetric::place));
+            if (!all.isEmpty()) heading.accept(group.title);
+            for (ChatMetric metric : all) row.accept(metric);
         }
+    }
+
+    /** Where it goes in its group: the smaller, the earlier. */
+    private int place() {
+        int have = 0;
+        for (Service s : Service.values()) if (supported(s)) have++; // shown or not
+        return -have;
     }
 
     boolean supported(Service s) {
@@ -140,16 +146,9 @@ enum ChatMetric {
         return out;
     }
 
-    /**
-     * Under the row's switch in Settings: the services that have it ("Twitch, Kick"), or null where every service
-     * with a chat does.
-     */
-    String servicesNote() {
-        List<Service> mine = shownIn();
-        if (mine.size() == services().size()) return null;
-        StringBuilder b = new StringBuilder();
-        for (Service s : mine) b.append(b.length() == 0 ? "" : ", ").append(s.label);
-        return b.toString();
+    /** After the services' icons under the row's switch in Settings: what else there is to say of it, or null. */
+    String settingNote() {
+        return this == BUSIEST ? "Only on past streams" : null; // never on a live one ({@link #availableDuring})
     }
 
     static List<Service> services() {

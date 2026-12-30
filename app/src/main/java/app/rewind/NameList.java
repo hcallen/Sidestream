@@ -14,15 +14,15 @@ import java.util.TreeSet;
 enum NameList {
     /** Usernames whose messages never show. */
     HIDDEN("hiddenChatters", "Hidden chatters",
-            "Messages from these usernames never show. Type a username, then Hide; Show again brings a name back.",
-            "Username", "Hide", "Show again", "🙈", "👁",
+            "Messages from these usernames never show. Type a username, then Hide. Unhide brings a name back.",
+            "Username", "Hide", "Unhide", "🙈", "👁",
             "Hide a username's messages", "%d hidden",
             "Hide \"%s\"", "Their messages never show in %s chat",
             "No hidden chatters", "Type a username above to hide their messages",
             "%s is hidden", "%s is shown again"),
     /** Words and phrases that put a box around the messages they are in ({@link ChatWords}, {@link Highlight#WORD}). */
     WORDS("highlightWords", "Highlighted words",
-            "A message with one of these words or phrases gets a box around it. Type a word, then Highlight; Remove takes it off the list.",
+            "A message with one of these words or phrases gets a box around it. Type a word, then Highlight. Remove takes it off the list.",
             "Word or phrase", "Highlight", "Remove", "❝", "🗑",
             "Put a box around messages with a word you pick", "%d highlighted",
             "Highlight \"%s\"", "Messages with it get a box in %s chat",
@@ -31,7 +31,7 @@ enum NameList {
 
     /** What the names it is saved under start with; a service's own is {@link #key}. */
     final String saved;
-    /** Its name, and what is said once above its boxes in Settings and on the page. */
+    /** Its name, and what is said once above its box in Settings and on the page. */
     final String title, note;
     /** The empty box's hint, the button that adds what's typed, and what takes an entry off again. */
     final String hint, add, remove;
@@ -66,7 +66,7 @@ enum NameList {
         this.removed = removed;
     }
 
-    /** Where a service's list is saved, also its box's id on the phone page. */
+    /** Where a service's list is saved. */
     String key(Service service) {
         return saved + "_" + service.name();
     }
@@ -77,19 +77,50 @@ enum NameList {
         return false;
     }
 
+    /** Alphabetical order, with an accented letter beside the plain one ("élodie" by "elodie", not after "zed"); two that differ only by accents stay two. */
+    static final java.util.Comparator<String> ORDER = java.util.Comparator.comparing(NameList::plain).thenComparing(java.util.Comparator.naturalOrder());
+
+    private static final java.util.regex.Pattern ACCENTS = java.util.regex.Pattern.compile("\\p{Mn}+");
+
+    private static String plain(String name) {
+        for (int i = 0; i < name.length(); i++) {
+            if (name.charAt(i) >= 0x80) return ACCENTS.matcher(java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD)).replaceAll("");
+        }
+        return name; // most: nothing to take off
+    }
+
     /** What is typed as this list saves and compares it; empty: nothing to add. */
     String entry(String typed) {
         return this == HIDDEN ? Store.chatterName(typed) : ChatWords.entry(typed);
     }
 
-    /** The entries in a saved list, parted by commas (or lines), in alphabetical order (owner, 2026-12-25): as they are listed everywhere and saved. */
+    /** The entries in a saved list, parted by commas or lines, in alphabetical order (owner, 2026-12-25): as they are listed everywhere and saved. Only by the comma {@link #entry} takes out of a name: a Chinese or Japanese one can be part of it. */
     Set<String> read(String text) {
-        Set<String> set = new TreeSet<>();
+        Set<String> set = new TreeSet<>(ORDER);
         for (String one : text.split("[,\\r\\n]+")) {
             String entry = entry(one);
             if (!entry.isEmpty()) set.add(entry);
         }
         return set;
+    }
+
+    /** An entry and whose list it is on. */
+    static final class Entry {
+        final String name;
+        final Service service;
+
+        Entry(String name, Service service) {
+            this.name = name;
+            this.service = service;
+        }
+    }
+
+    /** {@code services}' lists as one, in alphabetical order (owner, 2026-12-25 and 2026-12-29): a name on two of them has its entries together. */
+    List<Entry> all(Store store, Collection<Service> services) {
+        List<Entry> out = new ArrayList<>();
+        for (Service s : services) for (String name : store.names(this, s)) out.add(new Entry(name, s));
+        out.sort((a, b) -> ORDER.compare(a.name, b.name)); // stable: the services keep their order
+        return out;
     }
 
     /** Its row's title in the Chat menu. */
@@ -102,6 +133,12 @@ enum NameList {
         int n = 0;
         for (Service s : services) n += store.names(this, s).size();
         return n;
+    }
+
+    /** That many in words, in the TV's language: "3 hidden", "No highlighted words". */
+    String howMany(Store store, Collection<Service> services) {
+        int n = count(store, services);
+        return n == 0 ? I18n.t(none) : I18n.f(count, n);
     }
 
     /** Which of {@code services} don't have {@code entry} on their list yet. */

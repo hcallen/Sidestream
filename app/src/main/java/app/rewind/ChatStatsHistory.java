@@ -15,7 +15,7 @@ import java.util.Map;
 
 /**
  * The last few streams' chat stats, kept to look at later (Settings → History &amp; storage, and the phone &amp;
- * computer page's History, which can also download them as JSON). How many: Settings → Chat → Chat stats.
+ * computer page's History &amp; storage, which can also download them as JSON). How many: Settings → History &amp; storage.
  * Each entry (one viewing session): {id, service, streamer, title, live, streamStart, streamLength, counted, savedAt,
  * url, channelLogin, channelId, videoId, sessionStart, sessionEnd, spanFrom/spanTo (a replay's send times), rows (what
  * the panel showed), data (the counts)}; its chatters, emotes and messages per minute are in chatstats/ID.json, so
@@ -41,10 +41,6 @@ final class ChatStatsHistory {
 
     private static File file() {
         return new File(Provider.app.getFilesDir(), "chatstats_history.json");
-    }
-
-    static String keepLabel(int n) {
-        return n == 0 ? "Off" : I18n.f("Last %d streams", n);
     }
 
     /**
@@ -85,6 +81,22 @@ final class ChatStatsHistory {
     /** How many are saved. */
     static synchronized int count() {
         return index().length();
+    }
+
+    /** Whether how many to keep can be chosen: only while chat stats are collected, for a service with chat. */
+    static boolean collected(Store store) {
+        return store.chatStats() && SettingGates.offered("chatStatsKeep");
+    }
+
+    /** Waits for what was asked for before this, such as deleting those over a number just lowered; never on the main thread. */
+    static void settle() {
+        try {
+            worker.submit(() -> {
+            }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignored) { // still at it: the count is told as it is now
+        }
     }
 
     private static File details() {

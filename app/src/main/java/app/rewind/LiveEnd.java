@@ -5,18 +5,25 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * When a live stream ends: where to go next, as Settings → Live streams says. A raid (when the streamer sent
- * their viewers to another channel and the service says where), or else another live channel you follow, chosen
- * after a 10-second countdown, or the choices with no countdown, or nothing at all.
+ * When a live stream ends: where to go next, as Settings → Playback says, in two settings (owner, 2026-12-29).
+ * One for a raid (the streamer sent their viewers to another channel and the service says where): follow it after a
+ * 10-second countdown, show the choices, or leave it. The other for an end with no raid to go by: another live
+ * channel you follow after the countdown, the choices with no countdown, or nothing at all.
  */
 final class LiveEnd {
     static final String RAID = "raid", NEXT = "next", ASK = "ask", OFF = "off";
-    static final String[] MODES = {RAID, NEXT, ASK, OFF};
+    /** What the setting for a stream's end offers, and the one for raids. */
+    static final String[] MODES = {NEXT, ASK, OFF}, RAID_MODES = {RAID, ASK, OFF};
     private static final long AFTER_MS = 10_000;
     /** How many of your live channels the choices list. */
     private static final int MAX_FOLLOWED = 4;
 
     private LiveEnd() {
+    }
+
+    /** Which words describe "When a live stream ends": raids are left out where no service shown has them. */
+    static String noteId() {
+        return SettingGates.offered("liveRaid") ? "liveEnd" : "liveEndAlone";
     }
 
     static String label(String mode) {
@@ -30,6 +37,31 @@ final class LiveEnd {
             default:
                 return "Follow the raid";
         }
+    }
+
+    /** A raid that is left alone is no end of its own: what the other setting says still happens. */
+    static String raidLabel(String mode) {
+        return OFF.equals(mode) ? "Ignore the raid" : label(mode);
+    }
+
+    /** Whether raids are heard of on this service: only Twitch says where a streamer sent their viewers. */
+    static boolean raids(Service s) {
+        return s == Service.TWITCH;
+    }
+
+    /** What the end of {@code c} (null: not known yet) is looked for with: the end's own setting, or else the one for raids where one can be heard of. */
+    static String watched(Store store, Channel c) {
+        return watched(store, c, Raids::heard);
+    }
+
+    static String watched(Store store, Channel c, java.util.function.Predicate<Service> heard) {
+        String end = store.liveEnd();
+        return !OFF.equals(end) || (c != null && !heard.test(c.service)) ? end : store.liveRaid();
+    }
+
+    /** The setting that decides: the raid's when there is one to go to, else the end's. */
+    static String mode(Store store, Channel raid) {
+        return raid != null ? store.liveRaid() : store.liveEnd();
     }
 
     /** Whether a live stream's end is looked for: only while something is done then (see StreamView.EndChecks). */
@@ -47,13 +79,12 @@ final class LiveEnd {
 
     /** The live stream `s` was showing (`ended`) is over. */
     static void offer(StreamView s, Channel ended) {
-        final String mode = s.store.liveEnd();
-        Then then = then(s.leads(), SleepTimer.atEnd(), mode);
+        Then then = then(s.leads(), SleepTimer.atEnd(), watched(s.store, ended));
         if (then == Then.SLEEP) SleepTimer.onVideoEnded(s.a);
         if (then != Then.OFFER) return;
         s.io.execute(() -> {
             Channel raid = null;
-            if (RAID.equals(mode) || ASK.equals(mode)) {
+            if (!OFF.equals(s.store.liveRaid())) {
                 String to = Raids.target(ended);
                 if (to != null) {
                     try {
@@ -63,6 +94,8 @@ final class LiveEnd {
                     }
                 }
             }
+            final String mode = mode(s.store, raid);
+            if (OFF.equals(mode)) return; // no raid to follow, and nothing to do at an end without one
             List<Channel> mine = liveFollowed(s.store, ended, raid);
             final Channel r = raid;
             s.main.post(() -> show(s, ended, mode, r, mine, 0));
@@ -95,7 +128,7 @@ final class LiveEnd {
     }
 
     private static void show(StreamView s, Channel ended, String mode, Channel raid, List<Channel> mine, int tries) {
-        if (s.isFinishing() || !s.leads() || !s.over() || !mode.equals(s.store.liveEnd())) return; // also: the streamer came back meanwhile
+        if (s.isFinishing() || !s.leads() || !s.over() || !mode.equals(mode(s.store, raid))) return; // also: the streamer came back meanwhile
         if (raid == null && mine.isEmpty()) return; // nowhere to go: the player already says the stream ended
         if (!s.a.hasWindowFocus() || Sheet.isOpen(s.a)) {
             // A different menu may be open while the provider requests finish.
@@ -103,30 +136,30 @@ final class LiveEnd {
             if (wait >= 0) s.main.postDelayed(() -> show(s, ended, mode, raid, mine, tries + 1), wait);
             return;
         }
-        final Channel auto = RAID.equals(mode) ? (raid != null ? raid : mine.isEmpty() ? null : mine.get(0))
+        final Channel auto = RAID.equals(mode) ? raid
                 : NEXT.equals(mode) ? (mine.isEmpty() ? null : mine.get(0)) : null;
         final boolean[] done = {false};
         java.util.function.Consumer<Channel> go = c -> {
             if (done[0] || s.isFinishing()) return;
             done[0] = true;
             Sheet.close(s.a);
-            if (s.leads() && s.a.hasWindowFocus() && mode.equals(s.store.liveEnd())) s.host.switchTo(s, c);
+            if (s.leads() && s.a.hasWindowFocus() && mode.equals(mode(s.store, raid))) s.host.switchTo(s, c);
         };
         Runnable start = () -> {
             if (s.over()) go.accept(auto);
             else Sheet.close(s.a); // the streamer came back while it counted down
         };
         // keepOpen lets go close the sheet itself. Otherwise dismiss runs onClose before the row action.
-        String countdown = I18n.t("Starts in 10 seconds · OK goes now");
+        String countdown = I18n.t("Starts in 10 seconds. OK goes now");
         Sheet.show(s.a, I18n.f("%s's stream has ended", ended.name), rows -> {
             if (raid != null) {
                 String why = I18n.f("%s sent their viewers here", ended.name);
                 rows.add(new Sheet.Row("➜  " + I18n.f("Follow the raid to %s", raid.name),
-                        raid == auto ? why + " · " + countdown : why, () -> go.accept(raid), true).badge(raid.service, true));
+                        raid == auto ? I18n.sentences(why, countdown) : why, () -> go.accept(raid), true).badge(raid.service, true));
             }
             for (Channel c : mine) {
                 String about = Ui.join(c.liveCategory, c.viewers > 0 ? I18n.f("%s watching", Ui.count(c.viewers)) : null);
-                String note = c == auto ? (about.isEmpty() ? countdown : about + " · " + countdown) : (about.isEmpty() ? null : about);
+                String note = c == auto ? I18n.sentences(about, countdown) : (about.isEmpty() ? null : about);
                 rows.add(new Sheet.Row("▶  " + c.name, note, () -> go.accept(c), true).badge(c.service, true));
             }
             rows.add(new Sheet.Row("✕  " + I18n.t("Stay here"), null, () -> done[0] = true, false));

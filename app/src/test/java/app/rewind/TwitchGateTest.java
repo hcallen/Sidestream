@@ -53,7 +53,7 @@ public class TwitchGateTest {
         String stuck = Sources.method(ws, "    private void sayStuck() {");
         assertTrue(stuck.contains("String why = siteReason();"));
         assertTrue(Sources.method(ws, "    private String siteReason() {").contains("video.service.label + \": \" + video.unplayable"));
-        assertTrue(stuck.contains("Ui.setText(coverText, why.isEmpty() ? I18n.t(\"This stream isn't starting · Hold OK for options\") : why + \"  ·  \" + I18n.t(\"Hold OK for options\"));"));
+        assertTrue(stuck.contains("Ui.setText(coverText, why.isEmpty() ? I18n.t(\"This stream isn't starting. Hold OK for options\") : I18n.sentences(why, I18n.t(\"Hold OK for options\")));"));
         assertFalse(stuck.contains("coverText.setText("));
         assertTrue(Sources.method(ws, "    private void passGate() {").contains("if (waited > helpAfterMs(several())) sayStuck();"));
     }

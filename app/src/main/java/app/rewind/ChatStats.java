@@ -239,7 +239,7 @@ final class ChatStats implements Support.Counter {
 
     private Sheet menu(Service source, boolean past, Runnable back, Runnable startCounting) {
         return Sheet.show(a, "Chat stats", rows -> {
-            if (on()) rows.add(new Sheet.Row("Show chat stats", store.chatStatsShown() ? "Shown" : "Hidden", () -> {
+            if (on()) rows.add(new Sheet.Row("Show chat stats", store.chatStatsShown() ? "On" : "Off", () -> {
                 store.setChatStatsShown(!store.chatStatsShown());
                 sync();
             }, true));
@@ -252,23 +252,10 @@ final class ChatStats implements Support.Counter {
             if (store.chatStatsShown()) rows.add(StreamHealth.cornerRow(a, "Chat stats position",
                     store.chatStatsPosition(), store::setChatStatsPosition,
                     () -> menu(source, past, back, startCounting).focusRow("📍")));
-            int keep = store.chatStatsKeep();
-            rows.add(new Sheet.Row("Keep chat stats history", ChatStatsHistory.keepLabel(keep), () -> {
-                int[] options = ChatStatsHistory.KEEP;
-                String[] labels = new String[options.length];
-                int current = 0;
-                for (int i = 0; i < options.length; i++) {
-                    labels[i] = ChatStatsHistory.keepLabel(options[i]);
-                    if (options[i] == keep) current = i;
-                }
-                Ui.choiceSheet(a, "Keep chat stats history", labels, current,
-                        i -> store.setChatStatsKeep(options[i]),
-                        () -> menu(source, past, back, startCounting).focusRow("Keep chat stats history"));
-            }, false));
             // The stats to display: one switch per row for every service, in Settings' groups.
             ChatMetric.grouped(metric -> metric.availableDuring(source, past), title -> rows.add(Sheet.Row.heading(title)), metric -> {
                 boolean enabled = store.chatMetricShown(source, metric);
-                rows.add(new Sheet.Row(metric.settingLabel(source), enabled ? "Shown" : "Hidden",
+                rows.add(new Sheet.Row(metric.settingLabel(source), enabled ? "On" : "Off",
                         () -> store.setChatMetricShown(metric, !enabled), true));
             });
         }).onBack(back);
@@ -737,7 +724,7 @@ final class ChatStats implements Support.Counter {
             merge(found[0], found[1], who);
             merged = true;
         } catch (Exception e) {
-            Crashes.warn("chat stats: earlier sessions not added", null);
+            Crashes.warn("Chat stats: Earlier sessions not added", null);
         }
         List<Runnable> now = waiting;
         waiting = null;
@@ -1492,7 +1479,7 @@ final class ChatStats implements Support.Counter {
             if (replay) pastRows();
             else liveRows();
         } catch (Exception e) {
-            Crashes.warn("chat stats: not saved", e);
+            Crashes.warn("Chat stats: Not saved", e);
             return;
         } finally {
             out = view;
@@ -1550,7 +1537,7 @@ final class ChatStats implements Support.Counter {
                 ChatStatsHistory.add(e, snapshot == null ? null : snapshot::write, keep, replaces, generation);
             });
         } catch (Exception e) {
-            Crashes.warn("chat stats: not saved", e);
+            Crashes.warn("Chat stats: Not saved", e);
         }
     }
 
@@ -1724,7 +1711,7 @@ final class ChatStats implements Support.Counter {
         else row(ChatMetric.TOP_EMOTE, NONE);
     }
 
-    /** What "Of chatters" shows before anyone has a role; null where the chat doesn't say roles. */
+    /** What "Chatter roles" shows before anyone has a role; null where the chat doesn't say roles. */
     private String rolesZero() {
         if (service == Service.TWITCH || service == Service.KICK) return roleShare(0, "0%", compact());
         if (service == Service.YOUTUBE) return I18n.t("Members") + " 0%";
@@ -1732,7 +1719,7 @@ final class ChatStats implements Support.Counter {
         return null;
     }
 
-    /** "Of chatters" with nobody holding a role yet: a dash on screen, the zero shares in a saved copy. */
+    /** "Chatter roles" with nobody holding a role yet: a dash on screen, the zero shares in a saved copy. */
     private String noRoles() {
         return saving ? rolesZero() : NONE;
     }

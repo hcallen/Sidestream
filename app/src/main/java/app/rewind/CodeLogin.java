@@ -125,7 +125,7 @@ public class CodeLogin extends Activity {
                     ((TwitchProvider) Provider.of(Service.TWITCH)).loadUser();
                 } catch (Exception ignored) {
                 }
-                final String msg = "Signed in to Twitch. To follow the same channels here: Settings ▶ Twitch ▶ Import my follows.";
+                final String msg = "Signed in to Twitch. To follow the same channels here, go to Settings ▶ Twitch ▶ Import my follows.";
                 main.post(() -> {
                     if (isFinishing() || isDestroyed() || auth.generation() != code.generation) return;
                     Ui.notice(this, I18n.t(msg));

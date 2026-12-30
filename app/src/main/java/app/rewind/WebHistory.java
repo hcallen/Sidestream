@@ -8,30 +8,61 @@ final class WebHistory {
     private WebHistory() {
     }
 
-    /** Does what the page asked ("do=<id>", "cache", "max=<MB>") on the TV's main thread; null when it's fine. */
+    /** Does what the page asked ("do=<id>", "cache", "max=<MB>", "keepSessions=<n>", "keepCrashes=<n>", "chatStatsKeep=<n>") in the background, as the TV does; null when it's fine. */
     static String apply(String body) {
         String b = body == null ? "" : body.trim();
         if (b.equals("cache")) {
             CountDownLatch done = new CountDownLatch(1);
             CacheLimit.clearAll(done::countDown);
             await(done, 20);
+            told();
             return null;
         }
         if (b.startsWith("max=")) {
             try {
                 int mb = Integer.parseInt(b.substring(4));
-                for (int s : CacheLimit.SIZES_MB) if (s == mb) CacheLimit.setMaxMb(mb);
+                for (int s : CacheLimit.SIZES_MB) if (s == mb) {
+                    CacheLimit.setMaxMb(mb);
+                    CacheLimit.size(); // waits for the trim: the page that answers has the new size
+                }
             } catch (NumberFormatException ignored) {
             }
+            told();
+            return null;
+        }
+        if (set(new Store(Provider.app), b)) {
+            told();
             return null;
         }
         if (b.startsWith("do=")) {
             String id = b.substring(3);
-            HistoryActions.Item it = HistoryActions.find(new Store(Provider.app), id);
-            PhoneLink.onMainWait(() -> clear(it, () -> Screens.tell(App.current())), 5);
+            clear(HistoryActions.find(new Store(Provider.app), id), WebHistory::told);
             return null;
         }
         return "Bad request";
+    }
+
+    /** The screen in front may show what was changed here. */
+    static void told() {
+        PhoneLink.onMainWait(() -> Screens.tell(App.current()), 5);
+    }
+
+    /** A setting on that page ("name=value"); false when it's none of them, or not one of its choices. */
+    static boolean set(Store store, String b) {
+        for (int n : ChatStatsHistory.KEEP) if (b.equals("chatStatsKeep=" + n)) {
+            store.setChatStatsKeep(n);
+            ChatStatsHistory.settle();
+            return true;
+        }
+        for (int n : SessionLog.KEEP) {
+            if (b.equals("keepSessions=" + n)) store.setKeepSessions(n);
+            else if (b.equals("keepCrashes=" + n)) store.setKeepCrashes(n);
+            else continue;
+            SessionLog.prune(); // now: the answer tells the size of what stays
+            Crashes.prune();
+            return true;
+        }
+        return false;
     }
 
     /** Clears it when there's anything to clear, then {@code changed}: the screen in front may still show it. */
@@ -53,55 +84,65 @@ final class WebHistory {
         Store store = new Store(Provider.app);
         StringBuilder b = new StringBuilder();
         String group = "";
-        boolean open = false;
         for (HistoryActions.Item it : HistoryActions.items(store)) {
-            String g = it.group == null ? "" : it.group;
-            if (!open || !g.equals(group)) {
-                if (open) b.append("</div>");
-                if (!g.isEmpty()) b.append("<div class=grp>").append(J.escHtml(WebWords.t(g))).append("</div>");
+            if (!it.group.equals(group)) {
+                if (!group.isEmpty()) b.append("</div>");
+                if (it.group.equals(HistoryActions.DIAGNOSTICS)) storage(b);
+                b.append("<div class=grp>").append(J.escHtml(WebWords.t(it.group))).append("</div>");
+                if (it.id.equals("chatstats")) b.append(savedChatStats()); // first in Stats and opened to look, as on the TV
                 b.append("<div class=card>");
-                open = true;
-                group = g;
+                group = it.group;
             }
-            String label = WebWords.t(it.label);
+            // How many to keep, right above deleting them, as on the TV.
+            if (it.id.equals("chatstats") && ChatStatsHistory.collected(store)) pick(b, "chatStatsKeep", "chatStatsKeep", ChatStatsHistory.KEEP, store.chatStatsKeep(), SessionLog::keepLabel);
+            if (it.id.equals("sessionlogs")) pick(b, "keepSessions", "keepSessions", SessionLog.KEEP, store.keepSessions(), SessionLog::keepLabel);
+            if (it.id.equals("crashes")) pick(b, "keepCrashes", "keepCrashes", SessionLog.KEEP, store.keepCrashes(), SessionLog::keepLabel);
+            String label = WebWords.t(it.label), does = WebWords.t(it.does());
             b.append("<div class=hrow><div><b>").append(J.escHtml(label)).append("</b><p class=sub>")
                     .append(J.escHtml(it.any ? WebWords.t(it.note) : WebWords.t("Nothing to clear"))).append("</p></div>")
                     .append("<button class=ghost").append(it.any ? "" : " disabled")
-                    .append(" onclick=\"histAsk('do=").append(it.id).append("','").append(WebWords.inAttribute(label)).append("')\">")
-                    .append(J.escHtml(WebWords.t(it.id.equals("stats") ? "Reset" : "Clear"))).append("</button></div>");
+                    .append(" onclick=\"histAsk('do=").append(it.id).append("','").append(WebWords.inAttribute(I18n.asked(label))).append("','").append(WebWords.inAttribute(does)).append("')\">")
+                    .append(J.escHtml(does)).append("</button></div>");
         }
-        if (open) b.append("</div>");
-        savedChatStats(b);
-        Diagnostics.Storage storage = new Diagnostics.Storage();
-        long size = storage.cache;
-        b.append(WebPage.diagnostics("Storage dashboard", storage.rows, java.util.Collections.emptyMap()));
-        b.append("<div class=grp>").append(J.escHtml(WebWords.t("Storage"))).append("</div><div class=card>")
-                .append("<div class=hrow><div><b>").append(J.escHtml(WebWords.t("Clear cache"))).append(" · ").append(J.escHtml(Stats.bytes(size)))
-                .append("</b><p class=sub>").append(J.escHtml(WebWords.t("Saved pictures, emotes, hype maps and web pages · they download again when needed")))
-                .append("</p></div><button class=ghost onclick=\"histAsk('cache','").append(WebWords.inAttribute(WebWords.t("Clear cache"))).append("')\">")
-                .append(J.escHtml(WebWords.t("Clear"))).append("</button></div>")
-                .append("<div class=hrow><div><b>").append(J.escHtml(SettingsActivity.label("cacheMax"))).append("</b><p class=sub>")
-                .append(J.escHtml(SettingsActivity.note("cacheMax"))).append("</p></div><select onchange=\"histDo('max='+this.value)\">");
-        for (int mb : CacheLimit.SIZES_MB) {
-            b.append("<option value=").append(mb).append(mb == CacheLimit.maxMb() ? " selected" : "").append('>')
-                    .append(J.escHtml(CacheLimit.label(mb))).append("</option>");
-        }
-        b.append("</select></div></div>");
-        return b.toString();
+        return b.append("</div>").toString();
     }
 
-    /** Each saved stream's chat stats, opened one at a time, with downloads as JSON (all, or one). */
-    private static void savedChatStats(StringBuilder b) {
+    private static void storage(StringBuilder b) {
+        Diagnostics.Storage storage = new Diagnostics.Storage();
+        long size = storage.cache;
+        b.append("<div class=grp>").append(J.escHtml(WebWords.t("Storage"))).append("</div>").append(WebPage.box("Storage dashboard", storage.rows)).append("<div class=card>")
+                .append("<div class=hrow><div><b>").append(J.escHtml(WebWords.t("Clear cache"))).append(" · ").append(J.escHtml(Stats.bytes(size)))
+                .append("</b><p class=sub>").append(J.escHtml(WebWords.t("Saved pictures, emotes, hype maps, and web pages. They download again when needed")))
+                .append("</p></div><button class=ghost onclick=\"histAsk('cache','").append(WebWords.inAttribute(I18n.asked(WebWords.t("Clear cache")))).append("','").append(WebWords.inAttribute(WebWords.t("Clear"))).append("')\">")
+                .append(J.escHtml(WebWords.t("Clear"))).append("</button></div>");
+        pick(b, "max", "cacheMax", CacheLimit.SIZES_MB, CacheLimit.maxMb(), CacheLimit::label);
+        b.append("</div>");
+    }
+
+    /** A setting with a few numbers to choose from; the one chosen is sent as {@code does=number}. */
+    private static void pick(StringBuilder b, String does, String id, int[] steps, int now, java.util.function.IntFunction<String> name) {
+        b.append("<div class=hrow><div><b>").append(J.escHtml(WebWords.t(SettingsActivity.label(id)))).append("</b>");
+        String note = SettingsActivity.note(id);
+        if (note != null) b.append("<p class=sub>").append(J.escHtml(WebWords.t(note))).append("</p>");
+        b.append("</div><select aria-label=\"").append(J.escHtml(WebWords.t(SettingsActivity.label(id)))).append("\" onchange=\"histDo('").append(does).append("='+this.value)\">");
+        for (int n : steps) b.append("<option value=").append(n).append(n == now ? " selected" : "").append('>').append(J.escHtml(name.apply(n))).append("</option>");
+        b.append("</select></div>");
+    }
+
+    /** Each saved stream's chat stats, opened one at a time, with a download of them all as JSON: in the Stats group (owner, 2026-12-29). */
+    static String savedChatStats() {
         org.json.JSONArray all = ChatStatsHistory.all();
-        if (all.length() == 0) return;
+        int kept = all.length();
+        if (kept == 0) return "";
+        StringBuilder b = new StringBuilder();
         String base = "/" + PhoneLink.KEY + "/chatstats.json";
-        b.append("<div class=card><div class=hrow><div><b>").append(J.escHtml(WebWords.t("Saved chat stats"))).append("</b><p class=sub>")
-                .append(J.escHtml(I18n.streams(all.length()))).append("</p></div><button class=ghost onclick=\"location.href='").append(base).append("'\">")
-                .append(J.escHtml(WebWords.t("Download JSON"))).append("</button></div>");
-        for (int i = 0; i < all.length(); i++) {
+        b.append("<details class=card id=savedAt data-k=saved><summary>").append(J.escHtml(WebWords.f("Saved chat stats (%d)", kept))).append("</summary><div class=hrow><b>")
+                .append(J.escHtml(WebWords.t("Download as JSON"))).append("</b><button class=ghost onclick=\"location.href='").append(base).append("'\">")
+                .append(J.escHtml(WebWords.t("Download"))).append("</button></div>");
+        for (int i = 0; i < kept; i++) {
             org.json.JSONObject e = all.optJSONObject(i);
             if (e == null) continue;
-            b.append("<details><summary>").append(J.escHtml(ChatStatsHistory.heading(e))).append(" — ").append(J.escHtml(J.str(e, "title")))
+            b.append("<details data-k=").append(e.optLong("id")).append("><summary>").append(J.escHtml(ChatStatsHistory.heading(e))).append(" — ").append(J.escHtml(J.str(e, "title")))
                     .append("</summary><p class=sub>").append(J.escHtml(ChatStatsHistory.summary(e))).append("</p>");
             org.json.JSONArray rows = e.optJSONArray("rows");
             for (int k = 0; rows != null && k < rows.length(); k++) {
@@ -117,6 +158,6 @@ final class WebHistory {
             if (url.startsWith("https://")) b.append("<a href=\"").append(J.escHtml(url)).append("\" target=_blank rel=noopener>").append(J.escHtml(WebWords.t("Open the stream"))).append("</a>");
             b.append("</span></div></details>");
         }
-        b.append("</div>");
+        return b.append("</details>").toString();
     }
 }

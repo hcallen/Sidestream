@@ -146,7 +146,7 @@ final class Support {
                 {"Raids", RAID_ICON}, {"Hosts", RAID_ICON}, {"Kicks", KICKS_ICON}, {"Super Chats", PAID_ICON},
                 {"Super Stickers", PAID_ICON}, {"Stickers", PAID_ICON}, {"Memberships", SUB_ICON}, {"Gifted memberships", GIFT_ICON},
                 {"Gifts", GIFT_ICON}, {"Rants", PAID_ICON}, {"Tips", PAID_ICON}, {"Total", "💰"},
-                // Who chats ("Of chatters"): where a site has no picture for a role.
+                // Who chats ("Chatter roles"): where a site has no picture for a role.
                 {"Subscribers", SUB_ICON}, {"Members", SUB_ICON}, {"Moderators", "🛡"}, {"Mods", "🛡"}, {"VIPs", "💠"},
                 {"OG", "🏅"}, {"Founders", "🏅"}, {"Sub gifters", GIFT_ICON}, {"Gifters", GIFT_ICON}, {"Followers", "👥"},
                 {"Verified", "✅"}, {"Locals supporters", "🏠"}, {"Locals", "🏠"}};
@@ -329,7 +329,7 @@ final class Support {
         return parts;
     }
 
-    /** The badge each "Of chatters" role wears in chat, by its label (full and short). */
+    /** The badge each "Chatter roles" role wears in chat, by its label (full and short). */
     private static final String[][] ROLE_BADGES = {{"Subscribers", "subscriber"}, {"Subs", "subscriber"}, {"Moderators", "moderator"},
             {"Mods", "moderator"}, {"VIPs", "vip"}, {"OG", "og"}, {"Founders", "founder"}, {"Sub gifters", "sub-gifter"},
             {"Gifters", "sub-gifter"}, {"Verified", "verified"}};

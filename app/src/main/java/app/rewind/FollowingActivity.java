@@ -14,6 +14,6 @@ public final class FollowingActivity extends SettingsActivity {
 
     @Override
     String[] heading() {
-        return new String[]{Icons.STAR, "Following", "OK  choose  ·  ◀ ▶  switch sides"};
+        return new String[]{Icons.STAR, "Following"};
     }
 }

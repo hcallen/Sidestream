@@ -40,8 +40,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
             {ADD_CATEGORIES, Icons.GRID, "Add categories"},
             {LANGUAGE, Icons.LANGUAGE, "Language"},
             {SERVICES, Icons.TV, "Services"},
-            {HOME, Icons.HOME, "Home screen"},
-            {WATCHING, Icons.PLAY, "Watching"},
+            {HOME, Icons.LAYOUT, "Home screen"},
+            {WATCHING, Icons.PLAY, "Playback"},
             {LIVE, Icons.LIVE, "Live streams"},
             {CHAT, Icons.CHAT, "Chat"},
             {TWITCH, Icons.KEY, "Twitch"},
@@ -74,6 +74,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
      * it), the clean-up where a service says when a channel last streamed.
      */
     static boolean sectionOffered(String id, boolean anyCategories) {
+        if (CHAT.equals(id)) return !ChatMetric.services().isEmpty(); // no service with chat: nothing in it would do anything
         if (ADD_CATEGORIES.equals(id)) return SettingGates.offered("addCategories");
         if (CATEGORIES.equals(id)) return anyCategories || SettingGates.offered("addCategories");
         if (CLEANUP.equals(id)) return SettingGates.offered("findInactive");
@@ -100,9 +101,9 @@ public class SettingsActivity extends Activity implements Screens.Told {
         return offered(SECTIONS, false);
     }
 
-    /** The screen's own icon and name, over its sections, and what its keys do. */
+    /** The screen's own icon and name, over its sections. */
     String[] heading() {
-        return new String[]{Icons.SETTINGS, "Settings", "OK  change  ·  ◀ ▶  switch sides"};
+        return new String[]{Icons.SETTINGS, "Settings"};
     }
 
     /** Opens Settings at a section (SERVICES, TWITCH, …). */
@@ -117,7 +118,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     Store store;
     private SideBar side;
-    private LinearLayout nav, pane;
+    private SectionList nav;
+    private LinearLayout pane;
     private ScrollView paneScroll, navScroll;
     /** The section list's side of the screen: its heading, and under it the list ({@link #navScroll}). */
     private View navPanel;
@@ -131,8 +133,6 @@ public class SettingsActivity extends Activity implements Screens.Told {
     private boolean inNav = true;
     /** True while rebuilding the right pane so removing its focused row never switches sections on the left. */
     private boolean building;
-    /** Twitch: show the client ID itself (off each time Settings opens). */
-    private boolean showId;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -141,12 +141,13 @@ public class SettingsActivity extends Activity implements Screens.Told {
         Ui.fullScreenBg(this);
         store = new Store(this);
         String s = b != null ? b.getString(EXTRA_SECTION) : getIntent().getStringExtra(EXTRA_SECTION);
-        section = sections()[0][0];
-        for (String[] sec : sections()) if (sec[0].equals(s)) section = s; // one this screen doesn't have (any more) opens on its first
-        if (b != null) page = b.getString(EXTRA_PAGE); // one that isn't offered (any more) falls back to the section's list
-        if (b != null) pageRow = b.getInt(EXTRA_PAGE_ROW);
-        if (b != null) sub = b.getString(EXTRA_SUB);
-        if (b != null) subRow = b.getInt(EXTRA_SUB_ROW);
+        section = openSection(sections(), s);
+        if (b != null && section.equals(s)) { // the page belongs to that section: none for one that's gone
+            page = b.getString(EXTRA_PAGE); // one that isn't offered (any more) falls back to the section's list
+            pageRow = b.getInt(EXTRA_PAGE_ROW);
+            sub = b.getString(EXTRA_SUB);
+            subRow = b.getInt(EXTRA_SUB_ROW);
+        }
 
         LinearLayout root = new LinearLayout(this);
 
@@ -158,23 +159,17 @@ public class SettingsActivity extends Activity implements Screens.Told {
         gear.setScaleType(android.widget.ImageView.ScaleType.CENTER);
         LinearLayout head = SideBar.header(this, gear, heading()[1]);
         left.addView(head);
-        // The line about the keys takes one entry's row under the heading, so the sections stand on the same rows as
-        // the main menu's entries beside them (its icons and these line up).
-        navHint = Ui.keys(this, heading()[2], 13, Ui.MUTED, false);
-        navHint.setGravity(Gravity.CENTER_VERTICAL);
-        navHint.setPadding(Ui.dp(this, 14), 0, 0, 0);
-        LinearLayout.LayoutParams hintRow = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, SideBar.ENTRY_DP));
-        hintRow.bottomMargin = Ui.dp(this, SideBar.ENTRY_GAP_DP);
+        // Straight under the heading, no line about the keys (owner, 2026-12-29): the sections stand on the same rows
+        // as the main menu's entries beside them (its icons and these line up).
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.addView(navHint, hintRow);
         navLabels.add(head.getChildAt(1));
-        nav = new SectionList(this, setApart(sections()) - 1);
+        nav = new SectionList(this);
         nav.setOrientation(LinearLayout.VERTICAL);
         list.addView(nav);
         // A lighter panel than the main menu, so the section list stands apart from it. The heading stays where it is
         // and the list scrolls under it, by whole rows (SideBar.snapToRows).
-        navScroll = SideBar.panel(this, list, Ui.SECTION_PANEL);
+        navScroll = SideBar.panel(this, list, null); // its panel is drawn once, under its heading too
         int pitch = Ui.dp(this, SideBar.PITCH_DP);
         navScroll.addOnLayoutChangeListener((v, x0, y0, x1, y1, ox0, oy0, ox1, oy1) -> {
             if (y1 - y0 == oy1 - oy0) return;
@@ -187,7 +182,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             });
         });
         left.setPadding(left.getPaddingLeft(), left.getPaddingTop(), left.getPaddingRight(), 0);
-        left.setBackgroundColor(Ui.SECTION_PANEL);
+        left.setBackground(Ui.paneBg(this, Ui.SECTION_PANEL, true, true));
         left.addView(navScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         navPanel = left;
         root.addView(left, new LinearLayout.LayoutParams(Ui.dp(this, SideBar.OPEN_DP), ViewGroup.LayoutParams.MATCH_PARENT));
@@ -195,23 +190,106 @@ public class SettingsActivity extends Activity implements Screens.Told {
         paneScroll = new ScrollView(this);
         paneScroll.setVerticalScrollBarEnabled(false);
         paneScroll.setClipToPadding(false);
-        paneScroll.setPadding(0, Ui.dp(this, 22), 0, Ui.dp(this, 32));
+        paneScroll.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 32));
         pane = new LinearLayout(this);
         pane.setOrientation(LinearLayout.VERTICAL);
         paneScroll.addView(pane);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1);
-        plp.leftMargin = Ui.dp(this, 36);
-        plp.rightMargin = Ui.dp(this, 40);
-        root.addView(paneScroll, plp);
-        side = SideBar.secondary(this, this::build);
-        side.makesRoom = true; // the sections stay whole beside the open main menu
+        // What the keys do, over the settings and not over the sections (owner, 2026-12-29: as WorldTV has it). It stays
+        // in place while the settings scroll under it, on one line whatever it says, so nothing under it ever moves.
+        keys = Ui.keys(this, "", 13, Ui.MUTED, false);
+        keys.setSingleLine(true);
+        keys.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        keys.setPadding(0, Ui.dp(this, 20), 0, Ui.dp(this, 6));
+        showKeys(KEYS_SECTIONS);
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setPadding(Ui.dp(this, 36), 0, Ui.dp(this, 40), 0); // not margins: the shadow at its left edge meets the panel
+        right.setBackground(Ui.paneBg(this, 0, true, false));
+        right.addView(keys, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        right.addView(paneScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        root.addView(right, plp);
+        side = SideBar.secondary(this, () -> {
+            savedChanged(); // what this page lists, read anew: only what changed is drawn again
+            LiveRefresh.run(this, java.util.Collections.emptyList(), r -> followsNow()); // Following's lines say who is live
+        });
+        side.makesRoom = true; // the settings stand beside the open main menu, in place of the sections
+        side.toContent = this::focusNav; // the list is gone while the main menu is open: back before the highlight goes to it
         setContentView(side.wrap(root));
+        root.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> {
+            if (now == null) return;
+            if (building) return; // the settings are drawn again: the highlight is back among them before anything shows
+            showKeys(keysAt(side.contains(now), Ui.isInside(now, nav), Ui.isInside(now, pane)));
+            // One menu at a time (owner, 2026-12-29): the section list is gone while the main menu is open.
+            navPanel.setVisibility(side.contains(now) ? View.GONE : View.VISIBLE);
+        });
 
-        for (String[] sec : sections()) {
-            View item = navItem(sec[0], sec[1], sec[2]);
-            nav.addView(item);
-            navLabels.add(((ViewGroup) item).getChildAt(1));
+        listSections();
+    }
+
+    /** What the keys do on the list of sections, among a section's settings, and in the main menu open beside them. */
+    static final String[] KEYS_SECTIONS = {"OK  open", "◀  show the menu"}, KEYS_SETTINGS = {"OK  choose  ·  ◀ or BACK  back"}, KEYS_MENU = {"OK  open", "▶ or BACK  close the menu"};
+    private TextView keys;
+    private String[] keysShown;
+
+    /** The keys for where the highlight is; null: elsewhere (a pop-up has its own line), so what is shown stays. */
+    static String[] keysAt(boolean menu, boolean sections, boolean settings) {
+        return menu ? KEYS_MENU : sections ? KEYS_SECTIONS : settings ? KEYS_SETTINGS : null;
+    }
+
+    /** Only when the highlight changes sides: a step from row to row draws nothing here. */
+    private void showKeys(String[] now) {
+        if (now == null || now == keysShown) return;
+        keysShown = now;
+        keys.setText(KeyHints.of(now));
+    }
+
+    /** The section to show of those offered: {@code open}, or the first when this screen doesn't have that one (any more). */
+    static String openSection(String[][] offered, String open) {
+        for (String[] sec : offered) if (sec[0].equals(open)) return open;
+        return offered[0][0];
+    }
+
+    /** The services shown may have changed (on the website): the sections they bring or take, and out of the open one when it went (true). */
+    private boolean sectionsNow() {
+        String to = openSection(sections(), section);
+        boolean gone = !to.equals(section);
+        if (gone) {
+            View f = getCurrentFocus();
+            boolean here = f != null && (Ui.isInside(f, nav) || Ui.isInside(f, pane));
+            section = to;
+            page = null;
+            if (here) focusNav(); // before its row goes: the highlight is never on something that is taken away
+            focusAfter = -1;
+            lastPaneIdx = 0;
+            build(true);
         }
+        listSections();
+        return gone;
+    }
+
+    /** Lists the sections offered now. Called again when a service is shown or hidden: only what that adds or takes away is touched. */
+    private void listSections() {
+        List<String[]> now = java.util.Arrays.asList(sections());
+        for (int i = nav.getChildCount() - 1; i >= 0; i--) {
+            View item = nav.getChildAt(i);
+            boolean stays = false;
+            for (String[] sec : now) stays |= sec[0].equals(item.getTag());
+            if (stays) continue;
+            navLabels.remove(((ViewGroup) item).getChildAt(1));
+            nav.removeViewAt(i);
+        }
+        for (int i = 0; i < now.size(); i++) {
+            String[] sec = now.get(i);
+            View there = nav.getChildAt(i);
+            if (there != null && sec[0].equals(there.getTag())) continue;
+            View item = navItem(sec[0], sec[1], sec[2]);
+            nav.addView(item, i);
+            View label = ((ViewGroup) item).getChildAt(1);
+            label.setVisibility(navOpened ? View.VISIBLE : View.GONE); // as the rest of the list is now
+            navLabels.add(label);
+        }
+        nav.lineUnder = setApart(sections()) - 1;
     }
 
     /**
@@ -220,12 +298,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
      * list's places stay the sections', and every section stays on the main menu's rows.
      */
     private static final class SectionList extends LinearLayout {
-        private final int lineUnder; // the place of the section the line is under; none below 0
+        private int lineUnder = -1; // the place of the section the line is under; none below 0
         private final android.graphics.Paint line = new android.graphics.Paint();
 
-        SectionList(Context c, int lineUnder) {
+        SectionList(Context c) {
             super(c);
-            this.lineUnder = lineUnder;
             line.setColor(Ui.RULE);
         }
 
@@ -260,9 +337,9 @@ public class SettingsActivity extends Activity implements Screens.Told {
     @Override
     protected void onResume() {
         super.onResume();
-        View f = getCurrentFocus();
-        if (f != null && f.getTag() instanceof Integer) focusAfter = (Integer) f.getTag();
-        boolean inPane = started && f != null && Ui.isInside(f, pane);
+        if (started) sectionsNow(); // the website may have changed the services while another screen was in front
+        boolean inPane = notePlace();
+        Sheet open = Sheet.current(this);
         // Back on the list of follows (from a channel's screen): its 200 rows stay, only what changed is touched.
         if (FOLLOWED.equals(section) && followCount != null && followCount.getParent() == pane) {
             if (!followsNow()) followCheck();
@@ -279,7 +356,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
             inNav = true;
             View n = nav.findViewWithTag(section);
             if (n != null) n.requestFocus();
-        } else if (inPane || !inNav) focusPane();
+        } else if ((inPane || !inNav) && open == null) focusPane(); // a menu left open keeps the highlight, and gives it back as it closes
+        if (open != null) open.refresh(); // a channel looked at from the clean-up may have been unfollowed there
     }
 
     @Override
@@ -295,10 +373,10 @@ public class SettingsActivity extends Activity implements Screens.Told {
         View t = SideBar.entry(this, icon, label, Ui.CARD_FOCUS);
         t.setTag(id);
         t.setOnFocusChangeListener((v, has) -> {
+            if (building) return; // the settings are drawn again and take the highlight back: the list stays as it is
             // The first section: back to the very top, so the heading shows again (as on Home's menu).
             if (has && nav.indexOfChild(v) == 0) SideBar.revealHeading(navScroll);
             else if (has) SideBar.snapToRows(navScroll, v);
-            if (building) return;
             if (has && !inNav && !side.isOpen()) {
                 // Focus fell onto the left list when a Sheet closed or a row rebuilt: stay in this section's right pane.
                 main.post(() -> {
@@ -346,6 +424,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         inNav = false;
         int want = focusAfter >= 0 ? focusAfter : lastPaneIdx;
         View v = pane.findViewWithTag(rowToFocus(want, idx));
+        if (v != null && v.getVisibility() != View.VISIBLE) v = pane.findViewWithTag(rowOf(want, homeAt)); // an icon that has nothing to do there any more
         if (v == null) v = pane.findViewWithTag(0);
         focusAfter = -1;
         navOpen(false); // before the highlight moves: the rows are laid out once, at the width they keep
@@ -361,8 +440,21 @@ public class SettingsActivity extends Activity implements Screens.Told {
         return Math.max(0, Math.min(want, rows - 1));
     }
 
+    /**
+     * Whether the highlight is among the settings. Its place there is kept, to come back to: also a text box's, a
+     * button's or a pill's.
+     */
+    private boolean notePlace() {
+        View f = getCurrentFocus();
+        if (f == null || !Ui.isInside(f, pane)) return false;
+        if (f.getTag() instanceof Integer) lastPaneIdx = (Integer) f.getTag();
+        return true;
+    }
+
     private void focusNav() {
+        notePlace();
         inNav = true;
+        navPanel.setVisibility(View.VISIBLE); // first: nothing in a hidden list takes the highlight
         navOpen(true);
         View n = nav.findViewWithTag(section);
         if (n != null) n.requestFocus();
@@ -371,8 +463,6 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     /** The section list's heading and names: what goes while it is a rail of icons. */
     private final List<View> navLabels = new ArrayList<>();
-    /** Its line about the keys: hidden in the rail, but its row stays, so the icons stay where they were. */
-    private TextView navHint;
     private boolean navOpened = true;
 
     /**
@@ -382,29 +472,31 @@ public class SettingsActivity extends Activity implements Screens.Told {
     private void navOpen(boolean on) {
         if (navOpened == on) return;
         navOpened = on;
-        navHint.setVisibility(on ? View.VISIBLE : View.INVISIBLE);
         SideBar.open(this, navPanel, navLabels, on);
     }
 
     /**
      * Chat's pages, {id, name, what is on it}: each group of its settings has a page of its own, listed by the
-     * section. OK opens one; Back (or ◀) returns to the list, on the row it was opened from.
+     * section under the two switches for chat itself, in the order the player's Chat options have. OK opens one; Back (or ◀) returns to the list, on the row it was opened from.
      */
     static final String[][] CHAT_PAGES = {
-            {"show", "When to show", "Live chat and chat replay, on or off"},
-            {"place", "Position & size", "Where chat sits, how wide it is and its text size"},
-            {"look", "Appearance", "Badges, profile pictures and which messages show"},
-            {"highlights", "Highlights", "Pinned messages, streamer mentions, removed messages and highlighted words: Show each and pick its color"},
-            {"stats", "Chat stats", "Collect them, show the panel and how long to keep them"},
-            {"statRows", "Stats to display", "Pick the rows the panel shows"},
-            {"hidden", "Hidden chatters", "Usernames whose messages never show, by service"},
+            {"place", "Position & size", "Where chat sits, how wide it is, and its text size"},
+            {"highlights", "Highlights", "Choose whether to show pinned messages, streamer mentions, removed messages, and highlighted words, and pick a color for each"},
+            {"messages", "Messages", "Emote-only messages, bots, support, and chatters to hide"},
+            {"look", "Appearance", "Badges, profile pictures, and the background of chat over the video"},
+            {"stats", "Chat stats", "Whether to collect them and show the panel, and which stats it shows"},
     };
 
-    /** Whether a Chat page has anything on it: the stats rows while stats are collected, and they and the hidden chatters where a service shown has chat. */
-    static boolean chatPageOffered(String id, boolean collectsStats, boolean chatServices) {
-        if ("statRows".equals(id)) return collectsStats && chatServices;
-        return !"hidden".equals(id) || chatServices;
+    /** The menu on Chat stats that picks the panel's rows (owner, 2026-12-29: in Chat stats, not beside it), {id, name, what it does}: the website's part of the same name. */
+    static final String[] STAT_ROWS = {"statRows", "Stats to display", "Pick the rows the panel shows. Which ones a stream has depends on its service"};
+
+    /** Whether there are rows to pick: while stats are collected, where a service shown has chat. */
+    static boolean statRowsOffered(boolean collectsStats, boolean chatServices) {
+        return collectsStats && chatServices;
     }
+
+    /** The menu on Messages with the usernames never shown (owner, 2026-12-29), {id, name, what it does}; only where a service shown has chat. */
+    static final String[] HIDDEN_CHATTERS = {"hidden", "Hidden chatters", "Usernames whose messages never show"};
 
     /** What is said under each highlight's row on the Highlights page: what its menu's switch says, or for the words what the list does. */
     static String highlightNote(Highlight h) {
@@ -412,7 +504,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             case PINNED: return note(Store.PINNED_MESSAGES);
             case MENTION: return note("streamerMentions");
             case REMOVED: return note("removedMessages");
-            default: return "Words that put a box around a message, by service, and the color of the box";
+            default: return "Words that put a box around a message, and the color of the box";
         }
     }
 
@@ -425,7 +517,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     /** The page of the section that is open (null: the section's own list), and the row it was opened from. */
     private String page;
     private int pageRow;
-    /** The menu open on that page (a highlight's, on Highlights: {@link Highlight#id}; null: the page's own list), and the row it was opened from. */
+    /** The menu open on that page (a highlight's, on Highlights: {@link Highlight#id}; {@link #HIDDEN_CHATTERS} on Messages; {@link #STAT_ROWS} on Chat stats; null: the page's own list), and the row it was opened from. */
     private String sub;
     private int subRow;
 
@@ -463,7 +555,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
     /** Left (or Back) out of the settings: from a page's menu to the page, from a page to its section's list, from there to the sections. */
     private void leavePane() {
         if (page != null) closePage();
-        else focusNav();
+        else if (inOpenRow(getCurrentFocus())) {
+            int at = homeAt + store.homeRows().indexOf(homeOpen) * SLOTS;
+            homeOpen = null;
+            rebuild(at);
+        } else focusNav();
     }
 
     /**
@@ -511,19 +607,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
         return field;
     }
 
-    /** Asks before something is removed or cleared: {@code yes} does it, Keep it (or Back) leaves it. */
     private void confirm(String question, String yes, Runnable run) {
-        confirm(question, yes, run, null);
-    }
-
-    /** {@code more}: rows under the two answers (what is about to go, to look at first). */
-    private void confirm(String question, String yes, Runnable run, java.util.function.Consumer<List<Sheet.Row>> more) {
-        Sheet.show(this, question, rows -> {
-            rows.add(new Sheet.Row(yes, null, run, false));
-            rows.add(new Sheet.Row("✕  Keep it", null, () -> {
-            }, false));
-            if (more != null) more.accept(rows);
-        });
+        Ui.confirm(this, question, yes, run);
     }
 
     /** Rebuilds the right side for the chosen section. */
@@ -532,7 +617,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     private void build(boolean resetScroll) {
-        boolean refocus = getCurrentFocus() != null && Ui.isInside(getCurrentFocus(), pane);
+        boolean refocus = notePlace();
         int keep = focusAfter;
         building = true;
         try {
@@ -540,6 +625,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             boxes.clear();
             pane.removeAllViews();
             idx = 0;
+            if (!HOME.equals(section)) homeOpen = null; // closed again the next time
             switch (section) {
                 case LANGUAGE: language(); break;
                 case SERVICES: services(); break;
@@ -558,7 +644,6 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 case FOLLOWED: followed(); break;
                 case CLEANUP: cleanUp(); break;
             }
-            styleNav();
             if (refocus) {
                 focusAfter = keep;
                 focusPane();
@@ -574,11 +659,9 @@ public class SettingsActivity extends Activity implements Screens.Told {
     private void rebuild(int keepIdx) {
         lastPaneIdx = keepIdx;
         focusAfter = keepIdx;
-        build(false);
-        if (!inNav && !Sheet.isOpen(this)) {
-            focusAfter = keepIdx;
-            focusPane();
-        }
+        build(false); // the highlight goes back to it here when it was among the settings
+        focusAfter = -1; // under an open menu it wasn't: nothing pulls it here later, from wherever it is by then
+        if (!inNav && !Sheet.isOpen(this) && !Ui.isInside(getCurrentFocus(), pane)) focusPane();
     }
 
     private int idx;
@@ -587,10 +670,25 @@ public class SettingsActivity extends Activity implements Screens.Told {
         TextView h = Ui.title(this, t);
         pane.addView(h);
         if (sub != null) under(Ui.text(this, sub, 14, Ui.MUTED, false));
+        iconsAt = pane.getChildCount();
+    }
+
+    /** What the icons under a setting's name mean, said once at the top of each page that has some (owner, 2026-12-29), on the website too. */
+    static final String ICONS_NOTE = "Settings with service icons only affect those services.";
+    /** Where on this page that goes, under its description; -1 once it is there. */
+    private int iconsAt = -1;
+
+    private void sayIcons() {
+        if (iconsAt < 0) return;
+        TextView line = Ui.text(this, ICONS_NOTE, 14, Ui.MUTED, false);
+        line.setPadding(0, 0, 0, Ui.dp(this, 6));
+        pane.addView(line, iconsAt);
+        iconsAt = -1;
     }
 
     /** The line under a screen's title; made by the caller, so one that isn't put into the TV's language (a count, the version) can be given as it is. */
     private TextView under(TextView line) {
+        line.setText(KeyHints.inText(line.getText()));
         line.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 6));
         pane.addView(line);
         return line;
@@ -604,13 +702,32 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     /** A setting: title and note on the left, its value on the right; OK runs it. */
     private View row(String label, String note, String value, Runnable run) {
+        return row(name(label), small(note), value, run);
+    }
+
+    /** A setting's name, in the TV's language. */
+    private TextView name(String label) {
+        return Ui.text(this, label, 17, Ui.TEXT, true);
+    }
+
+    /** The same with a colour's swatch in front of its value. */
+    private void row(String label, View note, String value, int color, Runnable run) {
+        LinearLayout r = (LinearLayout) row(name(label), note, value + " ›", run);
+        r.getChildAt(1).setPadding(0, 0, 0, 0); // the swatch keeps the value's distance from the words instead
+        View dot = Ui.swatch(this, color, 18, 10);
+        ((LinearLayout.LayoutParams) dot.getLayoutParams()).setMarginStart(Ui.dp(this, 16));
+        r.addView(dot, 1);
+    }
+
+    /** The line under a setting's name; null when there is nothing to say. */
+    private TextView small(String note) {
         TextView small = note == null || note.isEmpty() ? null : Ui.text(this, note, 13, Ui.MUTED, false);
-        if (small != null && note.contains("**")) small.setText(Ui.bold(I18n.t(note), false));
-        return row(Ui.text(this, label, 17, Ui.TEXT, true), small, value, run);
+        if (small != null) small.setText(KeyHints.inText(note.contains("**") ? Ui.bold(I18n.t(note), false) : small.getText()));
+        return small;
     }
 
     /** The same with its name and the line under it as given: a channel's name isn't put into the TV's language. */
-    private View row(View label, TextView note, String value, Runnable run) {
+    private View row(View label, View note, String value, Runnable run) {
         final int my = idx++;
         LinearLayout r = new LinearLayout(this);
         r.setTag(my);
@@ -638,7 +755,6 @@ public class SettingsActivity extends Activity implements Screens.Told {
         r.setOnClickListener(x -> {
             inNav = false;
             lastPaneIdx = my;
-            focusAfter = my;
             run.run();
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -658,74 +774,91 @@ public class SettingsActivity extends Activity implements Screens.Told {
     static final java.util.Map<String, String[]> TEXT = new java.util.HashMap<>();
 
     static {
-        String chatAll = "Kick, Odysee, Twitch, Vaughn and YouTube chat";
         String[][] t = {
                 {"watchTogether", "Watch together in Live now and groups", "Show a one-click multi-view card when 2+ followed channels are live"},
-                {"lowMemory", "Low memory mode", "Use smaller thumbnails, a smaller picture cache and shorter video buffers"},
+                {"lowMemory", "Low memory mode", "Helps TVs with little memory run smoothly. Streams may pause more on a slow connection"},
                 {"autoRecover", "Recover frozen streams", "Retry a stalled player up to three times"},
-                {"autoNext", "Play the next past stream", "When one ends"},
-                {"captions", "Closed captions", "Subtitles on YouTube videos and streams, in your TV's language when there are some"},
-                {"seekStep", "Seek step", "How far each tap of ◀ or ▶ jumps in a past stream"},
-                {"maxQuality", "Highest quality", "For a single stream; lower it on a slow connection"},
+                {"autoNext", "Play the next past stream", "When a past stream or video ends the channel's next newer one starts. Uses Watch later if there isn't one"},
+                {"captions", "Closed captions", "Shows subtitles when available"},
+                {"seekStep", "Seek step", "How far each tap of ◀ or ▶ jumps in past streams and videos"},
+                {"maxQuality", "Highest quality", "For a single stream. Lower it on a slow connection"},
                 {"catchUp", "Catch-up speed", "How fast \"Catch up to live\" plays until you reach live"},
-                {"alerts", "Pop-up when a channel you follow goes live", "A small card in the corner that says who just went live. While you're watching, press OK to switch to them or hold OK to add them beside your stream."},
-                {"liveSort", "Order", "Which live streams come first"},
-                {"liveEnd", "When a live stream ends", "Follow a Twitch raid to where the streamer sent their viewers, or go to the live channel you follow with the most viewers, after a 10-second countdown"},
-                {"cacheMax", "Max cache size", "When it's full, the oldest saved files are deleted first"},
-                {"liveRefreshInfo", "Show when it checks who's live", "On the home screen: when it last checked (top right), and a pop-up at the bottom while it checks"},
+                {"alerts", "Pop-up when a channel you follow goes live", "Press OK to switch to the channel or hold OK to watch it beside your stream"},
+                {"liveSort", "Order", "Which live streams come first. Following and your groups use this too"},
+                {"liveRaid", "When a streamer raids", "What to do when a streamer sends their viewers to another channel. Needs you to be signed in"},
+                {"liveEnd", "When a live stream ends", "What to do when there's no raid to follow"},
+                {"liveEndAlone", "When a live stream ends", "What to watch next"},
+                {"cacheMax", "Max cache size", "Deletes the oldest saved files first when full"},
+                {"liveRefreshInfo", "Show when it checks who's live", "A pop-up at the bottom of the home screen while it checks"},
+                {"liveCheckedInfo", "Show when it last checked who's live", "The time since the last check at the top of the home screen"},
                 {"liveCheck", "Check who's live", "How often Live now and live pop-ups look for channels going live"},
-                {"liveChat", "Live chat", "Show chat on live streams; with chats merged in multi-view, each stream has its own choice"},
-                {"chatReplay", "Chat replay on past streams", "Show synchronized chat replay on past streams (Kick, Twitch and YouTube); with chats merged in multi-view, each stream has its own choice"},
-                {"hypeMap", "Hype map", "Past streams on Kick and YouTube: how busy chat was, drawn above the seek bar; its busiest moments are in the options (Hold OK)"},
-                {"clipsShown", "Clips", "Past streams on Kick and Twitch: where people made clips, drawn under the seek bar; the clips are listed in the options (Hold OK)"},
-                {"skipMuted", "Skip muted portions", "Twitch past streams: playing and seeking go past the portions muted for copyright; also in the options (Hold OK)"},
-                {"replaysShown", "Most replayed", "YouTube: the parts people watch again most, drawn under the seek bar; also listed in the options (Hold OK)"},
-                {"evenVolume", "Even volume", "Loud and quiet streams play at about the same volume; Stream health shows how much it turns them up or down"},
-                {"chatPosition", "Chat position", "At a side, beside or over the video; or floating in a corner (half height). With several streams, always beside them"},
-                {"chatWidth", "Chat width", "How wide the chat panel is (all services), and the chat column with several streams"},
-                {"chatSize", "Chat text size", chatAll},
-                {"chatBackground", "Chat background", "Behind chat over the video: black, or transparent so the video shows through"},
-                {"chatBadges", "Show chat badges", "Moderator, VIP, subscriber and other badges before names · Kick, Twitch and Rumble chat, and YouTube chat replay"},
-                {"chatAvatars", "Show profile pictures", "Chatters' pictures before their names · YouTube and Rumble chat"},
-                {"streamerMentions", "Highlight streamer mentions", "A box around messages that @mention the streamer · all chats"},
+                {"liveChat", "Live chat", "Shows chat on live streams"},
+                {"chatReplay", "Chat replay on past streams", "Shows a past stream's chat in time with the video"},
+                {"hypeMap", "Hype map", "Shows how busy a past stream's chat was"},
+                {"clipsShown", "Clips", "Marks where people made clips of a past stream"},
+                {"skipMuted", "Skip muted portions", "Skips parts of a past stream muted for copyright"},
+                {"replaysShown", "Most replayed", "Marks the parts people watch again most"},
+                {"evenVolume", "Even volume", "Plays loud and quiet streams at about the same volume"},
+                {"chatPosition", "Chat position", "Where chat sits on the screen. With several streams it's always beside them"},
+                {"chatWidth", "Chat width", "How wide chat is"},
+                {"chatSize", "Chat text size", null},
+                {"chatBackground", "Chat background", "What's behind chat when it's over the video"},
+                {"chatBadges", "Show chat badges", "Shows icons such as moderator and subscriber before names"},
+                {"chatAvatars", "Show profile pictures", "Chatters' pictures before their names"},
+                {"streamerMentions", "Highlight streamer mentions", "A box around messages that @mention the streamer"},
                 {"mentionColor", "Streamer mention color", "The color of the box around messages that @mention the streamer"},
-                {Store.PINNED_MESSAGES, "Show pinned messages", "The message a streamer or moderator pinned stays at the top of chat, with a pin and a box around it · Kick, Odysee, Rumble and YouTube chat"},
+                {Store.PINNED_MESSAGES, "Show pinned messages", "Keeps pinned messages at the top of live chat"},
                 {"pinnedColor", "Pinned message color", "The color of the box around the pinned message"},
                 {"wordColor", "Highlighted word color", "The color of the box around messages with a highlighted word"},
-                {"removedColor", "Removed message color", "The color of the box around a message a moderator removed"},
-                {"emoteOnly", "Show emote-only messages", "Messages with only emotes or emoji · Kick, Odysee, Twitch, Vaughn and YouTube chat"},
-                {"showSupport", "Show support", "Subs, gifts, raids, Bits, Kicks, Super Chats, rants and tips · live chat, and Twitch and YouTube chat replay"},
+                {"removedColor", "Removed message color", "The color of the box around removed messages"},
+                {"emoteOnly", "Show emote-only messages", "Messages with only emotes or emoji"},
+                {"showSupport", "Show support", "Messages such as subs and tips"},
                 {"hiddenReplies", "Hide replies and mentions of hidden chatters", "Messages that answer or @mention a hidden chatter never show either"},
-                {"bots", "Show bots & !commands", "Chat bots like Nightbot and StreamElements, and messages starting with ! · Kick, Odysee, Twitch, Vaughn and YouTube chat"},
-                {"removedMessages", "Messages moderators remove", "Twitch chat: shown, they're dimmed and labelled Deleted, Timed out or Banned; highlighted, each has a box and stays bright"},
-                {"chatStats", "Collect chat stats", "Counts chat in the background while it runs: messages, chatters, top emotes, moderator actions and more"},
-                {"chatStatsShown", "Show chat stats", "A panel over the video, like Stream health; also in the chat menu (Hold OK)"},
-                {"chatStatsPosition", "Chat stats position", "The corner it sits in: of the video, or of the screen with several streams (for the selected one); it moves aside to keep clear of the chat"},
-                {"chatStatsKeep", "Keep chat stats history", "Saves each stream's chat stats when you leave it, to look at again in History & storage (or download as JSON from your phone)"},
-                {"healthShown", "Show stream health", "A panel over the video: playing or buffering, the video's size and bitrate, buffer, delay and dropped frames; also in the options (Hold OK)"},
-                {"healthPosition", "Stream health position", "The corner it sits in: of the video, or of the screen with several streams (for the selected one); with Chat stats in the same corner, it sits above it"},
-                {"deviceShown", "Show device status", "A panel over the video: the TV's memory, CPU, network, storage and heat, shown once in multi-view too; also in the options (Hold OK)"},
-                {"devicePosition", "Device status position", "The corner of the screen it sits in; with other panels in the same corner, it sits below them"},
-                {"streamersOnly", "Only channels that have streamed live", "Adding and importing skip YouTube, Rumble and Odysee channels that never streamed live. Fewer channels make the check of who's live shorter"},
-                {"importDays", "Last streamed within", "Adding and importing skip channels whose last live stream is older than this, on Kick and Twitch too"},
-                {"inactiveDays", "Inactive after", "How long since a channel's last live stream before Find inactive channels lists it"},
-                {"inactiveVideos", "Posted videos count too", "A channel that has posted a video in that time isn't listed as inactive, on YouTube, Rumble and Odysee"},
-                {"findInactive", "Find inactive channels", "Checks when the channels you follow last streamed live, then asks before unfollowing any. Fewer channels make the check of who's live shorter"},
-                {"reminder", "Watch-time reminder", "A pop-up once a day when you've watched that long"},
+                {"bots", "Show bots & !commands", "Shows messages from bots and commands sent to them"},
+                {"removedMessages", "Messages moderators remove", "What happens to them in your chat"},
+                {"chatStats", "Collect chat stats", "Keeps count of chat activity while you watch"},
+                {"chatStatsShown", "Show chat stats", "A panel over the video"},
+                {"chatStatsPosition", "Chat stats position", "Which corner it appears in"},
+                {"chatStatsKeep", "Saved chat stats to keep", null},
+                {"healthShown", "Show stream health", "Shows how well the stream is playing"},
+                {"healthPosition", "Stream health position", "Which corner it appears in"},
+                {"deviceShown", "Show device status", "Shows how hard your TV is working"},
+                {"devicePosition", "Device status position", "Which corner it appears in"},
+                {"streamersOnly", "Only channels that have streamed live", "Skips channels that never streamed live when you add or import"},
+                {"importDays", "Last streamed within", "Skips channels that haven't been live in this time when you add or import"},
+                {"inactiveDays", "Inactive after", "How long without a live stream counts as inactive"},
+                {"inactiveVideos", "Posted videos count too", "Keeps channels that posted a video in that time"},
+                {"findInactive", "Find inactive channels", "Finds channels that stopped streaming. Asks before unfollowing any"},
+                {"keepSessions", "Session logs to keep", null},
+                {"keepCrashes", "Crash reports to keep", null},
                 {"autoUpdate", "Check for updates automatically", "Once a day when Sidestream opens"},
         };
         for (String[] r : t) TEXT.put(r[0], new String[]{r[1], r[2]});
     }
 
-    /** The privacy notice, a point per line: here and on the phone & computer page. */
-    static final String[] PRIVACY = {
-            "Nothing is tracked. No ads, no analytics, no Sidestream servers.",
-            "Ads you see come from the streaming services, inside their streams.",
-            "Your follows, history, stats, settings and keys stay on this TV.",
-            "The companion website is off until you turn it on, and only answers devices on this TV's network. If you require a code, only browsers where it was entered can use it.",
-            "Sidestream only connects to BitChute, Kick, Odysee, Rumble, Twitch, Vaughn Live and YouTube; to 7TV, BetterTTV and FrankerFaceZ for emotes; and to GitHub for updates.",
-            "Those services may keep their own records, like your IP address and what you watch.",
+    /** About & updates' cards to read, on the TV and the website, as WorldTV's (owner, 2026-12-29): each a title, then its sentences. */
+    static final String[][] SOURCES = {
+            {"Streams", "BitChute, Kick, Odysee, Rumble, Twitch, Vaughn Live, and YouTube"},
+            {"Emotes", "7TV, BetterTTV, and FrankerFaceZ"},
+    }, HOSTS = {
+            {"Sidestream hosts no video", "It only plays streams and videos from those services."},
+    }, PRIVACY = {
+            {"Nothing is tracked", "No ads, no analytics, no Sidestream servers.", "Ads you see come from the streaming services, inside their streams."},
+            {"Kept on this TV", "Your follows, history, stats, settings, and keys stay on this TV unless you copy them to another TV or save a backup."},
+            {"Over the internet", "Sidestream only connects to BitChute, Kick, Odysee, Rumble, Twitch, Vaughn Live, and YouTube, to 7TV, BetterTTV, and FrankerFaceZ for emotes, and to GitHub for updates.",
+                    "Those services may keep their own records, like your IP address and what you watch."},
+            {"On your home network", "The companion website is off until you turn it on, and only answers devices on this TV's network. If you require a code, only browsers where it was entered can use it."},
+    }, LICENSE = {
+            {"Sidestream", "Copyright 2026 hcallen.", "Free to use, change, and share for noncommercial purposes under the PolyForm Noncommercial License 1.0.0."},
+            {"Open-source parts", "AndroidX and Media3, Material icons, Guava, Kotlin, and JSpecify under the Apache License 2.0.", "Project Nayuki's QR Code generator under the MIT License."},
     };
+
+    /** One of those cards' texts, in the language {@code t} puts them in. */
+    static String said(String[] note, java.util.function.UnaryOperator<String> t) {
+        String[] parts = new String[note.length - 1];
+        for (int i = 0; i < parts.length; i++) parts[i] = t.apply(note[i + 1]);
+        return I18n.sentences(parts);
+    }
 
     static String label(String id) {
         return TEXT.get(id)[0];
@@ -736,11 +869,87 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     private View toggle(String label, String note, boolean value, Setter setter) {
+        return toggle(name(label), small(note), value, setter);
+    }
+
+    private View toggle(View label, View note, boolean value, Setter setter) {
+        return toggle(label, note, value ? "On" : "Off", value, setter);
+    }
+
+    private View toggle(View label, View note, String state, boolean value, Setter setter) {
         final int my = idx;
-        return row(label, note, value ? "On ›" : "Off ›", () -> {
+        return row(label, note, state + " ›", () -> {
             setter.set(!value);
             rebuild(my);
         });
+    }
+
+    /** What a switch says of itself, here and in the player's menus: On or Off, whatever it is for (owner, 2026-12-29). Only a choice of three has words of its own. */
+    static String state(boolean on) {
+        return on ? "On" : "Off";
+    }
+
+    /** A switch by its id in {@link #TEXT}, with the icons of the services it is for when it isn't for all of them. */
+    private View toggle(String id, boolean value, Setter setter) {
+        return toggle(name(label(id)), about(id), state(value), value, setter);
+    }
+
+    /** What is said under a setting's name, by its id: after the icons of the services it is for, when it isn't for all of them. */
+    private View about(String id) {
+        return about(SettingGates.iconRows(id), note(id));
+    }
+
+    private View about(List<Service> services, String said) {
+        return about(services == null ? null : java.util.Collections.singletonMap("", services), said);
+    }
+
+    private View about(java.util.Map<String, List<Service>> services, String said) {
+        if (services == null) return small(said);
+        sayIcons();
+        return servicesLines(services, said);
+    }
+
+    /** What is said under a highlight's row: its switch's words and icons, or for the words what the list does. */
+    private View about(Highlight h) {
+        switch (h) {
+            case PINNED: return about(Store.PINNED_MESSAGES);
+            case MENTION: return about("streamerMentions");
+            case REMOVED: return about("removedMessages");
+            default: return about(SettingGates.iconRows("highlightWords"), highlightNote(h));
+        }
+    }
+
+    /**
+     * Under a setting's name: the icon of each service it is for ({@link SettingGates#iconRows}: with "Live chat" and
+     * "Chat replay" before them where those differ) and, on a row of its own as on the website, {@code more} if there
+     * is something to add (owner, 2026-12-29).
+     */
+    private View servicesLines(java.util.Map<String, List<Service>> services, String more) {
+        LinearLayout lines = new LinearLayout(this);
+        lines.setOrientation(LinearLayout.VERTICAL);
+        for (java.util.Map.Entry<String, List<Service>> e : services.entrySet()) {
+            LinearLayout icons = new LinearLayout(this);
+            icons.setGravity(Gravity.CENTER_VERTICAL);
+            icons.setPadding(0, Ui.dp(this, 5), 0, 0);
+            if (!e.getKey().isEmpty()) {
+                TextView where = Ui.text(this, e.getKey(), 13, Ui.MUTED, false);
+                float widest = 0; // the icons of both rows, and of the settings above and below, begin at the same place
+                for (String s : SettingGates.CHATS) widest = Math.max(widest, where.getPaint().measureText(I18n.t(s)));
+                icons.addView(where, new LinearLayout.LayoutParams((int) Math.ceil(widest) + Ui.dp(this, 12), ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            for (Service s : e.getValue()) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18));
+                lp.rightMargin = Ui.dp(this, 8);
+                icons.addView(ServiceIcons.badge(this, s, 18, false), lp);
+            }
+            lines.addView(icons);
+        }
+        View said = small(more);
+        if (said != null) {
+            said.setPadding(0, Ui.dp(this, 3), 0, 0);
+            lines.addView(said);
+        }
+        return lines;
     }
 
     static String pastDaysLabel(int d) {
@@ -761,11 +970,20 @@ public class SettingsActivity extends Activity implements Screens.Told {
         choose(label, note, value, names, null, current, pick);
     }
 
+    /** By its id in {@link #TEXT}, with the icons of the services it is for when it isn't for all of them. */
+    private void choose(String id, String value, String[] names, int current, java.util.function.IntConsumer pick) {
+        choose(label(id), about(id), value, names, null, current, pick);
+    }
+
     /** With a picture before each choice ({@link Icons} paths, in the names' order). */
     private void choose(String label, String note, String value, String[] names, String[] icons, int current, java.util.function.IntConsumer pick) {
+        choose(label, small(note), value, names, icons, current, pick);
+    }
+
+    private void choose(String label, View note, String value, String[] names, String[] icons, int current, java.util.function.IntConsumer pick) {
         final int my = idx;
         Choice choice = new Choice(current, pick, () -> rebuild(my));
-        row(label, note, value + " ›", () -> Ui.choiceSheet(this, label.replaceAll("^[^\\p{L}]+", ""), names, icons, current, choice::select, choice::close));
+        row(name(label), note, value + " ›", () -> Ui.choiceSheet(this, label.replaceAll("^[^\\p{L}]+", ""), names, icons, current, choice::select, choice::close));
     }
 
     /**
@@ -777,7 +995,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         final int my = idx;
         int now = store.highlightColor(h);
         Choice choice = new Choice(at(Highlight.COLORS, now), i -> store.setHighlightColor(h, Highlight.COLORS[i]), () -> rebuild(my));
-        row(label(h.key), note(h.key), Highlight.colorName(now) + " ›", () -> Ui.colorSheet(this, h, now, choice::select, choice::close));
+        row(label(h.key), small(note(h.key)), Highlight.colorName(now), now, () -> Ui.colorSheet(this, h, now, choice::select, choice::close));
     }
 
     static final class Choice {
@@ -845,11 +1063,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     private void services() {
-        title("Services", "Choose whose streams appear in Continue watching, Following, Live now, Search and multi-view.");
+        title("Services", "Choose which services appear in Sidestream. You stay following channels on hidden ones.");
         for (Service s : Service.values()) {
             boolean shown = Provider.shown(s);
-            String note = shown ? (Provider.of(s).ready() ? "Shown" : I18n.t("Shown") + " · " + I18n.t(Provider.of(s).notReadyReason())) : "Hidden";
-            LinearLayout r = (LinearLayout) toggle(s.label, note, shown, on -> {
+            String note = shown && !Provider.of(s).ready() ? Provider.of(s).notReadyReason() : null;
+            LinearLayout r = (LinearLayout) toggle(name(s.label), small(note), shown ? "On" : "Off", shown, on -> {
                 if (!on) {
                     int count = 0;
                     for (Service x : Service.values()) if (Provider.shown(x)) count++;
@@ -859,9 +1077,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
                     }
                 }
                 Provider.setShown(s, on);
+                listSections();
             });
             badged(r, s);
         }
+        hiddenChannels();
     }
 
     /** Puts a service's badge in front of a row's words (a service's own row, a category's). */
@@ -872,7 +1092,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     private void home() {
-        title("Home screen", "The rows on the home screen, in order. Choose one to move it or hide it.");
+        title("Home screen", "OK turns a row on or off. The icons beside it open its settings or move it.");
         List<String> starts = new ArrayList<>(Arrays.asList("home", "last"));
         for (Store.Lineup l : store.lineups()) starts.add("lineup:" + l.name);
         String[] startNames = new String[starts.size()];
@@ -883,110 +1103,167 @@ public class SettingsActivity extends Activity implements Screens.Told {
             int i = starts.indexOf(store.startScreen());
             store.setStartScreen(starts.get((i + 1) % starts.size()));
         });
-        toggle(label("watchTogether"), note("watchTogether"), store.watchTogetherCard(), store::setWatchTogetherCard);
-        group("Continue watching row");
-        java.util.function.IntFunction<String> limitName = n -> n == 0 ? I18n.t("No limit") : I18n.streams(n);
-        choose("How many", "Most recently watched first", limitName.apply(store.continueLimit()),
-                names(Store.CONTINUE_COUNTS, limitName), at(Store.CONTINUE_COUNTS, store.continueLimit()), i -> store.setContinueLimit(Store.CONTINUE_COUNTS[i]));
-        group("Live now row");
-        String[] sorts = {"viewers", "newest", "name"};
-        String[] sortNames = new String[sorts.length];
-        for (int k = 0; k < sorts.length; k++) sortNames[k] = liveSortLabel(sorts[k]);
-        choose(label("liveSort"), note("liveSort"), liveSortLabel(store.liveSort()), sortNames,
-                Arrays.asList(sorts).indexOf(store.liveSort()), i -> store.setLiveSort(sorts[i]));
-        choose(label("liveCheck"), note("liveCheck"), Store.liveCheckLabel(Store.liveCheckSec()),
-                names(Store.LIVE_CHECK_SECS, Store::liveCheckLabel), at(Store.LIVE_CHECK_SECS, Store.liveCheckSec()),
-                i -> store.setLiveCheckSec(Store.LIVE_CHECK_SECS[i]));
-        toggle(label("liveRefreshInfo"), note("liveRefreshInfo"), Store.liveRefreshInfo(), store::setLiveRefreshInfo);
-        group("Past streams row");
-        choose("How many", "Newest first, from every service together", I18n.streams(store.pastCount()),
-                names(Store.PAST_COUNTS, I18n::streams), at(Store.PAST_COUNTS, store.pastCount()), i -> store.setPastCount(Store.PAST_COUNTS[i]));
-        choose("How far back", "Leave out older streams", pastDaysLabel(store.pastDays()),
-                names(Store.PAST_DAYS, SettingsActivity::pastDaysLabel), at(Store.PAST_DAYS, store.pastDays()), i -> store.setPastDays(Store.PAST_DAYS[i]));
-        choose("Most from one service", "So one service doesn't crowd out the others", limitName.apply(store.pastPerService()),
-                names(Store.PAST_PER_SERVICE, limitName), at(Store.PAST_PER_SERVICE, store.pastPerService()), i -> store.setPastPerService(Store.PAST_PER_SERVICE[i]));
-        group("Group rows");
-        choose("How many", "Each group's newest streams, live first", limitName.apply(store.groupTotal()),
-                names(Store.GROUP_TOTALS, limitName), at(Store.GROUP_TOTALS, store.groupTotal()), i -> store.setGroupTotal(Store.GROUP_TOTALS[i]));
-        choose("Per streamer", "So one streamer doesn't fill the row", limitName.apply(store.groupPerStreamer()),
-                names(Store.GROUP_PER_STREAMER, limitName), at(Store.GROUP_PER_STREAMER, store.groupPerStreamer()), i -> store.setGroupPerStreamer(Store.GROUP_PER_STREAMER[i]));
-        group("Recently watched row");
-        choose("How many", "Most recently watched first", I18n.channels(store.recentLimit()),
-                names(Store.RECENT_COUNTS, I18n::channels), at(Store.RECENT_COUNTS, store.recentLimit()), i -> store.setRecentLimit(Store.RECENT_COUNTS[i]));
-        group("Rows");
+        toggle("watchTogether", store.watchTogetherCard(), store::setWatchTogetherCard);
+        group("Rows"); // OK turns a row on or off, the icons beside it do the rest (owner, 2026-12-29)
         List<String> order = store.homeRows();
-        for (int i = 0; i < order.size(); i++) {
-            String id = order.get(i);
-            final int pos = i, my = idx;
-            boolean shown = store.homeRowShown(id);
-            row((i + 1) + ".  " + Store.homeRowLabel(id), null, shown ? "Shown ›" : "Hidden ›", () -> Sheet.show(this, Store.homeRowLabel(id), rows -> {
-                if (pos > 0) rows.add(new Sheet.Row("▲  Move up", null, () -> moveRow(id, -1, my - pos), false));
-                if (pos < order.size() - 1) rows.add(new Sheet.Row("▼  Move down", null, () -> moveRow(id, 1, my - pos), false));
-                if (pos > 0) rows.add(new Sheet.Row("⏫  Move to the top", null, () -> moveRow(id, -order.size(), my - pos), false));
-                if (pos < order.size() - 1) rows.add(new Sheet.Row("⏬  Move to the bottom", null, () -> moveRow(id, order.size(), my - pos), false));
-                rows.add(new Sheet.Row(shown ? "🙈  Hide this row" : "👁  Show this row", null, () -> {
-                    store.setHomeRowShown(id, !shown);
-                    rebuild(my);
-                }, false));
-            }));
-        }
+        homeAt = idx;
+        final int count = order.size();
+        openFrom = openTo = homeAt + count * SLOTS;
+        for (int i = 0; i < count; i++) homeRow(order.get(i), i, count);
+        idx = openTo;
         final int my = idx;
-        link("Reset to default order", "All rows shown, in the original order", () -> {
-            store.setHomeRows(new ArrayList<>(Arrays.asList(Store.HOME_ROWS)));
-            for (String id : Store.HOME_ROWS) store.setHomeRowShown(id, true);
+        link("Reset to default order", "Turns every row on and restores the original order", () -> {
+            store.resetHomeRows();
             rebuild(my);
         });
     }
 
-    /** How many hidden channels Watching says there are. */
+    /** Home's row (its id) whose own settings are open under it; null: none. */
+    private String homeOpen;
+    /** The places (tags) on the Home screen page: of the first row, {@link #SLOTS} for each, and after the last row's those of the open settings, from and up to. */
+    private int homeAt, openFrom, openTo;
+    /** What a row of Home has beside each other, always in the same place, so the highlight finds it again after a move: the row, its settings, up, down. */
+    static final int SLOTS = 4, ROW = 0, GEAR = 1, UP = 2, DOWN = 3;
+
+    /** Which icon the highlight goes to once a row was moved by {@code step} and is at {@code pos} of {@code count}: the same one, or at an end the one that moves it back. */
+    static int slotAfter(int step, int pos, int count) {
+        return step < 0 ? (pos > 0 ? UP : DOWN) : pos < count - 1 ? DOWN : UP;
+    }
+
+    /** The row of Home that the place {@code at} belongs to, when the first one is at {@code homeAt}. */
+    static int rowOf(int at, int homeAt) {
+        return at - (at - homeAt) % SLOTS;
+    }
+
+    /** One row of Home at {@code pos}: OK turns it on or off, the icons beside it open its settings (when it has any and is on) and move it. */
+    private void homeRow(String id, int pos, int count) {
+        final int at = homeAt + pos * SLOTS;
+        boolean shown = store.homeRowShown(id);
+        List<RowOption> options = RowOption.of(store, id);
+        if (options.isEmpty() && id.equals(homeOpen)) homeOpen = null; // turned off: its settings go with it
+        boolean open = id.equals(homeOpen);
+        idx = at;
+        View row = row((pos + 1) + ".  " + Store.homeRowLabel(id), null, state(shown) + " ›", () -> {
+            store.setHomeRowShown(id, !shown);
+            rebuild(at);
+        });
+        ViewGroup.LayoutParams whole = row.getLayoutParams();
+        pane.removeView(row);
+        LinearLayout line = new LinearLayout(this);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.addView(row, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView gear = beside(line, Icons.SETTINGS, "Settings", at + GEAR, !options.isEmpty(), () -> {
+            homeOpen = open ? null : id;
+            rebuild(open ? at + GEAR : homeAt + count * SLOTS); // opened: on the first of them
+        });
+        CompactChip.active(gear, open);
+        beside(line, Icons.UP, "Move up", at + UP, pos > 0, () -> moveHome(id, -1));
+        beside(line, Icons.DOWN, "Move down", at + DOWN, pos < count - 1, () -> moveHome(id, 1));
+        pane.addView(line, whole);
+        if (!open) return;
+        int from = pane.getChildCount();
+        idx = openFrom;
+        for (RowOption o : options) choose(o.label, o.note, o.current() < 0 ? "" : o.names[o.current()], o.names, o.current(), i -> o.set.accept(o.values[i]));
+        openTo = idx;
+        for (int i = from; i < pane.getChildCount(); i++) ((LinearLayout.LayoutParams) pane.getChildAt(i).getLayoutParams()).setMarginStart(Ui.dp(this, 24));
+    }
+
+    /** An icon at the end of a row of Home; its room stays empty when it has nothing to do there, so the others line up. */
+    private TextView beside(LinearLayout line, String icon, String name, int at, boolean works, Runnable run) {
+        TextView b = GroupBar.iconPill(this, icon);
+        b.setContentDescription(I18n.t(name));
+        b.setTag(at);
+        b.setVisibility(works ? View.VISIBLE : View.INVISIBLE);
+        b.setOnFocusChangeListener((v, has) -> {
+            if (has) lastPaneIdx = at;
+        });
+        b.setOnClickListener(v -> run.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMarginStart(Ui.dp(this, 8));
+        line.addView(b, lp);
+        return b;
+    }
+
+    private void moveHome(String id, int step) {
+        List<String> now = store.moveHomeRow(id, step);
+        rebuild(homeAt + now.indexOf(id) * SLOTS + slotAfter(step, now.indexOf(id), now.size()));
+    }
+
+    /** Whether the highlight, at {@code at}, is among the open settings of a row of Home: ◀ and BACK close them then. */
+    static boolean inOpen(int at, int from, int to) {
+        return at >= from && at < to;
+    }
+
+    private boolean inOpenRow(View f) {
+        return HOME.equals(section) && homeOpen != null && f != null && f.getTag() instanceof Integer && inOpen((Integer) f.getTag(), openFrom, openTo);
+    }
+
+    /** How many hidden channels Services says there are. */
     private int hiddenShown;
 
-    private void watching() {
-        title("Watching", "Playing past streams and how video looks.");
-        toggle(label("lowMemory"), note("lowMemory"), store.lowMemory(), store::setLowMemory);
-        toggle(label("autoRecover"), note("autoRecover"), store.autoRecover(), store::setAutoRecover);
-        toggle(label("autoNext"), note("autoNext"), store.autoNext(), store::setAutoNext);
-        if (SettingGates.offered("captions")) toggle(label("captions"), note("captions"), store.captions(), store::setCaptions);
-        toggle(label("evenVolume"), note("evenVolume"), store.evenVolume(), store::setEvenVolume);
-        int[] seekSteps = Options.SEEK_STEPS;
-        choose(label("seekStep"), note("seekStep"), Options.seekName(store.seekStepSec()),
-                names(seekSteps, Options::seekName), at(seekSteps, store.seekStepSec()), i -> store.setSeekStepSec(seekSteps[i]));
-        int[] qualitySteps = Options.QUALITIES;
-        choose(label("maxQuality"), note("maxQuality"), Options.qualityName(store.maxQuality()),
-                names(qualitySteps, Options::qualityName), at(qualitySteps, store.maxQuality()), i -> store.setMaxQuality(qualitySteps[i]));
-        int rh = Stats.reminderHours();
-        choose(label("reminder"), note("reminder"), Options.reminderName(rh),
-                names(Options.REMINDER_HOURS, Options::reminderName), at(Options.REMINDER_HOURS, rh), i -> Stats.setReminderHours(Options.REMINDER_HOURS[i]));
+    /** The channels hidden one by one, under the services that are (owner, 2026-12-29): both say whose streams appear. */
+    /** What hiding a channel does and how, said with none hidden and with some, on the website too (owner, 2026-12-29: clearer). */
+    static final String HIDDEN_CHANNELS = "Channels that never appear in lists or pop-ups. Hold OK on a channel's tile to hide it";
+
+    private void hiddenChannels() {
         List<Store.Followed> hidden = store.hiddenChannels();
         hiddenShown = hidden.size();
         final int hiddenIdx = idx;
-        link(I18n.f("Hidden channels (%d)", hidden.size()), hidden.isEmpty() ? "Hide a channel from its page, or hold OK on its tile, to stop it being suggested" : "Choose one to show it again", () -> {
+        link(I18n.f("Hidden channels (%d)", hidden.size()), hidden.isEmpty() ? HIDDEN_CHANNELS : I18n.sentences(I18n.t(HIDDEN_CHANNELS), I18n.t("Choose one to unhide it")), () -> {
             if (store.hiddenChannels().isEmpty()) return;
             Sheet.show(this, "Hidden channels", rows -> {
-                for (Store.Followed f : store.hiddenChannels()) {
-                    rows.add(new Sheet.Row("👁  " + f.name, I18n.f("%s · show again", f.service.label), () -> {
+                for (Store.Followed f : store.hiddenByName()) {
+                    rows.add(new Sheet.Row("👁  " + f.name, "Unhide", () -> {
                         store.setHidden(f.channel(), false);
                         rebuild(hiddenIdx);
                     }, false).badge(f.service, false));
                 }
             });
         });
+    }
+
+    private void watching() {
+        title("Playback", "How streams play and what shows over the video.");
+        int[] qualitySteps = Options.QUALITIES;
+        if (SettingGates.offered("maxQuality")) choose("maxQuality", Options.qualityName(store.maxQuality()),
+                names(qualitySteps, Options::qualityName), at(qualitySteps, store.maxQuality()), i -> store.setMaxQuality(qualitySteps[i]));
+        toggle("evenVolume", store.evenVolume(), store::setEvenVolume);
+        if (SettingGates.offered("captions")) toggle("captions", store.captions(), store::setCaptions);
+        int[] seekSteps = Options.SEEK_STEPS;
+        if (SettingGates.offered("seekStep")) choose("seekStep", Options.seekName(store.seekStepSec()),
+                names(seekSteps, Options::seekName), at(seekSteps, store.seekStepSec()), i -> store.setSeekStepSec(seekSteps[i]));
+        float[] catchUps = Options.CATCH_UP_SPEEDS;
+        String[] catchUpNames = new String[catchUps.length];
+        int catchUpNow = 0;
+        for (int k = 0; k < catchUps.length; k++) {
+            catchUpNames[k] = StreamView.speedLabel(catchUps[k]);
+            if (Math.abs(catchUps[k] - store.catchUpSpeed()) < 0.01f) catchUpNow = k;
+        }
+        if (SettingGates.offered("catchUp")) choose("catchUp", StreamView.speedLabel(store.catchUpSpeed()),
+                catchUpNames, catchUpNow, i -> store.setCatchUpSpeed(catchUps[i]));
+        toggle("autoRecover", store.autoRecover(), store::setAutoRecover);
+        toggle("lowMemory", store.lowMemory(), store::setLowMemory);
+        group("When a stream ends"); // past, raiding, or live: what plays next is all here (owner, 2026-12-29)
+        if (SettingGates.offered("autoNext")) toggle("autoNext", store.autoNext(), store::setAutoNext);
+        if (SettingGates.offered("liveRaid")) choose("liveRaid", LiveEnd.raidLabel(store.liveRaid()), names(LiveEnd.RAID_MODES, LiveEnd::raidLabel),
+                Arrays.asList(LiveEnd.RAID_MODES).indexOf(store.liveRaid()), i -> store.setLiveRaid(LiveEnd.RAID_MODES[i]));
+        choose(label("liveEnd"), note(LiveEnd.noteId()), LiveEnd.label(store.liveEnd()), names(LiveEnd.MODES, LiveEnd::label),
+                Arrays.asList(LiveEnd.MODES).indexOf(store.liveEnd()), i -> store.setLiveEnd(LiveEnd.MODES[i]));
         if (SettingGates.offered("seekBar")) group("Seek bar");
-        if (SettingGates.offered("hypeMap")) toggle(label("hypeMap"), note("hypeMap"), store.hypeMap(), store::setHypeMap);
-        if (SettingGates.offered("clipsShown")) toggle(label("clipsShown"), note("clipsShown"), store.clipsShown(), store::setClipsShown);
-        if (SettingGates.offered("replaysShown")) toggle(label("replaysShown"), note("replaysShown"), store.replaysShown(), store::setReplaysShown);
-        if (SettingGates.offered("skipMuted")) toggle(label("skipMuted"), note("skipMuted"), store.skipMuted(), store::setSkipMuted);
-        group("Stream health");
-        toggle(label("healthShown"), note("healthShown"), store.healthShown(), store::setHealthShown);
+        if (SettingGates.offered("hypeMap")) toggle("hypeMap", store.hypeMap(), store::setHypeMap);
+        if (SettingGates.offered("clipsShown")) toggle("clipsShown", store.clipsShown(), store::setClipsShown);
+        if (SettingGates.offered("replaysShown")) toggle("replaysShown", store.replaysShown(), store::setReplaysShown);
+        if (SettingGates.offered("skipMuted")) toggle("skipMuted", store.skipMuted(), store::setSkipMuted);
+        group("Stream health & device status");
+        toggle("healthShown", store.healthShown(), store::setHealthShown);
         if (store.healthShown()) cornerRow("healthPosition", store.healthPosition(), store::setHealthPosition);
-        group("Device status");
-        toggle(label("deviceShown"), note("deviceShown"), store.deviceShown(), store::setDeviceShown);
+        toggle("deviceShown", store.deviceShown(), store::setDeviceShown);
         if (store.deviceShown()) cornerRow("devicePosition", store.devicePosition(), store::setDevicePosition);
     }
 
     /** A choice of corner (Stream health, Chat stats). */
     private void cornerRow(String key, String now, java.util.function.Consumer<String> set) {
-        choose(label(key), note(key), StreamHealth.cornerName(now), StreamHealth.CORNER_NAMES, StreamHealth.cornerIcons(),
+        choose(label(key), about(key), StreamHealth.cornerName(now), StreamHealth.CORNER_NAMES, StreamHealth.cornerIcons(),
                 java.util.Arrays.asList(StreamHealth.CORNERS).indexOf(now), i -> set.accept(StreamHealth.CORNERS[i]));
     }
 
@@ -1023,7 +1300,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
                         () -> savedChatStats(e), false));
             }
             String page = PhoneLink.address();
-            if (!page.isEmpty()) rows.add(new Sheet.Row("⬇  Download as JSON", "On your phone or computer: scan the code, or open History there",
+            if (!page.isEmpty()) rows.add(new Sheet.Row("⬇  Download as JSON", "On your phone or computer, scan the code or open Settings ▶ History & storage there",
                     () -> Sheet.qr(this, "Download as JSON", "Saved chat stats", page + "/chatstats.json", this::savedChatStats), false));
         });
     }
@@ -1046,34 +1323,45 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     private void live() {
-        title("Live streams", "Catching up, live pop-ups and what happens when a stream ends.");
-        float[] catchUps = Options.CATCH_UP_SPEEDS;
-        String[] catchUpNames = new String[catchUps.length];
-        int catchUpNow = 0;
-        for (int k = 0; k < catchUps.length; k++) {
-            catchUpNames[k] = StreamView.speedLabel(catchUps[k]);
-            if (Math.abs(catchUps[k] - store.catchUpSpeed()) < 0.01f) catchUpNow = k;
-        }
-        choose(label("catchUp"), note("catchUp"), StreamView.speedLabel(store.catchUpSpeed()),
-                catchUpNames, catchUpNow, i -> store.setCatchUpSpeed(catchUps[i]));
-        toggle(label("alerts"), note("alerts"), Alerts.enabled(), Alerts::setEnabled);
-        choose(label("liveEnd"), note("liveEnd"), LiveEnd.label(store.liveEnd()), liveEndNames(),
-                Arrays.asList(LiveEnd.MODES).indexOf(store.liveEnd()), i -> store.setLiveEnd(LiveEnd.MODES[i]));
+        title("Live streams", "How often Sidestream checks who's live and how it tells you.");
+        choose(label("liveCheck"), note("liveCheck"), Store.liveCheckLabel(Store.liveCheckSec()),
+                names(Store.LIVE_CHECK_SECS, Store::liveCheckLabel), at(Store.LIVE_CHECK_SECS, Store.liveCheckSec()),
+                i -> store.setLiveCheckSec(Store.LIVE_CHECK_SECS[i]));
+        toggle("liveRefreshInfo", Store.liveRefreshInfo(), store::setLiveRefreshInfo);
+        toggle("liveCheckedInfo", Store.liveCheckedInfo(), store::setLiveCheckedInfo);
+        toggle("alerts", Alerts.enabled(), Alerts::setEnabled);
     }
 
-    static String[] liveEndNames() {
-        String[] n = new String[LiveEnd.MODES.length];
-        for (int k = 0; k < n.length; k++) n[k] = LiveEnd.label(LiveEnd.MODES[k]);
+    private static String[] names(String[] values, java.util.function.UnaryOperator<String> name) {
+        String[] n = new String[values.length];
+        for (int k = 0; k < n.length; k++) n[k] = name.apply(values[k]);
         return n;
+    }
+
+    /**
+     * Whether chat shows anywhere: on live streams, or as chat replay where a service shown has it. With both hidden
+     * the rest of Chat has nothing to act on and goes (owner, 2026-12-29), all but Chat stats, which counts without it.
+     */
+    static boolean chatShown(Store store) {
+        return store.liveChat() || (SettingGates.offered("chatReplay") && store.chatVisible());
+    }
+
+    /** Whether a page of Chat has anything on it: only Chat stats has while no chat shows. Appearance is empty with chat beside the video and no service shown whose chat has badges or pictures, Highlights with no chat at all. */
+    static boolean chatPageOffered(String id, Store store) {
+        if (!"stats".equals(id) && !chatShown(store)) return false;
+        if ("highlights".equals(id)) return Highlight.MENTION.offered(Provider::shown);
+        return !"look".equals(id) || ChatLayout.placedOver(store) || SettingGates.offered("chatBadges") || SettingGates.offered("chatAvatars");
     }
 
     private void chat() {
         boolean stats = store.chatStats(), chatServices = !ChatMetric.services().isEmpty();
-        String[] open = page == null ? null : pageOf(CHAT_PAGES, page);
-        if (open == null || !chatPageOffered(open[0], stats, chatServices)) { // the section's list of pages
+        String[] open = page == null || !chatPageOffered(page, store) ? null : pageOf(CHAT_PAGES, page);
+        if (open == null) { // chat itself on or off, then the section's list of pages
             page = null;
-            title("Chat", "Configure live chat and past-stream chat replay. Hold OK while watching to change these for the stream you're on.");
-            for (String[] p : CHAT_PAGES) if (chatPageOffered(p[0], stats, chatServices)) {
+            title("Chat", "Configure live chat and past-stream chat replay.");
+            toggle("liveChat", store.liveChat(), store::setLiveChat);
+            if (SettingGates.offered("chatReplay")) toggle("chatReplay", store.chatVisible(), store::setChatVisible);
+            for (String[] p : CHAT_PAGES) if (chatPageOffered(p[0], store)) {
                 final int my = idx;
                 link(p[1], p[2], () -> openPage(p[0], my));
             }
@@ -1081,57 +1369,65 @@ public class SettingsActivity extends Activity implements Screens.Told {
         }
         Highlight menu = "highlights".equals(page) ? Highlight.of(sub) : null;
         if (menu != null && !menu.offered(Provider::shown)) menu = null; // (its service was hidden meanwhile)
-        if (menu == null) sub = null;
-        title(I18n.t("Chat") + "  ▶  " + I18n.t(open[1]) + (menu == null ? "" : "  ▶  " + I18n.t(menu.title)), null);
+        boolean statRows = "stats".equals(page) && STAT_ROWS[0].equals(sub) && statRowsOffered(stats, chatServices);
+        boolean chatters = "messages".equals(page) && HIDDEN_CHATTERS[0].equals(sub) && chatServices;
+        if (menu == null && !statRows && !chatters) sub = null;
+        title(I18n.t("Chat") + "  ▶  " + I18n.t(open[1]) + (sub == null ? "" : "  ▶  " + I18n.t(statRows ? STAT_ROWS[1] : chatters ? HIDDEN_CHATTERS[1] : menu.title)), null);
         switch (page) {
-            case "show":
-                toggle(label("liveChat"), note("liveChat"), store.liveChat(), store::setLiveChat);
-                if (SettingGates.offered("chatReplay")) toggle(label("chatReplay"), note("chatReplay"), store.chatVisible(), store::setChatVisible);
-                break;
             case "place":
-                choose(label("chatPosition"), note("chatPosition"), ChatLayout.label(ChatLayout.place(store)),
+                choose(label("chatPosition"), about("chatPosition"), ChatLayout.label(ChatLayout.place(store)),
                         ChatLayout.labels(), ChatLayout.icons(ChatLayout.PLACES), ChatLayout.indexOf(ChatLayout.place(store)), i -> ChatLayout.setPlace(store, ChatLayout.PLACES[i]));
-                choose(label("chatWidth"), note("chatWidth"), ChatLayout.sizeLabel(store.chatArea()),
+                choose(label("chatWidth"), about("chatWidth"), ChatLayout.sizeLabel(store.chatArea()),
                         ChatLayout.sizeLabels(), ChatLayout.sizeIcons(), store.chatArea(), store::setChatArea);
                 int[] textSteps = Options.CHAT_SIZES;
-                choose(label("chatSize"), note("chatSize"), Options.chatSizeName(store.chatSize()),
+                choose("chatSize", Options.chatSizeName(store.chatSize()),
                         names(textSteps, Options::chatSizeName), at(textSteps, store.chatSize()), i -> store.setChatSize(textSteps[i]));
-                break;
-            case "look":
-                if (ChatLayout.placedOver(store)) choose(label("chatBackground"), note("chatBackground"), Options.chatBackgroundName(store.chatBackground()),
-                        names(Options.CHAT_BACKGROUNDS, Options::chatBackgroundName), at(Options.CHAT_BACKGROUNDS, store.chatBackground()),
-                        i -> store.setChatBackground(Options.CHAT_BACKGROUNDS[i]));
-                toggle(label("chatBadges"), note("chatBadges"), store.chatBadges(), store::setChatBadges);
-                if (StreamView.avatarsShown())
-                    toggle(label("chatAvatars"), note("chatAvatars"), store.chatAvatars(), store::setChatAvatars);
-                toggle(label("emoteOnly"), note("emoteOnly"), !store.hideEmoteOnly(), on -> store.setHideEmoteOnly(!on));
-                toggle(label("bots"), note("bots"), !store.hideBots(), on -> store.setHideBots(!on));
-                if (Support.anyShown()) toggle(label("showSupport"), note("showSupport"), store.showSupport(), store::setShowSupport);
                 break;
             case "highlights": // each highlight opens a menu of its own: its switch, and the colour of its box (owner, 2026-12-28)
                 if (menu != null) highlight(menu);
                 else for (Highlight h : Highlight.values()) if (h.offered(Provider::shown)) {
                     final int my = idx;
-                    row(h.title, highlightNote(h), h.state(store, ChatMetric.services()) + " ›", () -> openSub(h.id, my));
+                    row(h.title, about(h), h.state(store, ChatMetric.services()), store.highlightColor(h), () -> openSub(h.id, my));
                 }
                 break;
-            case "stats":
-                toggle(label("chatStats"), note("chatStats"), stats, store::setChatStats);
-                if (stats) toggle(label("chatStatsShown"), note("chatStatsShown"), store.chatStatsShown(), store::setChatStatsShown);
+            case "messages":
+                if (chatters) {
+                    listNote(NameList.HIDDEN);
+                    nameList(NameList.HIDDEN);
+                    // In every chat: any of them can @mention a chatter.
+                    if (NameList.HIDDEN.count(store, ChatMetric.services()) == 0) break; // nobody to answer or mention
+                    View replies = toggle("hiddenReplies", store.hideHiddenReplies(), store::setHideHiddenReplies);
+                    ((LinearLayout.LayoutParams) replies.getLayoutParams()).topMargin = Ui.dp(this, 14); // apart from the names above it
+                    break;
+                }
+                toggle("emoteOnly", !store.hideEmoteOnly(), on -> store.setHideEmoteOnly(!on));
+                toggle("bots", !store.hideBots(), on -> store.setHideBots(!on));
+                if (Support.anyShown()) toggle("showSupport", store.showSupport(), store::setShowSupport);
+                if (chatServices) {
+                    final int my = idx;
+                    link(HIDDEN_CHATTERS[1], HIDDEN_CHATTERS[2], () -> openSub(HIDDEN_CHATTERS[0], my));
+                }
+                break;
+            case "look":
+                if (ChatLayout.placedOver(store)) choose("chatBackground", Options.chatBackgroundName(store.chatBackground()),
+                        names(Options.CHAT_BACKGROUNDS, Options::chatBackgroundName), at(Options.CHAT_BACKGROUNDS, store.chatBackground()),
+                        i -> store.setChatBackground(Options.CHAT_BACKGROUNDS[i]));
+                if (SettingGates.offered("chatBadges")) toggle("chatBadges", store.chatBadges(), store::setChatBadges);
+                if (SettingGates.offered("chatAvatars")) toggle("chatAvatars", store.chatAvatars(), store::setChatAvatars);
+                break;
+            default: // "stats"
+                if (statRows) { // one switch per row for every service, the icons of those that have it under its name; in groups
+                    ChatMetric.grouped(metric -> !metric.shownIn().isEmpty(), this::group,
+                            metric -> toggle(name(metric.settingLabel()), about(metric.shownIn(), metric.settingNote()), store.chatMetricShown(metric) ? "On" : "Off", store.chatMetricShown(metric), on -> store.setChatMetricShown(metric, on)));
+                    break;
+                }
+                toggle("chatStats", stats, store::setChatStats);
+                if (stats) toggle("chatStatsShown", store.chatStatsShown(), store::setChatStatsShown);
                 if (stats && store.chatStatsShown()) cornerRow("chatStatsPosition", store.chatStatsPosition(), store::setChatStatsPosition);
-                if (stats) choose(label("chatStatsKeep"), WebAccess.words(note("chatStatsKeep"),
-                                "Saves each stream's chat stats when you leave it, to look at again in History & storage"), ChatStatsHistory.keepLabel(store.chatStatsKeep()),
-                        names(ChatStatsHistory.KEEP, ChatStatsHistory::keepLabel), at(ChatStatsHistory.KEEP, store.chatStatsKeep()), i -> store.setChatStatsKeep(ChatStatsHistory.KEEP[i]));
-                break;
-            case "statRows": // one switch per row for every service, noted with the services that have it; in groups
-                ChatMetric.grouped(metric -> !metric.shownIn().isEmpty(), this::group,
-                        metric -> toggle(metric.settingLabel(), metric.servicesNote(), store.chatMetricShown(metric), on -> store.setChatMetricShown(metric, on)));
-                break;
-            default: // "hidden"
-                listNote(NameList.HIDDEN);
-                // In every chat: any of them can @mention a chatter.
-                toggle(label("hiddenReplies"), note("hiddenReplies"), store.hideHiddenReplies(), store::setHideHiddenReplies);
-                for (Service service : ChatMetric.services()) listRow(NameList.HIDDEN, service);
+                if (statRowsOffered(stats, chatServices)) {
+                    final int my = idx;
+                    link(STAT_ROWS[1], STAT_ROWS[2], () -> openSub(STAT_ROWS[0], my));
+                }
         }
     }
 
@@ -1139,23 +1435,23 @@ public class SettingsActivity extends Activity implements Screens.Told {
     private void highlight(Highlight h) {
         switch (h) {
             case PINNED:
-                toggle(label(Store.PINNED_MESSAGES), note(Store.PINNED_MESSAGES), store.pinnedMessages(), store::setPinnedMessages);
+                toggle(Store.PINNED_MESSAGES, store.pinnedMessages(), store::setPinnedMessages);
                 break;
             case MENTION:
-                toggle(label("streamerMentions"), note("streamerMentions"), store.streamerMentions(), store::setStreamerMentions);
+                toggle("streamerMentions", store.streamerMentions(), store::setStreamerMentions);
                 break;
             case REMOVED:
-                choose(label("removedMessages"), note("removedMessages"), Options.removedName(store.removedMessages()),
+                choose("removedMessages", Options.removedName(store.removedMessages()),
                         names(Options.REMOVED, Options::removedName), at(Options.REMOVED, store.removedMessages()), i -> store.setRemovedMessages(Options.REMOVED[i]));
                 break;
             default:
                 listNote(NameList.WORDS);
         }
         colorRow(h);
-        if (h == Highlight.WORD) for (Service service : ChatMetric.services()) listRow(NameList.WORDS, service);
+        if (h == Highlight.WORD) nameList(NameList.WORDS);
     }
 
-    /** What a list of names does, said once above its boxes. */
+    /** What a list of names does, said above its box. */
     private void listNote(NameList list) {
         TextView note = Ui.text(this, list.note, 13, Ui.MUTED, false);
         note.setPadding(Ui.dp(this, 4), 0, 0, Ui.dp(this, 6));
@@ -1163,62 +1459,95 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     /**
-     * A box to type an entry of {@code list} in (a chat username, a word) and its button, for one service; under it the
-     * entries that service has, each a row that takes it off again (as the Chat menu's pop-up lists them while watching).
+     * One row that adds what's typed to one service: a dropdown for which ({@code picked}; just its name with nothing to
+     * pick), the box and its button (owner, 2026-12-29: a column of boxes "is a pain to use"). {@code key} keeps what's
+     * half typed, whichever service is picked; {@code off}: nothing can be typed yet, and the button says why. Returns
+     * the box's place on the page (the button's, with the box off), for {@link #rebuild}.
      */
-    private void listRow(NameList list, Service service) {
-        TextView label = Ui.text(this, service.label, 14, Ui.TEXT, true);
-        label.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), 0, 0);
-        pane.addView(label);
+    private int serviceBox(List<Service> services, Service service, java.util.function.Consumer<Service> picked, String key, String hint, String add, boolean off,
+                           java.util.function.Consumer<EditText> entered) {
         LinearLayout r = new LinearLayout(this);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-        String key = list.key(service);
-        EditText field = textBox(key, list.hint, "");
+        if (services.size() == 1) r.addView(Ui.serviceLabel(this, service, 14), new LinearLayout.LayoutParams(Ui.dp(this, LABEL_WIDTH), ViewGroup.LayoutParams.WRAP_CONTENT)); // nothing to pick
+        else {
+            TextView pick = Ui.button(this, "");
+            pick.setText(service.label + " ▾");
+            pick.setCompoundDrawablePadding(Ui.dp(this, 7));
+            ServiceIcons.applyFilterIcon(pick, service, 18);
+            final int next = idx + 1;
+            pick.setOnClickListener(v -> Ui.servicePicker(this, pick, services, service, s -> {
+                picked.accept(s);
+                rebuild(next); // on to the box, with what was typed in it
+            }));
+            pick.setTag(idx++);
+            r.addView(pick);
+        }
+        EditText field = textBox(key, hint, "");
         field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        final int box = idx++;
-        field.setTag(box);
+        final int box = idx;
+        if (off) {
+            field.setEnabled(false);
+            field.setFocusable(false);
+            field.setAlpha(0.6f);
+        } else field.setTag(idx++);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        flp.setMargins(0, 0, Ui.dp(this, 12), 0);
+        flp.setMargins(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
         r.addView(field, flp);
-        TextView add = Ui.button(this, list.add);
-        add.setOnClickListener(v -> {
+        TextView go = Ui.button(this, add);
+        go.setOnClickListener(v -> entered.accept(field));
+        Ui.onEntered(field, go::performClick); // the keyboard's key adds it, as in the Chat menu's box
+        go.setTag(idx++);
+        r.addView(go);
+        pane.addView(r);
+        return box;
+    }
+
+    /**
+     * A list of names (hidden chatters, highlighted words): one row to add to it, with a dropdown for whose chat, then
+     * every service's entries in one list, the service's icon in front of each (owner, 2026-12-29: a column of boxes
+     * "is a pain to use"). OK on an entry takes it off again.
+     */
+    private void nameList(NameList list) {
+        List<Service> services = ChatMetric.services();
+        if (services.isEmpty()) return;
+        Service service = store.nameService(services);
+        final int box = serviceBox(services, service, store::setNameService, list.saved, list.hint, list.add, false, field -> {
             String added = store.setName(list, service, field.getText().toString(), true);
             if (added == null) { // nothing typed, or an entry that is on the list already
                 field.requestFocus();
                 return;
             }
             field.setText("");
-            drafts.done(key);
+            drafts.done(list.saved);
             Ui.saysListed(this, list, added, true);
-            rebuild(box); // back in the box, for the next one; the new one is listed under it
+            rebuild((int) field.getTag()); // back in the box, for the next one; the new one is listed under it
         });
-        Ui.onEntered(field, add::performClick); // the keyboard's key adds it, as in the Chat menu's box
-        add.setTag(idx++);
-        r.addView(add);
-        pane.addView(r);
-        for (String name : store.names(list, service)) {
-            final int my = idx;
-            row(Ui.rawText(this, name, 17, Ui.TEXT, true), null, I18n.t(list.remove) + " ›", () -> {
-                store.setName(list, service, name, false);
-                Ui.saysListed(this, list, name, false);
-                rebuild(my);
-            });
+        List<NameList.Entry> entries = list.all(store, services);
+        group(list.howMany(store, services));
+        for (NameList.Entry e : entries) {
+            // Next: the entry after it, else the one before, else the box; never the switch under the list, where a second OK would turn it over.
+            final int next = e != entries.get(entries.size() - 1) ? idx : entries.size() > 1 ? idx - 1 : box;
+            badged(row(Ui.rawText(this, e.name, 17, Ui.TEXT, true), null, I18n.t(list.remove) + " ›", () -> {
+                store.setName(list, e.service, e.name, false);
+                Ui.saysListed(this, list, e.name, false);
+                rebuild(next);
+            }), e.service);
         }
     }
 
     private void channels() {
-        title("Add channels", WebAccess.words("Type names separated by commas (for example channelname, anotherchannel), then Add. Easier to type on the phone & computer page.",
-                "Type names separated by commas (for example channelname, anotherchannel), then Add."));
+        title("Add channels", WebAccess.words("Add one name or several separated by commas. It's easier to type on the companion website.",
+                "Add one name or several separated by commas."));
         // First, as on the phone & computer page: it applies to every way of adding below (owner, 2026-12-22).
         boolean streamers = SettingGates.offered("streamersOnly");
-        if (streamers) toggle(label("streamersOnly"), note("streamersOnly"), store.streamersOnly(), store::setStreamersOnly);
+        if (streamers) toggle("streamersOnly", store.streamersOnly(), store::setStreamersOnly);
         if (SettingGates.offered("importDays")) days("importDays", Inactive::within, store.importDays(), store::setImportDays);
-        group("Add by name");
-        for (Service s : Service.values()) if (SettingGates.offered("add:" + s.name())) namesRow(s);
+        addByName(addServices(), false);
         group("More ways");
-        onWebsite("Import from a computer or phone", "Lists, links, Google Takeout for YouTube, saved Kick, Rumble, Twitch and YouTube pages", CHANNELS);
+        link("Find a channel", "Search by name and choose Follow", () -> SearchActivity.browse(this, null)); // as Add categories has it (owner, 2026-12-29)
         if (((TwitchProvider) Provider.of(Service.TWITCH)).signedIn()) link("Import my Twitch follows", "Follow the channels your Twitch account follows", this::importTwitch);
+        onWebsite("Import from a computer or phone", "Bring your follows over from other sites", CHANNELS);
     }
 
     // ---------------- the Following screen ----------------
@@ -1269,7 +1598,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         followTotal = now.all.size();
         title("Following", null);
         followCount = under(Ui.rawText(this, "", 14, Ui.MUTED, false));
-        link("Add channels", "By name, or from another app or site", () -> open(this, CHANNELS));
+        link("Add channels", "By name or from another app or site", () -> open(this, CHANNELS));
         // Right above the list they filter: Down from "Add channels" reaches them, and Down again the first channel.
         if (followTotal > 0) followPills(now.shows, now.sort);
         if (now.shown.isEmpty() && followTotal > 0) pane.addView(Ui.text(this, "No channels match.", 15, Ui.MUTED, false));
@@ -1286,12 +1615,19 @@ public class SettingsActivity extends Activity implements Screens.Told {
             followLines.put(e.key, line);
             // Whose channel it is, at a glance: its service's icon in front of the name, as on the page's Following tab.
             View row = row(Ui.serviceNamed(this, e.service, Ui.rawText(this, e.name, 17, Ui.TEXT, true)), line, "›",
-                    () -> Ui.channelSheet(this, store, c, this::followsNow, null, new Sheet.Row[0], false));
+                    () -> followMenu(c, e.key));
             followRows.put(e.key, row);
         }
         firstToPills();
-        Ui.setText(followCount, followSaid(followRows.size(), followTotal));
+        Ui.setText(followCount, KeyHints.inText(followSaid(followRows.size(), followTotal)));
         followCheck();
+    }
+
+    /** OK on a followed channel: Watch live first while it's on (as known when OK is pressed; owner, 2026-12-29), then what every channel's menu has. */
+    private void followMenu(Channel c, String key) {
+        Channel live = LiveState.liveNow().get(key);
+        Sheet.Row watch = live == null ? null : Ui.watchLiveRow(() -> Ui.openLive(this, live));
+        Ui.channelSheet(this, store, c, this::followsNow, watch, new Sheet.Row[0], false);
     }
 
     /**
@@ -1324,6 +1660,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 v -> Ui.choiceSheet(this, v, null, Ui.labels(FollowFilter.SORTS, FollowFilter::sortLabel), null, FollowFilter.SORTS.indexOf(sort), i -> {
                     if (store.setFollowSort(FollowFilter.SORTS.get(i))) followsAgain(2);
                 }, null)));
+        for (int i = 0; i < followBar.getChildCount(); i++) followBar.getChildAt(i).setTag(idx++); // places like the rows', so the highlight comes back to them
         pane.addView(followBar);
     }
 
@@ -1341,7 +1678,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     /** A followed channel's line: red while it's live, with what and how many (as on Groups), else when it was last live. Nothing is set that already shows. */
     private void followLine(TextView line, Channel live, FollowFilter.Entry e) {
-        String text = live != null ? Ui.liveLine(live) : FollowFilter.line(this, e);
+        String text = FollowFilter.labelled(live != null ? Ui.liveLine(live) : FollowFilter.line(this, e), e.hidden);
         int color = live != null ? Ui.LIVE : Ui.MUTED, shown = text.isEmpty() ? View.GONE : View.VISIBLE;
         if (!text.contentEquals(line.getText())) line.setText(text);
         if (line.getCurrentTextColor() != color) line.setTextColor(color);
@@ -1399,16 +1736,16 @@ public class SettingsActivity extends Activity implements Screens.Told {
             int at = pane.indexOfChild(row);
             // The row the highlight is on, or was when its menu opened (the menu gives it back as it closes).
             boolean mine = row.hasFocus() || Integer.valueOf(lastPaneIdx).equals(row.getTag());
+            boolean held = row.hasFocus() || getCurrentFocus() == null; // else it has moved on, to a menu or a pill: left there
             pane.removeView(row);
             if (!mine) continue;
             View next = at < pane.getChildCount() && pane.getChildAt(at).isFocusable() ? pane.getChildAt(at) : pane.getChildAt(at - 1);
             if (next == null || !(next.getTag() instanceof Integer)) continue;
             lastPaneIdx = (Integer) next.getTag();
-            if (focusAfter >= 0) focusAfter = lastPaneIdx; // OK on the row noted it as where to come back to
-            if (!Sheet.isOpen(this)) next.requestFocus();
+            if (held && !Sheet.isOpen(this)) next.requestFocus();
         }
         if (!gone.isEmpty()) firstToPills();
-        Ui.setText(followCount, followSaid(followRows.size(), followTotal));
+        Ui.setText(followCount, KeyHints.inText(followSaid(followRows.size(), followTotal)));
         for (FollowFilter.Entry e : now.shown) followLine(followLines.get(e.key), now.live.get(e.key), e);
         return false;
     }
@@ -1443,16 +1780,29 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     /** Under "Clean up", on the TV and on the page's Following tab. */
-    static final String CLEANUP_NOTE = "Find channels that have stopped streaming, to unfollow or keep. Fewer channels make the check of who's live shorter.";
+    static final String CLEANUP_NOTE = "Find channels that have stopped streaming.";
 
     /** Finding the channels that have stopped streaming: on the Following screen, as on the page's Following tab. */
     private void cleanUp() {
+        cleanUpShown = cleanUpHas(store);
         title("Clean up", CLEANUP_NOTE);
         days("inactiveDays", Inactive::label, store.inactiveDays(), store::setInactiveDays);
         // Not for "Never streamed live": that asks only whether a channel ever has.
         if (Inactive.videosOffered(store.inactiveDays()))
-            toggle(label("inactiveVideos"), note("inactiveVideos"), store.inactiveVideos(), store::setInactiveVideos);
-        link(label("findInactive"), note("findInactive"), this::findInactive);
+            toggle("inactiveVideos", store.inactiveVideos(), store::setInactiveVideos);
+        row(name(label("findInactive")), about("findInactive"), "›", this::findInactive);
+    }
+
+    private String cleanUpShown;
+
+    /** What the clean-up's page shows now: its settings, and the services each is for. */
+    static String cleanUpHas(Store s) {
+        return s.inactiveDays() + " " + s.inactiveVideos() + " " + SettingGates.icons("inactiveDays") + " " + SettingGates.icons("inactiveVideos") + " " + SettingGates.icons("findInactive");
+    }
+
+    /** Its settings are the website's too, as the services are: drawn again only when any of it changed there, the highlight staying on its row. */
+    private void cleanUpNow() {
+        if (!cleanUpHas(store).equals(cleanUpShown)) build(false);
     }
 
     /** A choice among {@link Inactive#DAYS}, the same for importing and for the clean-up; {@code name}: what each is called there. */
@@ -1464,134 +1814,110 @@ public class SettingsActivity extends Activity implements Screens.Told {
             names[k] = name.apply(days[k]);
             if (days[k] == chosen) now = k;
         }
-        choose(label(id), note(id), names[now], names, now, i -> set.accept(days[i]));
+        choose(id, names[now], names, now, i -> set.accept(days[i]));
     }
 
-    /** Looks for followed channels that haven't streamed for the days chosen ({@link Inactive}), then asks before unfollowing them. */
+    /** A clean-up's check runs: another press doesn't start a second one, whose list would replace the first. */
+    private boolean finding;
+
+    /**
+     * Looks for followed channels that haven't streamed for the days chosen ({@link Inactive}), then asks before
+     * unfollowing them. With another menu opened meanwhile, that one stays and a notice says what was found.
+     */
     private void findInactive() {
+        if (finding) return;
+        finding = true;
         int days = store.inactiveDays();
+        Sheet before = Sheet.current(this);
         Workers.run(() -> {
             Inactive.Found found = Inactive.followed(store, days); // it says how far it is itself, on the pill
-            List<Channel> never = found.quiet;
+            java.util.Map<String, Long> last = LastLive.known(store); // with what the check was just told
             main.post(() -> {
+                finding = false;
                 if (isFinishing() || isDestroyed()) return;
-                String untold = Inactive.untold(found.unknown);
-                String said = Inactive.said(days, never.size());
-                if (never.isEmpty()) {
-                    Ui.notice(this, Outcome.done(said).plus(untold).text);
-                    return;
-                }
-                Ui.notice(this, untold);
-                String who = I18n.channels(never.size());
-                confirm(said, I18n.f("Unfollow %s", who), () -> {
-                    store.unfollowAll(never);
-                    Ui.notice(this, I18n.f("Unfollowed %s.", who));
-                }, rows -> {
-                    for (Channel c : never) { // each one's page, to look before unfollowing: the question stays open under it
-                        Sheet.Row r = new Sheet.Row(c.name, null, () -> ChannelActivity.open(this, c), true);
-                        r.service = c.service;
-                        rows.add(r);
-                    }
-                });
+                boolean busy = Sheet.current(this) != before;
+                if (busy || found.quiet.isEmpty()) Ui.notice(this, Outcome.done(Inactive.said(days, found.quiet.size())).text);
+                if (!busy) CleanUp.show(this, store, days, found, last);
             });
         });
     }
 
-    /** One service's name box with its Add button (Twitch's says what's needed until it's set up). */
-    private void namesRow(Service s) {
-        boolean setup = twitchFirst(s);
-        namesRow("add:" + s.name(), Ui.serviceLabel(this, s, 14), setup ? twitchFirstHint()
-                : s == Service.YOUTUBE || s == Service.ODYSEE ? "@Handle, @Handle" : s == Service.RUMBLE || s == Service.BITCHUTE ? "ChannelName, ChannelName" : "Username, Username",
-                setup, s.name().toLowerCase(Locale.ROOT));
+    /** A single service's name in front of its box. */
+    private static final int LABEL_WIDTH = 116;
+
+    /** The services channels can be added to by name. */
+    static List<Service> addServices() {
+        List<Service> out = new ArrayList<>();
+        for (Service s : Service.values()) if (SettingGates.offered("add:" + s.name())) out.add(s);
+        return out;
     }
 
-    /** Whether a box for this service's names has to wait for Twitch to be set up. */
-    private static boolean twitchFirst(Service s) {
+    /** Whether names for this service have to wait for Twitch to be set up. */
+    static boolean twitchFirst(Service s) {
         return s == Service.TWITCH && Importer.twitchSetupNeeded() != null;
     }
 
-    private static String twitchFirstHint() {
-        return Keys.get(Keys.TWITCH_CLIENT_ID).isEmpty() ? "Add your Twitch client ID first" : "Sign in to Twitch first";
+    /** What the empty box for a service's channels ({@code categories}: its categories) says, here and on the website. */
+    static String addHint(Service s, boolean categories) {
+        if (twitchFirst(s)) return Keys.get(Keys.TWITCH_CLIENT_ID).isEmpty() ? "Add your Twitch client ID first" : "Sign in to Twitch first";
+        if (categories) return "Game or category, another one";
+        return s == Service.YOUTUBE || s == Service.ODYSEE ? "@Handle, @Handle" : s == Service.RUMBLE || s == Service.BITCHUTE ? "ChannelName, ChannelName" : "Username, Username";
     }
 
-    /**
-     * A box for names and its Add button: what's typed goes to {@link Importer#run} as {@code source} (a service, or
-     * {@link Categories#SOURCE}). {@code chip} (may be null) says before the box what the names are of; {@code setup}:
-     * Twitch isn't set up yet, so the button leads there instead.
-     */
-    private void namesRow(String key, View chip, String hint, boolean setup, String source) {
-        LinearLayout r = new LinearLayout(this);
-        r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-        if (chip != null) r.addView(chip, new LinearLayout.LayoutParams(Ui.dp(this, 116), ViewGroup.LayoutParams.WRAP_CONTENT));
-        EditText field = textBox(key, hint, "");
-        field.setTextSize(16);
-        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-        flp.setMargins(chip == null ? 0 : Ui.dp(this, 8), 0, Ui.dp(this, 12), 0);
-        r.addView(field, flp);
-        TextView go;
-        if (setup) {
-            field.setEnabled(false);
-            field.setFocusable(false);
-            field.setAlpha(0.6f);
-            go = Ui.button(this, "Set up Twitch");
-            go.setOnClickListener(v -> {
+    /** What {@link Importer#run} calls names typed for a service's channels or categories. */
+    static String addSource(Service s, boolean categories) {
+        return categories ? Categories.source(s) : s.name().toLowerCase(Locale.ROOT);
+    }
+
+    /** Add channels' and Add categories' row for names: Twitch's button leads to its setup until that is done. */
+    private void addByName(List<Service> services, boolean categories) {
+        if (services.isEmpty()) return;
+        group("Add by name");
+        Service service = store.addService(services);
+        String key = categories ? "add:categories" : "add:channels";
+        boolean setup = twitchFirst(service);
+        serviceBox(services, service, store::setAddService, key, addHint(service, categories), setup ? "Set up Twitch" : "Add", setup, field -> {
+            if (setup) {
                 section = TWITCH;
                 page = null;
+                focusAfter = 0;
                 build(true);
                 focusNav();
-            });
-        } else {
-            field.setTag(idx++);
-            go = Ui.button(this, "Add");
-            go.setOnClickListener(v -> {
-                String names = field.getText().toString().trim();
-                if (names.isEmpty()) {
-                    field.requestFocus();
-                    return;
-                }
-                ProgressPill pill = ProgressPill.of(this);
-                String wait = ProgressPill.key("import", new Object()); // this press's own: another Add still running keeps the pill up
-                pill.begin(wait, I18n.t("Adding…"));
-                Workers.run(() -> { // not on io: History & storage's counts would wait behind a long import
-                    Outcome done = Importer.run(names, source);
-                    main.post(() -> {
-                        pill.end(wait);
-                        if (isFinishing() || isDestroyed()) return;
-                        Ui.notice(this, J.brief(done.text));
-                        if (done.ok) {
-                            drafts.done(key);
-                            EditText box = boxes.get(key); // the one on screen now, if the settings were drawn again meanwhile
-                            if (box != null) box.setText("");
-                        }
-                    });
+                return;
+            }
+            String names = field.getText().toString().trim();
+            if (names.isEmpty()) {
+                field.requestFocus();
+                return;
+            }
+            ProgressPill pill = ProgressPill.of(this);
+            String wait = ProgressPill.key("import", new Object()); // this press's own: another Add still running keeps the pill up
+            pill.begin(wait, I18n.t("Adding…"));
+            Workers.run(() -> { // not on io: History & storage's counts would wait behind a long import
+                Outcome done = Importer.run(names, addSource(service, categories));
+                main.post(() -> {
+                    pill.end(wait);
+                    if (isFinishing() || isDestroyed()) return;
+                    Ui.notice(this, J.brief(done.text));
+                    if (!done.ok) return;
+                    EditText box = boxes.get(key); // the one on screen now, if the settings were drawn again meanwhile
+                    if (!(box != null ? box.getText().toString() : drafts.show(key, "")).trim().equals(names)) return; // the next names are being typed already
+                    drafts.done(key);
+                    if (box != null) box.setText("");
                 });
             });
-            Ui.onKeyboardAction(field, null, (v, id, e) -> {
-                go.requestFocus();
-                return false;
-            });
-        }
-        go.setTag(idx++);
-        r.addView(go);
-        pane.addView(r);
+        });
     }
 
     // ---------------- categories (games) ----------------
 
     /** Settings ▶ Add categories, beside Add channels: by name here, or the ones followed elsewhere from the page. */
     private void addCategories() {
-        title("Add categories", "Follow a game or category: everyone live in it is listed in Search & browse, and in the groups you put it in.");
-        group("Add by name");
-        // A box per service, as Add channels has: a category is one service's.
-        for (Service s : Categories.services()) {
-            boolean setup = twitchFirst(s);
-            namesRow("add:" + Categories.source(s), Ui.serviceLabel(this, s, 14), setup ? twitchFirstHint() : "Game or category, another one", setup, Categories.source(s));
-        }
+        title("Add categories", "Follow a game or category to see who's live in it from Home.");
+        addByName(Categories.services(), true); // a category is one service's
         group("More ways");
-        link("Find a category", "Type its name in Search & browse, choose it, then Follow category", () -> SearchActivity.browse(this, null));
-        onWebsite("Import from a computer or phone", "The categories you follow on Twitch or Kick, from a saved page", ADD_CATEGORIES);
+        link("Find a category", "Search by name and choose Follow category", () -> SearchActivity.browse(this, null));
+        onWebsite("Import from a computer or phone", "Bring your followed categories over from other sites", ADD_CATEGORIES);
     }
 
     /** The categories Following ▶ Categories lists: a change made elsewhere (the page) draws it again. */
@@ -1607,10 +1933,9 @@ public class SettingsActivity extends Activity implements Screens.Told {
         List<String> all = store.categories();
         categoriesShown = all;
         title("Categories", null);
-        TextView count = Ui.rawText(this, all.isEmpty() ? I18n.t("You don't follow any categories yet") : I18n.f("%s. OK on one lists its live streams, puts it in groups or unfollows it.", Categories.count(all.size())), 14, Ui.MUTED, false);
-        count.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 6));
-        pane.addView(count);
-        if (sectionOffered(ADD_CATEGORIES, false)) link("Add categories", "By name, or the ones you follow on Twitch or Kick", () -> open(this, ADD_CATEGORIES));
+        TextView count = Ui.rawText(this, all.isEmpty() ? I18n.t("You don't follow any categories yet") : I18n.f("%s. OK on one lists its live streams, puts it in groups, or unfollows it.", Categories.count(all.size())), 14, Ui.MUTED, false);
+        under(count);
+        if (sectionOffered(ADD_CATEGORIES, false)) link("Add categories", "By name or from another site", () -> open(this, ADD_CATEGORIES));
         for (String ref : all) {
             badged(row(Ui.rawText(this, Category.name(ref), 17, Ui.TEXT, true), null, "›", () -> Ui.categorySheet(this, store, ref, this::categoriesNow)), Category.service(ref));
         }
@@ -1629,31 +1954,31 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     private void twitch() {
-        title("Twitch", WebAccess.words("A one-time setup, about 5 minutes: add your Twitch client ID, then sign in with a short code at twitch.tv/activate. You can sign in here or from the phone & computer page.",
-                "A one-time setup, about 5 minutes: add your Twitch client ID, then sign in with a short code at twitch.tv/activate."));
+        title("Twitch", WebAccess.words("A one-time setup that takes about 5 minutes. Add your Twitch client ID, then sign in with a short code at twitch.tv/activate. You can sign in here or from the companion website.",
+                "A one-time setup that takes about 5 minutes. Add your Twitch client ID, then sign in with a short code at twitch.tv/activate."));
         TwitchProvider p = (TwitchProvider) Provider.of(Service.TWITCH);
         boolean hasId = !Keys.get(Keys.TWITCH_CLIENT_ID).isEmpty();
         group("Status");
         String status = !hasId ? "Not set up" : p.signedIn() ? (p.auth().userName().isEmpty() ? "Signed in" : I18n.f("Signed in as %s", p.auth().userName()))
                 : p.hasSecret() ? "Ready" : "Ready to sign in";
-        String step = !hasId ? "Step 1: add your Twitch client ID" : p.signedIn() || p.hasSecret() ? "Twitch works in search, live lists and channels" : "Step 2: sign in with a code";
+        String step = !hasId ? "Add your Twitch client ID first" : p.signedIn() || p.hasSecret() ? "Twitch works in search, live lists, and channels" : "Now sign in with a code";
         row(status, step, null, () -> {
         });
         boolean playerSigned = TwitchPlayerLogin.signedIn();
         if (playerSigned) {
-            row("Ad-free player (Turbo & subs)", "Signed in on this TV · your Twitch Turbo and channel subs apply to playback", "Signed in ✓", () -> {
+            row("Ad-free player (Turbo & subs)", "Signed in on this TV. Your Twitch Turbo and channel subs apply to playback", "Signed in ✓", () -> {
             });
         }
         group("Set up");
-        link("How to set up Twitch", "Step by step: get a client ID, then link Sidestream at twitch.tv/activate", () -> TwitchGuide.show(this));
-        if (!hasId) onWebsite("Add your Twitch client ID", "Opens the phone & computer page to paste it in", TWITCH);
+        link("How to set up Twitch", "The steps to get a client ID and then link Sidestream at twitch.tv/activate", () -> TwitchGuide.show(this));
+        if (!hasId) onWebsite("Add your Twitch client ID", "Paste it in from your phone or computer", TWITCH);
         if (hasId && !p.signedIn()) {
             link(p.hasSecret() ? "Sign in to import your follows" : "Sign in to Twitch", "Shows a code to enter at twitch.tv/activate", () -> CodeLogin.open(this, Service.TWITCH));
         }
         if (p.signedIn()) {
             link("Import my follows", "Follow the channels your Twitch account follows", this::importTwitch);
             final int my = idx;
-            link("Sign out of Twitch", null, () -> {
+            link("Sign out of Twitch", "Also signs out of the ad-free player", () -> {
                 WebTwitch.cancel();
                 p.signOut();
                 TwitchPlayerLogin.signOut();
@@ -1663,14 +1988,14 @@ public class SettingsActivity extends Activity implements Screens.Told {
         }
         if (!TwitchPlayerLogin.signedIn()) {
             group("Ad-free (Twitch Turbo & subs)");
-            link("Sign in to Twitch player", "Optional: sign in so your Twitch Turbo and channel subs play ad-free",
+            link("Sign in to Twitch player", "Optional. Sign in so your Twitch Turbo and channel subs play ad-free",
                     () -> TwitchPlayerLogin.open(this));
         }
         if (!hasId) return;
         group("Twitch client ID");
-        toggle("Show your Twitch client ID", showId ? Keys.get(Keys.TWITCH_CLIENT_ID)
-                : Keys.entered(Keys.TWITCH_CLIENT_ID) ? "Entered on this TV" : "Built into the app", showId, on -> showId = on);
-        onWebsite("Change your Twitch client ID", "Opens the phone & computer page to paste it in", TWITCH);
+        String from = Keys.entered(Keys.TWITCH_CLIENT_ID) ? "Entered on this TV" : "Built into the app";
+        link("Show your Twitch client ID", from, () -> Sheet.large(this, "Your Twitch client ID", null, Keys.get(Keys.TWITCH_CLIENT_ID)));
+        onWebsite("Change your Twitch client ID", "Paste it in from your phone or computer", TWITCH);
         if (Keys.entered(Keys.TWITCH_CLIENT_ID)) {
             final int my = idx;
             link("Remove your Twitch client ID", "Twitch stops working until you add one again", () -> confirm("Remove your Twitch client ID?", "🗑  Yes, remove it", () -> {
@@ -1681,14 +2006,14 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     private void backup() {
-        title("Backup & sync", "Copy your follows, groups and settings to another TV, or save them to a file.");
-        link("Sync with another TV", "Find other TVs running Sidestream on your network and transfer follows, groups, settings and keys directly",
+        title("Backup & sync", "Copy your Sidestream setup to another TV or save it to a file.");
+        link("Sync with another TV", I18n.sentences(I18n.t("Copy it to or from another TV on your network. Your Twitch client ID is only included if you choose"), I18n.t("You'll need to select Allow or Accept on the other TV")),
                 () -> TvSync.openSheet(this, main));
-        onWebsite("Save or restore a backup", "Opens the phone & computer page: choose Backup & sync there", BACKUP);
+        onWebsite("Save or restore a backup", "Use your phone or computer. Press OK to see how", BACKUP);
     }
 
     /** {@code about}: for a row's name, the small line under it saying what it is (none for the others). */
-    private void diagnostics(String title, java.util.Map<String, String> data, java.util.Map<String, String> about) {
+    private void values(String title, java.util.Map<String, String> data, java.util.Map<String, String> about) {
         Sheet.show(this, title, rows -> {
             for (java.util.Map.Entry<String, String> e : data.entrySet()) {
                 Sheet.Row r = new Sheet.Row(e.getKey(), e.getValue(), () -> {}, false);
@@ -1721,23 +2046,34 @@ public class SettingsActivity extends Activity implements Screens.Told {
         }
     }
 
+    /** What the website's pages for these have. */
+    static final String STATS_THERE = "The stats of each saved stream. You can download them there too", LOGS_THERE = "The load times, session logs, and crash reports. You can download them there too";
+
     /** What History & storage shows from the TV's saved files: the clear-up rows, the saved chat stats, the cache's size. */
     static final class HistoryRows {
         final java.util.List<HistoryActions.Item> items;
         final int saved;
         final String cache;
+        /** The settings among them, as drawn or read last: changed on the website too. */
+        private String chosen;
 
-        HistoryRows(java.util.List<HistoryActions.Item> items, int saved, String cache) {
+        HistoryRows(java.util.List<HistoryActions.Item> items, int saved, String cache, Store store) {
             this.items = items;
             this.saved = saved;
             this.cache = cache;
+            drawn(store);
+        }
+
+        /** The settings are drawn as they are now: the next read redraws them only if they change after this. */
+        void drawn(Store store) {
+            chosen = store.keepSessions() + " " + store.keepCrashes() + " " + store.chatStatsKeep() + " " + ChatStatsHistory.collected(store) + " " + CacheLimit.maxMb();
         }
 
         @Override
         public boolean equals(Object o) {
             if (!(o instanceof HistoryRows)) return false;
             HistoryRows r = (HistoryRows) o;
-            return saved == r.saved && cache.equals(r.cache) && items.equals(r.items);
+            return saved == r.saved && chosen.equals(r.chosen) && cache.equals(r.cache) && items.equals(r.items);
         }
 
         @Override
@@ -1748,9 +2084,10 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     private final Loaded<HistoryRows> historyRows = new Loaded<>();
     private int historyRequest;
+    private int historyRead;
 
     private void history() {
-        title("History & storage", "What Sidestream remembers about your watching, and the space its saved files take, kept only on this TV. Clear any of it here.");
+        title("History & storage", "What Sidestream remembers and the storage it uses.");
         final int request = ++historyRequest;
         final HistoryRows shown = historyRows.shown;
         final String wait = "history#" + request; // this read's own: an earlier one ending can't take its pill down
@@ -1759,20 +2096,38 @@ public class SettingsActivity extends Activity implements Screens.Told {
             ProgressPill.of(this).begin(wait, I18n.t("Loading…"));
             return;
         }
+        shown.drawn(store);
         String lastGroup = null;
         for (HistoryActions.Item it : shown.items) { // the phone page shows the same list
-            if (it.group != null && !it.group.equals(lastGroup)) group(it.group);
+            if (!it.group.equals(lastGroup)) {
+                if (it.group.equals(HistoryActions.DIAGNOSTICS)) storage(shown.cache);
+                group(it.group);
+                if (it.group.equals(HistoryActions.DIAGNOSTICS)) link("Load times", null, () -> { // as on the website (owner, 2026-12-29)
+                    java.util.Map<String, String> about = new java.util.HashMap<>();
+                    values("Load times", Diagnostics.rows(about), about);
+                });
+            }
             lastGroup = it.group;
-            clearRow(it.label, it.note, it.any, it.run);
+            // How many to keep, right above deleting them (owner, 2026-12-29).
+            if (it.id.equals("sessionlogs")) keep("keepSessions", SessionLog.KEEP, store.keepSessions(), store::setKeepSessions);
+            if (it.id.equals("crashes")) keep("keepCrashes", SessionLog.KEEP, store.keepCrashes(), store::setKeepCrashes);
+            if (it.id.equals("chatstats")) link(I18n.f("Saved chat stats (%d)", shown.saved), shown.saved == 0 ? store.chatStatsKeep() == 0 || !sectionOffered(CHAT, false) ? null : "Saved when you leave a stream. Turn it on in Settings ▶ Chat ▶ Chat stats"
+                    : "Choose one to see its stats", this::savedChatStats);
+            if (it.id.equals("chatstats") && ChatStatsHistory.collected(store)) keep("chatStatsKeep", ChatStatsHistory.KEEP, store.chatStatsKeep(), store::setChatStatsKeep);
+            clearRow(it.label, it.note, it.any, it.does().equals("Reset") ? "🗑  Yes, reset them" : it.does().equals("Delete") ? "🗑  Yes, delete them" : "🗑  Yes, clear it", it.run);
+            // The same on the companion website, where they can be downloaded, at the bottom of their group (owner, 2026-12-29).
+            if (it.id.equals("stats") && shown.saved > 0) onWebsite("Chat stats on a phone or computer", STATS_THERE, PhoneActivity.CHAT_STATS);
+            if (it.id.equals("crashes")) onWebsite("Diagnostics on a phone or computer", LOGS_THERE, PhoneActivity.DIAGNOSTICS);
         }
-        link(I18n.f("Saved chat stats (%d)", shown.saved), shown.saved == 0 ? "Each stream's chat stats are saved when you leave it (Settings ▶ Chat ▶ Chat stats)"
-                : "Choose one to see its stats", this::savedChatStats);
+    }
+
+    private void storage(String cache) {
         group("Storage");
         link("Storage dashboard", null, () -> loadThenShow("storage", Diagnostics.Storage::new,
-                storage -> diagnostics("Storage dashboard", storage.rows, java.util.Collections.emptyMap())));
+                storage -> values("Storage dashboard", storage.rows, java.util.Collections.emptyMap())));
         final int my = idx;
-        row("Clear cache", "Saved pictures, emotes, hype maps and web pages · they download again when needed", shown.cache + " ›", () ->
-                confirm(I18n.t("Clear cache") + "?", "🗑  Yes, clear it", () -> CacheLimit.clearAll(() -> {
+        row("Clear cache", "Saved pictures, emotes, hype maps, and web pages. They download again when needed", cache + " ›", () ->
+                confirm(I18n.asked(I18n.t("Clear cache")), "🗑  Yes, clear it", () -> CacheLimit.clearAll(() -> {
                     if (!isDestroyed()) readHistory(null, this::cleared, my);
                 })));
         choose(label("cacheMax"), note("cacheMax"), CacheLimit.label(CacheLimit.maxMb()),
@@ -1785,24 +2140,32 @@ public class SettingsActivity extends Activity implements Screens.Told {
      * where it was (-1).
      */
     private void readHistory(Runnable first, Runnable then, int keepIdx) {
-        final int request = historyRequest;
+        final int read = ++historyRead;
         io.execute(() -> {
             if (first != null) try {
                 first.run();
             } catch (RuntimeException e) { // nothing was cleared (or not all of it): say so, not "Cleared"
                 Crashes.warn("History & storage: clear failed", e);
                 main.post(() -> {
-                    if (!isDestroyed()) Ui.notice(this, I18n.f("Couldn't clear it: %s", e.getClass().getSimpleName()));
+                    if (isDestroyed()) return;
+                    Ui.notice(this, I18n.f("Couldn't clear it: %s", e.getClass().getSimpleName()));
+                    readHistory(null, null, -1); // part of it may be gone
                 });
                 return;
             }
+            SessionLog.prune(); // fewer to keep, chosen just now: the sizes are of what stays
+            Crashes.prune();
+            ChatStatsHistory.settle(); // only waits: a restored backup with a lower number deletes none by opening this
             int saved = ChatStatsHistory.count();
-            HistoryRows now = new HistoryRows(HistoryActions.items(store, saved), saved, Stats.bytes(CacheLimit.size()));
+            HistoryRows now = new HistoryRows(HistoryActions.items(store, saved), saved, Stats.bytes(CacheLimit.size()), store);
             main.post(() -> {
                 if (then != null) then.run();
-                if (isDestroyed() || isFinishing() || request != historyRequest || !HISTORY.equals(section)) return;
+                if (isDestroyed() || isFinishing() || read != historyRead || !HISTORY.equals(section)) return; // a newer read is on its way: it tells all of this too
                 if (!historyRows.loaded(now)) return;
-                if (keepIdx >= 0) rebuild(keepIdx);
+                if (Ui.isInside(getCurrentFocus(), pane)) { // the cursor stays where it is now, also when it moved on meanwhile
+                    focusAfter = -1;
+                    build(false);
+                } else if (keepIdx >= 0) rebuild(keepIdx);
                 else {
                     build(false);
                     if (!inNav && Ui.isInside(getCurrentFocus(), nav)) focusPane(); // ▶ was pressed before the first rows came
@@ -1815,8 +2178,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
     @Override
     public void savedChanged() {
         if (HISTORY.equals(section)) readHistory(null, null, -1);
-        else if (WATCHING.equals(section) && store.hiddenChannels().size() != hiddenShown) build(false);
+        else if (SERVICES.equals(section) && store.hiddenChannels().size() != hiddenShown) build(false);
+        else if (ABOUT.equals(section)) updateNow();
+        else if (sectionsNow()) return;
         else if (CATEGORIES.equals(section)) categoriesNow();
+        else if (CLEANUP.equals(section)) cleanUpNow();
         else followsNow();
     }
 
@@ -1825,63 +2191,93 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     /** A row that asks first, then clears (in the background) and shows the section again. */
-    private void clearRow(String label, String note, boolean any, Runnable clear) {
+    private void clearRow(String label, String note, boolean any, String yes, Runnable clear) {
         final int my = idx;
         link(label, any ? note : I18n.t("Nothing to clear"), () -> {
             if (!any) return;
-            confirm(I18n.t(label) + "?", "🗑  Yes, clear it", () -> readHistory(clear, this::cleared, my));
+            confirm(I18n.asked(I18n.t(label)), yes, () -> readHistory(clear, this::cleared, my));
         });
     }
 
     /** Off, there's nothing to protect with a code and nothing to open: only the switch is here. */
     private void website() {
         WebAccess web = WebAccess.get();
-        title("Companion website", "Change settings, add channels, back up and more with a phone or computer");
-        toggle("Use the companion website", "While on, people on your network may be able to **change your settings** unless you **require a code**", web.siteOn(), web::turnSite);
+        title("Companion website", "Control Sidestream from a phone or computer");
+        toggle("Use the companion website", "While on, people on your network may be able to **see your watch history** and **change your settings** unless you **require a code**", web.siteOn(), web::turnSite);
         if (!web.siteOn()) return;
         toggle("Require a code for the website", "While on, a new browser has to **enter the code shown below**. The website **isn't encrypted**, so someone on your network could still intercept the code", web.codeOn(), web::turnCode);
         if (web.codeOn()) row(I18n.f("Code: %s", web.code), "Also under Phone & computer in the side menu. A new one is made each time Sidestream starts", null, () -> {
         });
-        onWebsite("Open on a phone or computer", web.codeOn() ? "Shows the QR code, the address and the code to enter" : "Shows the QR code and the address", null);
+        onWebsite("Open on a phone or computer", WebAccess.shows(), null);
     }
 
     private void about() {
         title("About & updates", null);
-        under(Ui.rawText(this, "Sidestream " + BuildConfig.VERSION_NAME, 14, Ui.MUTED, false)); // which version this is, and nothing more
-        final int my = idx;
-        link("Check for updates", "Looks for a newer Sidestream on GitHub; your follows, settings and keys stay when it updates",
-                () -> Updater.checkAndOffer(this)); // the same check as from the phone page
-        toggle(label("autoUpdate"), note("autoUpdate"), Updater.autoCheck(), Updater::setAutoCheck);
+        group("Updates");
+        updateNote = Ui.rawText(this, Updater.installed(), 13, Ui.MUTED, false);
+        View check = row(name("Check for updates"), updateNote, Updater.checked(), () -> Updater.checkAndOffer(this)); // the same check as from the phone page
+        updateValue = (TextView) ((ViewGroup) check).getChildAt(1);
+        toggle("autoUpdate", Updater.autoCheck(), Updater::setAutoCheck);
         // Only on a TV that blocks it until allowed; gone once allowed (this section is built again on return).
         Intent allow = ReopenAfterUpdate.allowScreen(this);
-        if (allow != null) link("Open again after updates", "Allow Sidestream here, so it comes back by itself after it updates", () -> {
+        if (allow != null) link("Open again after updates", "Lets Sidestream reopen by itself after it updates", () -> {
             try {
                 startActivity(allow);
             } catch (RuntimeException e) {
                 Ui.notice(this, I18n.t("The TV's settings didn't open"));
             }
         });
-        link("Diagnostics", null, () -> {
-            java.util.Map<String, String> about = new java.util.HashMap<>();
-            diagnostics("Diagnostics", Diagnostics.rows(about), about);
-        });
+        group("Feedback");
         // A code to scan, as for every address the TV shows: many TVs have no browser to open it in.
         link("Sidestream on GitHub", "Report a problem or suggest a feature",
                 () -> Sheet.qr(this, "Sidestream on GitHub", Updater.PROJECT, "https://" + Updater.PROJECT, null));
+        group("Sources");
+        notes(SOURCES);
+        notes(HOSTS);
         group("Privacy");
-        // Short points, one per line (each translated on its own); the phone & computer page shows the same.
-        LinearLayout priv = new LinearLayout(this);
-        priv.setOrientation(LinearLayout.VERTICAL);
-        priv.setBackground(Ui.rounded(Ui.CARD, Ui.dp(this, 12)));
-        priv.setPadding(Ui.dp(this, 18), Ui.dp(this, 12), Ui.dp(this, 18), Ui.dp(this, 12));
-        for (String line : PRIVACY) {
-            TextView t = Ui.rawText(this, "•  " + I18n.t(line), 15, Ui.MUTED, false);
-            t.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4));
-            priv.addView(t);
+        notes(PRIVACY);
+        group("License");
+        notes(LICENSE);
+        link("Read the licenses", "The full texts in English", () -> loadThenShow("licenses", () -> Licenses.each(Licenses.all(this)), this::licenses));
+    }
+
+    private void licenses(java.util.Map<String, String> texts) {
+        Sheet.show(this, "Licenses", rows -> {
+            for (java.util.Map.Entry<String, String> e : texts.entrySet()) rows.add(new Sheet.Row(e.getKey(), null,
+                    () -> Sheet.show(this, "Licenses", only -> only.add(new Sheet.Row("✕  Close", null, () -> {
+                    }, false))).note(e.getKey(), e.getValue()).onBack(() -> licenses(texts)), false));
+        });
+    }
+
+    private TextView updateNote, updateValue;
+
+    /** What Check for updates says, after a check from here or the website too: only what changed is written. */
+    private void updateNow() {
+        if (updateNote == null) return; // a held ▼ is on About & updates, which isn't drawn yet: it will say this itself
+        Ui.setText(updateNote, Updater.installed());
+        Ui.setText(updateValue, Updater.checked());
+    }
+
+    /** A card to read: titles, each with its text. It never has the highlight, and ▼ scrolls through it from the last setting. */
+    private void notes(String[][] notes) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.rounded(Ui.CARD, Ui.dp(this, 12)));
+        card.setPadding(Ui.dp(this, 18), Ui.dp(this, 12), Ui.dp(this, 18), Ui.dp(this, 12));
+        for (String[] note : notes) {
+            TextView title = name(note[0]);
+            if (card.getChildCount() > 0) title.setPadding(0, Ui.dp(this, 10), 0, 0);
+            card.addView(title);
+            card.addView(Ui.rawText(this, said(note, I18n::t), 13, Ui.MUTED, false));
         }
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        plp.topMargin = Ui.dp(this, 6);
-        pane.addView(priv, plp);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Ui.dp(this, 8);
+        pane.addView(card, lp);
+    }
+
+    /** How many session logs, crash reports or streams' chat stats to keep. */
+    private void keep(String id, int[] steps, int now, java.util.function.IntConsumer set) {
+        choose(label(id), note(id), SessionLog.keepLabel(now), names(steps, SessionLog::keepLabel), at(steps, now), i -> set.accept(steps[i]));
     }
 
     // ---------------- helpers ----------------
@@ -1893,14 +2289,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     static String liveSortLabel(String s) {
-        return s.equals("newest") ? "Most recently started" : s.equals("name") ? "By name" : "Most viewers";
-    }
-
-    /** Moves Home's row {@code id} in the order saved now: the phone page may have changed it since this was drawn. */
-    private void moveRow(String id, int step, int firstIdx) {
-        List<String> now = store.homeRows(), o = movedRow(now, id, step);
-        if (!o.equals(now)) store.setHomeRows(o);
-        rebuild(firstIdx + o.indexOf(id));
+        return s.equals("newest") ? "Most recently started" : s.equals("name") ? GroupSort.label(GroupSort.A_TO_Z) : "Most viewers";
     }
 
     /** {@code order} with {@code id} moved {@code step} places (up: less than 0), no further than the top or bottom. */
@@ -1934,6 +2323,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
             }
         }
         View f = getCurrentFocus();
+        if (f == paneScroll && (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_BACK)) {
+            // Scrolled down a text longer than the screen, Android gives the highlight to what scrolls: still in the settings.
+            if (down && e.getRepeatCount() == 0) leavePane();
+            return true;
+        }
         if (f != null && Ui.isInside(f, nav)) {
             if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 if (down) focusPane();
@@ -1944,21 +2338,14 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 return true;
             }
         } else if (f != null && Ui.isInside(f, pane)) {
-            boolean atStart = !(f instanceof EditText) || ((EditText) f).getSelectionStart() == 0;
+            boolean atStart = SideBar.leftEnters(f, true);
             if (k == KeyEvent.KEYCODE_DPAD_LEFT && atStart) {
                 View next = android.view.FocusFinder.getInstance().findNextFocus((ViewGroup) f.getRootView(), f, View.FOCUS_LEFT);
-                if (next == null || !Ui.isInside(next, pane)) {
+                if (next == null || !Ui.isInside(next, pane) || inOpenRow(f)) { // the rows of Home reach further left than the settings open under one
                     // One level for one press: held (to reach a name's first letter), it would leave the page and then the section.
                     if (down && e.getRepeatCount() == 0) leavePane();
                     return true;
                 }
-            }
-            if ((k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) && android.view.FocusFinder.getInstance()
-                    .findNextFocus(pane, f, k == KeyEvent.KEYCODE_DPAD_DOWN ? View.FOCUS_DOWN : View.FOCUS_UP) == null) {
-                // The first or last row: what's past it may still scroll in, but the highlight stays. Android would
-                // take it to the section list, which hands it back: a flash there for every repeat of a held key.
-                super.dispatchKeyEvent(e);
-                return true;
             }
             if (k == KeyEvent.KEYCODE_BACK) {
                 // Back from the settings goes to the section list first, from a page to its section's list before

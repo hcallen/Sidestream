@@ -21,6 +21,8 @@ final class FollowFilter {
 
     static final String ALL = "all", LIVE = "live", NEVER = "never", UNKNOWN = "unknown", GONE = "gone", NO_GROUP = "nogroup", HIDDEN = "hidden";
     private static final String QUIET = "quiet:";
+    /** The days offered: three of the clean-up's ({@link Inactive#DAYS}), which made the list too long all together (owner, 2026-12-29). */
+    private static final int[] QUIET_DAYS = {30, 90, 365};
 
     /** The choice "no live stream in this many days". */
     static String quiet(int days) {
@@ -37,14 +39,19 @@ final class FollowFilter {
         }
     }
 
-    /** The choices offered: the days are the clean-up's ({@link Inactive#DAYS}); not found, groups and hidden only where there are any. */
+    /**
+     * The choices offered, the everyday ones first, then those for cleaning up, from quiet for a while to not there at
+     * all (owner, 2026-12-29). Hidden, groups and not found only where there are any. The TV
+     * and the website offer the same ones, but for the groups: the website has its own buttons for those.
+     */
     static List<String> shows(boolean anyGone, boolean anyGroups, boolean anyHidden) {
-        List<String> out = new ArrayList<>(Arrays.asList(ALL, LIVE, NEVER));
-        for (int d : Inactive.DAYS) if (d != Inactive.NEVER) out.add(quiet(d));
+        List<String> out = new ArrayList<>(Arrays.asList(ALL, LIVE));
+        if (anyHidden) out.add(HIDDEN);
+        if (anyGroups) out.add(NO_GROUP);
+        for (int d : QUIET_DAYS) out.add(quiet(d));
+        out.add(NEVER);
         out.add(UNKNOWN);
         if (anyGone) out.add(GONE);
-        if (anyGroups) out.add(NO_GROUP);
-        if (anyHidden) out.add(HIDDEN);
         return out;
     }
 
@@ -106,6 +113,11 @@ final class FollowFilter {
             this.hidden = hidden;
             this.follow = follow;
         }
+    }
+
+    /** A channel's line in Following on the TV, saying first that it is hidden (owner, 2026-12-29), as its tag on the website does. */
+    static String labelled(String line, boolean hidden) {
+        return Ui.dots(hidden ? I18n.t("Hidden") : null, line);
     }
 
     /** Every follow with what is known of it now: who's live and who wasn't found (by lower-case key), last live times, groups and hidden channels. */

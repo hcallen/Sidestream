@@ -52,6 +52,17 @@ final class Backup {
         return set;
     }
 
+    /** Whether restoring it would set API keys: a blank one never does ({@link #restore}). */
+    static boolean hasKeys(JSONObject o) {
+        JSONObject saved = o.optJSONObject("keys");
+        if (saved == null) return false;
+        for (Iterator<String> it = saved.keys(); it.hasNext(); ) {
+            JSONObject key = saved.optJSONObject(it.next());
+            if (key != null && !key.optString("v").trim().isEmpty()) return true;
+        }
+        return false;
+    }
+
     /** Replaces what's on this TV with the backup; returns how many values were restored. */
     static int restore(JSONObject o) throws Exception {
         if (!APP.equals(o.optString("app"))) throw new Exception("not a Sidestream backup");
@@ -70,7 +81,8 @@ final class Backup {
                 JSONObject v = d.getJSONObject(k);
                 String type = v.getString("t");
                 Object raw = v.get("v");
-                if (!valid(f, k, type, raw)) throw new Exception("Invalid value in " + f);
+                // Much of the text is JSON itself, read here or by a screen later: nested too deep, it would close Sidestream each time.
+                if (!valid(f, k, type, raw) || (raw instanceof String && PhoneGuard.tooDeep((String) raw))) throw new Exception("Invalid value in " + f);
                 if (f.equals("stats") && Stats.retired(k)) continue;
                 if (f.equals("progress")) new JSONObject((String) raw);
                 if (f.equals("follows") && (k.equals("local") || k.equals("groups") || k.equals("categories"))) new JSONArray((String) raw);
@@ -97,9 +109,10 @@ final class Backup {
         synchronized (Store.WRITE_LOCK) {
             synchronized (Stats.class) {
                 try {
-                    if (ready.containsKey(prefs("progress"))) Store.dropUnsavedPositions(); // they'd be laid over the restored ones
                     commit(ready);
-                } catch (Exception failure) {
+                    // They'd be laid over the restored ones. Only now: a restore that fails leaves everything as it was.
+                    if (ready.containsKey(prefs("progress"))) Store.dropUnsavedPositions();
+                } catch (Throwable failure) {
                     Store.invalidateCaches();
                     throw failure;
                 }
@@ -107,11 +120,17 @@ final class Backup {
             }
             I18n.set(Provider.app, prefs("settings").getString("language", "auto"));
             Store.invalidateCaches();
-            ImageLoader.configure(new Store(Provider.app).lowMemory());
+            Store now = new Store(Provider.app);
+            ImageLoader.configure(now.lowMemory());
+            MemoryWatch.tell(now);
             MultiView.clearCache();
             Alerts.startFresh(); // other channels, and maybe another time between checks
             App.MAIN.post(Reminders::restored);
         }
+        Workers.run(() -> { // fewer kept there, or none: what is over goes now
+            SessionLog.prune();
+            Crashes.prune();
+        });
         return n;
     }
 
@@ -131,10 +150,10 @@ final class Backup {
                 undo.add(snapshot(entry.getKey()));
                 if (!entry.getValue().commit()) throw new Exception("Could not save backup");
             }
-        } catch (Exception failure) {
+        } catch (Throwable failure) { // out of memory too: never half of it saved
             boolean restored = true;
             for (SharedPreferences.Editor e : undo) {
-                try { restored &= e.commit(); } catch (RuntimeException ex) { restored = false; }
+                try { restored &= e.commit(); } catch (Throwable ex) { restored = false; }
             }
             if (!restored) throw new Exception("Restore failed and rollback was incomplete", failure);
             throw failure;
@@ -147,11 +166,11 @@ final class Backup {
             if (key.equals("homeHidden")) expected = "set";
             else if (key.equals("catchUpSpeed")) expected = "f";
             else if (key.equals("updateCheckedAt")) expected = "l";
-            else if (Highlight.isKey(key) || key.matches("inactiveDays|importDays|mvQuality|maxQuality|chatSize|chatBackground|liveCheckSec|chatArea|seekStep|chatStatsKeep|groupTotal|groupPerStreamer|recentLimit|continueLimit|pastCount|pastDays|pastPerService|cacheMaxMb")) expected = "i";
+            else if (Highlight.isKey(key) || key.matches("inactiveDays|importDays|keepSessions|keepCrashes|mvQuality|maxQuality|chatSize|chatBackground|liveCheckSec|chatArea|seekStep|chatStatsKeep|groupTotal|groupPerStreamer|recentLimit|continueLimit|pastCount|pastDays|pastPerService|cacheMaxMb")) expected = "i";
             else if (key.startsWith("show_") || key.startsWith(ChatMetric.PREFIX)
-                    || key.matches("streamersOnly|inactiveVideos|keptEndedLive|chat|chatClear|mvFocus|mvMergeChat|mvSideBySide|catFollowing|liveRefreshInfo|liveChat|captions|lowMemory|preload|autoRecover|autoNext|hypeMap|showRemoved|highlightRemoved|chatStats|chatAvatars|streamerMentions|pinnedMessages|chatStatsShown|evenVolume|clipsShown|replaysShown|skipMuted|healthShown|deviceShown|hideBots|hideHiddenReplies|chatBadges|hideEmoteOnly|showSupport|watchTogetherCard|guideHideLive|liveAlerts|updateCheck")) expected = "b";
+                    || key.matches("streamersOnly|inactiveVideos|keptEndedLive|chat|chatClear|mvFocus|mvMergeChat|mvSideBySide|catFollowing|liveRefreshInfo|liveCheckedInfo|liveChat|captions|lowMemory|preload|autoRecover|autoNext|hypeMap|showRemoved|highlightRemoved|chatStats|chatAvatars|streamerMentions|pinnedMessages|chatStatsShown|evenVolume|clipsShown|replaysShown|skipMuted|healthShown|deviceShown|hideBots|hideHiddenReplies|chatBadges|hideEmoteOnly|showSupport|watchTogetherCard|guideHideLive|liveAlerts|updateCheck")) expected = "b";
             else if (!key.startsWith("filter_") && !NameList.isKey(key)
-                    && !key.matches("mvChatSide|lastMulti|hidden|followSort|startScreen|catService|liveSort|chatPosition|language|liveEnd|chatStatsEditor|chatStatsPosition|healthPosition|devicePosition|lineups|homeRows|recentChannels|watchLater|recentSearches|bookmarks|streamLanguage"))
+                    && !key.matches("mvChatSide|nameService|addService|lastMulti|hidden|followSort|startScreen|catService|liveSort|chatPosition|language|liveEnd|liveRaid|chatStatsEditor|chatStatsPosition|healthPosition|devicePosition|lineups|homeRows|recentChannels|watchLater|recentSearches|bookmarks|streamLanguage"))
                 expected = type; // preserve settings from newer versions
         } else if (file.equals("stats")) {
             if (key.equals("sessions") || key.equals("remindHours")) expected = "i";

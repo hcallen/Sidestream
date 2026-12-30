@@ -23,6 +23,26 @@ public class SideBarTest {
         assertFalse(SideBar.leftEnters(2, 0, true));
     }
 
+    private static android.widget.EditText box(int start, int end) {
+        return new android.widget.EditText(null) {
+            @Override public int getSelectionStart() { return start; }
+            @Override public int getSelectionEnd() { return end; }
+        };
+    }
+
+    /** ◀ in a text box of Settings with its words selected left the settings: only the selection's start was looked at. */
+    @Test public void aTextBoxIsLeftOnlyWithTheCursorAtItsStart() throws Exception {
+        assertTrue(SideBar.leftEnters(box(0, 0), true));
+        assertFalse("all of it selected: ◀ goes to its start first", SideBar.leftEnters(box(0, 5), true));
+        assertFalse(SideBar.leftEnters(box(3, 3), true));
+        assertTrue("no cursor in it", SideBar.leftEnters(box(-1, -1), true));
+        assertTrue("not a text box", SideBar.leftEnters(new android.view.View(null), true));
+        assertFalse(SideBar.leftEnters(new android.view.View(null), false));
+        // The one rule, for the screens with a menu and for Settings, which handles ◀ itself.
+        assertTrue(Sources.method(Sources.main("SideBar"), "    boolean secondaryKey(KeyEvent e, boolean automaticEntry) {").contains("if (leftEnters(f, next == null || contains(next))) {"));
+        assertTrue(Sources.method(Sources.main("SettingsActivity"), "    public boolean dispatchKeyEvent(KeyEvent e) {").contains("boolean atStart = SideBar.leftEnters(f, true);"));
+    }
+
     @Test public void movingLeftInsideAGridOnlyEntersRailFromFirstColumn() {
         assertTrue(SideBar.leftEntersGrid(0, 3));
         assertFalse(SideBar.leftEntersGrid(1, 3));
@@ -31,6 +51,36 @@ public class SideBarTest {
         assertFalse(SideBar.leftEntersGrid(4, 3));
         assertTrue(SideBar.leftEntersGrid(-1, 3));
         assertTrue(SideBar.leftEntersGrid(0, 0));
+    }
+
+    /** Back on Phone & computer (and Stats) goes to the menu, and only the next Back leaves the screen (owner, 2026-12-29). */
+    @Test public void backOnAPageToReadGoesToTheMenuFirst() throws Exception {
+        int back = KeyEvent.KEYCODE_BACK;
+        SideBar.ReturnKey k = new SideBar.ReturnKey();
+        int[] entered = {0}, left = {0};
+        Runnable enter = () -> entered[0]++, leave = () -> left[0]++;
+        assertEquals(true, k.back(back, true, true, false, enter));
+        assertEquals(1, entered[0]);
+        // The same press held, then let go, now that the menu is open: eaten, or it would close the menu or the screen.
+        assertNull(k.back(back, true, false, true, enter));
+        assertTrue(k.handle(back, true, true, leave));
+        assertNull(k.back(back, false, true, true, enter));
+        assertTrue(k.handle(back, false, true, leave));
+        assertEquals(0, left[0]);
+        // The next press is the screen's own, down and up: it closes, as Android does by itself.
+        assertEquals(false, k.back(back, true, true, true, enter));
+        assertEquals(false, k.back(back, false, true, true, enter));
+        assertEquals(1, entered[0]);
+        assertNull("Right still goes back to the page", k.back(KeyEvent.KEYCODE_DPAD_RIGHT, true, true, true, enter));
+        ScreensTest.inOrder(Sources.method(Sources.main("SideBar"), "    boolean secondaryKey(KeyEvent e, boolean automaticEntry) {"),
+                "backToMenu ? returnKey.back(key, down, e.getRepeatCount() == 0, open, this::focus) : null;", "if (back != null) return back;", "if (returnKey.handle(key, down, open, leave)) return true;");
+        // Opened from another screen it always has the extra, also as null (Companion website's "Open on a phone or
+        // computer": Back opened the menu there); opened from the menu, or chosen in it since, it has none.
+        String phone = Sources.main("PhoneActivity");
+        assertTrue("opened from Settings, Back returns there", phone.contains("side.readingPage(row, !getIntent().hasExtra(SECTION));"));
+        assertTrue(Sources.method(phone, "    static void open(Context c, String section, String title) {").contains(".putExtra(SECTION, section)"));
+        ScreensTest.inOrder(Sources.method(phone, "    void everything() {"), "if (!getIntent().hasExtra(SECTION)) return;", "getIntent().removeExtra(SECTION);");
+        assertTrue(Sources.main("StatsActivity").contains("side.readingPage(col, true);"));
     }
 
     @Test public void closingRailConsumesOneBackOrRightPressThroughRelease() {
@@ -82,6 +132,33 @@ public class SideBarTest {
         }
     }
 
+    /** Refresh in the menu of Settings, Following, Stats, Groups, the Guide and Phone & computer checks who's live and says so, as Home's does (owner, 2026-12-29). */
+    @Test public void refreshChecksWhosLiveOnEveryScreenWithoutAListOfItsOwn() throws Exception {
+        for (String screen : new String[]{"SettingsActivity", "StatsActivity", "GroupsActivity", "GuideActivity"}) {
+            String src = Sources.main(screen);
+            int menu = src.indexOf("side = SideBar.secondary(this, () -> {");
+            assertTrue(screen, menu >= 0);
+            assertTrue(screen, src.substring(menu, src.indexOf("\n        });", menu)).contains("LiveRefresh.run(this, "));
+        }
+        String run = Sources.method(Sources.main("LiveRefresh"), "    static void run(Activity a, List<String> its, Consumer<LiveState.Result> then) {");
+        // Phone & computer: also when it's drawn anew, for an address that changed.
+        String phone = Sources.main("PhoneActivity");
+        ScreensTest.inOrder(phone, "if (shown.equals(shown())) checkLive();", "getIntent().putExtra(CHECK, true);", "recreate();",
+                "side.readingPage(row, ", "getIntent().removeExtra(CHECK);", "checkLive();", "private void checkLive() {", "LiveRefresh.run(this, ");
+        // The Schedule goes by that check's answer, without a second one; Groups asks about its own categories, and draws nothing while behind another screen.
+        assertTrue(Sources.main("GuideActivity").contains("LiveRefresh.run(this, java.util.Collections.emptyList(), this::checked);"));
+        assertFalse(Sources.method(Sources.main("GuideActivity"), "    private void checked(LiveState.Result r) {").contains("LiveState.check("));
+        ScreensTest.inOrder(Sources.main("GroupsActivity"), "LiveRefresh.run(this, its, r -> {", "if (stopped) catsDue = true;", "else reload(false);");
+        // And it stays where it was: only the menu's Home goes there.
+        assertFalse(Sources.main("LiveRefresh").contains("startActivity("));
+        String menu = Sources.method(Sources.main("SideBar"), "    static SideBar secondary(Activity a, Runnable refresh) {");
+        assertEquals(1, Sources.count(menu, "startActivity("));
+        ScreensTest.inOrder(menu, "startActivity(new Intent(a, MainActivity.class)), () -> {", "side.returnToContent();", "refresh.run();");
+        ScreensTest.inOrder(run, "if (!ON.add(a)) return;", "pill.begin(\"refresh\", I18n.t(\"Checking who's live…\"));", "ON.remove(a);", "pill.end(\"refresh\");",
+                "categories(store, its, true, ", "found[0] = LiveState.check(list, null, 0, 0, null);");
+        assertFalse("shown whatever Settings says of the timed check's note, as on Home", run.contains("liveRefreshInfo"));
+    }
+
     /** Leaving Home through its menu closes the menu behind you: Back (or Home) comes back to Home itself, not its open menu. */
     @Test public void homeClosesItsMenuWhenAScreenOpensFromIt() throws Exception {
         String rail = Sources.main("SideBar");
@@ -99,5 +176,14 @@ public class SideBarTest {
         assertTrue(home.contains("side.toContent = this::backToContent;"));
         assertTrue(Sources.method(rail, "private void returnToContent()").contains("toContent.run();"));
         assertTrue("Right in the menu goes back the same way", home.contains("if (down) backToContent();"));
+    }
+
+    /** The menu has its own entries and nothing under them: no list of Home's rows to jump to (owner, 2026-12-29). */
+    @Test
+    public void theMenuHasOnlyItsEntries() throws Exception {
+        String bar = Sources.main("SideBar"), home = Sources.main("MainActivity");
+        assertEquals("the heading and the entries", 2, Sources.count(bar, "col.addView("));
+        assertFalse(home.contains("side.onOpen"));
+        for (String row : Sources.i18n().split("\n")) assertFalse("no translations kept for it", row.startsWith("JUMP TO\t"));
     }
 }

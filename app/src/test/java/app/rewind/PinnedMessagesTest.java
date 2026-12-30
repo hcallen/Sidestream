@@ -275,7 +275,8 @@ public class PinnedMessagesTest {
         }
         assertTrue("only Twitch says a message was removed", SettingGates.offered("removedColor", s -> s == Service.TWITCH));
         assertFalse(SettingGates.offered("removedColor", s -> s == Service.KICK));
-        assertTrue("mentions are in every chat", SettingGates.offered("mentionColor", s -> false));
+        assertTrue("mentions are in every chat", SettingGates.offered("mentionColor", s -> s == Service.VAUGHN));
+        assertFalse(SettingGates.offered("mentionColor", s -> s == Service.BITCHUTE));
     }
 
     @Test

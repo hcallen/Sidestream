@@ -81,6 +81,50 @@ public class PhoneGuardTest {
         assertFalse(PhoneGuard.fromHome(ip("127.0.0.1"), null));
     }
 
+    /** A TV on cable and Wi-Fi at once, with a VPN app on: both its networks are home, the VPN's isn't. */
+    @Test
+    public void syncReachesEveryHomeNetworkButNoVpn() throws Exception {
+        java.util.List<PhoneGuard.Network> mine = java.util.Arrays.asList(new PhoneGuard.Network("eth0", ip("192.168.1.20"), 24),
+                new PhoneGuard.Network("wlan0", ip("192.168.5.20"), 24), new PhoneGuard.Network("tun0", ip("10.8.0.2"), 24));
+        assertTrue(PhoneGuard.homeIp(ip("192.168.1.30"), mine));
+        assertTrue("on the second network", PhoneGuard.homeIp(ip("192.168.5.30"), mine));
+        assertFalse("over the VPN", PhoneGuard.homeIp(ip("10.8.0.3"), mine));
+        assertFalse("on neither", PhoneGuard.homeIp(ip("192.168.7.30"), mine));
+        assertFalse("this TV, by its other address", PhoneGuard.homeIp(ip("192.168.5.20"), mine));
+        assertFalse(PhoneGuard.homeIp(ip("192.168.1.30"), java.util.Collections.emptyList()));
+    }
+
+    /**
+     * What this TV sends by itself (its whole setup, API keys too) keeps to the same rule as what it answers. Any private
+     * address was taken until then: another network's, a VPN's, and even with this TV on no network at all.
+     */
+    @Test
+    public void syncOnlyReachesTheTvsOwnNetwork() throws Exception {
+        int networks = 0;
+        for (java.net.NetworkInterface n : java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())) {
+            if (!n.isUp() || n.isLoopback() || PhoneGuard.vpn(n.getName())) continue;
+            for (java.net.InterfaceAddress a : n.getInterfaceAddresses()) {
+                byte[] beside = a.getAddress().getAddress();
+                if (beside.length != 4 || a.getNetworkPrefixLength() < 8 || a.getNetworkPrefixLength() > 30) continue;
+                beside[3] ^= 1;
+                networks++;
+                String own = a.getAddress().getHostAddress(), other = InetAddress.getByAddress(beside).getHostAddress();
+                assertTrue("another TV at home", PhoneGuard.homeIp(other));
+                assertFalse("a private address of another network", PhoneGuard.homeIp(own.startsWith("10.") ? "192.168.77.6" : "10.8.0.6"));
+                assertFalse("this TV itself", PhoneGuard.homeIp(own));
+                assertFalse(PhoneGuard.homeIp("127.0.0.1"));
+                assertFalse(PhoneGuard.homeIp("tv.example"));
+                assertFalse(PhoneGuard.homeIp("300.1.1.1"));
+                assertFalse(PhoneGuard.homeIp(null));
+            }
+        }
+        assertTrue("this test needs a computer on a network", networks > 0);
+        String src = Sources.main("TvSync"); // its own check needs a TV's Android to run
+        assertTrue(src.contains("        return PhoneGuard.homeIp(ip);"));
+        for (String way : new String[]{"    static String pushTo(", "    static Outcome pullFrom("})
+            assertTrue(way, Sources.method(src, way).contains("if (!isLocalLanIp(ip) || "));
+    }
+
     @Test
     public void aRequestMustNameTheTv() {
         assertTrue(PhoneGuard.allowed("192.168.1.20:13390", null, TV));

@@ -1131,7 +1131,7 @@ final class WebStream extends StreamView {
 
     private void getReady() {
         main.removeCallbacks(readyRecording);
-        if (livePaused && channel != null && channel.service == Service.TWITCH && !store.lowMemory())
+        if (livePaused && channel != null && channel.service == Service.TWITCH && !store.shortOfMemory())
             main.postDelayed(readyRecording, READY_AFTER_MS);
     }
 
@@ -2066,7 +2066,7 @@ final class WebStream extends StreamView {
         else web.evaluateJavascript("(function(){var r=window.__rw;if(!r)return;" + embedCall + "})()", null);
     }
 
-    /** Turns YouTube's closed captions on or off right away, and remembers it (Settings → Watching). */
+    /** Turns YouTube's closed captions on or off right away, and remembers it (Settings → Playback). */
     private Sheet.Row captionsRow() {
         return new Sheet.Row("🔤  Closed captions", store.captions() ? "On" : "Off", () -> {
             store.setCaptions(!store.captions());
@@ -2512,7 +2512,7 @@ final class WebStream extends StreamView {
         if (released) return;
         centerLongPressed = false; // the release of this press goes to the panel
         main.removeCallbacks(hideOverlay);
-        Sheet.show(a, video.title.isEmpty() ? "Past stream" : video.title, all -> menuRows(all, rows -> {
+        openMenu(video.title.isEmpty() ? "Past stream" : video.title, rows -> {
             if (speedable()) rows.add(new Sheet.Row("⏩  Speed", speed == 1f ? "Normal" : speedLabel(speed), () -> Ui.choiceSheet(a, "Speed", speedNames(), speedIndex(speed), i -> {
                 catchUp = false;
                 setSpeed(SPEEDS[i]);
@@ -2520,7 +2520,7 @@ final class WebStream extends StreamView {
             if (qualityAdjustable()) rows.add(qualityRow());
             if (video.service == Service.YOUTUBE) rows.add(captionsRow());
             rows.add(audioOnlyRow(this::audioOnlyOn));
-            if (!several() && video.live) rows.add(new Sheet.Row("🔴  Jump to live", "The stream is still live: go to where it is now", this::jumpToLive, false));
+            if (!several() && video.live) rows.add(new Sheet.Row("🔴  Jump to live", "The stream is still live. Go to where it is now", this::jumpToLive, false));
             if (video.live && speedable() && !caughtUp()) rows.add(new Sheet.Row("🏃  Catch up to live", I18n.f(catchUp ? "On · %s until you reach live" : "Plays at %s until you reach live", speedLabel(store.catchUpSpeed())), () -> {
                 catchUp = !catchUp;
                 cuWall = 0;
@@ -2554,7 +2554,7 @@ final class WebStream extends StreamView {
                 positionTrusted = false; // keep the watched mark
                 finish();
             }, false));
-        })).options(this::reopenMenu).onClose(this::scheduleHide);
+        }, this::scheduleHide);
     }
 
     // ---------------- a page that waits for a click ----------------
@@ -2589,7 +2589,7 @@ final class WebStream extends StreamView {
         if (coverText == null) return;
         String why = siteReason();
         // Asked at every look while it loads: set once.
-        Ui.setText(coverText, why.isEmpty() ? I18n.t("This stream isn't starting · Hold OK for options") : why + "  ·  " + I18n.t("Hold OK for options"));
+        Ui.setText(coverText, why.isEmpty() ? I18n.t("This stream isn't starting. Hold OK for options") : I18n.sentences(why, I18n.t("Hold OK for options")));
         helpShown = true;
     }
 
@@ -2833,7 +2833,7 @@ final class WebStream extends StreamView {
         if (web != null) {
             web.removeOnLayoutChangeListener(pageLaid);
             boolean kept = video == null && !liveGone && !twitchVodPage && channel != null && channel.service == Service.TWITCH && embedUp && everPlayed && !waitingForSwitch && !ended
-                    && TwitchWarm.keep(web, store.lowMemory());
+                    && TwitchWarm.keep(web, store.shortOfMemory());
             if (!kept) WebContext.destroy(web);
             web = null;
         }

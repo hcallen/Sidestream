@@ -49,4 +49,5 @@ function open(script) {
     assert.equal(p.els.go.disabled, false);
     p.status = 200; await submit();
     assert.equal(p.reloads, 1);
+    assert.equal(code.value, '', 'nothing left in the box for the browser to save');
 })().catch(e => {console.error(e); process.exitCode = 1});

@@ -34,7 +34,7 @@ public class KeyboardBackTest {
             assertFalse(f.getName(), src.contains("setOnEditorActionListener("));
             boxes += src.split("Ui\\.(onKeyboardAction|onEntered)\\(", -1).length - 1; // onEntered: the same rule, for a name
         }
-        assertTrue("Search, its menus' search box, a name box in them and both Settings boxes", boxes >= 5);
+        assertTrue("Search, its menus' search box, a name box in them and the one in Settings", boxes >= 4);
         // The rule closes the keyboard itself (the Fire TV's stays up otherwise: the box kept the focus that used to
         // close it), in every box alike.
         ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static void onKeyboardAction(TextView field, Runnable closedByBack, TextView.OnEditorActionListener action) {"),

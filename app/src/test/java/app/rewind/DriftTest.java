@@ -138,9 +138,6 @@ public class DriftTest {
     public void optionListsAreDeclaredOnce() throws Exception {
         assertEquals("Best available", Options.qualityName(0));
         assertEquals("720p", Options.qualityName(720));
-        assertEquals("Off", Options.reminderName(0));
-        assertEquals("After 1 hour", Options.reminderName(1));
-        assertEquals("After 3 hours", Options.reminderName(3));
         assertEquals("Small", Options.chatSizeName(11));
         assertEquals("Extra large", Options.chatSizeName(19));
         assertEquals("15 s", Options.seekName(15));

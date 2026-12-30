@@ -2,6 +2,8 @@ package app.rewind;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
@@ -30,7 +32,7 @@ public class MenuOrderTest {
         StreamView.mostUsedFirst(rows);
         assertEquals(Arrays.asList("🔴  Jump to live", "💬  Chat", "🎚  Quality", "⏩  Speed", "🏃  Catch up to live",
                 "⏮  Start from the beginning", "✓  Mark as watched and close", "📑  Bookmarks (2)", "🎬  Clips", "🔥  Hype moments",
-                "★  Unfollow", "👤  SomeChannel", "🎧  Audio only", "🔤  Closed captions", "🌙  Sleep timer", "📱  Open on your phone", "📊  Stream health"), titles(rows));
+                "★  Unfollow", "👤  SomeChannel", "🔤  Closed captions", "🎧  Audio only", "🌙  Sleep timer", "📱  Open on your phone", "📊  Stream health"), titles(rows));
     }
 
     /**
@@ -87,7 +89,7 @@ public class MenuOrderTest {
     @Test
     public void followOrUnfollowIsInBothMenusAboveTheChannel() throws Exception {
         String view = DriftTest.src("StreamView.java");
-        assertTrue(Sources.method(view, "    void menuRows(").contains("mine.add(followRow());"));
+        assertTrue(Sources.method(view, "    private List<Sheet.Row> menuRows(").contains("mine.add(followRow());"));
         // One row for every menu in the app (the players' and a tile's), built in one place.
         String ui = DriftTest.src("Ui.java");
         assertEquals("one row, built once", 1, Sources.count(ui, "\"★  Unfollow\" : \"☆  Follow\""));
@@ -147,7 +149,7 @@ public class MenuOrderTest {
     public void everyMenuUsesTheSharedOrder() throws Exception {
         for (String player : new String[]{"StreamView.java", "NativeStream.java", "WebStream.java"}) {
             String s = DriftTest.src(player);
-            assertEquals(player, 1, s.split("all -> menuRows\\(all, rows -> \\{", -1).length - 1);
+            assertEquals(player, 1, Sources.count(s, "        openMenu("));
             assertFalse(player, s.contains("topRows(rows)") || s.contains("bottomRows(rows)"));
         }
     }
@@ -160,8 +162,8 @@ public class MenuOrderTest {
         for (String player : new String[]{"StreamView.java", "NativeStream.java", "WebStream.java"}) {
             String s = DriftTest.src(player);
             int from = 0;
-            while ((from = s.indexOf("all -> menuRows(all, rows -> {", from)) >= 0) {
-                String body = s.substring(from, s.indexOf("}))", from));
+            while ((from = s.indexOf(", rows -> {\n", s.indexOf(" openMenu(", from) < 0 ? s.length() : s.indexOf(" openMenu(", from))) >= 0) {
+                String body = s.substring(from, s.indexOf("\n        }, this::", from));
                 Matcher m = row.matcher(body);
                 while (m.find()) {
                     seen++;
@@ -174,6 +176,86 @@ public class MenuOrderTest {
         for (String helper : new String[]{"🎚  Quality", "🎧  Audio only", "🔤  Closed captions", "📱  Open on your phone",
                 "📊  Stream health", "💬  Chat", "🎬  Clips", "🔥  Hype moments", "🔁  Most replayed", "☆  Follow", "★  Unfollow"})
             assertTrue(helper, StreamView.menuRank(helper) < StreamView.MENU_ORDER.length);
+    }
+
+    private static List<Sheet.Row> rows(String... titles) {
+        List<Sheet.Row> rows = new ArrayList<>();
+        for (String t : titles) rows.add(t.startsWith("#") ? Sheet.Row.heading(t.substring(1)) : new Sheet.Row(t, null, () -> { }, false));
+        return rows;
+    }
+
+    /**
+     * Owner, 2026-12-29: "are there too many options in the options pop-up menu", then "can you do the options pop-up
+     * grouping like you suggested?": the jumps to a moment share a row, and so does what is seldom changed, last.
+     */
+    @Test
+    public void jumpsAndSeldomUsedRowsShareARowEach() {
+        List<Sheet.Row> all = rows("➕  Add stream", "📺  Change stream", "💬  Chat", "🎚  Quality", "⏩  Speed", "✓  Mark as watched and close", "📑  Bookmarks (2)",
+                "🎬  Clips", "🔥  Hype moments", "🔇  Skip muted portions", "★  Unfollow", "👤  SomeChannel", "🎧  Audio only", "🌙  Sleep timer", "📱  Open on your phone",
+                "📊  Stream health", "📋  Saved line-ups", "🖥  Device status");
+        List<StreamView.Fold> opened = new ArrayList<>();
+        List<Sheet.Row> menu = StreamView.Fold.fold(all, opened::add);
+        assertEquals(Arrays.asList("➕  Add stream", "📺  Change stream", "💬  Chat", "🎚  Quality", "⏩  Speed", "✓  Mark as watched and close", "🕒  Jump to a moment",
+                "★  Unfollow", "👤  SomeChannel", "📋  Saved line-ups", "⋯  More options"), titles(menu));
+        assertEquals("says what is in it, without how many", "Bookmarks, Clips, Hype moments, Skip muted portions", menu.get(6).value);
+        assertEquals("Audio only, Sleep timer, Open on your phone, Stream health, Device status", menu.get(10).value);
+        menu.get(6).action.run();
+        menu.get(10).action.run();
+        assertEquals(Arrays.asList(StreamView.Fold.JUMP, StreamView.Fold.MORE), opened);
+        assertEquals(Arrays.asList("📑  Bookmarks (2)", "🎬  Clips", "🔥  Hype moments", "🔇  Skip muted portions"), titles(StreamView.Fold.JUMP.of(all)));
+        for (StreamView.Fold f : StreamView.Fold.values()) {
+            assertNotNull("its symbol is drawn", Icons.of(f.title.substring(0, f.title.indexOf("  "))));
+            assertNull("Back from it goes to the options, not to itself", StreamView.Fold.of(f.title));
+        }
+    }
+
+    /**
+     * Owner, 2026-12-29: "make sure the pop-up options that differ between services are somewhat uniform". A past stream
+     * with nothing but bookmarks to jump to (BitChute, Odysee, a Rumble one without chat) has the row Twitch's have.
+     */
+    @Test
+    public void everyServicesOptionsHaveTheSameRowsInTheSamePlace() throws Exception {
+        List<Sheet.Row> bookmarks = StreamView.Fold.fold(rows("💬  Chat", "📑  Bookmarks", "👤  SomeChannel", "📊  Stream health"), f -> { });
+        List<Sheet.Row> many = StreamView.Fold.fold(rows("💬  Chat", "📑  Bookmarks", "🎬  Clips", "🔇  Skip muted portions", "👤  SomeChannel", "🎧  Audio only", "📊  Stream health"), f -> { });
+        assertEquals(Arrays.asList("💬  Chat", "🕒  Jump to a moment", "👤  SomeChannel", "⋯  More options"), titles(bookmarks));
+        assertEquals(titles(many), titles(bookmarks));
+        assertEquals("Bookmarks", bookmarks.get(1).value);
+        assertEquals("a live stream has no moments to jump to", Arrays.asList("💬  Chat"), titles(StreamView.Fold.fold(rows("💬  Chat"), f -> { })));
+        // How many there are, once known, for each kind of moment alike.
+        String maps = Sources.main("SeekMaps");
+        for (String many1 : new String[]{"%d busy moments in chat", "%d clips from this stream", "%d parts people watch again most"}) assertTrue(many1, java.util.regex.Pattern.compile("I18n\\.many\\([^\n]*, \"1 [a-z ]+\", \"" + java.util.regex.Pattern.quote(many1) + "\"\\)").matcher(maps).find());
+    }
+
+    /** In multi-view the group says which rows are this stream's and which are for all of them; one kind alone needs no heading. */
+    @Test
+    public void multiViewsGroupsKeepTheirHeadings() {
+        List<Sheet.Row> all = rows("#Streams", "➕  Add stream", "#This stream · A", "💬  Chat", "📑  Bookmarks", "🎬  Clips", "🎧  Audio only", "📊  Stream health",
+                "#All streams", "📐  Layout", "🔇  Mute all streams", "🌙  Sleep timer", "🖥  Device status");
+        assertEquals(Arrays.asList("Streams", "➕  Add stream", "This stream · A", "💬  Chat", "🕒  Jump to a moment", "All streams", "📐  Layout", "🔇  Mute all streams", "⋯  More options"),
+                titles(StreamView.Fold.fold(all, f -> { })));
+        assertEquals(Arrays.asList("This stream · A", "🎧  Audio only", "📊  Stream health", "All streams", "🌙  Sleep timer", "🖥  Device status"), titles(StreamView.Fold.MORE.of(all)));
+        assertEquals(Arrays.asList("📑  Bookmarks", "🎬  Clips"), titles(StreamView.Fold.JUMP.of(all)));
+    }
+
+    /** Back from a page opened in a group (Sleep timer's choices, a clip list) returns to that group, on its row, and from there to the options. */
+    @Test
+    public void backReturnsToTheGroupARowIsIn() throws Exception {
+        for (String row : new String[]{"📑", "🎬  Clips", "🔥  Hype moments", "🔁  Most replayed"}) assertEquals(row, StreamView.Fold.JUMP, StreamView.Fold.of(row));
+        for (String row : new String[]{"🎧", "🌙", "📱", "📊", "🖥"}) assertEquals(row, StreamView.Fold.MORE, StreamView.Fold.of(row));
+        for (String row : new String[]{"💬  Chat", "🎚", "🎚  Quality, all", "⏩", "📐", "⚙"}) assertNull(row, StreamView.Fold.of(row));
+        String view = DriftTest.src("StreamView.java");
+        ScreensTest.inOrder(Sources.method(view, "    final Runnable backTo(boolean live, String rowStart) {"), "returnTo = Fold.of(rowStart);", "if (live) liveOptions();", "else showOptions();",
+                "returnTo = null;", "s.focusRow(rowStart);");
+        ScreensTest.inOrder(Sources.method(view, "    final void openMenu("), "if (returnTo != null) {", "openFold(returnTo, own, closed);", "return;", ".options(this::reopenMenu).onClose(closed);");
+        assertTrue(Sources.method(view, "    private Sheet openFold(").contains(".options(this::reopenMenu).onClose(closed).onBack(() -> reopenMenu(f.title));"));
+    }
+
+    /** The two rows' words are put together in code, so nothing else checks that they are translated. */
+    @Test
+    public void theGroupsAreTranslated() throws Exception {
+        String rows = "\n" + Sources.i18n();
+        for (StreamView.Fold f : StreamView.Fold.values()) assertTrue(f.name, rows.contains("\n" + f.name + "\t"));
+        assertEquals("Bookmarks, Clips", I18n.list(Arrays.asList("Bookmarks", "Clips")));
     }
 
     /**

@@ -260,7 +260,7 @@ final class CategoryLive {
         try {
             got = list(category, had);
         } catch (RuntimeException e) {
-            Crashes.warn("category list failed", e);
+            Crashes.warn("Categories: List failed", e);
         } finally {
             // Whatever went wrong, it counts as asked (not again until it's due) and those waiting hear.
             SEEN.put(key, got != null ? got : new Listed(had == null ? null : had.counts, System.currentTimeMillis()), 0);

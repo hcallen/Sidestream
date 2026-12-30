@@ -40,12 +40,24 @@ import java.util.concurrent.Executors;
 final class NativeStream extends StreamView {
     /** Buffer kept by a stream beside others (or on a TV low on memory): both the least and the most. */
     static final int MULTI_BUFFER_MS = 15_000;
-    /** Whether the small buffer is kept now (read on the player's own thread as it loads). */
-    private volatile boolean smallBuffer;
+    /** How many streams are on the screen (read on the player's own thread as it loads). */
+    private volatile int streams = 1;
+
+    /** The status the stream's server refused it with (404: not there); 0 when that isn't why it stopped. */
+    static int refusedWith(Throwable error) {
+        Throwable why = error.getCause();
+        return why instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
+                ? ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) why).responseCode : 0;
+    }
 
     /** The small buffer: beside other streams, or on a TV low on memory. */
     static boolean smallBuffer(int streams, boolean lowMemory) {
         return streams > 1 || lowMemory;
+    }
+
+    /** Whether this stream has the small buffer now. Asked on the player's thread, as it loads. */
+    private boolean loadsLittle() {
+        return smallBuffer(streams, MemoryWatch.adjusting());
     }
 
     /** Whether the player may load more: with the small buffer, not past {@link #MULTI_BUFFER_MS} ahead. */
@@ -362,7 +374,7 @@ final class NativeStream extends StreamView {
         });
         evenVolume.setEnableDecoderFallback(true);
         ExoPlayer.Builder pb = new ExoPlayer.Builder(a, evenVolume)
-                .setTrackSelector(new androidx.media3.exoplayer.trackselection.DefaultTrackSelector(a, new PaneSelection(limit)));
+                .setTrackSelector(new androidx.media3.exoplayer.trackselection.DefaultTrackSelector(a, new PaneSelection(limit, this::loadsLittle)));
         // Data used: the player counts what it downloads as it arrives (the stats ticker collects it).
         androidx.media3.datasource.DefaultHttpDataSource.Factory http = new androidx.media3.datasource.DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true);
@@ -390,8 +402,11 @@ final class NativeStream extends StreamView {
                 })));
         // Smaller buffers while it's beside other streams: several players share a TV with little memory. Asked as it
         // loads, so a stream others join (or that's left on its own) changes its buffer without a new player.
-        smallBuffer = smallBuffer(host.count(), store.lowMemory());
-        pb.setLoadControl(new PaneLoadControl(() -> smallBuffer));
+        streams = host.count();
+        // Said where it applies: beside other streams the buffer is small anyway. Not in the crash reports' short list.
+        if (host.count() == 1 && store.shortOfMemory())
+            Crashes.note(null, "Loading: In low memory mode · Service: " + (video != null ? video.service : channel.service).label + " · At most: " + MULTI_BUFFER_MS / 1000 + " s ahead");
+        pb.setLoadControl(new PaneLoadControl(this::loadsLittle));
         player = pb.build();
         applyQuality();
         player.setVolume(muted ? 0f : 1f);
@@ -404,7 +419,7 @@ final class NativeStream extends StreamView {
             @Override
             public void onPlaybackStateChanged(int state) {
                 spinner.setVisibility(state == Player.STATE_BUFFERING && !jumping ? View.VISIBLE : View.GONE);
-                if (state == Player.STATE_BUFFERING && player.getCurrentPosition() > 0) Crashes.log("Waiting for data");
+                if (state == Player.STATE_BUFFERING && player.getCurrentPosition() > 0) Crashes.log("Buffering: Waiting for data");
                 if (state == Player.STATE_READY || state == Player.STATE_ENDED || state == Player.STATE_IDLE) jumpLanded();
                 if (state == Player.STATE_READY) {
                     everPlayed = true;
@@ -491,8 +506,7 @@ final class NativeStream extends StreamView {
                 if (livePaused) return; // playing again takes care of it
                 // Odysee makes HLS only for some videos; the others are a plain MP4 at the same address.
                 if (video != null && video.service == Service.ODYSEE && video.playUrl.endsWith("/master.m3u8")
-                        && error.getCause() instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
-                        && ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) error.getCause()).responseCode == 404) {
+                        && refusedWith(error) == 404) {
                     video.playUrl = video.playUrl.substring(0, video.playUrl.length() - "/master.m3u8".length()) + ".mp4";
                     main.removeCallbacks(retryLoad);
                     main.post(retryLoad);
@@ -503,7 +517,7 @@ final class NativeStream extends StreamView {
                     main.removeCallbacks(retryLoad);
                     main.postDelayed(retryLoad, 1500);
                 } else {
-                    Crashes.note("Player stopped: " + error.getErrorCodeName() + (video == null ? "" : " (" + video.service.label + (video.live ? " live)" : " past)")));
+                    Crashes.stopped(error.getErrorCodeName(), refusedWith(error), now());
                     showMessage(I18n.f("Playback stopped: %s", error.getErrorCodeName()) + tryAgain());
                     if (video == null && channel != null) askIfEnded(channel, liveLoads, 0);
                 }
@@ -602,18 +616,18 @@ final class NativeStream extends StreamView {
         @Override
         public void onVideoInputFormatChanged(androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime t, androidx.media3.common.Format f,
                                               androidx.media3.exoplayer.DecoderReuseEvaluation reuse) {
-            Crashes.log("Video " + f.width + "x" + f.height + " (limit " + limit.height + "p)");
+            Crashes.log("Video: " + f.width + "x" + f.height + " · Limit: " + limit.height + "p");
         }
 
         @Override
         public void onVideoDecoderInitialized(androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime t, String name, long at, long tookMs) {
-            Crashes.log("Video decoder " + name);
+            Crashes.log("Video decoder: " + name);
         }
 
         @Override
         public void onAudioPositionAdvancing(androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime t, long playoutStartSystemTimeMs) {
             if (soundAskedAt == 0) return;
-            Crashes.log("Sound after " + (SystemClock.elapsedRealtime() - soundAskedAt) + " ms");
+            Crashes.log("Sound: After " + (SystemClock.elapsedRealtime() - soundAskedAt) + " ms");
             soundAskedAt = 0;
         }
     };
@@ -728,7 +742,7 @@ final class NativeStream extends StreamView {
                 c = load == 1 && attempt == 0 ? Replays.channelForStart(c0) : Provider.of(c0.service).channel(c0.id);
             } catch (Exception e) {
                 err = e;
-                Crashes.warn("live stream: " + c0.service.label + " didn't answer", e);
+                Crashes.warn("Live stream: " + c0.service.label + " didn't answer", e);
                 // The service didn't answer, but the list it came from already gave the stream's address: play that.
                 if (c0.live && !c0.playUrl.isEmpty()) c = c0;
             }
@@ -1082,7 +1096,7 @@ final class NativeStream extends StreamView {
         }
         long off = windowOffset();
         if (ms < off) {
-            Ui.notice(a, I18n.f("Rumble keeps the last %s of a live stream; starting at the earliest point.", Ui.clock(streamDur() - off)));
+            Ui.notice(a, I18n.f("Rumble keeps the last %s of a live stream. Starting at the earliest point.", Ui.clock(streamDur() - off)));
         }
         long to = Math.max(0, ms - off);
         player.seekTo(onPicture(to, forward));
@@ -1250,14 +1264,14 @@ final class NativeStream extends StreamView {
         if (released) return;
         centerLongPressed = false; // the release of this press goes to the panel
         main.removeCallbacks(hideOverlay);
-        Sheet.show(a, video.title.isEmpty() ? "Past stream" : video.title, all -> menuRows(all, rows -> {
+        openMenu(video.title.isEmpty() ? "Past stream" : video.title, rows -> {
             rows.add(new Sheet.Row("⏩  Speed", speed == 1f ? "Normal" : speedLabel(speed), () -> Ui.choiceSheet(a, "Speed", speedNames(), speedIndex(speed), i -> {
                 catchUp = false;
                 setSpeed(SPEEDS[i]);
             }, backTo(false, "⏩")), false));
             if (qualityAdjustable()) rows.add(qualityRow());
             rows.add(audioOnlyRow(this::audioOnlyOn));
-            if (!several() && video.live) rows.add(new Sheet.Row("🔴  Jump to live", "The stream is still live: go to where it is now", this::jumpToLive, false));
+            if (!several() && video.live) rows.add(new Sheet.Row("🔴  Jump to live", "The stream is still live. Go to where it is now", this::jumpToLive, false));
             if (growing() && !atLiveEdge()) rows.add(new Sheet.Row("🏃  Catch up to live", I18n.f(catchUp ? "On · %s until you reach live" : "Plays at %s until you reach live", speedLabel(store.catchUpSpeed())), () -> {
                 catchUp = !catchUp;
                 setSpeed(catchUp ? store.catchUpSpeed() : 1f);
@@ -1282,7 +1296,7 @@ final class NativeStream extends StreamView {
                 startApplied = false; // keep the watched mark
                 finish();
             }, false));
-        })).options(this::reopenMenu).onClose(this::scheduleHide);
+        }, this::scheduleHide);
     }
 
     @Override
@@ -1324,7 +1338,7 @@ final class NativeStream extends StreamView {
 
     @Override
     void applyQuality() {
-        smallBuffer = smallBuffer(host.count(), store.lowMemory()); // streams came or went (MultiView.settle)
+        streams = host.count(); // streams came or went (MultiView.settle)
         if (player == null) return;
         int q = quality();
         // The limit goes to the quality choice itself (PaneSelection), not to the player's settings, so

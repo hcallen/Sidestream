@@ -30,6 +30,12 @@ final class WebWords {
         return m;
     }
 
+    /** Nothing read yet, as when Sidestream starts. */
+    static synchronized void forget() {
+        kept = new SoftReference<>(null);
+        keptFor = -1;
+    }
+
     /** The page's own words for one choice of language ({@link I18n#generation}). */
     static synchronized void use(Map<String, String> words, int generation) {
         kept = new SoftReference<>(words);
