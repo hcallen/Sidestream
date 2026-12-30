@@ -596,9 +596,9 @@ public class SettingsScreensTest {
         ScreensTest.inOrder(tab, "<h1>About &amp; updates</h1>\n<div class=grp>Updates</div>", "<h2>Check for updates</h2><p class=sub>Version 2031.4.2 is installed</p>",
                 "<div class=grp>Feedback</div>", "<div class=grp>Sources</div>\n<div class=card><div class=hrow><div><b>Streams</b><p class=sub>BitChute, Kick, Odysee, Rumble, Twitch, Vaughn Live, and YouTube</p>",
                 "<b>Emotes</b><p class=sub>7TV, BetterTTV, and FrankerFaceZ</p></div></div></div><div class=card>", "<b>Sidestream hosts no video</b>", "<div class=grp>Privacy</div>\n<div class=card>",
-                "<b>Nothing is tracked</b><p class=sub>No ads, no analytics, no Sidestream servers. Ads you see come from the streaming services, inside their streams.</p>",
+                "<b>Nothing is tracked</b><p class=sub>No ads or tracking. Sidestream has no servers. Any ads you see come straight from the streaming services.</p>",
                 "<b>Kept on this TV</b>", "<b>Over the internet</b>", "<b>On your home network</b>",
-                "<div class=grp>License</div>", "<b>Sidestream</b><p class=sub>Copyright 2026 hcallen. Free to use", "<b>Open-source parts</b>", "<a class=rowi href='/key/licenses.txt' target=_blank rel=noopener><span><b>Read the licenses</b>");
+                "<div class=grp>License</div>", "<b>Sidestream</b><p class=sub>Copyright 2026 hcallen. Free for noncommercial use", "<b>Open-source parts</b>", "<a class=rowi href='/key/licenses.txt' target=_blank rel=noopener><span><b>Read the licenses</b>");
         String about = Sources.method(Sources.main("SettingsActivity"), "private void about()");
         ScreensTest.inOrder(about, "title(\"About & updates\", null);", "group(\"Updates\");", "row(name(\"Check for updates\"), updateNote, Updater.checked(), () -> Updater.checkAndOffer(this));", "toggle(\"autoUpdate\"", "group(\"Feedback\");", "link(\"Sidestream on GitHub\"",
                 "group(\"Sources\");", "notes(SOURCES);", "notes(HOSTS);", "group(\"Privacy\");", "notes(PRIVACY);", "group(\"License\");", "notes(LICENSE);", "link(\"Read the licenses\"");

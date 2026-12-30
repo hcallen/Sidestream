@@ -325,6 +325,8 @@ final class Ui {
     static void scrollWhenFocused(TextView t) {
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setHorizontalFadingEdgeEnabled(true);
+        t.setFadingEdgeLength(dp(t.getContext(), 14));
         t.setMarqueeRepeatLimit(SCROLL_TIMES);
         t.setTag(SCROLLS);
     }
@@ -461,11 +463,16 @@ final class Ui {
                                            boolean live, long duration, float progress, boolean started) {
         String heading = title == null ? "" : title.trim();
         if (heading.isEmpty()) heading = channel;
-        String subtitle = heading.equalsIgnoreCase(channel) ? details
-                : channel.isEmpty() ? details : details.isEmpty() ? channel : channel + " · " + details;
-        LinearLayout card = wideCard(c, width, images, thumbnail == null ? "" : thumbnail,
+        String subtitle = streamSubtitle(heading, channel, details);
+        LinearLayout card = wideCard(c, width, images, service, thumbnail == null ? "" : thumbnail,
                 live ? "LIVE" : clock(duration), live ? LIVE : LABEL, progress, heading, subtitle);
-        return inProgress(tag(card, service), started);
+        return inProgress(card, started);
+    }
+
+    /** Subtitle under a stream tile: channel name first, or just details when the heading already is the channel's name. */
+    static String streamSubtitle(String heading, String channel, String details) {
+        return heading.equalsIgnoreCase(channel) ? details
+                : channel.isEmpty() ? details : details.isEmpty() ? channel : channel + " · " + details;
     }
 
     static LinearLayout liveCard(Context c, int width, ImageLoader images, Channel ch, Store store) {
@@ -513,10 +520,15 @@ final class Ui {
     /** 16:9 card: picture, optional badge, optional progress bar, a title and a line under it (each scrolls while focused if too long). */
     static LinearLayout wideCard(Context c, ImageLoader images, String imageUrl, String badge, int badgeColor,
                                  float progress, String title, String subtitle) {
-        return wideCard(c, WIDE_W, images, imageUrl, badge, badgeColor, progress, title, subtitle);
+        return wideCard(c, WIDE_W, images, null, imageUrl, badge, badgeColor, progress, title, subtitle);
     }
 
-    static LinearLayout wideCard(Context c, int widthDp, ImageLoader images, String imageUrl, String badge, int badgeColor,
+    static LinearLayout wideCard(Context c, ImageLoader images, Service service, String imageUrl, String badge, int badgeColor,
+                                 float progress, String title, String subtitle) {
+        return wideCard(c, WIDE_W, images, service, imageUrl, badge, badgeColor, progress, title, subtitle);
+    }
+
+    static LinearLayout wideCard(Context c, int widthDp, ImageLoader images, Service service, String imageUrl, String badge, int badgeColor,
                                  float progress, String title, String subtitle) {
         LinearLayout card = tile(c);
 
@@ -530,13 +542,23 @@ final class Ui {
         ImageView iv = tilePicture(c);
         pic.addView(iv, new FrameLayout.LayoutParams(w, w * 9 / 16));
         if (!imageUrl.isEmpty()) images.load(imageUrl, iv, dp(c, 240));
-        if (badge != null && !badge.isEmpty()) {
-            TextView b = text(c, badge, 10, Color.WHITE, true);
-            b.setBackground(rounded(badgeColor, dp(c, 4)));
-            b.setPadding(dp(c, 6), dp(c, 2), dp(c, 6), dp(c, 2));
+        boolean hasBadge = badge != null && !badge.isEmpty();
+        if (service != null || hasBadge) {
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.END);
-            lp.setMargins(0, 0, dp(c, 6), dp(c, 8));
-            pic.addView(b, lp);
+            lp.setMarginEnd(dp(c, 6));
+            lp.bottomMargin = dp(c, 8);
+            if (service != null && hasBadge) {
+                LinearLayout corner = new LinearLayout(c);
+                corner.setGravity(Gravity.CENTER_VERTICAL);
+                corner.setBaselineAligned(false);
+                LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                ip.setMarginEnd(dp(c, 4));
+                corner.addView(servicePill(c, service), ip);
+                corner.addView(badgeView(c, badge, badgeColor));
+                pic.addView(corner, lp);
+            } else {
+                pic.addView(service != null ? servicePill(c, service) : badgeView(c, badge, badgeColor), lp);
+            }
         }
         if (progress > 0) {
             View track = new View(c);
@@ -565,7 +587,25 @@ final class Ui {
         return card;
     }
 
-    /** Round channel card with the service's favicon badge under the picture. */
+    private static TextView badgeView(Context c, String badge, int badgeColor) {
+        TextView b = text(c, badge, 10, Color.WHITE, true);
+        b.setSingleLine(true);
+        b.setEllipsize(TextUtils.TruncateAt.END);
+        evenLines(b);
+        b.setBackground(rounded(badgeColor, dp(c, 4)));
+        b.setPadding(dp(c, 6), dp(c, 2), dp(c, 6), dp(c, 2));
+        return b;
+    }
+
+    /** Compact translucent dark pill holding a tile's service favicon beside LIVE or the duration. */
+    private static FrameLayout servicePill(Context c, Service s) {
+        FrameLayout pill = new FrameLayout(c);
+        pill.setBackground(rounded(LABEL, dp(c, 4)));
+        pill.setPadding(dp(c, 4), dp(c, 2), dp(c, 4), dp(c, 2));
+        pill.addView(tileIcon(c, s), new FrameLayout.LayoutParams(dp(c, TILE_ICON_DP), dp(c, TILE_ICON_DP), Gravity.CENTER));
+        return pill;
+    }
+
     /** A picture tile's shell (a stream's, a category's): the card, its padding, and the highlight when it's chosen. */
     private static LinearLayout tile(Context c) {
         LinearLayout card = new LinearLayout(c);
@@ -601,7 +641,7 @@ final class Ui {
     /**
      * A category's tile, the same wherever one is shown (Home's Categories row, a group's row, Search): the size of a
      * channel's, its picture a rectangle that fills the tile's width (the grid icon where the service gave none), its
-     * service's badge under it as on a channel's tile, its name, and one line saying how many are live in it and how
+     * service's icon beside its name as on a channel's tile, and one line saying how many are live in it and how
      * many watch, which scrolls by while the tile is highlighted when it doesn't fit.
      */
     static LinearLayout categoryCard(Context c, ImageLoader images, Category cat, CategoryLive.Counts n) {
@@ -613,11 +653,10 @@ final class Ui {
         pic.addView(none, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         pic.addView(tilePicture(c), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         pic.setLayoutParams(new LinearLayout.LayoutParams(dp(c, CATEGORY_PIC_W), dp(c, CATEGORY_PIC_H)));
-        LinearLayout card = pictureCard(c, pic, cat.name, false, categoryCounts(n)); // a game's own name: not translated
+        LinearLayout card = pictureCard(c, pic, cat.service, cat.name, false, categoryCounts(n)); // a game's own name: not translated
         card.setPadding(dp(c, 8), dp(c, 8), dp(c, 8), dp(c, 12)); // the picture has the space a round one leaves over it
         scrollWhenFocused((TextView) card.getChildAt(card.getChildCount() - 1));
         categoryPicture(card, images, cat.image);
-        badgeUnder(card, cat.service);
         return card;
     }
 
@@ -646,26 +685,11 @@ final class Ui {
 
     /** A channel's round tile with {@code status} under its name. When it next goes live isn't said on tiles (owner, 2026-12-26): rows and the Schedule say it. */
     static LinearLayout channelCard(Context c, ImageLoader images, Channel ch, String status, Store store) {
-        LinearLayout card = channelCard(c, images, ch.name, ch.avatar, ch.live, status);
-        badgeUnder(card, ch.service);
-        return inProgress(card, liveStarted(store, ch));
+        return inProgress(pictureCard(c, avatarView(c, images, ch.name, ch.avatar, 80, ch.live), ch.service, ch.name, ch.live, status), liveStarted(store, ch));
     }
 
-    /** Puts a service's favicon badge under a tile's picture, above its name: a channel's tile, and a category's the same way. */
-    private static void badgeUnder(LinearLayout card, Service s) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(card.getContext(), 6);
-        lp.gravity = Gravity.CENTER_HORIZONTAL;
-        card.addView(ServiceIcons.badge(card.getContext(), s, 20, false), 1, lp);
-    }
-
-    /** Round avatar (or initial) with a name and a status line. */
-    private static LinearLayout channelCard(Context c, ImageLoader images, String name, String avatar, boolean live, String status) {
-        return pictureCard(c, avatarView(c, images, name, avatar, 80, live), name, live, status);
-    }
-
-    /** A channel's tile, and a category's the same size: a picture, a name under it and a status line. */
-    private static LinearLayout pictureCard(Context c, View picture, String name, boolean live, String status) {
+    /** A channel's tile, and a category's the same size: a picture, its service's icon beside its name, and a status line. */
+    private static LinearLayout pictureCard(Context c, View picture, Service service, String name, boolean live, String status) {
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -674,16 +698,23 @@ final class Ui {
         makeFocusable(card);
         card.addView(picture);
         TextView n = rawText(c, name, 13, TEXT, true);
-        n.setGravity(Gravity.CENTER);
         n.setSingleLine(true);
         n.setEllipsize(TextUtils.TruncateAt.END);
         evenLines(n);
-        n.setPadding(0, dp(c, 10), 0, 0);
-        card.addView(n, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (service != null) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(c, 10);
+            card.addView(tileLine(c, service, n), lp);
+        } else {
+            n.setGravity(Gravity.CENTER);
+            n.setPadding(0, dp(c, 10), 0, 0);
+            card.addView(n, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
         TextView s = text(c, status, 11, live ? LIVE : MUTED, live);
         s.setGravity(Gravity.CENTER);
         s.setMaxLines(2);
         s.setEllipsize(TextUtils.TruncateAt.END);
+        s.setPadding(0, dp(c, 2), 0, 0);
         card.addView(s, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return card;
     }
@@ -973,15 +1004,45 @@ final class Ui {
         return dot;
     }
 
-    /** Puts the service's favicon badge in the top-left corner of a card's picture. */
-    static <T extends View> T tag(T card, Service s) {
-        if (!(card instanceof ViewGroup) || ((ViewGroup) card).getChildCount() == 0) return card;
-        View first = ((ViewGroup) card).getChildAt(0);
-        if (!(first instanceof FrameLayout)) return card;
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-        lp.setMargins(dp(card.getContext(), 4), dp(card.getContext(), 4), 0, 0);
-        ((FrameLayout) first).addView(ServiceIcons.badge(card.getContext(), s, 24, true), lp);
-        return card;
+    /** Small service favicon for tiles (14 dp, matching 10–13 sp tile text and badges). */
+    static final int TILE_ICON_DP = 14, TILE_ICON_GAP_DP = 5;
+
+    private static FrameLayout tileIcon(Context c, Service s) {
+        return ServiceIcons.badge(c, s, TILE_ICON_DP, false);
+    }
+
+    /** Width left for a centred tile's name beside its service icon: -1 when it fits without shrinking. */
+    static int fitBeside(int avail, int taken, int measured) {
+        int rest = Math.max(0, avail - taken);
+        return measured > rest ? rest : -1;
+    }
+
+    /**
+     * A round channel or category tile's name with its service's favicon at the start: centred when short and
+     * ellipsized to the remaining width when long.
+     */
+    private static LinearLayout tileLine(Context c, Service s, TextView text) {
+        int icon = dp(c, TILE_ICON_DP), gap = dp(c, TILE_ICON_GAP_DP);
+        LinearLayout row = new LinearLayout(c) {
+            @Override
+            protected void onMeasure(int wSpec, int hSpec) {
+                super.onMeasure(wSpec, hSpec);
+                if (MeasureSpec.getMode(wSpec) == MeasureSpec.UNSPECIFIED) return;
+                int max = MeasureSpec.getSize(wSpec);
+                int rest = fitBeside(max - getPaddingLeft() - getPaddingRight(), icon + gap, text.getMeasuredWidth());
+                if (rest < 0) return;
+                text.measure(MeasureSpec.makeMeasureSpec(rest, MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(text.getMeasuredHeight(), MeasureSpec.EXACTLY));
+                setMeasuredDimension(max, getMeasuredHeight());
+            }
+        };
+        row.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        row.setBaselineAligned(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(icon, icon);
+        lp.setMarginEnd(gap);
+        row.addView(tileIcon(c, s), lp);
+        row.addView(text, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return row;
     }
 
     static LinearLayout.LayoutParams gap(Context c) {
@@ -1325,11 +1386,13 @@ final class Ui {
         t.setBackground(rounded(LABEL, dp(c, 4)));
         t.setPadding(dp(c, 6), dp(c, 1), dp(c, 6), dp(c, 1));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        lp.setMargins(0, dp(c, 4), dp(c, 4), 0);
+        lp.topMargin = dp(c, 4);
+        lp.setMarginEnd(dp(c, 4));
         ViewGroup.LayoutParams size = first.getLayoutParams();
         if (size.width > 0 && size.width == size.height) { // a channel's round picture has no corner: on its top edge, clear of the face
             lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
             lp.setMargins(0, -first.getPaddingTop(), 0, 0);
+            lp.setMarginEnd(0);
             ((FrameLayout) first).setClipToPadding(false);
         }
         ((FrameLayout) first).addView(t, lp);

@@ -242,11 +242,14 @@ public class MenusMatchTest {
         java.util.regex.Matcher section = java.util.regex.Pattern.compile("new Group\\(\"\\w+\", \"[^\"]+\", \"([^\"]+)\"\\)|title\\(\"[^\"]+\", \"([^\"]+)\"\\)")
                 .matcher(Sources.main("WebSettings") + Sources.main("SettingsActivity"));
         while (section.find()) said.add(section.group(1) != null ? section.group(1) : section.group(2));
-        // A section's line that is another one while the website is off: title("Name", WebAccess.words("on", "off")).
-        java.util.regex.Matcher either = java.util.regex.Pattern.compile("\\btitle\\(\"[^\"]+\", WebAccess\\.words\\(\"([^\"]+)\",\\s*\"([^\"]+)\"\\)").matcher(Sources.main("SettingsActivity"));
+        // A line that changes while the website is off: WebAccess.words("on", "off") or WebAccess.words("on", WebAccess.HOW).
+        java.util.regex.Matcher either = java.util.regex.Pattern.compile(", WebAccess\\.words\\(\"([^\"]+)\",\\s*(?:\"([^\"]+)\"|WebAccess\\.HOW)\\)").matcher(Sources.main("SettingsActivity"));
         int lines = 0;
-        for (; either.find(); lines++) said.addAll(java.util.Arrays.asList(either.group(1), either.group(2)));
-        assertEquals("every such line", Sources.count(Sources.main("SettingsActivity"), ", WebAccess.words(\"") , lines);
+        for (; either.find(); lines++) {
+            said.add(either.group(1));
+            if (either.group(2) != null) said.add(either.group(2));
+        }
+        assertEquals("every such line", Sources.count(Sources.main("SettingsActivity"), ", WebAccess.words(\""), lines);
         assertTrue("both switches of the website", said.stream().filter(s -> s != null && s.contains("**")).count() == 2);
         assertTrue("found only " + said.size(), said.size() > 70);
         for (String text : said) {

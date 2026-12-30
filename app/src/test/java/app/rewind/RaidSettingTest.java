@@ -93,8 +93,8 @@ public class RaidSettingTest {
     @Test
     public void theDescriptionsSayWhatTheChoicesAre() throws Exception {
         // Short: the choices say the rest themselves (owner, 2026-12-29).
-        assertTrue(SettingsActivity.note("liveRaid").startsWith("What to do when a streamer sends their viewers to another channel."));
-        assertTrue("it can't work signed out", SettingsActivity.note("liveRaid").endsWith("Needs you to be signed in"));
+        assertTrue(SettingsActivity.note("liveRaid").startsWith("What to do when a streamer sends viewers to another channel."));
+        assertTrue("it can't work signed out", SettingsActivity.note("liveRaid").endsWith("Requires sign-in"));
         assertTrue(SettingsActivity.note("liveEnd").contains("no raid"));
         assertFalse("no raids among the services shown", SettingsActivity.note("liveEndAlone").contains("raid"));
         String menu = Sources.main("LiveEnd");

@@ -166,10 +166,10 @@ public class FollowFilterTest {
         assertTrue(list.contains("firstToPills();"));
         ScreensTest.inOrder(Sources.method(settings, "private void followsAgain(int at)"), "build(true);", "View again = followBar.getParent() == pane ? followBar.getChildAt(at) : null;", "if (again != null) again.requestFocus();");
         // The count says how many of all are shown; an unfollow under a filter still takes one row out, not the whole list.
-        assertEquals("207 channels. OK on one opens it or unfollows it.", SettingsActivity.followSaid(207, 207));
-        assertEquals("12 of 207 channels. OK on one opens it or unfollows it.", SettingsActivity.followSaid(12, 207));
-        assertEquals("0 of 207 channels. OK on one opens it or unfollows it.", SettingsActivity.followSaid(0, 207));
-        assertEquals("You don't follow any channels yet", SettingsActivity.followSaid(0, 0));
+        assertEquals("207 channels. Press OK on one to open it or unfollow it.", SettingsActivity.followSaid(207, 207));
+        assertEquals("12 of 207 channels. Press OK on one to open it or unfollow it.", SettingsActivity.followSaid(12, 207));
+        assertEquals("0 of 207 channels. Press OK on one to open it or unfollow it.", SettingsActivity.followSaid(0, 207));
+        assertEquals("You don't follow any channels yet.", SettingsActivity.followSaid(0, 0));
         // The order is saved (as a group's is), and only when it changes. (What the list does when things change: FollowingScreenTest.)
         ScreensTest.inOrder(Sources.method(Sources.main("Store"), "boolean setFollowSort(String sort)"), "if (sort.equals(followSort())) return false;", "settings.edit().putString(\"followSort\", sort).apply();");
     }

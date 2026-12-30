@@ -473,14 +473,14 @@ public class CategoriesTest {
                 "rows.add(categoryRow(ref, () -> enterCategory.accept(ref)));");
     }
 
-    /** A tile carries its service's badge where a channel's tile does (under the picture); a followed category's rows show whose it is. */
+    /** A tile carries its service's icon beside its name (as a channel's tile does); a followed category's rows show whose it is. */
     @Test public void aCategorysTileAndRowsSayWhoseItIs() throws Exception {
         String ui = Sources.main("Ui");
-        ScreensTest.inOrder(Sources.method(ui, "    static LinearLayout categoryCard(Context c, ImageLoader images, Category cat, CategoryLive.Counts n) {"), "LinearLayout card = pictureCard(c, pic, cat.name, false, categoryCounts(n));", "categoryPicture(card, images, cat.image);", "badgeUnder(card, cat.service);", "return card;");
-        // The badge a channel's tile has, in the same place and built by the same piece.
-        assertTrue(Sources.method(ui, "    static LinearLayout channelCard(Context c, ImageLoader images, Channel ch, String status, Store store) {").contains("badgeUnder(card, ch.service);"));
-        ScreensTest.inOrder(Sources.method(ui, "    private static void badgeUnder(LinearLayout card, Service s) {"), "lp.gravity = Gravity.CENTER_HORIZONTAL;", "card.addView(ServiceIcons.badge(card.getContext(), s, 20, false), 1, lp);");
-        assertEquals("written once", 1, Sources.count(ui, "ServiceIcons.badge(card.getContext(), s, 20, false)"));
+        ScreensTest.inOrder(Sources.method(ui, "    static LinearLayout categoryCard(Context c, ImageLoader images, Category cat, CategoryLive.Counts n) {"), "LinearLayout card = pictureCard(c, pic, cat.service, cat.name, false, categoryCounts(n));", "categoryPicture(card, images, cat.image);", "return card;");
+        // The icon a channel's tile has, in the same place and built by the same piece.
+        assertTrue(Sources.method(ui, "    static LinearLayout channelCard(Context c, ImageLoader images, Channel ch, String status, Store store) {").contains("pictureCard(c, avatarView(c, images, ch.name, ch.avatar, 80, ch.live), ch.service, ch.name, ch.live, status)"));
+        assertTrue(Sources.method(ui, "    private static LinearLayout pictureCard(Context c, View picture, Service service, String name, boolean live, String status) {").contains("card.addView(tileLine(c, service, n), lp);"));
+        assertEquals("written once", 1, Sources.count(ui, "ServiceIcons.badge(c, s, TILE_ICON_DP, false)"));
         assertTrue("its counts are still the tile's last line", Sources.method(ui, "    static void categoryCounts(View card, CategoryLive.Counts n) {").contains("getChildAt(((ViewGroup) card).getChildCount() - 1)"));
         assertTrue(ui.contains("return categoryTick(store, followed, category, g, Category.name(category), onChange).badge(Category.service(category), false);"));
         assertTrue(ui.contains("Sheet.show(a, Categories.label(name), rows -> {"));
@@ -679,7 +679,7 @@ public class CategoriesTest {
                 "() -> CategoryRow.tile(this, images, c, openCategory, categoryMenu), Ui.CHANNEL_W);");
         String uiSrc = Sources.main("Ui");
         ScreensTest.inOrder(Sources.method(uiSrc, "    static LinearLayout categoryCard(Context c, ImageLoader images, Category cat, CategoryLive.Counts n) {"), "FrameLayout pic = tileFrame(c);",
-                "pic.setLayoutParams(new LinearLayout.LayoutParams(dp(c, CATEGORY_PIC_W), dp(c, CATEGORY_PIC_H)));", "LinearLayout card = pictureCard(c, pic, cat.name, false, categoryCounts(n));",
+                "pic.setLayoutParams(new LinearLayout.LayoutParams(dp(c, CATEGORY_PIC_W), dp(c, CATEGORY_PIC_H)));", "LinearLayout card = pictureCard(c, pic, cat.service, cat.name, false, categoryCounts(n));",
                 "card.setPadding(dp(c, 8), dp(c, 8), dp(c, 8), dp(c, 12));",
                 // one line, scrolling by when it doesn't fit: three times at most, as a long title does
                 "scrollWhenFocused((TextView) card.getChildAt(card.getChildCount() - 1));");
@@ -687,8 +687,8 @@ public class CategoriesTest {
         assertTrue(Sources.method(uiSrc, "    static void scrollWhenFocused(TextView t) {").contains("t.setMarqueeRepeatLimit(SCROLL_TIMES);"));
         assertEquals("its picture reaches the tile's edges, left and right", Ui.CHANNEL_W - 16, Ui.CATEGORY_PIC_W);
         // As tall as a channel's tile: its picture and the space over it are what a round one (80) and its space (14) take.
-        ScreensTest.inOrder(Sources.method(uiSrc, "    private static LinearLayout pictureCard(Context c, View picture, String name, boolean live, String status) {"), "card.setPadding(dp(c, 8), dp(c, 14), dp(c, 8), dp(c, 12));", "card.addView(picture);");
-        assertTrue(uiSrc.contains("return pictureCard(c, avatarView(c, images, name, avatar, 80, live), name, live, status);"));
+        ScreensTest.inOrder(Sources.method(uiSrc, "    private static LinearLayout pictureCard(Context c, View picture, Service service, String name, boolean live, String status) {"), "card.setPadding(dp(c, 8), dp(c, 14), dp(c, 8), dp(c, 12));", "card.addView(picture);");
+        assertTrue(uiSrc.contains("pictureCard(c, avatarView(c, images, ch.name, ch.avatar, 80, ch.live), ch.service, ch.name, ch.live, status)"));
         assertEquals(14 + 80, 8 + Ui.CATEGORY_PIC_H);
         assertTrue("every tile in a row is that wide", Sources.main("CategoryRow").contains("new LinearLayout.LayoutParams(Ui.dp(a, Ui.CHANNEL_W), ViewGroup.LayoutParams.WRAP_CONTENT);"));
         assertEquals("20+ live · 4.0K+ watching", Ui.categoryCounts(new CategoryLive.Counts(20, 4000, true)));

@@ -191,10 +191,10 @@ public class MutedPartsTest {
         assertEquals(605_000, disabled.seekOver(595_000, 605_000));
         store.setSkipMuted(true);
         assertTrue(store.skipMuted());
-        assertEquals(StreamView.Fold.JUMP, StreamView.Fold.of("🔇  Skip muted portions"));
+        assertEquals(StreamView.Fold.JUMP, StreamView.Fold.of("🔇  Skip muted parts"));
         assertNull("multi-view's own switch is no jump", StreamView.Fold.of("🔇  Mute all streams"));
         String maps = DriftTest.src("SeekMaps.java");
-        assertTrue(maps.contains("if (hasMuted())\n            rows.add(new Sheet.Row(\"🔇  Skip muted portions\", store.skipMuted() ? \"On\" : \"Off\", this::toggleSkipMuted, true));"));
+        assertTrue(maps.contains("if (hasMuted())\n            rows.add(new Sheet.Row(\"🔇  Skip muted parts\", store.skipMuted() ? \"On\" : \"Off\", this::toggleSkipMuted, true));"));
         String web = DriftTest.src("WebStream.java");
         assertTrue(web.contains("if (pageTimeCounts(pendingSeekMs, jumpTo)) {\n                posMs = now;\n                if (maps != null && positionTrusted && !paused && !ended && readyState >= 2) maps.playedTo(now);"));
         assertTrue(web.contains("pendingSeekMs = Math.max(0, Math.min(max, base + deltaMs));\n        if (maps != null) pendingSeekMs = Math.min(max, maps.seekOver(base, pendingSeekMs));"));

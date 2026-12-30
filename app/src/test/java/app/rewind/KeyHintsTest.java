@@ -93,8 +93,8 @@ public class KeyHintsTest {
         List<String> describe = new java.util.ArrayList<>();
         for (String[] t : SettingsActivity.TEXT.values()) if (t[1] != null && !named(t[1]).isEmpty()) describe.add(t[1]);
         describe.add(SettingsActivity.HIDDEN_CHANNELS);
-        describe.add("%s. OK on one opens it or unfollows it.");
-        describe.add("%s. OK on one lists its live streams, puts it in groups, or unfollows it.");
+        describe.add("%s. Press OK on one to open it or unfollow it.");
+        describe.add("%s. Press OK on one to see its live streams or manage it.");
         describe.add("Use your phone or computer. Press OK to see how");
         assertTrue(describe.toString(), describe.size() >= 6);
         for (String en : describe) {

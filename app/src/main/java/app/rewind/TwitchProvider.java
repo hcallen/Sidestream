@@ -67,8 +67,8 @@ final class TwitchProvider extends Provider {
 
     @Override
     String notReadyReason() {
-        if (Keys.get(Keys.TWITCH_CLIENT_ID).isEmpty()) return "Add your Twitch client ID (Settings ▶ Twitch), then sign in.";
-        return "Sign in to Twitch in Settings.";
+        if (Keys.get(Keys.TWITCH_CLIENT_ID).isEmpty()) return "Add your Twitch client ID in Settings ▶ Twitch and sign in";
+        return "Sign in to Twitch in Settings";
     }
 
     /**

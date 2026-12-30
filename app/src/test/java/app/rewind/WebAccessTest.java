@@ -306,9 +306,9 @@ public class WebAccessTest {
         String off = WebPage.closed(WebAccess.Door.OFF), locked = WebPage.closed(WebAccess.Door.LOCKED);
         EmbedTest.runScript("/web-door.js", script(off), script(locked));
         assertFalse(off + locked, (off + locked).contains("{{") || (off + locked).contains("[["));
-        ScreensTest.inOrder(off, "<ol", "Open Sidestream on the TV", "side menu", "Companion website", "Use the companion website", "Enter the code the TV shows", "</ol>", "Once it&#39;s on");
+        ScreensTest.inOrder(off, "<ol", "Open Sidestream on the TV", "side menu", "Companion website", "Use the companion website", "Enter the code the TV shows", "</ol>", "loads automatically once it&#39;s on.");
         // What to do to see the code, not only where it is (owner, 2026-12-29).
-        ScreensTest.inOrder(locked, "Enter the code from the TV</h1>", "On the TV, open <b>Phone &amp; computer</b> in the side menu to see the code.", "<form");
+        ScreensTest.inOrder(locked, "Enter the code from the TV</h1>", "Open <b>Phone &amp; computer</b> in the TV&#39;s side menu to see the code.", "<form");
         String[] langs = {"es", "fr", "de", "pt", "it", "zh", "ja", "ko", "hi", "vi", "th", "id"};
         byte[] tv = Sources.i18n().getBytes(StandardCharsets.UTF_8), own = Sources.asset("i18n-web.tsv").getBytes(StandardCharsets.UTF_8);
         try {
@@ -338,7 +338,7 @@ public class WebAccessTest {
         String page = Sources.page(), home = page.substring(page.indexOf("<section class=tab id=t_home>"), page.indexOf("</section>", page.indexOf("<section class=tab id=t_home>")));
         ScreensTest.inOrder(home, "<p class='warn danger'>", "isn&#39;t encrypted", "<input id=v ");
         // Right above "Send to …", which the page starts with, then the remote; what's playing comes below them in a section of its own, heading and all gone while nothing is (owner, 2026-12-29).
-        ScreensTest.inOrder(home, "isn&#39;t encrypted", "passwords included.</p>\n<div class=grp>", "<input id=v ", "onclick=\"key('up')\"", "<div id=nowBox hidden><div class=grp>Currently watching</div><div class=card><div id=nowRows ", "</div></div></div>\n<div class=grp>At a glance");
+        ScreensTest.inOrder(home, "isn&#39;t encrypted", "including passwords.</p>\n<div class=grp>", "<input id=v ", "onclick=\"key('up')\"", "<div id=nowBox hidden><div class=grp>Currently watching</div><div class=card><div id=nowRows ", "</div></div></div>\n<div class=grp>At a glance");
         assertTrue("in the page's red", page.contains(".warn.danger{color:var(--bad);"));
     }
 
@@ -362,8 +362,8 @@ public class WebAccessTest {
     /** Both switches say what's at risk, partly in bold, in every language: open to the network, and not encrypted (owner, 2026-12-29). */
     @Test
     public void theSwitchesWarnPartlyInBold() throws Exception {
-        String site = "While on, people on your network may be able to **see your watch history** and **change your settings** unless you **require a code**";
-        String code = "While on, a new browser has to **enter the code shown below**. The website **isn't encrypted**, so someone on your network could still intercept the code";
+        String site = "People on your home network may be able to **see your watch history** and **change your settings** unless you **require a code**";
+        String code = "New browsers must **enter the code shown below**. The website **isn't encrypted**. Someone on your home network could still intercept the code";
         String settings = Sources.main("SettingsActivity");
         assertTrue(settings.contains("toggle(\"Use the companion website\", \"" + site + "\", web.siteOn(), web::turnSite);"));
         assertTrue(settings.contains("toggle(\"Require a code for the website\", \"" + code + "\", web.codeOn(), web::turnCode);"));
@@ -442,8 +442,8 @@ public class WebAccessTest {
     /** Set up Twitch: the step that needs the website says to turn it on first while it's off; the website's own copy of the steps doesn't. */
     @Test
     public void settingUpTwitchSaysToTurnTheWebsiteOn() throws Exception {
-        assertTrue(TwitchGuide.what(3, true).startsWith("On the computer, open the companion website"));
-        assertTrue(TwitchGuide.what(3, false).startsWith("On the TV, turn on Settings ▶ Companion website ▶ Use the companion website."));
+        assertTrue(TwitchGuide.what(3, true).startsWith("Open the companion website on your computer"));
+        assertTrue(TwitchGuide.what(3, false).startsWith("Turn on Settings ▶ Companion website ▶ Use the companion website on the TV."));
         for (int i = 0; i < TwitchGuide.STEPS.length; i++) {
             if (i != 3) assertEquals(TwitchGuide.STEPS[i][1], TwitchGuide.what(i, false));
         }
@@ -511,7 +511,7 @@ public class WebAccessTest {
         assertTrue("the page is below the bar, not under it", login.contains("root.setOrientation(LinearLayout.VERTICAL);"));
         String page = Sources.main("WebPage");
         String turbo = Sources.method(page, "    private static String twitchTurbo() {");
-        ScreensTest.inOrder(turbo, "you can type your username, your password with %s checked", "<p class='warn danger'>", "{{h:Using the remote & keyboard on this website is not encrypted. For extra precaution, use the TV's remote to enter your password}}", "Open Twitch player sign-in on TV");
+        ScreensTest.inOrder(turbo, "enter your details with %s checked", "<p class='warn danger'>", "{{h:The remote & keyboard on this website isn't encrypted. Use the TV remote to enter your password for extra safety.}}", "Open Twitch player sign-in on TV");
         String keys = Sources.method(page, "    private static String keysChoice(String k) {");
         ScreensTest.inOrder(keys, "$('bakWarn').hidden=!this.checked", "<p id=bakWarn class='warn danger' hidden>", "{{h:Anyone with this file can use your keys. Don't share it}}");
     }

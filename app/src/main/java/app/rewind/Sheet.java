@@ -1256,6 +1256,14 @@ final class Sheet extends FrameLayout {
         }
     }
 
+    /** True when no selectable row sits above {@code focus} (a leading heading doesn't block ▲ to the search box or chips). */
+    static boolean atFirstRow(List<Row> rows, int focus) {
+        for (int i = Math.min(focus, rows.size()) - 1; i >= 0; i--) {
+            if (!rows.get(i).heading) return false;
+        }
+        return true;
+    }
+
     /** Up (-1) or down (+1) to the next row that can be chosen. */
     private void step(int dir) {
         int j = focus + dir;
@@ -1326,7 +1334,17 @@ final class Sheet extends FrameLayout {
                 return true;
             }
             if (k == KeyEvent.KEYCODE_BACK) {
-                if (down && e.getRepeatCount() == 0) s.back();
+                if (down && e.getRepeatCount() == 0) {
+                    if (Ui.keyboardShowing(a)) Ui.hideKeyboard(s.search);
+                    else s.back();
+                }
+                return true;
+            }
+            if (k == KeyEvent.KEYCODE_MENU) {
+                if (down && e.getRepeatCount() == 0) {
+                    Ui.hideKeyboard(s.search);
+                    s.dismiss();
+                }
                 return true;
             }
             if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
@@ -1364,7 +1382,7 @@ final class Sheet extends FrameLayout {
                     return true;
             }
         }
-        if (k == KeyEvent.KEYCODE_DPAD_UP && s.focus == 0 && (!s.chipViews.isEmpty() || s.search != null)) {
+        if (k == KeyEvent.KEYCODE_DPAD_UP && atFirstRow(s.rows, s.focus) && (!s.chipViews.isEmpty() || s.search != null)) {
             if (down) {
                 if (!s.chipViews.isEmpty()) s.focusChip(s.defaultChip());
                 else s.search.requestFocus();

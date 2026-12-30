@@ -372,7 +372,7 @@ public class InactiveTest {
         assertTrue(page.contains("<button class=go onclick='findInactive(this)'>Find inactive channels</button></div><div class=out id=cleanOut hidden></div>"));
         assertTrue("one piece keeps both the import's and the clean-up's words", page.contains("var impSaid=keeps('impOut'),addSaid=keeps('addOut'),twSaid=keeps('twOut'),cleanSaid=keeps('cleanOut'),catSaid=keeps('catOut'),catImpSaid=keeps('catImpOut');"));
         assertTrue("the pop-up says what was found; what to do with them, and how many couldn't be told, stays under the button",
-                page.contains("say(m);cleanF=[m+(n?'. Unfollow the ticked ones in the bar below, or untick the ones to keep.':'')+(o.untold?' '+o.untold:''),o.untold];cleanSaid(cleanF[0])})"));
+                page.contains("say(m);cleanF=[m+(n?'. Unfollow the selected channels below or uncheck any you want to keep.':'')+(o.untold?' '+o.untold:''),o.untold];cleanSaid(cleanF[0])})"));
         assertTrue("while it checks, only the line under the button says so", page.contains("function findInactive(b){b.disabled=true;untoldF=null;if(onlyF){onlyF=null;renderF()}sayUntold();cleanSaid('Checking who has streamed live…');watchCheck(cleanSaid);"));
         assertTrue(page.contains("watchCheck(cleanSaid);"));
         assertTrue("the ones found are ticked, to unfollow or keep", page.contains("fsel={};o.keys.forEach(function(k){fsel[k]=1});"));

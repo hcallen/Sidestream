@@ -14,7 +14,7 @@ import java.util.TreeSet;
 enum NameList {
     /** Usernames whose messages never show. */
     HIDDEN("hiddenChatters", "Hidden chatters",
-            "Messages from these usernames never show. Type a username, then Hide. Unhide brings a name back.",
+            "Messages from these usernames never show. Type a username and choose Hide. Choose Unhide to bring a name back.",
             "Username", "Hide", "Unhide", "🙈", "👁",
             "Hide a username's messages", "%d hidden",
             "Hide \"%s\"", "Their messages never show in %s chat",
@@ -22,7 +22,7 @@ enum NameList {
             "%s is hidden", "%s is shown again"),
     /** Words and phrases that put a box around the messages they are in ({@link ChatWords}, {@link Highlight#WORD}). */
     WORDS("highlightWords", "Highlighted words",
-            "A message with one of these words or phrases gets a box around it. Type a word, then Highlight. Remove takes it off the list.",
+            "Messages with these words or phrases get a box around them. Type a word and choose Highlight. Choose Remove to take it off.",
             "Word or phrase", "Highlight", "Remove", "❝", "🗑",
             "Put a box around messages with a word you pick", "%d highlighted",
             "Highlight \"%s\"", "Messages with it get a box in %s chat",

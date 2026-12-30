@@ -1620,7 +1620,7 @@ abstract class StreamView {
      */
     enum Fold {
         /** Everything that goes to a moment of a past stream, or past one. */
-        JUMP("🕒", "Jump to a moment", "📑", "🎬", "🔥", "🔁", "⏳", "🔇  Skip muted portions"),
+        JUMP("🕒", "Jump to a moment", "📑", "🎬", "🔥", "🔁", "⏳", "🔇  Skip muted parts"),
         /** What is seldom changed; last in the menu. */
         MORE("⋯", "More options", "🎧", "🌙", "📱", "📊", "🖥");
 

@@ -523,6 +523,7 @@ public class MainActivity extends Activity implements Screens.Told {
         main.removeCallbacks(partialLive);
         main.removeCallbacks(clockTick);
         LeftAt.listen(null);
+        upHold.reset();
         if (holdKeys) releaseKeys(false);
     }
 
@@ -837,20 +838,33 @@ public class MainActivity extends Activity implements Screens.Told {
 
     /** A row's buttons: beside its title, on the same line, shown only on the row with the highlight ({@link #settleBars}). */
     private LinearLayout addFilterBar(LinearLayout sec) {
+        return addFilterBar(sec, "Hold ▲  Filter");
+    }
+
+    private LinearLayout addFilterBar(LinearLayout sec, String hintText) {
         android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         hs.setClipToPadding(false);
-        hs.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, EDGE_DP - 8), Ui.dp(this, 6)); // level with the title, a little room over the tiles; 8: the room each pill has after it
+        hs.setPaddingRelative(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 6)); // level with the title, a little room over the tiles
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         hs.addView(bar);
         hs.setVisibility(View.GONE);
-        ((LinearLayout) sec.getChildAt(0)).addView(hs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout line = (LinearLayout) sec.getChildAt(0);
+        line.addView(hs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView hint = Ui.keys(this, hintText, 12, Ui.MUTED, false);
+        hint.setSingleLine(true);
+        hint.setGravity(Gravity.CENTER_VERTICAL);
+        hint.setPaddingRelative(0, Ui.dp(this, 12), Ui.dp(this, EDGE_DP), Ui.dp(this, 6));
+        hint.setVisibility(View.GONE);
+        line.addView(hint, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         return bar;
     }
 
     /** The row with the highlight, or the last that had it (while the menu has it): the one whose buttons show. */
     private View hereRow;
+    /** Whether the highlight is inside {@link #hereRow}'s buttons (the Hold ▲ hint hides while there). */
+    private boolean hereInBar;
 
     /** The row (its title, buttons and tiles; one for each group) that {@code v} is in; null: none. */
     private View rowOf(View v) {
@@ -863,6 +877,12 @@ public class MainActivity extends Activity implements Screens.Told {
     private static View barOf(View row) {
         View line = row instanceof ViewGroup && ((ViewGroup) row).getChildCount() > 0 ? ((ViewGroup) row).getChildAt(0) : null;
         return line instanceof LinearLayout ? ((LinearLayout) line).getChildAt(1) : null;
+    }
+
+    /** The Hold ▲ hint beside a row's buttons; null: the row has no button bar. */
+    private static View hintOf(View row) {
+        View line = row instanceof ViewGroup && ((ViewGroup) row).getChildCount() > 0 ? ((ViewGroup) row).getChildAt(0) : null;
+        return line instanceof LinearLayout && ((LinearLayout) line).getChildCount() > 2 ? ((LinearLayout) line).getChildAt(2) : null;
     }
 
     /** Where a row's tiles are; null: not made yet. */
@@ -879,10 +899,14 @@ public class MainActivity extends Activity implements Screens.Told {
     /** The highlight is on {@code now}: its row's buttons show and the last row's go (owner, 2026-12-29). They keep their room, so nothing is laid out. */
     private void barsFollow(View now) {
         View row = rowOf(now);
-        if (row == null || row == hereRow) return;
+        if (row == null) return;
+        View bar = barOf(row);
+        boolean inBar = bar != null && Ui.isInside(now, bar);
+        if (row == hereRow && inBar == hereInBar) return;
         View was = hereRow;
         hereRow = row;
-        if (was != null) showBar(was);
+        hereInBar = inBar;
+        if (was != null && was != row) showBar(was);
         showBar(row);
         placeClock();
     }
@@ -893,6 +917,11 @@ public class MainActivity extends Activity implements Screens.Told {
         if (bar == null || bar.getVisibility() == View.GONE) return;
         int want = row == hereRow || !hasTiles(row) ? View.VISIBLE : View.INVISIBLE;
         if (bar.getVisibility() != want) bar.setVisibility(want);
+        View hint = hintOf(row);
+        if (hint != null && hint.getVisibility() != View.GONE) {
+            int wantHint = row == hereRow && !hereInBar && hasTiles(row) ? View.VISIBLE : View.INVISIBLE;
+            if (hint.getVisibility() != wantHint) hint.setVisibility(wantHint);
+        }
     }
 
     /** After every layout (a row may have got its first tile or lost its last, a button its name): each row's buttons as they should be. */
@@ -935,14 +964,17 @@ public class MainActivity extends Activity implements Screens.Told {
         return title instanceof TextView ? (TextView) title : null;
     }
 
-    /** "Live checked …" is at the right of the top row's line. Where the row's title, or its buttons while they show, reach that far, it isn't drawn. */
+    /** "Live checked …" is at the right of the top row's line. Where the row's title, buttons, or Hold ▲ hint reach that far, it isn't drawn. */
     private void placeClock() {
         if (liveClock.getVisibility() != View.VISIBLE) return;
         List<View> rows = rows();
-        View row = rows.isEmpty() ? null : rows.get(0), bar = barOf(row);
+        View row = rows.isEmpty() ? null : rows.get(0), bar = barOf(row), hint = hintOf(row);
         TextView title = titleOf(row);
-        int used = title == null || title.getLayout() == null ? 0 : title.getPaddingLeft() + (int) Math.ceil(title.getLayout().getLineWidth(0));
-        if (title != null && bar != null && bar.getVisibility() == View.VISIBLE) used = title.getWidth() + bar.getWidth() - bar.getPaddingRight();
+        int used = title == null || title.getLayout() == null ? 0 : title.getPaddingStart() + (int) Math.ceil(title.getLayout().getLineWidth(0));
+        if (title != null && bar != null && bar.getVisibility() == View.VISIBLE) {
+            used = title.getWidth() + bar.getWidth() - bar.getPaddingEnd();
+            if (hint != null && hint.getVisibility() == View.VISIBLE) used = title.getWidth() + bar.getWidth() + hint.getWidth() - hint.getPaddingEnd();
+        }
         liveClock.setAlpha(clockFits(col.getWidth(), used, Ui.dp(this, EDGE_DP) + liveClock.getWidth(), Ui.dp(this, 12)) ? 1 : 0);
     }
 
@@ -951,37 +983,99 @@ public class MainActivity extends Activity implements Screens.Told {
         return start + gap + end <= width;
     }
 
-    /** The tile ▲ left for its row's buttons. */
+    /** Hold ▲ on a tile to reach its row's buttons; a quick ▲ tap steps straight to the row above (owner, 2026-12-30). */
+    private final Press.Hold upHold = new Press.Hold();
+    /** The tile Hold ▲ left for its row's buttons. */
     private View upFrom;
 
     /**
-     * ▲ from a tile goes to its row's buttons, wherever along the row it is; ▼ from them goes back to that tile, and
-     * ▲ on to what is above it. A row with buttons and no tiles (its filter leaves none) is stepped into by its buttons:
-     * they are over the first tile or two only, so from further along Android's own search went past it to the next row's tiles.
+     * ▲ and ▼ step straight from row to row (tile to tile) so scrolling Home never catches on filter buttons; Hold ▲
+     * jumps from any tile to its row's buttons (▼ or Back drops back to that tile, ▲ moves on to the row above). A row
+     * with buttons and no tiles (its filter leaves none) is still stepped into by its buttons so the filter can be cleared.
      */
     private boolean barKey(android.view.KeyEvent e) {
-        boolean up = e.getKeyCode() == android.view.KeyEvent.KEYCODE_DPAD_UP;
-        if (e.getAction() != android.view.KeyEvent.ACTION_DOWN || !up && e.getKeyCode() != android.view.KeyEvent.KEYCODE_DPAD_DOWN) return false;
+        int k = e.getKeyCode();
+        boolean up = k == android.view.KeyEvent.KEYCODE_DPAD_UP;
+        boolean downKey = k == android.view.KeyEvent.KEYCODE_DPAD_DOWN;
+        boolean back = k == android.view.KeyEvent.KEYCODE_BACK;
+        if (!up) upHold.reset();
         View f = getCurrentFocus(), row = rowOf(f), host = barOf(row);
-        if (row == null || f == row) return false;
-        ViewGroup strip = stripOf(row);
-        if (host == null || !Ui.isInside(f, host)) {
-            View button = up && host != null && host.getVisibility() == View.VISIBLE ? firstButton(row) : bareRow(row, up);
-            if (button == null) return false;
-            upFrom = f;
-            scroll.goTo(button);
+        if (row == null || f == row) {
+            if (up) upHold.reset();
+            return false;
+        }
+        boolean inButtons = host != null && Ui.isInside(f, host);
+        boolean down = e.getAction() == android.view.KeyEvent.ACTION_DOWN;
+        if (back && !eatBackUp) {
+            if (!inButtons) return false;
+            View tile = returnTile(row);
+            if (tile == null) return false;
+            if (down && e.getRepeatCount() == 0) {
+                eatBackUp = true;
+                scroll.goTo(tile);
+            }
             return true;
         }
+        if (!up && !downKey) return false;
+        if (up) {
+            View button = !inButtons && host != null && host.getVisibility() == View.VISIBLE ? firstButton(row) : null;
+            int act = upHold.key(down, e.getRepeatCount(), e.getEventTime(), e.isCanceled(), button != null, true, () -> {
+                if (button == null) return false;
+                upFrom = f;
+                scroll.goTo(button);
+                return true;
+            });
+            if (act == Press.Hold.TAKEN) return true;
+            if (act == Press.Hold.PRESSED) {
+                stepUp(row, f);
+                return true;
+            }
+            if (!down) return false;
+            if (!inButtons) {
+                stepUp(row, f);
+                return true;
+            }
+        } else if (!down) return false;
+        if (!inButtons) {
+            View bare = bareRow(row, false);
+            if (bare == null) return false;
+            upFrom = f;
+            scroll.goTo(bare);
+            return true;
+        }
+        View tile = returnTile(row);
+        View next = !up && tile != null ? tile : bareRow(row, up);
+        if (next == null) next = beyond(row, tile != null ? tile : upFrom != null && Ui.isInside(upFrom, col) ? upFrom : null, up);
+        if (next == null) {
+            if (up) scroll.smoothScrollTo(0, 0);
+            return up;
+        }
+        scroll.goTo(next);
+        return true;
+    }
+
+    /** Steps straight up from tile {@code f} in {@code row} to the row above, skipping {@code row}'s own buttons. */
+    private void stepUp(View row, View f) {
+        View bare = bareRow(row, true);
+        if (bare != null) {
+            upFrom = f;
+            scroll.goTo(bare);
+            return;
+        }
+        View next = beyond(row, f, true);
+        if (next != null) scroll.goTo(next);
+        else scroll.smoothScrollTo(0, 0);
+    }
+
+    /** The tile in {@code row} that Hold ▲ left, or the row's first tile when it was drawn again or none was remembered. */
+    private View returnTile(View row) {
         View tile = upFrom != null && Ui.isInside(upFrom, row) ? upFrom : null;
+        ViewGroup strip = stripOf(row);
         if (tile == null && strip != null) {
             if (upFrom != null && upFrom.getTag() instanceof String) tile = strip.findViewWithTag(upFrom.getTag()); // drawn again since
             if (tile == null) tile = firstTile(strip);
         }
-        View next = !up && tile != null ? tile : bareRow(row, up);
-        if (next == null) next = beyond(row, tile != null ? tile : upFrom != null && Ui.isInside(upFrom, col) ? upFrom : null, up);
-        if (next == null) return false; // nothing to highlight there: Android scrolls to what is left of the page
-        scroll.goTo(next);
-        return true;
+        return tile;
     }
 
     /** The first of a row's buttons; null: it has none. */
@@ -1013,7 +1107,16 @@ public class MainActivity extends Activity implements Screens.Told {
 
     /** The row has buttons (again): they show if it has the highlight. */
     private void offer(View bar) {
-        if (bar.getVisibility() == View.GONE) bar.setVisibility(rowOf(bar) == hereRow ? View.VISIBLE : View.INVISIBLE);
+        View row = rowOf(bar), hint = hintOf(row);
+        if (bar.getVisibility() == View.GONE) bar.setVisibility(row == hereRow ? View.VISIBLE : View.INVISIBLE);
+        if (hint != null && hint.getVisibility() == View.GONE) hint.setVisibility(row == hereRow && !hereInBar && hasTiles(row) ? View.VISIBLE : View.INVISIBLE);
+    }
+
+    /** The row has no buttons right now: hide both the strip and its Hold ▲ hint. */
+    private void hideBar(View bar) {
+        bar.setVisibility(View.GONE);
+        View hint = hintOf(rowOf(bar));
+        if (hint != null) hint.setVisibility(View.GONE);
     }
 
     /** Populates service filter pills (All + each service present) when 2+ services exist in the row. */
@@ -1043,7 +1146,7 @@ public class MainActivity extends Activity implements Screens.Told {
         if (present.size() < 2) {
             bar.removeAllViews();
             drawn.forget(bar);
-            barHost.setVisibility(View.GONE);
+            hideBar(barHost);
             return null;
         }
         if (selected != null && !present.contains(selected)) selected = null;
@@ -1753,7 +1856,7 @@ public class MainActivity extends Activity implements Screens.Told {
             keepGrown(section, () -> {
                 section.removeAllViews();
                 LinearLayout strip = shown.strip = Ui.row(this, section, g.name);
-                LinearLayout bar = addFilterBar(section);
+                LinearLayout bar = addFilterBar(section, "Hold ▲  Row options");
                 if (counts.size() > 1) fillFilterBar(bar, counts, sel, x -> {
                     if (sel == x) return;
                     store.setHomeFilter(fk, x);
@@ -2013,8 +2116,8 @@ public class MainActivity extends Activity implements Screens.Told {
     private View guideTile(GuideActivity.Item i) {
         if (i.on) return tagged(liveTile(i.c), "g:" + i.id());
         String category = I18n.t(i.s.category);
-        LinearLayout card = Ui.tag(Ui.wideCard(this, images, i.picture(), guideBadge(i), Ui.LABEL, 0,
-                i.s.title.isEmpty() ? i.c.name : i.s.title, i.s.title.isEmpty() ? category : Ui.dots(i.c.name, category)), i.c.service);
+        LinearLayout card = Ui.wideCard(this, images, i.c.service, i.picture(), guideBadge(i), Ui.LABEL, 0,
+                i.s.title.isEmpty() ? i.c.name : i.s.title, i.s.title.isEmpty() ? category : Ui.dots(i.c.name, category));
         card.setOnClickListener(v -> {
             if (GuideActivity.action(i, System.currentTimeMillis()) == GuideActivity.REMIND) {
                 GuideActivity.remind(this, i);
@@ -2379,17 +2482,26 @@ public class MainActivity extends Activity implements Screens.Told {
             if (k == android.view.KeyEvent.KEYCODE_DPAD_UP || k == android.view.KeyEvent.KEYCODE_DPAD_DOWN
                     || k == android.view.KeyEvent.KEYCODE_DPAD_LEFT || k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
                     || k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER
-                    || k == android.view.KeyEvent.KEYCODE_MENU) return true; // wait for who's live (a moment)
+                    || k == android.view.KeyEvent.KEYCODE_MENU) {
+                upHold.reset();
+                return true; // wait for who's live (a moment)
+            }
         }
-        if (Sheet.key(this, e)) return true;
-        if (tileKeys.key(this, e)) return true;
+        if (Sheet.key(this, e)) {
+            upHold.reset();
+            return true;
+        }
+        if (tileKeys.key(this, e)) {
+            upHold.reset();
+            return true;
+        }
         if (barKey(e)) return true;
         if (side != null && sideKey(e)) return true;
         return super.dispatchKeyEvent(e);
     }
 
-    /** Back just closed the menu: the next Back leaves Sidestream (any other key and Back opens the menu again). */
-    private boolean eatBackUp;
+    /** Back or Right just closed the menu: eat repeats and release so Home doesn't exit or step sideways. */
+    private boolean eatBackUp, eatRightUp;
 
     /**
      * ← at the left edge opens the menu; → or Back goes back to where you were. Back on the page leaves Sidestream.
@@ -2399,8 +2511,12 @@ public class MainActivity extends Activity implements Screens.Told {
         boolean down = e.getAction() == android.view.KeyEvent.ACTION_DOWN;
         View f = getCurrentFocus();
         boolean inSide = f != null && side.contains(f);
-        if (k == android.view.KeyEvent.KEYCODE_BACK && !down && eatBackUp) { // the rest of the press that closed the menu
-            eatBackUp = false;
+        if (k == android.view.KeyEvent.KEYCODE_BACK && eatBackUp) { // the rest of the press that closed the menu
+            if (!down) eatBackUp = false;
+            return true;
+        }
+        if (k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT && eatRightUp) {
+            if (!down) eatRightUp = false;
             return true;
         }
         if (k == android.view.KeyEvent.KEYCODE_BACK && inSide) {
@@ -2469,6 +2585,7 @@ public class MainActivity extends Activity implements Screens.Told {
         }
         if (inSide && k == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) {
             if (down) backToContent();
+            if (down) eatRightUp = true;
             return true;
         }
         if (inSide && (k == android.view.KeyEvent.KEYCODE_DPAD_UP || k == android.view.KeyEvent.KEYCODE_DPAD_DOWN)) {

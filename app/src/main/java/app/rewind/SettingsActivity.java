@@ -214,7 +214,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             LiveRefresh.run(this, java.util.Collections.emptyList(), r -> followsNow()); // Following's lines say who is live
         });
         side.makesRoom = true; // the settings stand beside the open main menu, in place of the sections
-        side.toContent = this::focusNav; // the list is gone while the main menu is open: back before the highlight goes to it
+        side.toContent = this::focusTop; // back from the main menu: back at the top section, not the old spot
         setContentView(side.wrap(root));
         root.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> {
             if (now == null) return;
@@ -259,6 +259,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             boolean here = f != null && (Ui.isInside(f, nav) || Ui.isInside(f, pane));
             section = to;
             page = null;
+            sub = null;
             if (here) focusNav(); // before its row goes: the highlight is never on something that is taken away
             focusAfter = -1;
             lastPaneIdx = 0;
@@ -334,16 +335,32 @@ public class SettingsActivity extends Activity implements Screens.Told {
         out.putInt(EXTRA_SUB_ROW, subRow);
     }
 
+    private boolean justReset;
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        Sheet open = Sheet.current(this);
+        if (open != null) open.dismiss();
+        listSections();
+        justReset = focusTop(openSection(sections(), intent == null ? null : intent.getStringExtra(EXTRA_SECTION)));
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
-        boolean built = started && sectionsNow(); // the website may have changed the services while another screen was in front
+        boolean reset = justReset;
+        justReset = false;
+        boolean built = reset || (started && sectionsNow()); // the website may have changed the services while another screen was in front
         boolean inPane = notePlace();
         Sheet open = Sheet.current(this);
         // Back on the list of follows (from a channel's screen): its 200 rows stay, only what changed is touched.
-        if (FOLLOWED.equals(section) && followCount != null && followCount.getParent() == pane) {
-            if (!followsNow()) followCheck();
-        } else if (!built) build();
+        if (!built) {
+            if (FOLLOWED.equals(section) && followCount != null && followCount.getParent() == pane) {
+                if (!followsNow()) followCheck();
+            } else build();
+        }
         if (!started && languageJustChanged) {
             // Reopened in the new language: stay on the Language row (the first row of Language).
             languageJustChanged = false;
@@ -387,6 +404,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             if (has && !id.equals(section)) {
                 section = id;
                 page = null;
+                sub = null;
                 focusAfter = -1;
                 lastPaneIdx = 0;
                 main.removeCallbacks(buildPane);
@@ -461,6 +479,37 @@ public class SettingsActivity extends Activity implements Screens.Told {
         styleNav();
     }
 
+    /** Back from the main menu: start at the top section and top setting rather than remembering the old spot. */
+    private void focusTop() {
+        focusTop(sections()[0][0]);
+    }
+
+    /** Reset to {@code target} at the top of both lists (returning from the main menu or reopening Settings). Returns whether the pane was rebuilt. */
+    private boolean focusTop(String target) {
+        boolean changed = !target.equals(section);
+        section = target;
+        focusNav();
+        if (target.equals(sections()[0][0])) SideBar.revealHeading(navScroll);
+        return resetTo(target, changed);
+    }
+
+    /** Reset the right side to {@code target} at the top of its list without moving focus. Returns whether the pane was rebuilt. */
+    private boolean resetTo(String target, boolean force) {
+        boolean changed = force || paneStale || !target.equals(section) || page != null || sub != null || homeOpen != null;
+        section = target;
+        page = null;
+        sub = null;
+        homeOpen = null;
+        focusAfter = -1;
+        lastPaneIdx = 0;
+        main.removeCallbacks(buildPane);
+        paneStale = false;
+        if (changed) build(true);
+        else paneScroll.scrollTo(0, 0);
+        styleNav();
+        return changed;
+    }
+
     /** The section list's heading and names: what goes while it is a rail of icons. */
     private final List<View> navLabels = new ArrayList<>();
     private boolean navOpened = true;
@@ -480,15 +529,15 @@ public class SettingsActivity extends Activity implements Screens.Told {
      * section under the two switches for chat itself, in the order the player's Chat options have. OK opens one; Back (or ◀) returns to the list, on the row it was opened from.
      */
     static final String[][] CHAT_PAGES = {
-            {"place", "Position & size", "Where chat sits, how wide it is, and its text size"},
-            {"highlights", "Highlights", "Choose whether to show pinned messages, streamer mentions, removed messages, and highlighted words, and pick a color for each"},
-            {"messages", "Messages", "Emote-only messages, bots, support, and chatters to hide"},
-            {"look", "Appearance", "Badges, profile pictures, and the background of chat over the video"},
-            {"stats", "Chat stats", "Whether to collect them and show the panel, and which stats it shows"},
+            {"place", "Position & size", "Where chat sits and how big it is"},
+            {"highlights", "Highlights", "Choose which messages stand out and pick their box colors"},
+            {"messages", "Messages", "Choose which messages and chatters show in chat"},
+            {"look", "Appearance", "Badges and profile pictures plus the background over the video"},
+            {"stats", "Chat stats", "Collect chat stats and pick what the panel shows"},
     };
 
     /** The menu on Chat stats that picks the panel's rows (owner, 2026-12-29: in Chat stats, not beside it), {id, name, what it does}: the website's part of the same name. */
-    static final String[] STAT_ROWS = {"statRows", "Stats to display", "Pick the rows the panel shows. Which ones a stream has depends on its service"};
+    static final String[] STAT_ROWS = {"statRows", "Stats to show", "Pick the rows the panel shows. Which ones a stream has depends on its service"};
 
     /** Whether there are rows to pick: while stats are collected, where a service shown has chat. */
     static boolean statRowsOffered(boolean collectsStats, boolean chatServices) {
@@ -504,7 +553,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             case PINNED: return note(Store.PINNED_MESSAGES);
             case MENTION: return note("streamerMentions");
             case REMOVED: return note("removedMessages");
-            default: return "Words that put a box around a message, and the color of the box";
+            default: return "Puts a box around messages with words you pick";
         }
     }
 
@@ -775,49 +824,49 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     static {
         String[][] t = {
-                {"watchTogether", "Watch together in Live now and groups", "Show a one-click multi-view card when 2+ followed channels are live"},
+                {"watchTogether", "Watch together in Live now and groups", "Shows a multi-view card when two or more followed channels are live"},
                 {"lowMemory", "Low memory mode", "Helps TVs with little memory run smoothly. Streams may pause more on a slow connection"},
-                {"autoRecover", "Recover frozen streams", "Retry a stalled player up to three times"},
-                {"autoNext", "Play the next past stream", "When a past stream or video ends the channel's next newer one starts. Uses Watch later if there isn't one"},
+                {"autoRecover", "Recover frozen streams", "Retries a frozen stream up to three times"},
+                {"autoNext", "Play the next past stream", "When a past stream or video ends it plays the channel's next newer one. Uses Watch later if none is left"},
                 {"captions", "Closed captions", "Shows subtitles when available"},
                 {"seekStep", "Seek step", "How far each tap of ◀ or ▶ jumps in past streams and videos"},
                 {"maxQuality", "Highest quality", "For a single stream. Lower it on a slow connection"},
                 {"catchUp", "Catch-up speed", "How fast \"Catch up to live\" plays until you reach live"},
                 {"alerts", "Pop-up when a channel you follow goes live", "Press OK to switch to the channel or hold OK to watch it beside your stream"},
                 {"liveSort", "Order", "Which live streams come first. Following and your groups use this too"},
-                {"liveRaid", "When a streamer raids", "What to do when a streamer sends their viewers to another channel. Needs you to be signed in"},
+                {"liveRaid", "When a streamer raids", "What to do when a streamer sends viewers to another channel. Requires sign-in"},
                 {"liveEnd", "When a live stream ends", "What to do when there's no raid to follow"},
                 {"liveEndAlone", "When a live stream ends", "What to watch next"},
                 {"cacheMax", "Max cache size", "Deletes the oldest saved files first when full"},
-                {"liveRefreshInfo", "Show when it checks who's live", "A pop-up at the bottom of the home screen while it checks"},
-                {"liveCheckedInfo", "Show when it last checked who's live", "The time since the last check at the top of the home screen"},
+                {"liveRefreshInfo", "Show when Sidestream checks who's live", "Shows a pop-up at the bottom of the home screen while checking"},
+                {"liveCheckedInfo", "Show when Sidestream last checked", "Shows the time since the last check at the top of the home screen"},
                 {"liveCheck", "Check who's live", "How often Live now and live pop-ups look for channels going live"},
                 {"liveChat", "Live chat", "Shows chat on live streams"},
                 {"chatReplay", "Chat replay on past streams", "Shows a past stream's chat in time with the video"},
                 {"hypeMap", "Hype map", "Shows how busy a past stream's chat was"},
                 {"clipsShown", "Clips", "Marks where people made clips of a past stream"},
-                {"skipMuted", "Skip muted portions", "Skips parts of a past stream muted for copyright"},
-                {"replaysShown", "Most replayed", "Marks the parts people watch again most"},
+                {"skipMuted", "Skip muted parts", "Skips parts of a past stream muted for copyright"},
+                {"replaysShown", "Most replayed", "Marks the parts people replay most"},
                 {"evenVolume", "Even volume", "Plays loud and quiet streams at about the same volume"},
                 {"chatPosition", "Chat position", "Where chat sits on the screen. With several streams it's always beside them"},
                 {"chatWidth", "Chat width", "How wide chat is"},
                 {"chatSize", "Chat text size", null},
                 {"chatBackground", "Chat background", "What's behind chat when it's over the video"},
                 {"chatBadges", "Show chat badges", "Shows icons such as moderator and subscriber before names"},
-                {"chatAvatars", "Show profile pictures", "Chatters' pictures before their names"},
-                {"streamerMentions", "Highlight streamer mentions", "A box around messages that @mention the streamer"},
+                {"chatAvatars", "Show profile pictures", "Shows chatters' profile pictures before their names"},
+                {"streamerMentions", "Highlight streamer mentions", "Puts a box around messages that @mention the streamer"},
                 {"mentionColor", "Streamer mention color", "The color of the box around messages that @mention the streamer"},
                 {Store.PINNED_MESSAGES, "Show pinned messages", "Keeps pinned messages at the top of live chat"},
                 {"pinnedColor", "Pinned message color", "The color of the box around the pinned message"},
                 {"wordColor", "Highlighted word color", "The color of the box around messages with a highlighted word"},
                 {"removedColor", "Removed message color", "The color of the box around removed messages"},
-                {"emoteOnly", "Show emote-only messages", "Messages with only emotes or emoji"},
-                {"showSupport", "Show support", "Messages such as subs and tips"},
-                {"hiddenReplies", "Hide replies and mentions of hidden chatters", "Messages that answer or @mention a hidden chatter never show either"},
+                {"emoteOnly", "Show emote-only messages", "Shows messages with only emotes or emoji"},
+                {"showSupport", "Show support", "Shows support messages such as subs and tips"},
+                {"hiddenReplies", "Hide replies and mentions of hidden chatters", "Hides messages that reply to or @mention a hidden chatter"},
                 {"bots", "Show bots & !commands", "Shows messages from bots and commands sent to them"},
                 {"removedMessages", "Messages moderators remove", "What happens to them in your chat"},
                 {"chatStats", "Collect chat stats", "Keeps count of chat activity while you watch"},
-                {"chatStatsShown", "Show chat stats", "A panel over the video"},
+                {"chatStatsShown", "Show chat stats", "Shows the chat stats panel over the video"},
                 {"chatStatsPosition", "Chat stats position", "Which corner it appears in"},
                 {"chatStatsKeep", "Saved chat stats to keep", null},
                 {"healthShown", "Show stream health", "Shows how well the stream is playing"},
@@ -831,10 +880,15 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 {"findInactive", "Find inactive channels", "Finds channels that stopped streaming. Asks before unfollowing any"},
                 {"keepSessions", "Session logs to keep", null},
                 {"keepCrashes", "Crash reports to keep", null},
-                {"autoUpdate", "Check for updates automatically", "Once a day when Sidestream opens"},
+                {"autoUpdate", "Check for updates automatically", "Checks once a day when Sidestream opens"},
         };
         for (String[] r : t) TEXT.put(r[0], new String[]{r[1], r[2]});
     }
+
+    /** Shared section intros used by both TV Settings and the companion website. */
+    static final String LANGUAGE_NOTE = "The language of Sidestream's menus.";
+    static final String SERVICES_NOTE = "Choose which services appear in Sidestream. Channels on hidden services stay followed.";
+    static final String CHAT_NOTE = "How live chat and chat replay look and work.";
 
     /** About & updates' cards to read, on the TV and the website, as WorldTV's (owner, 2026-12-29): each a title, then its sentences. */
     static final String[][] SOURCES = {
@@ -843,13 +897,13 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }, HOSTS = {
             {"Sidestream hosts no video", "It only plays streams and videos from those services."},
     }, PRIVACY = {
-            {"Nothing is tracked", "No ads, no analytics, no Sidestream servers.", "Ads you see come from the streaming services, inside their streams."},
-            {"Kept on this TV", "Your follows, history, stats, settings, and keys stay on this TV unless you copy them to another TV or save a backup."},
-            {"Over the internet", "Sidestream only connects to BitChute, Kick, Odysee, Rumble, Twitch, Vaughn Live, and YouTube, to 7TV, BetterTTV, and FrankerFaceZ for emotes, and to GitHub for updates.",
-                    "Those services may keep their own records, like your IP address and what you watch."},
-            {"On your home network", "The companion website is off until you turn it on, and only answers devices on this TV's network. If you require a code, only browsers where it was entered can use it."},
+            {"Nothing is tracked", "No ads or tracking. Sidestream has no servers.", "Any ads you see come straight from the streaming services."},
+            {"Kept on this TV", "Everything you save stays on this TV unless you sync it to another TV or save a backup."},
+            {"Over the internet", "Sidestream only connects to the streaming and emote services above and to GitHub for updates.",
+                    "Those services may keep their own records such as your IP address and what you watch."},
+            {"On your home network", "The companion website stays off until you turn it on. It only answers devices on your home network. When a code is required only browsers with that code can use it."},
     }, LICENSE = {
-            {"Sidestream", "Copyright 2026 hcallen.", "Free to use, change, and share for noncommercial purposes under the PolyForm Noncommercial License 1.0.0."},
+            {"Sidestream", "Copyright 2026 hcallen.", "Free for noncommercial use under the PolyForm Noncommercial License 1.0.0."},
             {"Open-source parts", "AndroidX and Media3, Material icons, Guava, Kotlin, and JSpecify under the Apache License 2.0.", "Project Nayuki's QR Code generator under the MIT License."},
     };
 
@@ -1049,10 +1103,10 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     private void language() {
         // The language of live lists isn't here: its pill in Search & browse and in the stream picker sets it (owner, 2026-12-24).
-        title("Language", "The language of Sidestream's menus");
+        title("Language", LANGUAGE_NOTE);
         String[] langNames = new String[I18n.CODES.length];
         for (int k = 0; k < langNames.length; k++) langNames[k] = I18n.name(I18n.CODES[k]);
-        choose("Menu language", "The language of Sidestream's menus", I18n.name(store.language()), langNames,
+        choose("Menu language", null, I18n.name(store.language()), langNames,
                 Arrays.asList(I18n.CODES).indexOf(store.language()), i -> {
             String next = I18n.CODES[i];
             store.setLanguage(next);
@@ -1063,7 +1117,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     private void services() {
-        title("Services", "Choose which services appear in Sidestream. You stay following channels on hidden ones.");
+        title("Services", SERVICES_NOTE);
         for (Service s : Service.values()) {
             boolean shown = Provider.shown(s);
             String note = shown && !Provider.of(s).ready() ? Provider.of(s).notReadyReason() : null;
@@ -1300,7 +1354,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
                         () -> savedChatStats(e), false));
             }
             String page = PhoneLink.address();
-            if (!page.isEmpty()) rows.add(new Sheet.Row("⬇  Download as JSON", "On your phone or computer, scan the code or open Settings ▶ History & storage there",
+            if (!page.isEmpty()) rows.add(new Sheet.Row("⬇  Download as JSON", WebAccess.words("Scan the code on your phone or open History & storage on the companion website", WebAccess.HOW),
                     () -> Sheet.qr(this, "Download as JSON", "Saved chat stats", page + "/chatstats.json", this::savedChatStats), false));
         });
     }
@@ -1358,7 +1412,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         String[] open = page == null || !chatPageOffered(page, store) ? null : pageOf(CHAT_PAGES, page);
         if (open == null) { // chat itself on or off, then the section's list of pages
             page = null;
-            title("Chat", "Configure live chat and past-stream chat replay.");
+            title("Chat", CHAT_NOTE);
             toggle("liveChat", store.liveChat(), store::setLiveChat);
             if (SettingGates.offered("chatReplay")) toggle("chatReplay", store.chatVisible(), store::setChatVisible);
             for (String[] p : CHAT_PAGES) if (chatPageOffered(p[0], store)) {
@@ -1547,7 +1601,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         group("More ways");
         link("Find a channel", "Search by name and choose Follow", () -> SearchActivity.browse(this, null)); // as Add categories has it (owner, 2026-12-29)
         if (((TwitchProvider) Provider.of(Service.TWITCH)).signedIn()) link("Import my Twitch follows", "Follow the channels your Twitch account follows", this::importTwitch);
-        onWebsite("Import from a computer or phone", "Bring your follows over from other sites", CHANNELS);
+        onWebsite("Import from a phone or computer", "Bring your follows over from other sites", CHANNELS);
     }
 
     // ---------------- the Following screen ----------------
@@ -1706,7 +1760,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     /** Under the title: how many are followed, or with a filter on how many of them are shown ("12 of 207 channels"). */
     static String followSaid(int shown, int all) {
-        return all == 0 ? I18n.t("You don't follow any channels yet") : I18n.f("%s. OK on one opens it or unfollows it.", shown == all ? I18n.channels(all) : LiveState.count(shown, all));
+        return all == 0 ? I18n.t("You don't follow any channels yet.") : I18n.f("%s. Press OK on one to open it or unfollow it.", shown == all ? I18n.channels(all) : LiveState.count(shown, all));
     }
 
     /**
@@ -1917,7 +1971,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         addByName(Categories.services(), true); // a category is one service's
         group("More ways");
         link("Find a category", "Search by name and choose Follow category", () -> SearchActivity.browse(this, null));
-        onWebsite("Import from a computer or phone", "Bring your followed categories over from other sites", ADD_CATEGORIES);
+        onWebsite("Import from a phone or computer", "Bring your followed categories over from other sites", ADD_CATEGORIES);
     }
 
     /** The categories Following ▶ Categories lists: a change made elsewhere (the page) draws it again. */
@@ -1933,7 +1987,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         List<String> all = store.categories();
         categoriesShown = all;
         title("Categories", null);
-        TextView count = Ui.rawText(this, all.isEmpty() ? I18n.t("You don't follow any categories yet") : I18n.f("%s. OK on one lists its live streams, puts it in groups, or unfollows it.", Categories.count(all.size())), 14, Ui.MUTED, false);
+        TextView count = Ui.rawText(this, all.isEmpty() ? I18n.t("You don't follow any categories yet") : I18n.f("%s. Press OK on one to see its live streams or manage it.", Categories.count(all.size())), 14, Ui.MUTED, false);
         under(count);
         if (sectionOffered(ADD_CATEGORIES, false)) link("Add categories", "By name or from another site", () -> open(this, ADD_CATEGORIES));
         for (String ref : all) {
@@ -1954,14 +2008,14 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     private void twitch() {
-        title("Twitch", WebAccess.words("A one-time setup that takes about 5 minutes. Add your Twitch client ID, then sign in with a short code at twitch.tv/activate. You can sign in here or from the companion website.",
-                "A one-time setup that takes about 5 minutes. Add your Twitch client ID, then sign in with a short code at twitch.tv/activate."));
+        title("Twitch", WebAccess.words("A one-time setup that takes about 5 minutes. Add your Twitch client ID and sign in with a short code at twitch.tv/activate. You can sign in here or on the companion website.",
+                "A one-time setup that takes about 5 minutes. Add your Twitch client ID and sign in with a short code at twitch.tv/activate."));
         TwitchProvider p = (TwitchProvider) Provider.of(Service.TWITCH);
         boolean hasId = !Keys.get(Keys.TWITCH_CLIENT_ID).isEmpty();
         group("Status");
         String status = !hasId ? "Not set up" : p.signedIn() ? (p.auth().userName().isEmpty() ? "Signed in" : I18n.f("Signed in as %s", p.auth().userName()))
                 : p.hasSecret() ? "Ready" : "Ready to sign in";
-        String step = !hasId ? "Add your Twitch client ID first" : p.signedIn() || p.hasSecret() ? "Twitch works in search, live lists, and channels" : "Now sign in with a code";
+        String step = !hasId ? "Add your Twitch client ID first" : p.signedIn() || p.hasSecret() ? "Twitch is ready everywhere in Sidestream" : "Now sign in with a code";
         row(status, step, null, () -> {
         });
         boolean playerSigned = TwitchPlayerLogin.signedIn();
@@ -2007,7 +2061,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     private void backup() {
         title("Backup & sync", "Copy your Sidestream setup to another TV or save it to a file.");
-        link("Sync with another TV", I18n.sentences(I18n.t("Copy it to or from another TV on your network. Your Twitch client ID is only included if you choose"), I18n.t("You'll need to select Allow or Accept on the other TV")),
+        link("Sync with another TV", I18n.sentences(I18n.t("Copy it to or from another TV on your home network. Your Twitch client ID is only included if you choose"), I18n.t("You'll need to select Allow or Accept on the other TV")),
                 () -> TvSync.openSheet(this, main));
         onWebsite("Save or restore a backup", "Use your phone or computer. Press OK to see how", BACKUP);
     }
@@ -2047,7 +2101,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     /** What the website's pages for these have. */
-    static final String STATS_THERE = "The stats of each saved stream. You can download them there too", LOGS_THERE = "The load times, session logs, and crash reports. You can download them there too";
+    static final String STATS_THERE = "The stats of each saved stream. You can download them there too", LOGS_THERE = "Load times plus session logs and crash reports. You can download them there too";
 
     /** What History & storage shows from the TV's saved files: the clear-up rows, the saved chat stats, the cache's size. */
     static final class HistoryRows {
@@ -2126,7 +2180,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         link("Storage dashboard", null, () -> loadThenShow("storage", Diagnostics.Storage::new,
                 storage -> values("Storage dashboard", storage.rows, java.util.Collections.emptyMap())));
         final int my = idx;
-        row("Clear cache", "Saved pictures, emotes, hype maps, and web pages. They download again when needed", cache + " ›", () ->
+        row("Clear cache", HistoryActions.CLEAR_CACHE_NOTE, cache + " ›", () ->
                 confirm(I18n.asked(I18n.t("Clear cache")), "🗑  Yes, clear it", () -> CacheLimit.clearAll(() -> {
                     if (!isDestroyed()) readHistory(null, this::cleared, my);
                 })));
@@ -2202,10 +2256,10 @@ public class SettingsActivity extends Activity implements Screens.Told {
     /** Off, there's nothing to protect with a code and nothing to open: only the switch is here. */
     private void website() {
         WebAccess web = WebAccess.get();
-        title("Companion website", "Control Sidestream from a phone or computer");
-        toggle("Use the companion website", "While on, people on your network may be able to **see your watch history** and **change your settings** unless you **require a code**", web.siteOn(), web::turnSite);
+        title("Companion website", "Control Sidestream from a phone or computer.");
+        toggle("Use the companion website", "People on your home network may be able to **see your watch history** and **change your settings** unless you **require a code**", web.siteOn(), web::turnSite);
         if (!web.siteOn()) return;
-        toggle("Require a code for the website", "While on, a new browser has to **enter the code shown below**. The website **isn't encrypted**, so someone on your network could still intercept the code", web.codeOn(), web::turnCode);
+        toggle("Require a code for the website", "New browsers must **enter the code shown below**. The website **isn't encrypted**. Someone on your home network could still intercept the code", web.codeOn(), web::turnCode);
         if (web.codeOn()) row(I18n.f("Code: %s", web.code), "Also under Phone & computer in the side menu. A new one is made each time Sidestream starts", null, () -> {
         });
         onWebsite("Open on a phone or computer", WebAccess.shows(), null);
@@ -2220,7 +2274,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         toggle("autoUpdate", Updater.autoCheck(), Updater::setAutoCheck);
         // Only on a TV that blocks it until allowed; gone once allowed (this section is built again on return).
         Intent allow = ReopenAfterUpdate.allowScreen(this);
-        if (allow != null) link("Open again after updates", "Lets Sidestream reopen by itself after it updates", () -> {
+        if (allow != null) link("Open again after updates", "Lets Sidestream reopen automatically after an update", () -> {
             try {
                 startActivity(allow);
             } catch (RuntimeException e) {
@@ -2334,7 +2388,10 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 return true;
             }
             if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
-                if (down && e.getRepeatCount() == 0) side.focus();
+                if (down && e.getRepeatCount() == 0) {
+                    resetTo(sections()[0][0], false);
+                    side.focus();
+                }
                 return true;
             }
         } else if (f != null && Ui.isInside(f, pane)) {

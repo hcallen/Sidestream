@@ -205,14 +205,14 @@ final class WebSettings {
 
         String[][] menuLangs = new String[I18n.CODES.length][];
         for (int i = 0; i < I18n.CODES.length; i++) menuLangs[i] = new String[]{I18n.CODES[i], I18n.name(I18n.CODES[i])};
-        Group language = new Group("language", "Language", "The language of Sidestream's menus")
-                .choice("lang", "Menu language", "The language of Sidestream's menus", menuLangs, s::language, v -> {
+        Group language = new Group("language", "Language", SettingsActivity.LANGUAGE_NOTE)
+                .choice("lang", "Menu language", null, menuLangs, s::language, v -> {
                     s.setLanguage(v);
                     I18n.set(Provider.app, v);
                 });
         out.add(language);
 
-        Group services = new Group("services", "Services", "Choose which services appear in Sidestream. You stay following channels on hidden ones.");
+        Group services = new Group("services", "Services", SettingsActivity.SERVICES_NOTE);
         for (Service x : Service.values()) {
             String note = Provider.shown(x) && !Provider.of(x).ready() ? Provider.of(x).notReadyReason() : null; // as on the TV: not under one that is off
             services.bool("svc_" + x.name(), x.label, note, () -> Provider.shown(x), on -> Provider.setShown(x, on));
@@ -223,7 +223,7 @@ final class WebSettings {
         for (Store.Lineup l : s.lineups()) starts.add("lineup:" + l.name);
         String[][] startOpts = new String[starts.size()][];
         for (int i = 0; i < starts.size(); i++) startOpts[i] = new String[]{starts.get(i), SettingsActivity.startLabel(starts.get(i))};
-        Group home = new Group("home", "Home screen", "Drag a row by its handle to move it.")
+        Group home = new Group("home", "Home screen", "Choose what opens first and which rows appear. Drag a row by its handle to move it.")
                 .choice("startScreen", "When Sidestream starts", "What opens first", startOpts, s::startScreen, s::setStartScreen)
                 .bool("watchTogether", SettingsActivity.label("watchTogether"), SettingsActivity.note("watchTogether"), s::watchTogetherCard, s::setWatchTogetherCard)
                 .heading("Rows");
@@ -296,7 +296,7 @@ final class WebSettings {
         String[][] sizeOpts = new String[sizeLabels.length][];
         String[] sizeIcons = ChatLayout.sizeIcons();
         for (int i = 0; i < sizeOpts.length; i++) sizeOpts[i] = new String[]{String.valueOf(i), sizeLabels[i], sizeIcons[i]};
-        Group chat = new Group("chat", "Chat", "Configure live chat and past-stream chat replay.")
+        Group chat = new Group("chat", "Chat", SettingsActivity.CHAT_NOTE)
                 .bool("liveChat", SettingsActivity.label("liveChat"), SettingsActivity.note("liveChat"), s::liveChat, s::setLiveChat)
                 .bool("chatReplay", SettingsActivity.label("chatReplay"), SettingsActivity.note("chatReplay"), s::chatVisible, s::setChatVisible)
                 .only(SettingGates.offered("chatReplay"));

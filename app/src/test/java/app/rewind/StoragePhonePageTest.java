@@ -632,7 +632,7 @@ public class StoragePhonePageTest {
     @Test public void theSwitchComesBeforeTheTitledNameRowsOnTheTv() throws Exception {
         String channels = Sources.method(Sources.main("SettingsActivity"), "private void channels()");
         ScreensTest.inOrder(channels, "title(\"Add channels\",", "if (streamers) toggle(\"streamersOnly\",", "addByName(addServices(), false);",
-                "group(\"More ways\");", "link(\"Find a channel\", \"Search by name and choose Follow\", () -> SearchActivity.browse(this, null));", "link(\"Import my Twitch follows\"", "onWebsite(\"Import from a computer or phone\"");
+                "group(\"More ways\");", "link(\"Find a channel\", \"Search by name and choose Follow\", () -> SearchActivity.browse(this, null));", "link(\"Import my Twitch follows\"", "onWebsite(\"Import from a phone or computer\"");
         assertFalse("the clean-up is on the Following screen now", channels.contains("inactiveDays"));
         assertTrue("the page's order and title are the same", Sources.page().indexOf("<div id=sChan class=card hidden></div>") < Sources.page().indexOf("<div class=grp>Add by name</div>"));
     }

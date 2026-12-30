@@ -31,7 +31,7 @@ const find = async answer => { page.answer = answer; page.findInactive({}); awai
     assert.equal(button.firstChild.textContent, 'Show everyone');
     press();
     assert.equal(list(), '<quiet+><live><untold1><untold2>', 'the ones found are ticked again');
-    assert.ok($('cleanOut').textContent.includes('Unfollow the ticked ones'));
+    assert.ok($('cleanOut').textContent.includes('Unfollow the selected channels'));
     // The TV can't be reached at the next check: everyone is back, since the button that would do it is gone.
     press();
     const answers = page.fetch;

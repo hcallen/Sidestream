@@ -490,7 +490,7 @@ public class PlannedTest {
             assertFalse(drawn.toLowerCase(java.util.Locale.ROOT).contains("planned"));
             assertFalse("nor by another name", drawn.contains("Ui.offline(") || drawn.contains("PLANNED_HERE"));
         }
-        assertTrue("the tile's last line is the status it was given", card.contains("channelCard(c, images, ch.name, ch.avatar, ch.live, status);"));
+        assertTrue("the tile's last line is the status it was given", card.contains("pictureCard(c, avatarView(c, images, ch.name, ch.avatar, 80, ch.live), ch.service, ch.name, ch.live, status)"));
         assertTrue(tile.contains("Ui.channelCard(this, images, c, status, store)") && found.contains("Ui.channelCard(this, images, c, st, store)"));
         for (String screen : new String[]{"GroupsActivity", "ChannelActivity", "LiveBar"}) assertTrue(screen, Sources.main(screen).contains("Ui.offline(c)"));
         assertTrue(Sources.method(Sources.main("ChannelActivity"), "    private List<Object> headerFrom()").contains("Ui.planned(c)"));

@@ -112,7 +112,7 @@ final class WebHistory {
         long size = storage.cache;
         b.append("<div class=grp>").append(J.escHtml(WebWords.t("Storage"))).append("</div>").append(WebPage.box("Storage dashboard", storage.rows)).append("<div class=card>")
                 .append("<div class=hrow><div><b>").append(J.escHtml(WebWords.t("Clear cache"))).append(" · ").append(J.escHtml(Stats.bytes(size)))
-                .append("</b><p class=sub>").append(J.escHtml(WebWords.t("Saved pictures, emotes, hype maps, and web pages. They download again when needed")))
+                .append("</b><p class=sub>").append(J.escHtml(WebWords.t(HistoryActions.CLEAR_CACHE_NOTE)))
                 .append("</p></div><button class=ghost onclick=\"histAsk('cache','").append(WebWords.inAttribute(I18n.asked(WebWords.t("Clear cache")))).append("','").append(WebWords.inAttribute(WebWords.t("Clear"))).append("')\">")
                 .append(J.escHtml(WebWords.t("Clear"))).append("</button></div>");
         pick(b, "max", "cacheMax", CacheLimit.SIZES_MB, CacheLimit.maxMb(), CacheLimit::label);

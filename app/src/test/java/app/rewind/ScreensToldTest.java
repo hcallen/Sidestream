@@ -256,7 +256,7 @@ public class ScreensToldTest {
         assertEquals(SettingsActivity.FOLLOWED, SettingsActivity.openSection(all, null));
         ScreensTest.inOrder(Sources.method(src, "    private boolean sectionsNow() {"), "section = to;", "if (here) focusNav();", "lastPaneIdx = 0;", "build(true);", "listSections();");
         assertTrue("only when one of them changed", Sources.method(src, "    private void cleanUpNow() {").contains("if (!cleanUpHas(store).equals(cleanUpShown)) build(false);"));
-        ScreensTest.inOrder(Sources.method(src, "    protected void onResume() {"), "boolean built = started && sectionsNow();", "boolean inPane = notePlace();", "} else if (!built) build();");
+        ScreensTest.inOrder(Sources.method(src, "    protected void onResume() {"), "boolean built = reset || (started && sectionsNow());", "boolean inPane = notePlace();", "if (!built) {", "} else build();");
     }
 
     /** Android gives the highlight to the scroll area itself past a long text (About): Back and ◀ still go to the sections. */

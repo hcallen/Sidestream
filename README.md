@@ -69,7 +69,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **Seek previews and bookmarks:** See where you're jumping to and save moments.
 - **Chat replay:** In sync with the video on Kick, Twitch, and YouTube.
 - **Highlights on the seek bar:** Busy chat moments, clips, most-replayed parts, and muted parts.
-- **Skip muted portions:** Turn it on to play Twitch past streams straight past what was muted for copyright.
+- **Skip muted parts:** Turn it on to play Twitch past streams straight past what was muted for copyright.
 - **Playback speed and sleep timer:** Play at 1× to 2×, and stop after 30 minutes to 3 hours or at the end of the video.
 
 ### Multi-view

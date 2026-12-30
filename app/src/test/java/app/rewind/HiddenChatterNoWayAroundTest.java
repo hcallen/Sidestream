@@ -404,7 +404,7 @@ public class HiddenChatterNoWayAroundTest {
         ScreensTest.inOrder(Sources.main("WebSettings"), "chat.sub(NameList.HIDDEN.title", "chat.names(s, NameList.HIDDEN, chatServices);",
                 "chat.bool(Store.HIDE_HIDDEN_REPLIES, SettingsActivity.label(\"hiddenReplies\"), SettingsActivity.note(\"hiddenReplies\"), s::hideHiddenReplies, s::setHideHiddenReplies);");
         assertEquals("Hide replies and mentions of hidden chatters", SettingsActivity.label("hiddenReplies"));
-        assertEquals("Messages that answer or @mention a hidden chatter never show either", SettingsActivity.note("hiddenReplies"));
+        assertEquals("Hides messages that reply to or @mention a hidden chatter", SettingsActivity.note("hiddenReplies"));
         // The player's pop-up: the row under the box says how it stands and turns it over, in every chat.
         Store store = FakePrefs.store(new FakePrefs.App());
         for (Service s : ChatMetric.services()) {

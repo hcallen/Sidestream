@@ -84,7 +84,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
             }
         });
         side = SideBar.secondary(this, () -> {
-            reload(true);
+            reload(false);
             List<String> its = group == null ? new ArrayList<>() : CategoryLive.first(Store.shownCats(group, store.categories()));
             LiveRefresh.run(this, its, r -> {
                 if (stopped) catsDue = true; // behind another screen: coming back draws it

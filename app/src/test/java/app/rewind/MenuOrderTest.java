@@ -191,18 +191,18 @@ public class MenuOrderTest {
     @Test
     public void jumpsAndSeldomUsedRowsShareARowEach() {
         List<Sheet.Row> all = rows("➕  Add stream", "📺  Change stream", "💬  Chat", "🎚  Quality", "⏩  Speed", "✓  Mark as watched and close", "📑  Bookmarks (2)",
-                "🎬  Clips", "🔥  Hype moments", "🔇  Skip muted portions", "★  Unfollow", "👤  SomeChannel", "🎧  Audio only", "🌙  Sleep timer", "📱  Open on your phone",
+                "🎬  Clips", "🔥  Hype moments", "🔇  Skip muted parts", "★  Unfollow", "👤  SomeChannel", "🎧  Audio only", "🌙  Sleep timer", "📱  Open on your phone",
                 "📊  Stream health", "📋  Saved line-ups", "🖥  Device status");
         List<StreamView.Fold> opened = new ArrayList<>();
         List<Sheet.Row> menu = StreamView.Fold.fold(all, opened::add);
         assertEquals(Arrays.asList("➕  Add stream", "📺  Change stream", "💬  Chat", "🎚  Quality", "⏩  Speed", "✓  Mark as watched and close", "🕒  Jump to a moment",
                 "★  Unfollow", "👤  SomeChannel", "📋  Saved line-ups", "⋯  More options"), titles(menu));
-        assertEquals("says what is in it, without how many", "Bookmarks, Clips, Hype moments, Skip muted portions", menu.get(6).value);
+        assertEquals("says what is in it, without how many", "Bookmarks, Clips, Hype moments, Skip muted parts", menu.get(6).value);
         assertEquals("Audio only, Sleep timer, Open on your phone, Stream health, Device status", menu.get(10).value);
         menu.get(6).action.run();
         menu.get(10).action.run();
         assertEquals(Arrays.asList(StreamView.Fold.JUMP, StreamView.Fold.MORE), opened);
-        assertEquals(Arrays.asList("📑  Bookmarks (2)", "🎬  Clips", "🔥  Hype moments", "🔇  Skip muted portions"), titles(StreamView.Fold.JUMP.of(all)));
+        assertEquals(Arrays.asList("📑  Bookmarks (2)", "🎬  Clips", "🔥  Hype moments", "🔇  Skip muted parts"), titles(StreamView.Fold.JUMP.of(all)));
         for (StreamView.Fold f : StreamView.Fold.values()) {
             assertNotNull("its symbol is drawn", Icons.of(f.title.substring(0, f.title.indexOf("  "))));
             assertNull("Back from it goes to the options, not to itself", StreamView.Fold.of(f.title));
@@ -216,7 +216,7 @@ public class MenuOrderTest {
     @Test
     public void everyServicesOptionsHaveTheSameRowsInTheSamePlace() throws Exception {
         List<Sheet.Row> bookmarks = StreamView.Fold.fold(rows("💬  Chat", "📑  Bookmarks", "👤  SomeChannel", "📊  Stream health"), f -> { });
-        List<Sheet.Row> many = StreamView.Fold.fold(rows("💬  Chat", "📑  Bookmarks", "🎬  Clips", "🔇  Skip muted portions", "👤  SomeChannel", "🎧  Audio only", "📊  Stream health"), f -> { });
+        List<Sheet.Row> many = StreamView.Fold.fold(rows("💬  Chat", "📑  Bookmarks", "🎬  Clips", "🔇  Skip muted parts", "👤  SomeChannel", "🎧  Audio only", "📊  Stream health"), f -> { });
         assertEquals(Arrays.asList("💬  Chat", "🕒  Jump to a moment", "👤  SomeChannel", "⋯  More options"), titles(bookmarks));
         assertEquals(titles(many), titles(bookmarks));
         assertEquals("Bookmarks", bookmarks.get(1).value);

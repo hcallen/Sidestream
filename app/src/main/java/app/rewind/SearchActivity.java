@@ -1005,13 +1005,25 @@ public class SearchActivity extends Activity implements Screens.Told {
                 int to = at + (k == KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1);
                 if (to >= 0 && to < rows.size()) {
                     if (f == field) hideKeyboard();
-                    if (rows.get(to) == top) focusTopBar();
-                    else rows.get(to).getChildAt(0).requestFocus();
+                    ViewGroup dest = rows.get(to);
+                    if (dest == top) focusTopBar();
+                    else {
+                        int pick = dest instanceof GridLayout
+                                ? gridLanding(dest.getChildCount(), ((GridLayout) dest).getColumnCount(), k == KeyEvent.KEYCODE_DPAD_UP) : 0;
+                        if (pick >= 0 && pick < dest.getChildCount()) dest.getChildAt(pick).requestFocus();
+                    }
                 }
                 return true;
             }
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    /** First tile of the top row going down, or first tile of the bottom row going up. */
+    static int gridLanding(int count, int columns, boolean up) {
+        if (count <= 0) return -1;
+        if (!up || columns <= 0) return 0;
+        return ((count - 1) / columns) * columns;
     }
 
     @Override

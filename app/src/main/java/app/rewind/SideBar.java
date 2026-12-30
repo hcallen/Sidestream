@@ -31,6 +31,7 @@ final class SideBar {
     private final List<TextView> labels = new ArrayList<>();
     private boolean open;
     private View current; // the entry focus returns to
+    private View own; // this screen's own entry, reset to when the menu closes
 
     private View content, lastContent;
     private boolean secondary;
@@ -56,7 +57,7 @@ final class SideBar {
     private void entries(Runnable home, Runnable refresh) {
         View homeRow = item(Icons.HOME, "Home", home);
         if (!secondary) {
-            current = homeRow;
+            current = own = homeRow;
             homeRow.setSelected(true);
         }
         destination(Icons.SEARCH, "Search & browse", SearchActivity.class);
@@ -83,7 +84,7 @@ final class SideBar {
             else leftFromMenu();
         });
         if (here) {
-            current = row;
+            current = own = row;
             row.setSelected(true);
         }
     }
@@ -296,6 +297,7 @@ final class SideBar {
     /** Called when focus moves: open while it's inside, a slim rail otherwise. */
     void focusChanged(View now) {
         boolean on = now != null && contains(now);
+        if (!on) current = own != null ? own : col.getChildAt(1);
         if (on != open) setOpen(on); // every D-pad step on the page comes through here: nothing to lay out again
     }
 

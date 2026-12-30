@@ -58,11 +58,11 @@ final class RowOption {
             case "past":
                 out.add(ints("pastCount", "How many", "How many past streams to show", Store.PAST_COUNTS, I18n::streams, s::pastCount, s::setPastCount));
                 out.add(ints("pastDays", "How far back", "How old past streams can be", Store.PAST_DAYS, SettingsActivity::pastDaysLabel, s::pastDays, s::setPastDays));
-                out.add(ints("pastPerService", "Most from one service", "The most past streams to show from each service", Store.PAST_PER_SERVICE, limit, s::pastPerService, s::setPastPerService));
+                out.add(ints("pastPerService", "Most from one service", "How many past streams to show from each service", Store.PAST_PER_SERVICE, limit, s::pastPerService, s::setPastPerService));
                 break;
             case "groups":
-                out.add(ints("groupTotal", "How many", "The most streams to show in each group", Store.GROUP_TOTALS, limit, s::groupTotal, s::setGroupTotal));
-                out.add(ints("groupPerStreamer", "Per streamer", "The most streams to show from each streamer in a group", Store.GROUP_PER_STREAMER, limit, s::groupPerStreamer, s::setGroupPerStreamer));
+                out.add(ints("groupTotal", "How many", "How many streams to show in each group", Store.GROUP_TOTALS, limit, s::groupTotal, s::setGroupTotal));
+                out.add(ints("groupPerStreamer", "Per streamer", "How many streams to show from each streamer in a group", Store.GROUP_PER_STREAMER, limit, s::groupPerStreamer, s::setGroupPerStreamer));
                 break;
             case "recent":
                 out.add(ints("recentLimit", "How many", "How many recently watched channels to keep. A lower number forgets the older ones", Store.RECENT_COUNTS, I18n::channels, s::recentLimit, s::setRecentLimit));

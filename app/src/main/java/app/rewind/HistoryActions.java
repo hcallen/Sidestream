@@ -43,6 +43,8 @@ final class HistoryActions {
 
     /** The group that comes last, under Storage (owner, 2026-12-29). */
     static final String DIAGNOSTICS = "Diagnostics";
+    /** Shared description for Clear cache on TV Settings and the companion website. */
+    static final String CLEAR_CACHE_NOTE = "Saved images and cached web data. They download again when needed";
 
     /** In order, each with the heading of its group. */
     static List<Item> items(Store store) {
@@ -62,13 +64,13 @@ final class HistoryActions {
         out.add(new Item("watchlater", "Watch history", "Clear Watch later", I18n.streams(later) + " · " + Stats.size(store.watchLaterBytes()), later > 0, store::clearWatchLater));
         out.add(new Item("searches", "Watch history", "Clear recent searches", I18n.searches(searches) + " · " + Stats.size(store.searchesBytes()), searches > 0, store::clearSearches));
         out.add(new Item("all", "Watch history", "Clear all watch history",
-                I18n.t("Continue watching, resume points, \"watched\" marks, and Recently watched") + " · " + Stats.size(store.historyBytes()), true, () -> {
+                I18n.sentences(Stats.size(store.historyBytes()), I18n.t("Clears Continue watching plus all resume points and watched history")), true, () -> {
             store.clearWatchHistory();
             store.clearRecentChannels();
         }));
         out.add(new Item("chatstats", "Stats", "Clear saved chat stats", I18n.streams(saved) + " · " + Stats.size(ChatStatsHistory.bytes()),
                 saved > 0, ChatStatsHistory::clear));
-        out.add(new Item("stats", "Stats", "Reset stats", I18n.t("Watch time, streaks, top channels, and categories") + " · " + Stats.size(Stats.storedBytes()), true, Stats::reset));
+        out.add(new Item("stats", "Stats", "Reset stats", I18n.sentences(Stats.size(Stats.storedBytes()), I18n.t("Resets all watch time and viewing stats")), true, Stats::reset));
         long logs = Crashes.bytes(SessionLog.PREFIX), crashes = Crashes.bytes(Crashes.PREFIX);
         out.add(new Item("sessionlogs", DIAGNOSTICS, "Delete session logs", Stats.size(logs), logs > 0, SessionLog::clear));
         out.add(new Item("crashes", DIAGNOSTICS, "Delete crash reports", Stats.size(crashes), crashes > 0, Crashes::clear));

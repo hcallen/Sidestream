@@ -446,8 +446,8 @@ public class ReplaysTest {
     public void everyChannelTileCanSayInProgress() throws Exception {
         String ui = Sources.main("Ui");
         assertTrue(Sources.method(ui, "    static LinearLayout liveCard(").contains("liveStarted(store, ch)"));
-        assertTrue(Sources.method(ui, "    static LinearLayout channelCard(").contains("inProgress(card, liveStarted(store, ch))"));
-        assertTrue("the plain one isn't for others", ui.contains("private static LinearLayout channelCard(Context c, ImageLoader images, String name"));
+        assertTrue(Sources.method(ui, "    static LinearLayout channelCard(").contains("inProgress(") && Sources.method(ui, "    static LinearLayout channelCard(").contains("liveStarted(store, ch)"));
+        assertEquals("no plain channelCard overload without store", 1, Sources.count(ui, "LinearLayout channelCard("));
         String home = Sources.main("MainActivity");
         assertTrue(Sources.method(home, "    private Tile channelTileOf(Channel c, String status, Runnable hold)").contains("Ui.liveStarted(store, c)"));
         String search = Sources.main("SearchActivity");

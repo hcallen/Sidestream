@@ -194,7 +194,7 @@ final class SeekMaps {
                     : I18n.t("Jump to the parts people watch again most"), this::replayMoments, false));
         }
         if (hasMuted())
-            rows.add(new Sheet.Row("🔇  Skip muted portions", store.skipMuted() ? "On" : "Off", this::toggleSkipMuted, true));
+            rows.add(new Sheet.Row("🔇  Skip muted parts", store.skipMuted() ? "On" : "Off", this::toggleSkipMuted, true));
     }
 
     // ---------------- Skip muted portions (Twitch) ----------------

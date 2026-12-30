@@ -60,7 +60,7 @@ final class WebAccess {
 
     /** What opening it from a menu shows (the QR code's screen), said the same everywhere. */
     static String shows() {
-        return get().codeOn() ? "Shows the QR code, the address, and the code to enter" : "Shows the QR code and the address";
+        return get().codeOn() ? "Shows the QR code with the address and entry code" : "Shows the QR code and the address";
     }
 
     /** The small line of a menu row that leads to the website, while it's off. */

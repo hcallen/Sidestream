@@ -332,7 +332,7 @@ public class SettingsPagesTest {
     @Test
     public void theSectionsAreGoneWhileTheMainMenuIsOpen() throws Exception {
         String src = Sources.main("SettingsActivity");
-        ScreensTest.inOrder(src, "side.toContent = this::focusNav;", "root.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> {",
+        ScreensTest.inOrder(src, "side.toContent = this::focusTop;", "root.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> {",
                 "if (now == null) return;", "navPanel.setVisibility(side.contains(now) ? View.GONE : View.VISIBLE);");
         // Out of the menu the list is back before the highlight goes to it: a hidden one can't take it.
         ScreensTest.inOrder(Sources.method(src, "    private void focusNav() {"), "navPanel.setVisibility(View.VISIBLE);", "n.requestFocus();");

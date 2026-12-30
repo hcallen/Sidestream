@@ -30,16 +30,20 @@ public class HomeRowButtonsTest {
         ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static LinearLayout row(Context c, LinearLayout parent, String title) {"),
                 "line.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1));",
                 "parent.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));", "parent.addView((View) items.getParent());");
-        assertTrue(home("private LinearLayout addFilterBar(LinearLayout sec) {").contains("((LinearLayout) sec.getChildAt(0)).addView(hs,"));
+        String addBar = home("private LinearLayout addFilterBar(LinearLayout sec, String hintText) {");
+        assertTrue(addBar.contains("line.addView(hs,"));
+        assertTrue("uses RTL-safe relative padding for buttons and hint", addBar.contains("hs.setPaddingRelative(") && addBar.contains("hint.setPaddingRelative("));
+        assertTrue("shows a Hold ▲ hint beside the row's buttons", addBar.contains("Ui.keys(this, hintText, 12, Ui.MUTED, false)"));
     }
 
     /** Hidden, they keep their room (INVISIBLE, not GONE): a step to another row lays nothing out, and a step along a row does nothing at all. */
     @Test public void theyShowOnlyOnTheRowWithTheHighlight() throws Exception {
         String follow = home("private void barsFollow(View now) {");
-        ScreensTest.inOrder(follow, "if (row == null || row == hereRow) return;", "hereRow = row;", "if (was != null) showBar(was);", "showBar(row);", "placeClock();");
+        ScreensTest.inOrder(follow, "if (row == null) return;", "if (row == hereRow && inBar == hereInBar) return;", "hereRow = row;", "hereInBar = inBar;", "if (was != null && was != row) showBar(was);", "showBar(row);", "placeClock();");
         String show = home("private void showBar(View row) {");
         ScreensTest.inOrder(show, "if (bar == null || bar.getVisibility() == View.GONE) return;",
-                "int want = row == hereRow || !hasTiles(row) ? View.VISIBLE : View.INVISIBLE;", "if (bar.getVisibility() != want) bar.setVisibility(want);");
+                "int want = row == hereRow || !hasTiles(row) ? View.VISIBLE : View.INVISIBLE;", "if (bar.getVisibility() != want) bar.setVisibility(want);",
+                "int wantHint = row == hereRow && !hereInBar && hasTiles(row) ? View.VISIBLE : View.INVISIBLE;");
         assertTrue("a row filtered to nothing keeps them, or its filter could never be changed back",
                 home("private static boolean hasTiles(View row) {").contains("strip.getChildCount() > 0 && ((View) strip.getParent()).getVisibility() == View.VISIBLE"));
         ScreensTest.inOrder(home("protected void onCreate(Bundle b) {"), "super.onLayout(changed, l, t, r, b);", "settleBars();", "if (Ui.isInside(now, col)) {", "barsFollow(now);");
@@ -47,13 +51,44 @@ public class HomeRowButtonsTest {
             assertFalse(bars + " runs in a layout: it must not ask for another", home(bars).contains("GONE);") || home(bars).contains("setLayoutParams") || home(bars).contains("requestLayout"));
     }
 
-    /** They are at the left, so ▲ from a tile further along has to be led to them, and back. */
-    @Test public void upReachesThemFromAnyTile() throws Exception {
+    /**
+     * Owner, 2026-12-30: ▲ and ▼ step straight tile-to-tile across Home without stopping on filter buttons; Hold ▲
+     * jumps to the current row's buttons (▼ or Back drops back to that tile, ▲ moves on to the row above).
+     */
+    @Test public void upStepsTileToTileAndHoldUpReachesRowButtons() throws Exception {
+        // Real Press.Hold sequence for Home's ▲ key: tap steps up on release; hold opens buttons and eats repeats/release.
+        Press.Hold hold = new Press.Hold();
+        boolean[] opened = {false};
+        assertEquals("down waits on a row with buttons", Press.Hold.TAKEN, hold.key(true, 0, 1000, false, true, true, () -> opened[0] = true));
+        assertFalse(opened[0]);
+        assertEquals("quick release steps up tile-to-tile", Press.Hold.PRESSED, hold.key(false, 0, 1120, false, true, true, () -> opened[0] = true));
+        assertFalse(opened[0]);
+        assertEquals("fresh down arms hold", Press.Hold.TAKEN, hold.key(true, 0, 2000, false, true, true, () -> opened[0] = true));
+        assertEquals("repeat at 400 ms opens row buttons", Press.Hold.TAKEN, hold.key(true, 1, 2000 + Press.HOLD_MS, false, true, true, () -> opened[0] = true));
+        assertTrue(opened[0]);
+        assertEquals("extra repeat while lifting finger is eaten", Press.Hold.TAKEN, hold.key(true, 2, 2460, false, false, true, () -> { fail("must not fire twice"); return true; }));
+        assertEquals("release after hold is eaten", Press.Hold.TAKEN, hold.key(false, 0, 2500, false, false, true, () -> true));
+        assertEquals("fresh ▲ from inside buttons passes through", Press.Hold.PASS, hold.key(true, 0, 3000, false, false, true, () -> true));
+
         String key = home("private boolean barKey(android.view.KeyEvent e) {");
-        ScreensTest.inOrder(key, "if (host == null || !Ui.isInside(f, host)) {", "? firstButton(row) : bareRow(row, up);", "if (button == null) return false;", "upFrom = f;", "scroll.goTo(button);");
-        ScreensTest.inOrder(key, "View next = !up && tile != null ? tile : bareRow(row, up);", "if (next == null) next = beyond(row,", "if (next == null) return false;", "scroll.goTo(next);", "return true;");
+        ScreensTest.inOrder(key,
+                "if (back && !eatBackUp) {",
+                "eatBackUp = true;",
+                "scroll.goTo(tile);",
+                "upHold.key(down, e.getRepeatCount(), e.getEventTime(), e.isCanceled(), button != null, true, () -> {",
+                "if (button == null) return false;",
+                "upFrom = f;",
+                "scroll.goTo(button);",
+                "if (act == Press.Hold.TAKEN) return true;",
+                "if (act == Press.Hold.PRESSED) {",
+                "stepUp(row, f);",
+                "if (!inButtons) {",
+                "stepUp(row, f);");
+        ScreensTest.inOrder(key, "View tile = returnTile(row);", "View next = !up && tile != null ? tile : bareRow(row, up);", "if (next == null) next = beyond(row,", "scroll.goTo(next);", "return true;");
+        ScreensTest.inOrder(home("private void stepUp(View row, View f) {"), "View bare = bareRow(row, true);", "if (bare != null) {", "upFrom = f;", "scroll.goTo(bare);", "View next = beyond(row, f, true);", "if (next != null) scroll.goTo(next);", "else scroll.smoothScrollTo(0, 0);");
+        assertTrue("resets pending Hold ▲ state on pause", home("protected void onPause() {").contains("upHold.reset();"));
         ScreensTest.inOrder(home("private View beyond(View row, View from, boolean up) {"), "int edge = up ? all.top : all.bottom - 1;", "at.set(at.left, edge, at.right, edge + 1);", "up ? View.FOCUS_UP : View.FOCUS_DOWN");
-        ScreensTest.inOrder(home("public boolean dispatchKeyEvent(android.view.KeyEvent e) {"), "if (holdKeys) {", "if (Sheet.key(this, e)) return true;", "if (barKey(e)) return true;", "sideKey(e)");
+        ScreensTest.inOrder(home("public boolean dispatchKeyEvent(android.view.KeyEvent e) {"), "if (holdKeys) {", "if (Sheet.key(this, e))", "if (barKey(e)) return true;", "sideKey(e)");
         assertTrue("Home in the menu goes to the first tile, not to the buttons before it", home("private void toTop() {").contains("View first = topTile(col);"));
     }
 
@@ -73,7 +108,7 @@ public class HomeRowButtonsTest {
 
     @Test public void liveCheckedCountsTheButtonsWhileTheyShowAndNeverMoves() throws Exception {
         String clock = home("private void placeClock() {");
-        ScreensTest.inOrder(clock, "getLineWidth(0));", "bar.getVisibility() == View.VISIBLE) used = title.getWidth() + bar.getWidth() - bar.getPaddingRight();", "clockFits(col.getWidth(), used,");
+        ScreensTest.inOrder(clock, "getLineWidth(0));", "bar.getVisibility() == View.VISIBLE)", "used = title.getWidth() + bar.getWidth() - bar.getPaddingEnd();", "hint.getVisibility() == View.VISIBLE)", "hint.getPaddingEnd()", "clockFits(col.getWidth(), used,");
         assertFalse(clock.contains("setTranslation"));
         assertTrue(home("private void showLiveClock() {").contains("placeClock();"));
     }
