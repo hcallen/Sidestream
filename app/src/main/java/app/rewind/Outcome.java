@@ -69,6 +69,11 @@ final class Outcome {
         return more == null || more.isEmpty() ? this : new Outcome(text + " " + more, ok);
     }
 
+    /** The same result with this said first, for something that would be missed at the end; its rows stay. */
+    Outcome noting(String first) {
+        return first.isEmpty() ? this : new Outcome(first + " " + text, ok, first + " " + brief, parts);
+    }
+
     @Override
     public String toString() {
         return text;

@@ -164,8 +164,8 @@ public class HomeTileLooksTest {
         assertTrue(round.contains("ChannelActivity.open(this, latest(c))"));
         assertTrue(Sources.method(home, "    private void addWatchTogetherCard(").contains("MultiView.openChannels(this, latest(pick), store.multiFocus())"));
         // Only the tiles that changed are replaced, the highlighted one put in first and already grown.
-        ScreensTest.inOrder(Sources.method(home, "    private void swapTile("), "boolean focused = old.hasFocus();", "if (focused) grown(old, now);",
-                "row.addView(now, at,", "if (focused) now.requestFocus();", "row.removeView(old);");
+        ScreensTest.inOrder(Sources.method(Sources.main("FocusHold"), "    static void swap("), "boolean focused = old.hasFocus();", "if (focused) grown(old, now);",
+                "g.addView(now, at,", "if (focused) now.requestFocus();", "g.removeView(old);");
     }
 
     /** Owner, 2026-12-23: "Watch together in Live now and groups" is off until it's switched on; off, there's no tile. */

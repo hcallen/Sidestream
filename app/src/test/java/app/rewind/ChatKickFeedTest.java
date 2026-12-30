@@ -275,13 +275,13 @@ public class ChatKickFeedTest {
                 "kickEarly.add(m);", "kickEarly.remove(0);", "if (id.isEmpty() || !firstTime(id, myGen)) return;",
                 "KickProvider.chatLine(m);", "kickNext(android.os.SystemClock.uptimeMillis()), null,", "counted(false, x.roles)");
         String next = Sources.method(live, "    private synchronized long kickNext(long at) {");
-        ScreensTest.inOrder(next, "long due = Math.max(at, kickDue);", "kickDue = due;", "return due;");
+        ScreensTest.inOrder(next, "long due = kickStep(at, kickDue, kickCameAt);", "kickCameAt = at;", "kickDue = due;", "return due;");
         // the list's lines go in under the same lock, and the feed's start showing only after them; a list that can't
         // be read never stops the reader
         String run = Sources.method(live, "    private void runKick(Channel c0, int myGen, KickFeed kickFeed) {");
         ScreensTest.inOrder(run, "kickFeed.readNow(", "boolean fed = !first && kickFeed.trusted();", "synchronized (kickEarly) {",
                 "kickFeed.covers(now, listAt, whole, oldest(kickEarly))", "list = kickJoin(", "if (id.isEmpty() || !firstTime(id, myGen)) continue;",
-                "long at = fed ? kickNext(now) : base + spacing * n++;", "if (!first && !catchingUp) kickFeed.read(unseen);",
+                "long at = fed ? kickNext(now) : base + spacing * n++;", "if (!first && !catchingUp && !late) kickFeed.read(unseen);",
                 "if (joins) kickJoined = myGen;", "} catch (RuntimeException odd) {");
         // once the feed has brought lines, the list is read back by time (aLineTheFeedMissedIsFoundEvenBehindThoseItBrought)
         assertTrue(run.contains("kickFeed.everPushed() && to != Long.MIN_VALUE ? m -> J.utc(J.str(m, \"created_at\")) < to : m -> seen.has(J.str(m, \"id\"))"));

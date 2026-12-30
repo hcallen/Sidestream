@@ -27,7 +27,18 @@ final class Raids {
             TO.put(k, to.trim());
             AT.put(k, now);
         }
-        new android.os.Handler(android.os.Looper.getMainLooper()).post(StreamView::raidSeen);
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> StreamView.raidSeen(s, from));
+    }
+
+    /** Whether {@code c} is the channel on {@code s} that has one of these names or ids. */
+    static boolean is(Channel c, Service s, String... names) {
+        if (c.service != s) return false;
+        for (String n : names) {
+            if (n == null || n.trim().isEmpty()) continue;
+            String name = n.trim();
+            if (name.equalsIgnoreCase(c.login) || name.equalsIgnoreCase(c.id) || name.equalsIgnoreCase(c.name)) return true;
+        }
+        return false;
     }
 
     // ---------------- Twitch ----------------

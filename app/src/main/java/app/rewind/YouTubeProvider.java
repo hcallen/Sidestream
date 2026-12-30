@@ -143,6 +143,7 @@ final class YouTubeProvider extends Provider {
      * any of them first: the opened one stays the one playing while it's on (an unlisted one isn't on the channel's page,
      * so it's asked about itself). Ended, or none opened: the channel's first stream.
      */
+    @Override
     Channel playbackChannel(Channel c) throws IOException {
         YouTubeWeb.Page p = page(c.id);
         Channel first = p.channel.copy();

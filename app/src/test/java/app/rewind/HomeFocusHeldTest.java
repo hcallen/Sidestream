@@ -146,7 +146,7 @@ public class HomeFocusHeldTest {
     @Test public void aScheduleTileIsReplacedBeforeItGoes() throws Exception {
         String fill = Sources.method(Sources.main("MainActivity"), "    private void fillGuide(");
         assertFalse(fill.contains("removeViewAt("));
-        ScreensTest.inOrder(fill, "keepGrown(guideRow, () -> {", "guideRow.removeAllViews();", "swapTile(guideRow, n, ");
+        ScreensTest.inOrder(fill, "keepGrown(guideRow, () -> {", "guideRow.removeAllViews();", "FocusHold.swap(guideRow, n, ");
         assertEquals(1, Sources.count(fill, "removeAllViews()"));
     }
 }

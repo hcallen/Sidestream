@@ -47,6 +47,8 @@ public class TwitchPlayerLogin extends Activity {
             + "var e=els[i];e.__rwO=e.style.outline;e.style.outline='3px solid #53fc18';e.style.outlineOffset='2px';"
             + "e.scrollIntoView({block:'center'});w.__rwEl=e;if(F(e))e.focus();else if(D.activeElement)D.activeElement.blur();})";
     private boolean done;
+    /** On screen: behind another one, its page rests and the sign-in isn't looked for. */
+    private boolean shown;
 
     static void open(Context c) {
         Intent i = new Intent(c, TwitchPlayerLogin.class);
@@ -104,15 +106,11 @@ public class TwitchPlayerLogin extends Activity {
     private final Runnable check = new Runnable() {
         @Override
         public void run() {
-            if (isFinishing() || done) return;
+            if (isFinishing() || done || !shown) return;
             try {
-                CookieManager cm = CookieManager.getInstance();
-                boolean ok = hasAuth(cm.getCookie("https://www.twitch.tv")) || hasAuth(cm.getCookie("https://twitch.tv"))
-                        || hasAuth(cm.getCookie("https://player.twitch.tv"));
-                if (ok) {
+                if (signedIn()) {
                     done = true;
-                    cm.flush();
-                    prefs().edit().putBoolean("signed", true).apply();
+                    CookieManager.getInstance().flush();
                     Ui.notice(TwitchPlayerLogin.this, I18n.t("Twitch player signed in — Turbo & subs now apply"));
                     finish();
                     return;
@@ -174,7 +172,23 @@ public class TwitchPlayerLogin extends Activity {
 
         setContentView(root);
         web.loadUrl(LOGIN_URL);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        shown = true;
+        if (web != null) web.onResume();
+        main.removeCallbacks(check);
         main.postDelayed(check, 2000);
+    }
+
+    @Override
+    protected void onStop() {
+        shown = false;
+        main.removeCallbacks(check);
+        if (web != null) web.onPause();
+        super.onStop();
     }
 
     /** Lets the phone & computer page type into the Twitch login / 2FA fields (React-safe, auto-focuses if needed). */

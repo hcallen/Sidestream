@@ -337,13 +337,13 @@ public class SettingsActivity extends Activity implements Screens.Told {
     @Override
     protected void onResume() {
         super.onResume();
-        if (started) sectionsNow(); // the website may have changed the services while another screen was in front
+        boolean built = started && sectionsNow(); // the website may have changed the services while another screen was in front
         boolean inPane = notePlace();
         Sheet open = Sheet.current(this);
         // Back on the list of follows (from a channel's screen): its 200 rows stay, only what changed is touched.
         if (FOLLOWED.equals(section) && followCount != null && followCount.getParent() == pane) {
             if (!followsNow()) followCheck();
-        } else build();
+        } else if (!built) build();
         if (!started && languageJustChanged) {
             // Reopened in the new language: stay on the Language row (the first row of Language).
             languageJustChanged = false;

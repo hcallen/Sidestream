@@ -1073,10 +1073,7 @@ final class Ui {
         if (openAsLiveChannel(v)) {
             // Kick's recording is a snapshot that ends short of live, Twitch's plays its chat replay,
             // and a YouTube live stream without a start time or DVR opens straight as a live stream.
-            Channel c = channelOf(v);
-            c.live = true;
-            if (v.service == Service.YOUTUBE) c.liveVideoId = v.id;
-            openLive(a, c);
+            openLive(a, StreamView.liveOf(v));
             return;
         }
         play(a, null, v, Math.max(0, System.currentTimeMillis() - v.startedAt - LiveScrub.MIN_BEHIND_MS), true);

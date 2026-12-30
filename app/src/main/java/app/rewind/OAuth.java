@@ -128,15 +128,15 @@ final class OAuth {
             if (e.code >= 500 || e.code == 429) return false; // its trouble, not an answer
             String b = e.body;
             if (b.contains("authorization_pending") || b.contains("slow_down")) return false;
-            if (b.contains("expired")) throw new IOException("The code expired. Try again.");
-            if (b.contains("denied")) throw new IOException("Sign-in was declined.");
+            if (b.contains("expired")) throw new IOException(I18n.t("The code expired."));
+            if (b.contains("denied")) throw new IOException(I18n.t("Sign-in was declined."));
             throw new IOException(friendlyError(e));
         } catch (IOException couldNotAsk) { // the network, for a moment: asked again until the code expires
             return false;
         }
         synchronized (d) {
             synchronized (p) {
-                if (!d.current(generation())) throw new IOException("Sign-in cancelled");
+                if (!d.current(generation())) throw new IOException(I18n.t("Sign-in was canceled."));
                 d.generation++;
                 save(response, d.generation, true);
             }

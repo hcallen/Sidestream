@@ -8,36 +8,12 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 
 <table>
 <tr>
-<td width="50%"><img src="docs/screenshots/home.jpg" alt="Home: Live now, then the Relax group with its buttons"></td>
-<td width="50%"><img src="docs/screenshots/multiview-options.jpg" alt="Options over four streams, in sections: Streams (change, full screen, remove), then This stream"></td>
+<td width="50%"><img src="docs/screenshots/home.jpg" alt="Home: Live now with the highlighted stream, then the Relax group with its buttons"></td>
+<td width="50%"><img src="docs/screenshots/live-chat.jpg" alt="A live stream with chat beside it, a pinned message on top, and chat stats in the corner"></td>
 </tr>
 <tr>
 <td valign="top"><b>Home:</b> Rows for who's live, your groups, the Schedule, and more; move them or turn them off in Settings</td>
-<td valign="top"><b>Multi-view options (<code>Hold OK</code> / <code>Menu</code>):</b> Change a stream, watch it full screen, or remove it, and set its chat and quality</td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/screenshots/multiview.jpg" alt="Multi-view grid: Four live streams at once, with their names, services, and which one is heard"></td>
-<td width="50%"><img src="docs/screenshots/multiview-focus.jpg" alt="Multi-view focus layout: One large stream with three beside it"></td>
-</tr>
-<tr>
-<td valign="top"><b>Multi-view:</b> Up to four streams at once; steer the sound with <code>◀ ▲ ▼ ▶</code></td>
-<td valign="top"><b>Focus layout:</b> One large stream with the rest beside it</td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/screenshots/add-stream.jpg" alt="Adding a stream right over a full-screen live stream: Followed live channels first, search, and service filters"></td>
-<td width="50%"><img src="docs/screenshots/live-options.jpg" alt="Live stream options: Add stream, change stream, chat, quality, watch from the start, follow, and the channel"></td>
-</tr>
-<tr>
-<td valign="top"><b>Add stream:</b> Followed live channels first, or search any streamer</td>
-<td valign="top"><b>Live options:</b> Add or change a stream, adjust chat and quality, watch from the start, follow, or open the channel</td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/screenshots/search.jpg" alt="Search with the service dropdown open above live nature, music, and space streams"></td>
-<td width="50%"><img src="docs/screenshots/channel.jpg" alt="A channel page: The live stream, the Follow, Groups, and Hide buttons, and past streams"></td>
-</tr>
-<tr>
-<td valign="top"><b>Search:</b> Filter by service or show only channels you follow</td>
-<td valign="top"><b>Channel page:</b> Watch live, follow, add to groups, and browse past streams</td>
+<td valign="top"><b>Live chat:</b> Read along beside the video or over it, with pinned messages, highlights, and stats about the chat</td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/groups.jpg" alt="Home: The Relax and Space groups, each with a category tile among its live channels"></td>
@@ -48,36 +24,28 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 <td valign="top"><b>Categories:</b> Follow games and categories; each tile shows how many are live and watching</td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/screenshots/following.jpg" alt="Following: The list of followed channels by service, with who is live and when each was last live"></td>
-<td width="50%"><img src="docs/screenshots/schedule.jpg" alt="Schedule: Planned streams by day, with the highlighted one&#x27;s picture and key hints"></td>
+<td width="50%"><img src="docs/screenshots/following.jpg" alt="Following: The list of followed channels by service, with who is live and how many are watching"></td>
+<td width="50%"><img src="docs/screenshots/schedule.jpg" alt="Schedule: Planned streams by day, with the highlighted one's picture, its reminder, and key hints"></td>
 </tr>
 <tr>
 <td valign="top"><b>Following:</b> Everyone you follow, with who's live now and when each was last live</td>
 <td valign="top"><b>Schedule:</b> Planned streams day by day; <code>OK</code> sets a reminder</td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/screenshots/past-stream.jpg" alt="A past stream with its bar: Title, channel, category, time left, and the position"></td>
-<td width="50%"><img src="docs/screenshots/chat-position.jpg" alt="Chat position choices in Settings, each with a small picture of where chat goes"></td>
+<td width="50%"><img src="docs/screenshots/past-stream.jpg" alt="A past stream with its bar: Title, channel, category, time left, and where chat was busiest"></td>
+<td width="50%"><img src="docs/screenshots/search.jpg" alt="Search showing only followed channels: Live space, nature, and music streams"></td>
 </tr>
 <tr>
 <td valign="top"><b>Past streams:</b> Pick up where you left off; the bar shows the category and the time left</td>
-<td valign="top"><b>Chat position:</b> Put chat beside the video or over it, at either side or in a corner</td>
+<td valign="top"><b>Search:</b> Filter by service or language, or show only channels you follow</td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/screenshots/live-streams.jpg" alt="Playback settings with &#x27;When a live stream ends&#x27; selected"></td>
-<td width="50%"><img src="docs/screenshots/web.jpg" alt="The companion website: Type or send links, Watch later, and a remote D-pad, with the TV&#x27;s settings sections in the menu"></td>
+<td width="50%"><img src="docs/screenshots/settings.jpg" alt="Chat highlights in Settings: Pinned messages, streamer mentions, removed messages, and highlighted words, each with its color"></td>
+<td width="50%"><img src="docs/screenshots/web.jpg" alt="The companion website: A box for text and links, a remote, and the TV's settings sections in the menu"></td>
 </tr>
 <tr>
-<td valign="top"><b>Playback settings:</b> Choose what happens when a stream ends</td>
+<td valign="top"><b>Settings:</b> Make it yours, down to the color of each chat highlight</td>
 <td valign="top"><b>Companion website:</b> Type or send links to the TV, save to Watch later, and use a remote</td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/screenshots/settings.jpg" alt="Settings with Chat open: Live chat and chat replay on top, then a page each for position and size, highlights, messages, appearance, and chat stats"></td>
-<td width="50%"><img src="docs/screenshots/stats.jpg" alt="Your stats: Watch time, sessions, streaks, and the last two weeks by service"></td>
-</tr>
-<tr>
-<td valign="top"><b>Chat settings:</b> Set when chat shows, where it sits, and how it looks, pick the chat stats to collect, and hide chatters by name</td>
-<td valign="top"><b>Stats:</b> Watch time, sessions, streaks, and the last two weeks by service</td>
 </tr>
 </table>
 
@@ -92,7 +60,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **Next live time:** Shown on offline channels with a planned stream.
 - **When a stream ends:** Follow a Twitch raid, go to another live channel you follow, see the choices, or stay put, with a setting each for raids and other endings.
 - **Quality and audio only:** Change them while you watch, and turn on captions on YouTube.
-- **Even volume:** Loud and quiet streams play about the same.
+- **Even volume:** Turn it on to have loud and quiet streams play about the same.
 
 ### Past streams
 - **Continue watching:** Pick up where you left off. Each tile shows a picture from where you stopped.
@@ -101,7 +69,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **Seek previews and bookmarks:** See where you're jumping to and save moments.
 - **Chat replay:** In sync with the video on Kick, Twitch, and YouTube.
 - **Highlights on the seek bar:** Busy chat moments, clips, most-replayed parts, and muted parts.
-- **Skip muted portions:** Twitch past streams play and seek straight past what was muted for copyright.
+- **Skip muted portions:** Turn it on to play Twitch past streams straight past what was muted for copyright.
 - **Playback speed and sleep timer:** Play at 1× to 2×, and stop after 30 minutes to 3 hours or at the end of the video.
 
 ### Multi-view
@@ -119,14 +87,14 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **Groups:** Put channels in your own groups and sort each one your way. Pick a random stream or watch several together. Add a category and it joins the group as one tile, sorted with its channels.
 - **Schedule:** Planned streams day by day (Kick, Odysee, Rumble, Twitch, and YouTube), with reminders and who's running late. Also a row on Home.
 - **Service filter:** Show one service at a time on Home and in Search, Groups, and Schedule.
-- **Hide channels:** Hold OK on a tile to keep a channel out of live lists and past streams.
+- **Hide channels:** Hold OK on a tile to keep a channel out of lists and pop-ups. Bring it back in **Settings ▶︎ Services**.
 
 ### Following
 - **Following:** Everyone you follow in one list, showing who's live now and when each channel was last live. Watch a live one, open a channel, or unfollow it from there, on the TV or the companion website.
 - **Filter and sort:** By service, who's live now, never streamed live, hasn't streamed in 30 days to a year, or is possibly banned or deleted; by name, last live, or how much you watch.
 - **Add categories:** By name on Kick, Rumble, and Twitch, or bring over the ones you follow on Twitch or Kick from a saved page. They're listed under Following, where each can go in a group or be unfollowed.
 - **Streamers only:** Adding and importing skip YouTube, Rumble, and Odysee channels that have never streamed live, or any channel that hasn't streamed in the time you pick, so checking who's live stays quick. The summary counts what was imported and left out; the companion website names them too.
-- **Find inactive channels:** Lists the channels that haven't streamed for a while (30 days to a year) so you can unfollow them. Posted videos can count as activity too.
+- **Find inactive channels:** Lists the channels that haven't streamed for a while (30 days to a year), where you can look at each one, keep the ones you want, unfollow the rest, and undo it. Posted videos can count as activity too.
 
 ### Chat
 - **Beside or over the video:** At a side or corner, on black or transparent. Each choice shows a small picture of where chat goes.
@@ -161,7 +129,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 - **13 menu languages:** On the TV and the companion website.
 - **Companion website:** A remote, links, settings, backups, and follow imports from your phone or computer. Turn it on in **Settings ▶︎ Companion website**, then open **Phone & computer** in the side menu and scan the QR code, or visit `http://<tv-ip>:13390/sidestream`. A new browser enters the code shown on the TV once; you can turn the code off in the same place.
 - **History & storage:** See and clear what's saved.
-- **Sync with another TV:** Copy your setup over your home network.
+- **Sync with another TV:** Copy your setup over your home network, once the other TV allows it.
 - **Diagnostics:** Load times, a log of each session, and crash reports on the companion website, to read or download. Choose how many to keep, or turn them off.
 
 ## Installing

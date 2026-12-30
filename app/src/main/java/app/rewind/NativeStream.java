@@ -739,7 +739,7 @@ final class NativeStream extends StreamView {
             Channel c = null;
             Exception err = null;
             try {
-                c = load == 1 && attempt == 0 ? Replays.channelForStart(c0) : Provider.of(c0.service).channel(c0.id);
+                c = load == 1 && attempt == 0 ? Replays.channelForStart(c0) : Provider.of(c0.service).playbackChannel(c0); // the same stream again, not another one the channel has on
             } catch (Exception e) {
                 err = e;
                 Crashes.warn("Live stream: " + c0.service.label + " didn't answer", e);

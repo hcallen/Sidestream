@@ -138,7 +138,7 @@ public class ReplaysTest {
             assertEquals(service, c.service);
             assertEquals("user/ann", c.id);
             assertEquals("Ann", c.name);
-            assertEquals(service + ": only YouTube's recording is the live video", service == Service.YOUTUBE ? "rec1" : "", c.liveVideoId);
+            assertEquals(service + ": on YouTube and Rumble the recording is the live video itself", service == Service.YOUTUBE || service == Service.RUMBLE ? "rec1" : "", c.liveVideoId);
         }
         assertTrue(Sources.method(Sources.main("StreamView"), "final void jumpToLive()").contains("host.switchTo(this, liveOf(video()));"));
         for (String player : new String[]{"NativeStream", "WebStream"})

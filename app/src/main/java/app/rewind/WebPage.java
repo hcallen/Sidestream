@@ -682,7 +682,7 @@ function saveS(b){return fetch(K+'/settings',{method:'POST',body:JSON.stringify(
  if(!r.ok){say(t||'{{j:Not saved}}');loadS();return}renderS(JSON.parse(t));say('{{j:Saved on the TV}}');if('lang' in b)poll()})}).catch(lost)}
 function say(s,undo){var t=$('toast'),u=$('tu');$('tt').textContent=s;u.hidden=!undo;u.onclick=function(){t.classList.remove('show');undo()};t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(function(){t.classList.remove('show')},undo?9000:4500)}
 function sayUndo(s,fn){say(s,fn)}
-function go(a,x,ok){return fetch(K+'/'+a,{method:'POST',body:x}).then(function(r){return r.text()}).then(function(t){say(t&&t!='ok'?t:ok);return t}).catch(function(){lost()})}
+function go(a,x,ok){return fetch(K+'/'+a,{method:'POST',body:x}).then(function(r){return r.text().then(function(t){say(t&&t!='ok'?t:ok);return r.ok?t:''})}).catch(function(){lost()})}
 var SG={language:'language',services:'services',homescreen:'home',watching:'watching',live:'live',chat:'chat'},sGroup=null;
 function tab(){var h=(location.hash||'#home').slice(1);if(h=='keys')h='twitch';if(h=='settings')h='language';TOSAVED=h=='chatstats';if(TOSAVED)h='history';var page=SG[h]?'settings':h;sGroup=SG[h]||null;if(!$('t_'+page))h=page='home';
  document.querySelectorAll('.tab').forEach(function(e){e.classList.toggle('on',e.id=='t_'+page)});
@@ -958,7 +958,9 @@ function poll(){
  polling=true;
  fetch(K+'/now',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(o){
  if(document.hidden)return;
- if(offline){location.reload();return}showNow(o)
+ // Back again: the page is made anew, but never over something typed or ticked and not sent yet.
+ if(offline&&!unsaved()){location.reload();return}
+ if(offline){offline=false;document.body.classList.remove('off');$('cs').textContent='{{j:Connected}}'}showNow(o)
  }).catch(function(){lost();next=Date.now()+5000}).then(function(){polling=false;schedulePoll()})
 }
 document.addEventListener('visibilitychange',poll);

@@ -462,6 +462,7 @@ final class TwitchProvider extends Provider {
         return stream == null ? null : fromStream(stream);
     }
 
+    @Override
     Channel playbackChannel(Channel c) throws IOException {
         if (!c.recentTwitchLive()) return channel(c.id);
         Channel fresh = c.copy();

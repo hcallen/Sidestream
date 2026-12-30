@@ -410,9 +410,8 @@ final class OdyseeProvider extends Provider {
                 page.ask(some);
             } catch (JSONException e) {
                 throw new IOException(e);
-            } catch (java.io.InterruptedIOException e) {
-                throw e;
-            } catch (IOException ignored) { // these can't be told
+            } catch (IOException e) { // these can't be told, one that timed out included
+                if (Workers.wasCancelled(e)) throw e;
             }
             answered.accept(some.size());
         }

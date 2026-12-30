@@ -139,7 +139,7 @@ final class Importer {
                     }
                 }
                 if (found.isEmpty()) return Outcome.failed(I18n.t("Couldn't find those YouTube channels."));
-                return saveAll(store, found, false);
+                return saveAll(store, found, false).noting(tooMany(text));
             }
             if ("odysee".equalsIgnoreCase(defaultService) || "vaughn".equalsIgnoreCase(defaultService) || "bitchute".equalsIgnoreCase(defaultService)) {
                 // Looked up one by one: Odysee by @name, Vaughn by its exact channel name, BitChute by its short name.
@@ -156,7 +156,7 @@ final class Importer {
                     }
                 }
                 if (found.isEmpty()) return Outcome.failed(notFound(s, missing, true));
-                return saveAll(store, found, false).plus(notFound(s, missing, false));
+                return saveAll(store, found, false).noting(tooMany(text)).plus(notFound(s, missing, false));
             }
             if (svc == null) {
                 if (TWITCH_URL.matcher(text).find() && twitchSetupNeeded() != null) return Outcome.failed(twitchSetupNeeded());
@@ -179,6 +179,7 @@ final class Importer {
                 }
                 found.putIfAbsent(c.key().toLowerCase(Locale.ROOT), c);
             }
+            if (!found.isEmpty()) return saveAll(store, found, found.size() <= 20).noting(tooMany(text));
         }
 
         if (found.isEmpty()) return Outcome.failed(I18n.t("No channels found in what you pasted."));
@@ -190,8 +191,19 @@ final class Importer {
 
     /** A pasted list split at line ends, commas and semicolons (a Chinese or Japanese keyboard's too), no longer than {@link #MAX_NAMES}. */
     static String[] names(String text) {
-        String[] all = text.split("[\\r\\n,;，、；]+", MAX_NAMES + 1);
+        String[] all = split(text);
         return all.length > MAX_NAMES ? java.util.Arrays.copyOf(all, MAX_NAMES) : all;
+    }
+
+    /** One more than {@link #MAX_NAMES} at most: whether there are more is all that matters then. */
+    private static String[] split(String text) {
+        return text.trim().split("[\\r\\n,;，、；]+", MAX_NAMES + 1);
+    }
+
+    /** Said after an import of pasted names when there were more than are looked up; "" when all were. */
+    static String tooMany(String text) {
+        String[] all = split(text);
+        return all.length > MAX_NAMES && !all[MAX_NAMES].trim().isEmpty() ? I18n.f("Only the first %d names were read.", MAX_NAMES) : "";
     }
 
     private static boolean parseKickJson(String text, Map<String, Channel> out) {

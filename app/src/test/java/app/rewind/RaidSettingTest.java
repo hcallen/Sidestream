@@ -73,7 +73,7 @@ public class RaidSettingTest {
         String offer = Sources.method(Sources.main("LiveEnd"), "    static void offer(");
         ScreensTest.inOrder(offer, "if (!OFF.equals(s.store.liveRaid())) {", "Raids.target(ended)", "mode = mode(s.store, raid);", "if (OFF.equals(mode)) return;", "liveFollowed(");
         String stream = Sources.main("StreamView");
-        assertTrue(Sources.method(stream, "    static void raidSeen() {").contains("&& !LiveEnd.OFF.equals(s.store.liveRaid())) s.liveEnded();"));
+        assertTrue(Sources.method(stream, "    static void raidSeen(Service on, String... from) {").contains("Raids.is(c, on, from) && Raids.target(c) != null && !LiveEnd.OFF.equals(s.store.liveRaid())) s.liveEnded();"));
         assertTrue(Sources.method(stream, "    private void checkLiveEnd() {").contains("if (!LiveEnd.OFF.equals(store.liveRaid())) Raids.watch(c);"));
         assertTrue("a change while watching counts at once", Sources.main("MultiView").contains("\"liveRaid\".equals(key)"));
     }

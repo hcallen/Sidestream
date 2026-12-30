@@ -131,8 +131,8 @@ public class MainActivity extends Activity implements Screens.Told {
 
     /** The tiles of the categories followed (the first {@link CategoryLive#MOST}); drawn only when they or their pictures change. */
     private void fillCategories() {
-        if (!store.homeRowShown("categories")) return;
-        List<Category> own = Categories.pictured(store, CategoryLive.first(store.categories()));
+        // Hidden, it has no tiles, so nothing is asked about them.
+        List<Category> own = store.homeRowShown("categories") ? Categories.pictured(store, CategoryLive.first(store.categories())) : Collections.emptyList();
         boolean hadFocus = holdFocus(getCurrentFocus(), catsRow);
         if (catTiles.show(own, this::focusTopLeft)) Ui.setRowVisible(catsRow, !own.isEmpty());
         if (hadFocus) restoreFocus(catsRow, null);
@@ -1116,7 +1116,7 @@ public class MainActivity extends Activity implements Screens.Told {
         if (liveOnly && list.isEmpty()) return;
         boolean showFollowing = store.homeRowShown("following");
         if (!liveOnly) {
-            if (list.isEmpty() || !showFollowing) {
+            if (!list.isEmpty() && !showFollowing) {
                 followRow.removeAllViews();
                 drawn.forget(followRow);
             }
@@ -1129,10 +1129,12 @@ public class MainActivity extends Activity implements Screens.Told {
             fillFilterBar(liveFilterBar, Collections.emptyMap(), liveFilter, s -> {});
             fillFilterBar(followFilterBar, Collections.emptyMap(), followFilter, s -> {});
             liveStatus.setVisibility(View.GONE);
-            LinearLayout hint = Ui.wideCard(this, images, null, null, 0, 0, "Follow channels to see them here",
-                    "Search for a channel and choose Follow");
-            hint.setOnClickListener(v -> startActivity(new Intent(this, SearchActivity.class)));
-            followRow.addView(hint, Ui.cardParams(this, Ui.WIDE_W));
+            drawTiles(followRow, Collections.emptyList(), Collections.singletonList(new Tile(Collections.singletonList("hint"), () -> {
+                LinearLayout hint = Ui.wideCard(this, images, null, null, 0, 0, "Follow channels to see them here",
+                        "Search for a channel and choose Follow");
+                hint.setOnClickListener(v -> startActivity(new Intent(this, SearchActivity.class)));
+                return tagged(hint, "hint");
+            }, Ui.WIDE_W)), null);
         } else {
             List<Channel> live = new ArrayList<>(), off = new ArrayList<>();
             Map<Service, Integer> liveCounts = new EnumMap<>(Service.class);
@@ -1215,14 +1217,14 @@ public class MainActivity extends Activity implements Screens.Told {
             Ui.setRowVisible(liveRow, false);
             if (liveRow.getTag() instanceof View) ((View) liveRow.getTag()).setVisibility(View.VISIBLE); // keep the title and pills
             liveStatus.setVisibility(View.VISIBLE);
-            liveStatus.setText(I18n.f("None of the %s channels you follow are live right now.", effLive.label));
+            Ui.setText(liveStatus, I18n.f("None of the %s channels you follow are live right now.", effLive.label));
         } else {
             Ui.setRowVisible(liveRow, false);
             if (liveRow.getTag() instanceof View) ((View) liveRow.getTag()).setVisibility(View.VISIBLE);
             boolean checking = followLoading && fresh == null;
             // While it checks, the pop-up says so (one indicator); this line only when that's turned off.
             liveStatus.setVisibility(checking && Store.liveRefreshInfo() ? View.GONE : View.VISIBLE);
-            liveStatus.setText(!checking && unreached ? Ui.couldntReach(null)
+            Ui.setText(liveStatus, !checking && unreached ? Ui.couldntReach(null)
                     : I18n.t(checking ? "Checking who's live…" : "None of your followed channels are live right now."));
         }
     }
@@ -1272,17 +1274,7 @@ public class MainActivity extends Activity implements Screens.Told {
     /** Puts new tiles in the places {@code changed} of the row's last {@code tiles.size()} (any before them stay). */
     private void swapTiles(LinearLayout row, List<Integer> changed, List<Tile> tiles) {
         int before = row.getChildCount() - tiles.size();
-        for (int i : changed) swapTile(row, before + i, tiles.get(i).make.get(), tiles.get(i).widthDp);
-    }
-
-    /** Puts {@code now} where the row's tile {@code at} is. */
-    private void swapTile(LinearLayout row, int at, View now, int widthDp) {
-        View old = row.getChildAt(at);
-        boolean focused = old.hasFocus();
-        if (focused) grown(old, now);
-        row.addView(now, at, Ui.cardParams(this, widthDp));
-        if (focused) now.requestFocus(); // before the old one goes, so the highlight never leaves the row
-        row.removeView(old);
+        for (int i : changed) FocusHold.swap(row, before + i, tiles.get(i).make.get(), Ui.cardParams(this, tiles.get(i).widthDp));
     }
 
     /**
@@ -1293,13 +1285,8 @@ public class MainActivity extends Activity implements Screens.Told {
         View had = FocusHold.take(row); // the row holds the highlight meanwhile, so it never passes anywhere else
         rebuild.run();
         View again = FocusHold.next(row);
-        if (had != null && again != null && again != had && had.getTag() != null && had.getTag().equals(again.getTag())) grown(had, again);
+        if (had != null && again != null && again != had && had.getTag() != null && had.getTag().equals(again.getTag())) FocusHold.grown(had, again);
         if (!FocusHold.give(row)) FocusHold.release(row, this::focusTopLeft); // nothing came back into it
-    }
-
-    private static void grown(View from, View to) {
-        to.setScaleX(from.getScaleX());
-        to.setScaleY(from.getScaleY());
     }
 
     /** The channel as the last check has it: a tile kept because it shows the same acts on the newest (its stream may be another). */
@@ -1348,12 +1335,13 @@ public class MainActivity extends Activity implements Screens.Told {
         }, Ui.CHANNEL_W);
     }
 
-    /** A stream's tile; {@code listed}: one a list keeps (the tile acts on that very one), else a saved one (Continue watching, Watch later). */
+    /** A stream's tile; {@code listed}: one a list keeps (the tile acts on its {@link #latest(Video)}), else a saved one (Continue watching, Watch later). */
     private Tile videoTileOf(Video v, Store.Progress p, String details, String picture, boolean listed, java.util.function.Supplier<LinearLayout> card) {
         List<Object> look = new ArrayList<>();
         look.add("v:" + v.key());
         look.add(picture == null ? "" : picture); // a picture taken where it was left, in place of its own
-        drawnFrom(look, v, listed, p, details);
+        drawnFrom(look, v, p, details);
+        if (listed) listedNow.put(v.key(), v, 0);
         return new Tile(look, () -> {
             LinearLayout c = card.get();
             attachVideoCard(c, v, !listed);
@@ -1366,9 +1354,16 @@ public class MainActivity extends Activity implements Screens.Told {
         return videoTileOf(v, p, Ui.videoSubtitle(this, v, p), null, listed, () -> Ui.videoCard(this, Ui.WIDE_W, images, v, p));
     }
 
-    /** A stream tile's part: {@code listed} when it's an object a list keeps (the tile acts on that very one). */
-    static void drawnFrom(List<Object> to, Video v, boolean listed, Store.Progress p, String details) {
-        to.add(listed ? v : "");
+    /** The streams in lists by key, as last read: a tile that stays because it shows the same acts on the newest. */
+    private final Recent<Video> listedNow = new Recent<>(300);
+
+    private Video latest(Video v) {
+        Video now = listedNow.get(v.key(), 0);
+        return now == null ? v : now;
+    }
+
+    /** What a stream's tile shows; never the object itself, which each reading of a list makes anew. */
+    static void drawnFrom(List<Object> to, Video v, Store.Progress p, String details) {
         Collections.addAll(to, v.key(), v.title, v.thumb, v.channelName, v.channelLogin, v.channelId, v.avatar, v.category, v.playUrl,
                 v.live + " " + v.startedAt + " " + v.durationMs, details,
                 p == null ? "" : p.positionMs + " " + p.durationMs + " " + p.live + " " + p.endedLive
@@ -1813,7 +1808,7 @@ public class MainActivity extends Activity implements Screens.Told {
         });
         else for (int n = 0; n < tiles.size(); n++) {
             if (tiles.get(n).looksLike(guideDrawn.get(n)) && live.get(n).equals(guideLive.get(n))) continue;
-            swapTile(guideRow, n, guideTile(tiles.get(n)), Ui.WIDE_W);
+            FocusHold.swap(guideRow, n, guideTile(tiles.get(n)), Ui.cardParams(this, Ui.WIDE_W));
         }
         guideDrawn = tiles;
         guideLive = live;
@@ -2055,9 +2050,9 @@ public class MainActivity extends Activity implements Screens.Told {
 
     /** Saved tiles need a fresh copy on each press because opening one stamps its last live check. */
     private void attachVideoCard(LinearLayout card, Video v, boolean saved) {
-        card.setOnClickListener(x -> Ui.openVideo(this, saved ? v.copy() : v, store));
+        card.setOnClickListener(x -> Ui.openVideo(this, saved ? v.copy() : latest(v), store));
         card.setOnLongClickListener(x -> {
-            Ui.videoOptions(this, saved ? v.copy() : v, store, () -> {
+            Ui.videoOptions(this, saved ? v.copy() : latest(v), store, () -> {
                 fillContinue();
                 fillWatchLater();
                 refreshAfterHide();

@@ -2140,6 +2140,7 @@ final class WebStream extends StreamView {
         twitchVodPage = true;
         twitchChatFound = false;
         startMs = resumeSpot();
+        jumpLanded(); // a jump still on its way is part of where the page starts
         startApplied = false;
         positionTrusted = false;
         found = false;
@@ -2233,6 +2234,7 @@ final class WebStream extends StreamView {
     private void reloadAt(long ms) {
         if (web == null) return;
         reloadedFromMs = durMs;
+        jumpLanded(); // the new copy starts where it should: an unfinished jump in the old one no longer counts
         ms = Math.max(0, Math.min(ms, video.live ? liveEdgeMs() - 30_000 : durMs - 1000));
         if (positionTrusted) store.save(video, ms, Math.max(durMs, ms));
         if (chatStats != null) chatStats.jumped();

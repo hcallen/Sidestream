@@ -62,6 +62,11 @@ abstract class Provider {
     /** Full channel info, including live status. */
     abstract Channel channel(String id) throws IOException;
 
+    /** The channel for playing {@code c}, a listing's: the very stream it names, where a channel can have several on. */
+    Channel playbackChannel(Channel c) throws IOException {
+        return channel(c.id);
+    }
+
     /** The service answered that it has no such channel or page: not the same as no answer, which says nothing about it. */
     static final class NotFound extends IOException {
         NotFound(String why) {

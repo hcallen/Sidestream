@@ -95,7 +95,7 @@ public class WebPlayerFixesTest {
         assertEquals("ended: the one that is on now", "talk", yt.playbackChannel(opened("over")).liveVideoId);
         assertEquals(java.util.Arrays.asList("unlisted", "over"), asked);
         assertTrue("the players ask this", Sources.method(Sources.main("Replays"), "    static Channel channelForStart(Channel c)")
-                .contains("return ((YouTubeProvider) p).playbackChannel(c);"));
+                .contains("return p.playbackChannel(c);"));
     }
 
     // ---------------- pages that are slow to come ----------------

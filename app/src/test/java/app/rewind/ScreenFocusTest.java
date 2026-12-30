@@ -74,7 +74,7 @@ public class ScreenFocusTest {
         assertTrue(header.contains("if (inHeader) {"));
         assertTrue("every button can be found again", header.contains("start.setTag(\"start\");"));
         String grid = Sources.method(src, "private void fillGrid()");
-        int same = grid.indexOf("if (drawn.same(grid, from) && !videos.isEmpty()) return;");
+        int same = grid.indexOf("if (changed != RowKeys.ALL && !videos.isEmpty()) {");
         assertTrue(same > 0 && same < grid.indexOf("grid.removeAllViews();"));
     }
 

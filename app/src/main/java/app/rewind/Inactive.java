@@ -132,15 +132,20 @@ final class Inactive {
         Map<String, Long> of(List<String> ids) throws IOException;
     }
 
+    /** Ends the check when it was stopped. A time-out is only one service being slow ({@link Workers#wasCancelled}): the others still count. */
+    private static void giveUpIfStopped(IOException e) throws java.io.InterruptedIOException {
+        if (!Workers.wasCancelled(e)) return;
+        throw e instanceof java.io.InterruptedIOException ? (java.io.InterruptedIOException) e : Workers.cancelled();
+    }
+
     /** Asks {@code posted} about the channels without a stream only. No answer at all: those can't be told, and the ones that streamed lately stay known as active. */
     static Answer notPosting(Answer quiet, Posted posted, long cutoff) throws java.io.InterruptedIOException {
         if (quiet.quiet.isEmpty()) return quiet;
         Map<String, Long> said;
         try {
             said = posted.of(new ArrayList<>(quiet.quiet));
-        } catch (java.io.InterruptedIOException stopped) {
-            throw stopped;
         } catch (IOException failed) {
+            giveUpIfStopped(failed);
             said = Collections.emptyMap();
         }
         return notPosting(quiet, said, cutoff);
@@ -229,9 +234,8 @@ final class Inactive {
                 Answer a = asked.get(e.getKey()).quiet(e.getValue(), tally::more);
                 never.put(e.getKey(), a.quiet);
                 untold.put(e.getKey(), a.unknown);
-            } catch (java.io.InterruptedIOException stopped) {
-                throw stopped;
             } catch (IOException failed) { // that service's channels stay
+                giveUpIfStopped(failed);
                 untold.put(e.getKey(), new HashSet<>(e.getValue()));
             }
             before += e.getValue().size();

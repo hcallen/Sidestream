@@ -449,6 +449,9 @@ final class PhoneLink {
                         Activity a = App.current();
                         if (a != null) a.recreate();
                     });
+                } catch (Backup.NotSaved full) {
+                    reply = full.getMessage();
+                    status = "500 Internal Server Error"; // the page keeps the chosen file
                 } catch (Exception e) {
                     reply = WebWords.t("That file isn't a Sidestream backup.");
                 }

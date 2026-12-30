@@ -153,9 +153,8 @@ final class Replays {
     /** Resolve short listings before looking up the recording so both consumers have the same broadcast ID. */
     static Channel channelForStart(Channel c) throws IOException {
         Provider p = Provider.of(c.service);
-        if (needsChannel(c)) return opening(c).channel.get(() -> p.channel(c.id)).copy();
-        if (p instanceof YouTubeProvider) return ((YouTubeProvider) p).playbackChannel(c);
-        return p instanceof TwitchProvider ? ((TwitchProvider) p).playbackChannel(c) : p.channel(c.id);
+        if (needsChannel(c)) return opening(c).channel.get(() -> c.liveVideoId.isEmpty() ? p.channel(c.id) : p.playbackChannel(c)).copy();
+        return p.playbackChannel(c);
     }
 
     /** Share a recording lookup by broadcast, including an answer that there is no recording. Each consumer may

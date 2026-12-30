@@ -117,7 +117,7 @@ public class LiveCheckTest {
     public void homeSaysWhenNothingAnswered() throws Exception {
         String home = Sources.main("MainActivity");
         assertTrue(home.contains("unreached = !r.answered;"));
-        assertTrue(home.contains("liveStatus.setText(!checking && unreached ? Ui.couldntReach(null)"));
+        assertTrue(home.contains("Ui.setText(liveStatus, !checking && unreached ? Ui.couldntReach(null)"));
     }
 
     /** Each service is reported as it answers: its channels and a time, or null and -1 when it failed. */

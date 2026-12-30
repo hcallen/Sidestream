@@ -138,7 +138,7 @@ final class Links {
                 else openChannel(c);
                 return;
             }
-            throw new Exception("Odysee doesn't know that link");
+            throw new Exception(I18n.t("Odysee doesn't know that link"));
         }
         // BitChute
         if ((m = BITCHUTE_VIDEO.matcher(u)).find()) {
@@ -165,7 +165,7 @@ final class Links {
         if ((m = TwitchProvider.VIDEO_LINK.matcher(u)).find()) {
             if (!Provider.of(Service.TWITCH).ready()) throw new Exception(Provider.of(Service.TWITCH).notReadyReason());
             Video v = ((TwitchProvider) Provider.of(Service.TWITCH)).video(m.group(1));
-            if (v == null) throw new Exception("Twitch doesn't have that past stream");
+            if (v == null) throw new Exception(I18n.t("Twitch doesn't have that past stream"));
             openVideo(v, u);
             return;
         }
@@ -182,7 +182,7 @@ final class Links {
                 return;
             }
         }
-        throw new Exception("not a BitChute, Kick, Odysee, Rumble, Twitch, Vaughn or YouTube link Sidestream knows");
+        throw new Exception(I18n.t("not a BitChute, Kick, Odysee, Rumble, Twitch, Vaughn, or YouTube link Sidestream knows"));
     }
 
     /**
@@ -224,7 +224,7 @@ final class Links {
             for (Video v : Provider.of(Service.KICK).videos(c)) {
                 if (v.id.equalsIgnoreCase(m.group(2))) return v;
             }
-            throw new Exception("video not found on " + c.name);
+            throw new Exception(I18n.f("video not found on %s", c.name));
         }
         if ((m = RUMBLE_VIDEO.matcher(u)).find()) {
             String html = Http.getString("https://" + u, null);
@@ -235,22 +235,22 @@ final class Links {
                     if (RumbleProvider.sameVideo(v.id, m.group(1))) return v;
                 }
             }
-            throw new Exception("couldn't read that Rumble video");
+            throw new Exception(I18n.t("couldn't read that Rumble video"));
         }
         if ((m = ODYSEE.matcher(u)).find()) {
             Object o = ((OdyseeProvider) Provider.of(Service.ODYSEE)).open(m.group(1));
             if (o instanceof Video) return (Video) o;
-            throw new Exception("that Odysee link isn't a video");
+            throw new Exception(I18n.t("that Odysee link isn't a video"));
         }
         if ((m = BITCHUTE_VIDEO.matcher(u)).find()) {
             Object o = ((BitChuteProvider) Provider.of(Service.BITCHUTE)).open(m.group(1));
             if (o instanceof Video) return (Video) o;
-            throw new Exception("that BitChute video is live now");
+            throw new Exception(I18n.t("that BitChute video is live now"));
         }
         if ((m = TwitchProvider.VIDEO_LINK.matcher(u)).find()) {
             if (!Provider.of(Service.TWITCH).ready()) throw new Exception(Provider.of(Service.TWITCH).notReadyReason());
             Video v = ((TwitchProvider) Provider.of(Service.TWITCH)).video(m.group(1));
-            if (v == null) throw new Exception("Twitch doesn't have that past stream");
+            if (v == null) throw new Exception(I18n.t("Twitch doesn't have that past stream"));
             return v;
         }
         return null;

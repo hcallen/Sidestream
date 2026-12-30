@@ -120,7 +120,9 @@ final class Emotes {
     private static final Map<String, Map<String, String>> lists = new ConcurrentHashMap<>();
     private static final Map<String, Long> listAt = new ConcurrentHashMap<>();
     private static final Map<String, String> kickUserIds = new ConcurrentHashMap<>();
-    private static final Map<String, Long> badPictures = new ConcurrentHashMap<>();
+    private static final Recent<Boolean> badPictures = new Recent<>(500, FAIL_TTL_MS);
+    /** Loading ahead leaves a site alone after this many of its pictures in a row couldn't be had: it's down, or the network is. */
+    private static final int AHEAD_FAILURES = 8;
     /** Global emote lists change rarely: refreshed once a day (kept on disk between runs). */
     private static final long GLOBAL_TTL_MS = 24 * 3600_000L;
     /** Pictures are drawn at chat-line height, so they're kept no taller than this. */
@@ -674,6 +676,12 @@ final class Emotes {
     }
 
     /** One channel's pictures, a few at a time, until done or cancelled ({@link #stopPreload}); stamped only when it finished. */
+    /** "https://cdn.example/a/b" → "cdn.example". */
+    static String site(String url) {
+        String[] p = url.split("/", 4);
+        return p.length > 2 ? p[2] : url;
+    }
+
     private static void loadAhead(Service service, String id, String key, Workers.Batch batch) {
         if (!diskPruned) {
             diskPruned = true;
@@ -696,19 +704,28 @@ final class Emotes {
         java.util.concurrent.ConcurrentLinkedQueue<String> todo = new java.util.concurrent.ConcurrentLinkedQueue<>();
         for (String u : urls) if (ahead.wanted(u) && pictures.get(u) == null && moving.get(u) == null) todo.add(u);
         final boolean listsAnswered = answered;
+        Map<String, Integer> failed = new ConcurrentHashMap<>(); // in a row, by site
+        java.util.concurrent.atomic.AtomicBoolean skipped = new java.util.concurrent.atomic.AtomicBoolean();
         java.util.concurrent.atomic.AtomicInteger running = new java.util.concurrent.atomic.AtomicInteger(1); // this thread
         java.util.concurrent.atomic.AtomicLong saved = new java.util.concurrent.atomic.AtomicLong();
         java.util.concurrent.Callable<Void> puller = () -> {
             try {
                 for (String u; preloading.get(key) == batch && !Thread.currentThread().isInterrupted() && saved.get() < AHEAD_BUDGET
                         && (u = todo.poll()) != null; ) {
+                    String site = site(u);
+                    if (failed.getOrDefault(site, 0) >= AHEAD_FAILURES) {
+                        skipped.set(true);
+                        continue;
+                    }
                     long n = save(u);
                     if (n >= 0) ahead.done(u);
+                    if (n > 0) failed.remove(site);
+                    else if (n < 0) failed.merge(site, 1, Integer::sum);
                     saved.addAndGet(Math.max(0, n));
                 }
             } finally {
                 if (running.decrementAndGet() == 0 && preloading.remove(key, batch)) // not cancelled: done
-                    preloadedAt.put(key, preloadStamp(System.currentTimeMillis(), listsAnswered));
+                    preloadedAt.put(key, preloadStamp(System.currentTimeMillis(), listsAnswered && !skipped.get()));
             }
             return null;
         };
@@ -1300,8 +1317,7 @@ final class Emotes {
     private static Pic download(String url) {
         String name = pictureName(url);
         File still = diskFile(PICS, name + ".png"), anim = diskFile(PICS, name + ".anim");
-        Long bad = badPictures.get(url);
-        if (bad != null && System.currentTimeMillis() - bad < FAIL_TTL_MS) return null;
+        if (badPictures.get(url, System.currentTimeMillis()) != null) return null;
         byte[] bytes;
         try {
             bytes = Http.getSmall(url, MAX_DOWNLOAD, 8000);
@@ -1321,7 +1337,7 @@ final class Emotes {
         }
         Bitmap b = bytes == null ? null : shrink(bytes);
         if (b == null) {
-            badPictures.put(url, System.currentTimeMillis());
+            badPictures.put(url, true, System.currentTimeMillis());
             return null;
         }
         pictures.put(url, b);
@@ -1346,8 +1362,7 @@ final class Emotes {
         File still = diskFile(PICS, name + ".png"), anim = diskFile(PICS, name + ".anim");
         if (still == null) return -1;
         if (still.isFile() || anim.isFile()) return 0;
-        Long bad = badPictures.get(url);
-        if (bad != null && System.currentTimeMillis() - bad < FAIL_TTL_MS) return -1;
+        if (badPictures.get(url, System.currentTimeMillis()) != null) return -1;
         try {
             byte[] bytes = Http.getSmall(url, AHEAD_MAX, 8000);
             if (Build.VERSION.SDK_INT >= 28 && moves(bytes)) {
@@ -1360,11 +1375,14 @@ final class Emotes {
             }
         } catch (Http.TooLarge big) {
             return 0; // loaded when someone first uses it
+        } catch (Http.HttpError gone) {
+            badPictures.put(url, true, System.currentTimeMillis());
+            return gone.code == 404 || gone.code == 410 ? 0 : -1; // the picture is gone, not its site
         } catch (Exception failed) {
-            badPictures.put(url, System.currentTimeMillis());
+            badPictures.put(url, true, System.currentTimeMillis());
             return -1; // asked for again next time
         }
-        badPictures.put(url, System.currentTimeMillis());
+        badPictures.put(url, true, System.currentTimeMillis());
         return 0; // not a picture: not asked for again ahead
     }
 

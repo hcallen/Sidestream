@@ -109,7 +109,7 @@ final class Categories {
                 if (!any) missing.add(name);
             }
         }
-        Outcome done = followed(store, found, missing);
+        Outcome done = followed(store, found, missing).noting(text.contains("<") ? "" : Importer.tooMany(text));
         store.keepCategoryArt(pictured);
         return done;
     }

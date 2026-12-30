@@ -41,6 +41,8 @@ public final class GroupsActivity extends Activity implements Screens.Told {
     private TextView count;
     private Store.Group group;
     private Service serviceFilter;
+    /** Whose rows the list shows: the group, the service picked, and the order. */
+    private String listed = "";
     private String barSig = "";
     private final ImageLoader images = new ImageLoader();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -206,9 +208,12 @@ public final class GroupsActivity extends Activity implements Screens.Told {
             groupServices.sort((a, b) -> a.label.compareToIgnoreCase(b.label));
             if (serviceFilter != null && !groupServices.contains(serviceFilter)) serviceFilter = null;
         }
-        boolean inList = sameGroup && (list.hasFocus() || Sheet.isOpen(this)); // a menu goes back to the row it was opened on
+        // The same list read again keeps its row wherever the highlight is (a menu, the main one included, goes back to it); another group, service, or order starts at the top.
+        String listNow = group == null ? "" : group.name + "\n" + (serviceFilter == null ? "" : serviceFilter.name()) + "\n" + group.sort;
+        boolean sameList = listNow.equalsIgnoreCase(listed);
+        listed = listNow;
         int pos = list.getSelectedItemPosition();
-        Channel highlighted = inList && pos >= 0 && pos < channels.size() ? channels.get(pos) : null;
+        Channel highlighted = sameList && pos >= 0 && pos < channels.size() ? channels.get(pos) : null;
         // While a channel is being moved, the list is the order being made: a refresh mustn't reset it.
         if (moving != null) refreshSkipped = true;
         else {
@@ -219,7 +224,7 @@ public final class GroupsActivity extends Activity implements Screens.Told {
                 ((Rows) list.getAdapter()).notifyDataSetChanged();
                 // Recordings arriving can re-sort the rows: keep the highlight on the same channel or category, not the same slot.
                 int moved = movedTo(highlighted, channels);
-                if (!inList) list.setSelection(0);
+                if (!sameList) list.setSelection(0);
                 else if (moved >= 0 && moved != pos) page.selectInPlace(moved, 0);
             } else if (rows == REBIND) rebindShown(); // the same rows: nothing is laid out again
         }

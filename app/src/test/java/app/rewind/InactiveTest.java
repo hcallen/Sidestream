@@ -289,14 +289,14 @@ public class InactiveTest {
                 "skipped.add(J.first(c.name, c.id));", "store.followAll(adding.values());", "return result(adding.size(), existing, skipped, days, missing);");
         assertFalse("nothing is followed any other way", importer.replace("store.followAll(adding.values());", "").contains(".followAll("));
         assertEquals(1, Sources.count(importer, ".followAll("));
-        // Kick's JSON, Kick's saved page, YouTube's exports, Rumble's page / links / names, YouTube names, Odysee-Vaughn-BitChute names, YouTube's saved page.
+        // Kick's JSON, Kick's saved page, YouTube's exports, Rumble's page / links, Kick or Rumble names, YouTube names, Odysee-Vaughn-BitChute names, YouTube's saved page.
         String run = Sources.method(importer, "static Outcome run(String raw, String defaultService)");
-        assertEquals(6, Sources.count(run, "return saveAll("));
+        assertEquals(7, Sources.count(run, "return saveAll("));
         assertTrue(run.contains("return youTubeHandles(parseYouTubeSubscriptionsHtml(text));"));
         assertTrue(Sources.method(importer, "private static Outcome youTubeHandles(Map<String, String> names)").contains("return saveAll("));
         assertTrue("the Twitch account's follows", Sources.method(importer, "static Outcome importTwitchAccount()").contains("return saveAll("));
         assertTrue("and Twitch names", Sources.method(importer, "private static Outcome twitchNames(Store store, List<String> logins)").contains("return saveAll("));
-        assertEquals("run's six, the saved YouTube page's and Twitch's two", 9, Sources.count(importer, "return saveAll("));
+        assertEquals("run's seven, the saved YouTube page's and Twitch's two", 10, Sources.count(importer, "return saveAll("));
         // On unless turned off, and shown on the TV and the page.
         assertTrue(Sources.method(Sources.main("Store"), "boolean streamersOnly()").contains("settings.getBoolean(\"streamersOnly\", true)"));
         assertTrue(Sources.method(Sources.main("SettingsActivity"), "private void channels()")

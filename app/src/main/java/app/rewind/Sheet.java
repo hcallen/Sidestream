@@ -1305,12 +1305,12 @@ final class Sheet extends FrameLayout {
     static boolean key(Activity a, KeyEvent e) {
         Sheet s = current(a);
         if (s == null) return false;
-        int k = e.getKeyCode();
+        int k = Press.OnTile.isOk(e.getKeyCode()) ? KeyEvent.KEYCODE_DPAD_CENTER : e.getKeyCode(); // a keyboard's Enter and Space press here as they do on tiles
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         if (s.popup) {
             if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_DPAD_LEFT) {
                 if (down && e.getRepeatCount() == 0) s.back();
-            } else if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) {
+            } else if (k == KeyEvent.KEYCODE_DPAD_CENTER) {
                 // On release, so the menu it goes back to doesn't get this press too.
                 if (s.ok.released(e)) s.back();
             } else if (k == KeyEvent.KEYCODE_MENU && down && e.getRepeatCount() == 0) s.dismiss();
@@ -1358,7 +1358,6 @@ final class Sheet extends FrameLayout {
                     if (down && !s.rows.isEmpty()) s.setFocus(0);
                     return true;
                 case KeyEvent.KEYCODE_DPAD_CENTER:
-                case KeyEvent.KEYCODE_ENTER:
                     if (s.ok.released(e)) s.selectChip(s.chipFocus);
                     return true;
                 default:
@@ -1387,7 +1386,6 @@ final class Sheet extends FrameLayout {
                 if (down && !s.scrollNote(1)) s.step(1);
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
-            case KeyEvent.KEYCODE_ENTER:
                 // Act on release, so the press that opened the panel (a long press) doesn't also choose.
                 // Held down (on a row that has a hold action): that instead, once, without waiting for the release.
                 if (s.focus < s.rows.size() && s.rows.get(s.focus).hold != null && s.ok.held(e)) {

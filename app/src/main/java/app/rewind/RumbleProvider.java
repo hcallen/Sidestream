@@ -341,6 +341,27 @@ final class RumbleProvider extends Provider {
 
     @Override
     Channel channel(String path) throws IOException {
+        return channel(path, "");
+    }
+
+    @Override
+    Channel playbackChannel(Channel c) throws IOException {
+        return channel(c.id, c.liveVideoId);
+    }
+
+    /** Which of a channel's streams that are on is shown: the one {@code wanted} names, else the first. Null: none is on. */
+    static JSONObject liveOne(JSONArray streams, String wanted) {
+        JSONObject first = null;
+        for (int i = 0; i < streams.length(); i++) {
+            JSONObject it = streams.optJSONObject(i);
+            if (it == null || !it.optBoolean("live")) continue;
+            if (sameVideo(J.str(it, "permalink_id"), wanted)) return it;
+            if (first == null) first = it;
+        }
+        return first;
+    }
+
+    private Channel channel(String path, String wanted) throws IOException {
         Channel c = new Channel();
         c.service = Service.RUMBLE;
         c.id = path;
@@ -350,14 +371,12 @@ final class RumbleProvider extends Provider {
         String tab = page(path + "/livestreams");
         JSONArray live = listIn(tab);
         if (live == null) live = streams(tab); // a page without its list isn't "offline": it throws
-        JSONObject by = null;
+        JSONObject on = liveOne(live, wanted), by = null;
+        if (on != null) markLive(c, on);
         for (int i = 0; i < live.length(); i++) {
             JSONObject it = live.optJSONObject(i);
             if (it == null) continue;
             if (by == null) by = it.optJSONObject("by");
-            if (it.optBoolean("live") && !c.live) {
-                markLive(c, it);
-            }
             long at = plannedAt(it);
             if (at > 0) c.planned.add(new Planned.Stream(at, 0, J.str(it, "title"), "", J.str(it, "thumb")));
         }
@@ -444,7 +463,7 @@ final class RumbleProvider extends Provider {
 
     @Override
     Video liveRecording(Channel c) throws IOException {
-        Channel fresh = c.playUrl.isEmpty() ? channel(c.id) : c;
+        Channel fresh = c.playUrl.isEmpty() ? playbackChannel(c) : c;
         if (!fresh.live || fresh.playUrl.isEmpty() || fresh.liveVideoId.isEmpty()) return null;
         Video v = new Video();
         v.service = Service.RUMBLE;

@@ -63,6 +63,13 @@ final class Backup {
         return false;
     }
 
+    /** The backup is good, but this TV couldn't store it (full, say). */
+    static final class NotSaved extends Exception {
+        NotSaved(Throwable cause) {
+            super(I18n.t("The backup couldn't be saved on the TV. Check its free storage."), cause);
+        }
+    }
+
     /** Replaces what's on this TV with the backup; returns how many values were restored. */
     static int restore(JSONObject o) throws Exception {
         if (!APP.equals(o.optString("app"))) throw new Exception("not a Sidestream backup");
@@ -148,14 +155,14 @@ final class Backup {
             for (Map.Entry<SharedPreferences, SharedPreferences.Editor> entry : ready.entrySet()) {
                 // commit() may change memory even when the disk write fails.
                 undo.add(snapshot(entry.getKey()));
-                if (!entry.getValue().commit()) throw new Exception("Could not save backup");
+                if (!entry.getValue().commit()) throw new NotSaved(null);
             }
         } catch (Throwable failure) { // out of memory too: never half of it saved
             boolean restored = true;
             for (SharedPreferences.Editor e : undo) {
                 try { restored &= e.commit(); } catch (Throwable ex) { restored = false; }
             }
-            if (!restored) throw new Exception("Restore failed and rollback was incomplete", failure);
+            if (!restored) throw new NotSaved(failure);
             throw failure;
         }
     }

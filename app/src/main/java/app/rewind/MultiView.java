@@ -1268,6 +1268,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     private void settle() {
         if (active >= panes.size()) active = Math.max(0, panes.size() - 1);
         if (mainPane >= panes.size()) mainPane = 0;
+        if (panes.size() <= 1) allMuted = false; // "Mute all streams" is offered for several only: one left alone couldn't be unmuted
         layout();
         applySound();
         placingChats = true;

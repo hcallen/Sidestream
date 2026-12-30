@@ -153,11 +153,11 @@ abstract class StreamView {
     /** Streams that may be showing, for raid news. */
     private static final java.util.Set<StreamView> ON_SCREEN = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
 
-    /** A raid was just seen: a live stream on screen whose streamer raided moves on now. */
-    static void raidSeen() {
+    /** {@code from} (any of its names or ids) just raided someone: its live stream on screen moves on now, no other one. */
+    static void raidSeen(Service on, String... from) {
         for (StreamView s : new java.util.ArrayList<>(ON_SCREEN)) {
             Channel c = s.channel();
-            if (!s.released && c != null && s.video() == null && Raids.target(c) != null && !LiveEnd.OFF.equals(s.store.liveRaid())) s.liveEnded();
+            if (!s.released && c != null && s.video() == null && Raids.is(c, on, from) && Raids.target(c) != null && !LiveEnd.OFF.equals(s.store.liveRaid())) s.liveEnded();
         }
     }
 
@@ -943,7 +943,7 @@ abstract class StreamView {
     static Channel liveOf(Video v) {
         Channel c = Ui.channelOf(v);
         c.live = true;
-        if (v.service == Service.YOUTUBE) c.liveVideoId = v.id; // the recording is the live video itself
+        if (v.service == Service.YOUTUBE || v.service == Service.RUMBLE) c.liveVideoId = v.id; // the recording is the live video itself
         return c;
     }
 

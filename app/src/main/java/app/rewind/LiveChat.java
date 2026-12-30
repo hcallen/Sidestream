@@ -809,9 +809,26 @@ final class LiveChat {
 
     /** When a Kick line shows: at {@code at}, or after the last one still due, so lines that came either way keep their order. */
     private synchronized long kickNext(long at) {
-        long due = Math.max(at, kickDue);
+        long due = kickStep(at, kickDue, kickCameAt);
+        kickCameAt = at;
         kickDue = due;
         return due;
+    }
+
+    /** When the last line came that {@link #kickNext} placed. */
+    private long kickCameAt;
+
+    /** The most time between lines that come while earlier ones are still due. */
+    static final long KICK_STEP_MS = 150;
+
+    /**
+     * When a line that came at {@code now} shows, with earlier ones due until {@code lastDue}: now, or a little after the
+     * last, never all at that one moment. Half the time since the one before it ({@code cameAt}) at most, so however
+     * fast they come, the wait only gets shorter.
+     */
+    static long kickStep(long now, long lastDue, long cameAt) {
+        if (now >= lastDue) return now;
+        return lastDue + Math.min(KICK_STEP_MS, Math.max(0, (now - cameAt) / 2));
     }
 
     /** The oldest time (Kick's clock) of these lines; {@link Long#MIN_VALUE} for none. */
@@ -879,6 +896,8 @@ final class LiveChat {
         /** A line came over the feed, said at {@code at} (Kick's clock). */
         synchronized void pushed(long at) {
             pushedSinceRead = everPushed = true;
+            if (alone && firstToCome) shownFrom = at;
+            firstToCome = false;
             newestPushed = Math.max(newestPushed, at);
         }
 
@@ -917,6 +936,39 @@ final class LiveChat {
             if (!past && now - connectedAt < SETTLE_MS) return false;
             covered = feed;
             return true;
+        }
+
+        /**
+         * The list doesn't answer: whether the feed's lines have waited long enough for it. By then it would surely have
+         * reached them ({@link #SETTLE_MS}), and a feed that works never stands still for a list that doesn't.
+         */
+        synchronized boolean overdue(long now) {
+            return catchingUp() && now - connectedAt >= SETTLE_MS;
+        }
+
+        /** The feed's lines show as they come from now on, whatever the list has: {@code oldest}, the first of those that waited. */
+        synchronized boolean without(long oldest) {
+            covered = feed;
+            if (oldest != Long.MIN_VALUE || !alone) shownFrom = oldest; // connected anew once more, and quiet: what shows already still counts
+            alone = feed != 0;
+            firstToCome = oldest == Long.MIN_VALUE;
+            return true;
+        }
+
+        /** The feed's lines show without the list ({@link #without}), and when the first of them was said (MIN_VALUE: none came yet). */
+        private boolean alone, firstToCome;
+        private long shownFrom = Long.MIN_VALUE;
+
+        /** The list answers again after {@link #without}: true once, for what it held back. */
+        synchronized boolean answersLate() {
+            boolean was = alone;
+            alone = false;
+            return was;
+        }
+
+        /** Said before the first line the feed showed on its own: shown now, it would come after newer ones. */
+        synchronized boolean tooLate(long at) {
+            return shownFrom != Long.MIN_VALUE && at < shownFrom;
         }
 
         /** The feed connected anew and the list hasn't been read past where it started yet. */
@@ -1133,17 +1185,20 @@ final class LiveChat {
                     failures++;
                 }
                 boolean joins = first && (list != null || failures >= 3); // (the list won't answer: the feed's lines show anyway)
-                if (list != null || joins) try { // (a list that didn't answer is asked again after the wait below)
+                boolean alone = list == null && !first && kickFeed.overdue(now); // joined, and the feed connected anew: the same
+                if (list != null || joins || alone) try { // (a list that didn't answer is asked again after the wait below)
                     // Shown under the lock the feed's lines wait on: one that comes meanwhile goes after these.
                     synchronized (kickEarly) {
                         long listAt = now - 1000 * Math.max(0, J.parseLong(cacheInfo[1])); // what the list held, as of then
+                        boolean late = list != null && kickFeed.answersLate(); // the feed went ahead without it
                         boolean catchingUp = kickFeed.catchingUp(); // what was said before the feed connected: expected
                         java.util.Set<org.json.JSONObject> early = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-                        if ((joins || kickJoined == myGen) && (list == null || kickFeed.covers(now, listAt, whole, oldest(kickEarly)))) {
+                        if ((joins || kickJoined == myGen) && (list == null ? kickFeed.without(oldest(kickEarly)) : kickFeed.covers(now, listAt, whole, oldest(kickEarly)))) {
                             early.addAll(kickEarly); // the feed's lines that waited: shown with the list's, in order
                             list = kickJoin(list == null ? java.util.Collections.emptyList() : list, kickEarly);
                             kickEarly.clear();
                         }
+                        boolean handsOver = !fed && !first && kickFeed.trusted(); // the feed brings the lines from here on
                         int skip = first ? Math.max(0, list.size() - JOIN_LINES) : 0; // on joining, just the last few
                         int fresh = 0;
                         for (int i = skip; i < list.size(); i++) if (!seen.has(J.str(list.get(i), "id"))) fresh++;
@@ -1157,8 +1212,9 @@ final class LiveChat {
                             }
                             if (fresh > 0) lastBatch = now;
                             long span = gapMs == 0 ? KICK_POLL_MS : gapMs;
-                            base = kickBase(now, kickDue, span);
-                            spacing = first || fresh == 0 ? 0 : kickSpacing(now, base, span, fresh);
+                            // No batch comes after the one that hands over: it's caught up on quickly, or the feed's lines pile up behind it.
+                            base = handsOver ? Math.max(now, kickDue) : kickBase(now, kickDue, span);
+                            spacing = first || fresh == 0 ? 0 : handsOver ? kickSpacing(base, base, 0, fresh) : kickSpacing(now, base, span, fresh);
                         }
                         java.util.List<Long> unseen = new java.util.ArrayList<>();
                         int n = 0;
@@ -1168,14 +1224,14 @@ final class LiveChat {
                             if (id.isEmpty() || !firstTime(id, myGen)) continue;
                             if (i < skip) continue;
                             ChatSource.Message x = KickProvider.chatLine(m);
-                            if (x == null) continue;
+                            if (x == null || late && kickFeed.tooLate(x.at)) continue;
                             if (!early.contains(m)) unseen.add(x.at);
                             long at = fed ? kickNext(now) : base + spacing * n++; // read for every line: spread, as before
                             if (!fed) kickDue = at;
                             post(x.user, x.color, x.parts, x.badges, Service.KICK, c0.id, myGen, at, null,
                                     counted(first && !early.contains(m), x.roles), NO_SUPPORT, x.reply, false, x.at);
                         }
-                        if (!first && !catchingUp) kickFeed.read(unseen);
+                        if (!first && !catchingUp && !late) kickFeed.read(unseen);
                         if (joins) kickJoined = myGen; // the feed's lines show as they come from now on (once it's read past their start)
                         first = false;
                     }
@@ -1797,9 +1853,18 @@ final class LiveChat {
     /**
      * Where the lines not shown yet begin in {@code history} (what a chat says was said before, oldest first), given
      * the last lines {@code shown} (oldest first): after the newest place where history runs the same as the end of
-     * what was shown. Nothing shown yet, or history doesn't reach back to it: all of it (0).
+     * what was shown. Lines a moderator took away since are gone from history: without them, two or more in a row will
+     * do. Nothing shown yet, or history doesn't reach back to it: all of it (0).
      */
     static int newFrom(java.util.List<String> shown, java.util.List<String> history) {
+        int from = after(shown, history);
+        if (from > 0) return from;
+        java.util.List<String> left = new java.util.ArrayList<>(shown);
+        left.retainAll(new java.util.HashSet<>(history));
+        return left.size() < 2 || left.size() == shown.size() ? 0 : after(left, history);
+    }
+
+    private static int after(java.util.List<String> shown, java.util.List<String> history) {
         int n = shown.size();
         if (n == 0) return 0;
         for (int k = history.size() - 1; k >= 0; k--) {

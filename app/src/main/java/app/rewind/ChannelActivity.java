@@ -341,20 +341,57 @@ public class ChannelActivity extends Activity implements Screens.Told {
         return tag instanceof String && ((String) tag).startsWith("v:") ? ((String) tag).substring(2) : null;
     }
 
+    private int tileWdp() {
+        float density = getResources().getDisplayMetrics().density;
+        int availDp = Math.round(getResources().getDisplayMetrics().widthPixels / density) - 80 - SideBar.RAIL_DP;
+        return availDp / COLUMNS - 16;
+    }
+
+    private GridLayout.LayoutParams tileParams() {
+        GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
+        lp.width = Ui.dp(this, tileWdp());
+        lp.setMargins(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+        return lp;
+    }
+
+    private LinearLayout tile(Video v, Store.Progress p) {
+        LinearLayout card = Ui.videoCard(this, tileWdp(), images, v, p);
+        card.setTag("v:" + v.id);
+        card.setOnClickListener(x -> Ui.openVideo(this, latest(v), store));
+        card.setOnLongClickListener(x -> {
+            Ui.videoOptions(this, latest(v), store, this::fillGrid);
+            return true;
+        });
+        return card;
+    }
+
+    /** The stream as last read: a tile that stays because it shows the same acts on the newest. */
+    private Video latest(Video v) {
+        for (Video now : videos) if (now.id.equals(v.id)) return now;
+        return v;
+    }
+
     /** What the past streams were drawn from: the same again isn't built again. */
     private final RowKeys<View> drawn = new RowKeys<>();
 
     private void fillGrid() {
         View f = getCurrentFocus();
         focusId = focusedId(f != null, f == null ? null : f.getTag(), focusId);
-        List<Object> from = new java.util.ArrayList<>();
+        List<List<Object>> looks = new java.util.ArrayList<>();
         List<Store.Progress> places = new java.util.ArrayList<>(); // looked up once: compared, then drawn
         for (Video v : videos) {
             Store.Progress p = store.getFor(v);
             places.add(p);
-            MainActivity.drawnFrom(from, v, true, p, Ui.videoSubtitle(this, v, p));
+            List<Object> look = new java.util.ArrayList<>();
+            MainActivity.drawnFrom(look, v, p, Ui.videoSubtitle(this, v, p));
+            looks.add(look);
         }
-        if (drawn.same(grid, from) && !videos.isEmpty()) return;
+        List<Integer> changed = drawn.changed(grid, java.util.Collections.emptyList(), looks);
+        if (changed != RowKeys.ALL && !videos.isEmpty()) { // the same streams: only the tiles that show something else
+            for (int i : changed) FocusHold.swap(grid, i, tile(videos.get(i), places.get(i)), tileParams());
+            if (!changed.isEmpty()) Sheet.returnTo(this, grid, grid.getChildAt(0)); // a tile's menu may be open over it
+            return;
+        }
         FocusHold.take(grid); // the highlight on a tile waits on the grid, then goes to the same one
         grid.removeAllViews();
         if (videos.isEmpty()) {
@@ -364,23 +401,11 @@ public class ChannelActivity extends Activity implements Screens.Told {
             return;
         }
         status.setVisibility(View.GONE);
-        float density = getResources().getDisplayMetrics().density;
-        int availDp = Math.round(getResources().getDisplayMetrics().widthPixels / density) - 80 - SideBar.RAIL_DP;
-        int cardWdp = availDp / COLUMNS - 16;
         View toFocus = null;
         for (int i = 0; i < videos.size(); i++) {
             Video v = videos.get(i);
-            LinearLayout card = Ui.videoCard(this, cardWdp, images, v, places.get(i));
-            card.setTag("v:" + v.id);
-            card.setOnClickListener(x -> Ui.openVideo(this, v, store));
-            card.setOnLongClickListener(x -> {
-                Ui.videoOptions(this, v, store, this::fillGrid);
-                return true;
-            });
-            GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-            lp.width = Ui.dp(this, cardWdp);
-            lp.setMargins(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
-            grid.addView(card, lp);
+            LinearLayout card = tile(v, places.get(i));
+            grid.addView(card, tileParams());
             if (v.id.equals(focusId)) toFocus = card;
         }
         if (toFocus != null) toFocus.requestFocus();

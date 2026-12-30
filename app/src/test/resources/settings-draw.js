@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const html = process.argv[2];
-const src = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>')).replace("'{{MADE}}'", "'KICK true false'").replace(/\{\{[A-Z_]+\}\}/g, '0').replace(/\{\{j:([^}]*)\}\}/g, (m, w) => w.replace(/'/g, "\\'"));
+const src = html.slice(html.lastIndexOf('<script>') + 8, html.lastIndexOf('</script>')).replace("'{{MADE}}'", "'KICK true false'").replace(/\{\{[A-Z_]+\}\}/g, '0').replace(/\{\{j:([^}]*)\}\}/g, (m, w) => w.replace(/[\\']/g, '\\$&'));
 const line = start => { const i = src.indexOf(start); assert.ok(i >= 0, start); return src.slice(i, src.indexOf('\n', i)); };
 const until = (from, to) => { const i = src.indexOf(from), j = src.indexOf(to, i); assert.ok(i >= 0 && j > i, from); return src.slice(i, j); };
 const writes = {}, els = {savedAt: null}, asked = [];

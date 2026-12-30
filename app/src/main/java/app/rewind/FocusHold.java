@@ -43,6 +43,22 @@ final class FocusHold {
         return had;
     }
 
+    /** Puts {@code now} where {@code g}'s tile {@code at} is; the highlight goes from one to the other, and never leaves {@code g}. */
+    static void swap(ViewGroup g, int at, View now, ViewGroup.LayoutParams lp) {
+        View old = g.getChildAt(at);
+        boolean focused = old.hasFocus();
+        if (focused) grown(old, now);
+        g.addView(now, at, lp);
+        if (focused) now.requestFocus(); // before the old one goes
+        g.removeView(old);
+    }
+
+    /** A new tile in the highlighted one's place starts as large as that one was, instead of growing again in front of you. */
+    static void grown(View from, View to) {
+        to.setScaleX(from.getScaleX());
+        to.setScaleY(from.getScaleY());
+    }
+
     /** Whether {@code g} holds the highlight for tiles still to come. */
     static boolean holding(ViewGroup g) {
         return HELD.containsKey(g) && g.isFocused();

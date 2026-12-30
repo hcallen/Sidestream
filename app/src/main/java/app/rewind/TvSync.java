@@ -344,7 +344,7 @@ final class TvSync {
             return I18n.t("Invalid sync request.");
         }
         String from = senderName(offer.optString("from"), ip);
-        return ask(I18n.f("Transfer from %s?", from), "✓  Accept and replace this TV's setup",
+        return ask(ip, I18n.f("Transfer from %s?", from), "✓  Accept and replace this TV's setup",
                 offered(data, ip),
                 "Keep this TV's current setup", () -> {
                     int n = Backup.restore(data);
@@ -372,7 +372,7 @@ final class TvSync {
         }
         boolean withKeys = request.optBoolean("withKeys", false);
         Store s = new Store(Provider.app);
-        return ask(I18n.f("Let %s copy this TV's setup?", senderName(request.optString("from"), ip)), "✓  Allow",
+        return ask(ip, I18n.f("Let %s copy this TV's setup?", senderName(request.optString("from"), ip)), "✓  Allow",
                 contents(ip, s.followed().size(), s.groups().size(), withKeys), "Nothing is sent", () -> Backup.export(withKeys).toString());
     }
 
@@ -412,6 +412,9 @@ final class TvSync {
     /** One transfer question on the screen at a time: each holds its whole setup in memory while it waits. */
     private static final java.util.concurrent.atomic.AtomicBoolean OFFERING = new java.util.concurrent.atomic.AtomicBoolean();
 
+    /** The addresses told no in the last minute: they can't put the question over the stream again at once. */
+    private static final Recent<Boolean> DECLINED = new Recent<>(50, 60_000);
+
     /** The sender's name for the question on the TV: one short line, whatever was sent. */
     static String senderName(String from, String ip) {
         String name = J.first(from, ip, I18n.t("another TV")).replaceAll("\\s+", " ").trim();
@@ -422,20 +425,23 @@ final class TvSync {
      * Asks on this TV's screen, up to 45 s, what another TV wants: {@code yes} runs {@code then}, whose text is the
      * answer sent. Anything else (no, no answer, no screen, one asked already) fails with the reason.
      */
-    private static Outcome ask(String title, String yes, String what, String otherwise, java.util.concurrent.Callable<String> then) {
+    private static Outcome ask(String ip, String title, String yes, String what, String otherwise, java.util.concurrent.Callable<String> then) {
+        if (DECLINED.get(ip, android.os.SystemClock.elapsedRealtime()) != null) return Outcome.failed(I18n.f("%s declined a moment ago. Try again in a minute.", PhoneLink.deviceName()));
         if (!OFFERING.compareAndSet(false, true)) return Outcome.failed(I18n.f("Another transfer is waiting for an answer on %s.", PhoneLink.deviceName()));
         try {
-            return asked(title, yes, what, otherwise, then);
+            return asked(ip, title, yes, what, otherwise, then);
         } finally {
             OFFERING.set(false);
         }
     }
 
-    private static Outcome asked(String title, String yes, String what, String otherwise, java.util.concurrent.Callable<String> then) {
+    private static Outcome asked(String ip, String title, String yes, String what, String otherwise, java.util.concurrent.Callable<String> then) {
         Handler main = App.MAIN;
         Answer answer = new Answer(Outcome.failed(I18n.f("No response on %s (timed out).", PhoneLink.deviceName())));
         final Sheet[] question = {null};
-        Runnable declined = () -> answer.end(Outcome.failed(I18n.f("Transfer declined on %s.", PhoneLink.deviceName())));
+        Runnable declined = () -> {
+            if (answer.end(Outcome.failed(I18n.f("Transfer declined on %s.", PhoneLink.deviceName())))) DECLINED.put(ip, true, android.os.SystemClock.elapsedRealtime());
+        };
 
         main.post(() -> {
             Activity a = App.current();
@@ -472,11 +478,12 @@ final class TvSync {
             outcome = none;
         }
 
-        /** Ends it with this, unless it was answered already. */
-        void end(Outcome with) {
-            if (!at.compareAndSet(At.OPEN, At.ENDED)) return;
+        /** Ends it with this, unless it was answered already (false). */
+        boolean end(Outcome with) {
+            if (!at.compareAndSet(At.OPEN, At.ENDED)) return false;
             outcome = with;
             over.countDown();
+            return true;
         }
 
         /** Whether the yes counts; {@link #work} follows then. */

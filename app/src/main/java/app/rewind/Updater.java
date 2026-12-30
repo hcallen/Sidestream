@@ -53,7 +53,11 @@ final class Updater {
                     pill.end("update");
                     Screens.tell(App.current()); // About & updates says what was found
                     if (r == null) Ui.notice(Provider.app, I18n.f("Sidestream %s is the latest version.", BuildConfig.VERSION_NAME));
-                    else if (!a.isFinishing() && !a.isDestroyed()) offer(a, r, BG);
+                    else {
+                        Activity on = a.isFinishing() || a.isDestroyed() ? App.current() : a; // the screen it was asked on may have closed, or been made anew
+                        if (on != null && !on.isFinishing() && !on.isDestroyed()) offer(on, r, BG);
+                        else Ui.notice(Provider.app, installed());
+                    }
                 });
             } catch (Exception e) {
                 main.post(() -> {
@@ -106,10 +110,10 @@ final class Updater {
         try {
             raw = Http.getJson(RELEASES);
         } catch (Http.HttpError e) {
-            if (e.code == 404) throw new IOException("Sidestream's releases on GitHub can't be seen (the project may not be public yet).");
+            if (e.code == 404) throw new IOException(I18n.t("GitHub has no release to install right now"));
             throw e;
         }
-        if (!(raw instanceof JSONObject)) throw new IOException("GitHub answered with something other than a release.");
+        if (!(raw instanceof JSONObject)) throw new IOException(I18n.t("GitHub has no release to install right now"));
         Release r = releaseFrom((JSONObject) raw, BuildConfig.VERSION_NAME);
         newest = r == null ? "" : r.version;
         return r;
@@ -137,7 +141,7 @@ final class Updater {
             }
             if (pick == null && name.endsWith(".apk")) pick = a;
         }
-        if (pick == null) throw new IOException("Sidestream " + tag + " is out, but its release has no APK yet.");
+        if (pick == null) throw new IOException(I18n.f("Sidestream %s is out but can't be installed yet", tag));
         r.apkUrl = J.str(pick, "browser_download_url");
         r.size = pick.optLong("size");
         return r;
@@ -262,7 +266,7 @@ final class Updater {
                     c.setConnectTimeout(15_000);
                     c.setReadTimeout(30_000);
                     c.setInstanceFollowRedirects(true);
-                    if (c.getResponseCode() != 200) throw new IOException("download failed (" + c.getResponseCode() + ")");
+                    if (c.getResponseCode() != 200) throw new IOException(I18n.f("the download failed (HTTP %d)", c.getResponseCode()));
                     long len = c.getContentLengthLong();
                     try (InputStream in = c.getInputStream(); OutputStream out = session.openWrite("sidestream.apk", 0, len > 0 ? len : -1)) {
                         byte[] buf = new byte[64 * 1024];

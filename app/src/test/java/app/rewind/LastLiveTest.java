@@ -159,7 +159,7 @@ public class LastLiveTest {
                 "if (LastLive.ask(store)) main.post(this::followsNow);");
         // Back from a channel's screen the rows stay: what changed is taken out or touched, and the checks are asked for again.
         ScreensTest.inOrder(Sources.method(settings, "protected void onResume()"), "if (FOLLOWED.equals(section) && followCount != null && followCount.getParent() == pane) {",
-                "if (!followsNow()) followCheck();", "} else build();");
+                "if (!followsNow()) followCheck();", "} else if (!built) build();");
         assertEquals(1, Sources.count(Sources.method(settings, "protected void onResume()"), "build();"));
         assertTrue(Sources.method(settings, "private boolean followsNow()").contains("followLines.remove(key);"));
     }
