@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="-5.13 -5.13 110.26 110.26">
-  <!-- The app's icon as a TV shows it: ic_launcher.xml (icon_back and logo), cut to a circle, with a thin edge that keeps it round on a dark page. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="144" viewBox="-5.13 -5.13 110.26 124.04">
+  <!-- The app's icon as a TV shows it: ic_launcher.xml (icon_back and logo), cut to a circle, with a thin edge that keeps it round on a dark page. The room under it lifts it level with the README's title. -->
   <defs>
     <linearGradient id="back" gradientUnits="userSpaceOnUse" x1="0" y1="-32.7" x2="0" y2="132.7"><stop stop-color="#20262A"/><stop offset="1" stop-color="#0B0D0E"/></linearGradient>
     <linearGradient id="play" gradientUnits="userSpaceOnUse" x1="12" y1="28" x2="40.8" y2="72"><stop stop-color="#7AF294"/><stop offset="1" stop-color="#3FCF6B"/></linearGradient>

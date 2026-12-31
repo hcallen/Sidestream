@@ -1,4 +1,4 @@
-<h1><img src="docs/logo.svg" width="48" height="48" align="center" alt="Sidestream logo">&nbsp; Sidestream</h1>
+<h1><img src="docs/logo.svg" width="48" height="54" align="absmiddle" alt="Sidestream logo">&nbsp; Sidestream</h1>
 
 Watch live streams and replays from **BitChute, Kick, Odysee, Rumble, Twitch, Vaughn Live, and YouTube** on Android TV, Google TV, or Fire TV. Resume where you left off or watch up to four streams at once.
 
