@@ -75,7 +75,7 @@ public class DriftTest {
         // Picked from a list, a live stream asks Watch live or Watch from the start (owner, 2026-12-21); the channel page
         // has a button for each, so its Watch live plays straight away.
         assertTrue(src("ChannelActivity.java").contains("watch.setOnClickListener(v -> Ui.openLive(this, c));"));
-        for (String list : new String[]{"MainActivity.java", "SearchActivity.java", "GuideActivity.java", "GroupsActivity.java"})
+        for (String list : new String[]{"MainActivity.java", "SearchActivity.java", "GuideActivity.java", "GroupActivity.java"})
             assertTrue(list, src(list).matches("(?s).*Ui\\.openLive\\(this, [a-z.]+, store\\).*"));
     }
 
@@ -101,7 +101,7 @@ public class DriftTest {
         }
         assertTrue(web.contains("new SeekMaps(a, store, video, chat == null ? null : chat.source(),"));
         // Constants they share live in StreamView only.
-        for (String c : new String[]{"LIVE_OVERLAY_MS =", "SEEK_HINT =", "JUMP_PILL_AFTER_MS =", "CHAT_W ="}) {
+        for (String c : new String[]{"LIVE_OVERLAY_MS =", "OPTIONS_HINT =", "JUMP_PILL_AFTER_MS =", "CHAT_W ="}) {
             assertFalse(c, nat.contains(c));
             assertFalse(c, web.contains(c));
             assertTrue(c, src("StreamView.java").contains(c));
@@ -183,12 +183,14 @@ public class DriftTest {
         assertEquals(1, count(all, "static long clock(String s)"));
     }
 
-    /** Every bar at a player's foot uses the one shared shade: no file draws its own bottom-up fade. */
+    /** Multi-view's key bar uses the one shared shade, and a stream's bars the one card: no file draws its own. */
     @Test
-    public void oneBottomShade() throws Exception {
-        for (String f : new String[]{"SeekBar.java", "LiveBar.java", "MultiView.java"}) {
-            assertTrue(f, src(f).contains("Ui.bottomShade()"));
-            assertFalse(f, src(f).contains("Orientation.BOTTOM_TOP"));
+    public void oneBottomShadeAndOneCard() throws Exception {
+        assertTrue(src("MultiView.java").contains("Ui.bottomShade()"));
+        for (String f : new String[]{"SeekBar.java", "LiveBar.java", "StreamBar.java", "MultiView.java"}) assertFalse(f, src(f).contains("Orientation.BOTTOM_TOP"));
+        for (String f : new String[]{"SeekBar.java", "LiveBar.java"}) {
+            assertTrue(f, src(f).contains("extends StreamBar"));
+            assertFalse(f, src(f).contains("card.setBackground(") || src(f).contains("ServiceIcons.badge(") || src(f).contains("new TitleRoll("));
         }
     }
 

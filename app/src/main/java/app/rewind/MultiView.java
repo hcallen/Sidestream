@@ -146,7 +146,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             shown++;
             String rowTitle = "★  " + c.name;
             String value = c.live ? liveValue(c) : "Following";
-            rows.add(new Sheet.Row(rowTitle, value, () -> onPickLive.accept(c), false).badge(c.service, c.live).key(LiveState.key(c)));
+            rows.add(new Sheet.Row(rowTitle, value, () -> onPickLive.accept(c), false).named().badge(c.service, c.live).key(LiveState.key(c)));
         }
         if (past == null || cat != null || !kind.past()) return shown; // a past stream isn't in a category
         List<Video> pool = past;
@@ -175,7 +175,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 when = pr != null && pr.resumable() ? I18n.f("%s left", Ui.clock(pr.durationMs - pr.positionMs))
                         : Ui.join(v.durationMs > 0 ? Ui.clock(v.durationMs) : null, Ui.when(a, v.startedAt));
             }
-            rows.add(new Sheet.Row(rowTitle, Ui.join("Past", when, v.title), () -> onPickVideo.accept(v), false).badge(v.service, false).key(v.key()));
+            rows.add(new Sheet.Row(rowTitle, Ui.join("Past", when, v.title), () -> onPickVideo.accept(v), false).named().badge(v.service, false).key(v.key()));
         }
         return shown;
     }
@@ -289,7 +289,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     }
 
     private static Sheet.Row categoryRow(String ref, CategoryLive.Counts counts, Runnable choose) {
-        return new Sheet.Row(Category.name(ref), categoryValue(counts), choose, true).iconFirst(Category.service(ref));
+        return new Sheet.Row(Category.name(ref), categoryValue(counts), choose, true).named().iconFirst(Category.service(ref));
     }
 
     /** What a category's row says: that it is one, and how many watch it when that's known (found ones are listed the most watched first). */
@@ -312,7 +312,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 Ui.notice(a, I18n.f("%s doesn't seem to be live; trying anyway…", c.name));
             }
             onPickLive.accept(c);
-        }, false).badge(c.service, c.live).key(LiveState.key(c));
+        }, false).named().badge(c.service, c.live).key(LiveState.key(c));
     }
 
     /** What the picker says when it has nothing to list (nothing typed, or a group chosen). {@code unreachable}: everyone's live streams were asked for and no service answered. */
@@ -547,7 +547,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 if (at.mine && g == null && cat == null) listed += yourCategories.applyAsInt(rows);
                 boolean waiting = loading[0] && kind.live() || loadingPast[0] && cat == null && kind.past() || browsing[0] && at.browses();
                 if (!waiting && shown + listed == 0) {
-                    rows.add(new Sheet.Row(kind.live() ? pickerNone(g, cat, at.mine, f, unreachable[0] && at.browses()) : I18n.t("No past streams yet."), "Press OK or ▲ to search streamers or categories", () -> {
+                    rows.add(new Sheet.Row(kind.live() ? pickerNone(g, cat, at.mine, f, unreachable[0] && at.browses()) : I18n.t("No past streams yet."), "Search streamers or categories…", () -> {
                         if (sheetRef[0] != null) sheetRef[0].focusSearch();
                     }, true));
                 }
@@ -563,7 +563,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             }
             if (!searching[0] && shown == 0) {
                 rows.add(new Sheet.Row(at.mine || !kind.live() ? I18n.f("None of the channels you follow match \"%s\".", at.q) : I18n.t("No channels found"),
-                        "Press OK to try another name or service", () -> {
+                        "Try another name or service", () -> {
                     if (sheetRef[0] != null) sheetRef[0].focusSearch();
                 }, true));
             }
@@ -823,6 +823,12 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         return open.get(idx < 0 ? 0 : (idx + dir + open.size()) % open.size());
     }
 
+    /** The sleep timer was set or turned off: every bar says so. */
+    void sleepChanged() {
+        updateEndChecks(); // a live stream's end is looked for now, or no longer
+        for (Pane p : panes) if (p.s != null) p.s.factsChanged();
+    }
+
     /** What's done when a live stream ends was changed. */
     void updateEndChecks() {
         for (Pane pane : panes) if (pane.s != null) pane.s.updateEndChecks();
@@ -898,22 +904,42 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         liftBars();
     };
 
-    /** While the key bar shows along the bottom, the bars of the streams at the bottom (name, seek bar) sit above it. */
+    /** While the key bar shows along the bottom, the bars of the streams at the bottom (name, seek bar) and the screen's messages sit above it. */
     private void liftBars() {
-        int h = 0;
-        if (hint.getVisibility() == View.VISIBLE && panes.size() > 1) {
-            h = hint.getHeight();
-            if (h == 0) { // not laid out yet: as tall as it will be
-                hint.measure(View.MeasureSpec.makeMeasureSpec(Math.max(1, root.getWidth()), View.MeasureSpec.AT_MOST),
-                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-                h = hint.getMeasuredHeight();
-            }
-        }
+        int h = hintsTall = hintsTall();
         int[][] r = rects();
         for (int i = 0; i < panes.size() && i < r.length; i++) {
             Pane p = panes.get(i);
             if (p.s != null && !p.s.released) p.s.health().liftBars(atBottom(r[i], root.getHeight()) ? h : 0);
         }
+        liftMessages(h);
+    }
+
+    private int hintsTall;
+
+    /** How tall the key bar is while it shows over several streams (px); 0 when it doesn't. */
+    private int hintsTall() {
+        if (hint.getVisibility() != View.VISIBLE || panes.size() < 2) return 0;
+        if (hint.getHeight() > 0) return hint.getHeight();
+        hint.measure(View.MeasureSpec.makeMeasureSpec(Math.max(1, root.getWidth()), View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)); // not laid out yet: as tall as it will be
+        return hint.getMeasuredHeight();
+    }
+
+    /** "Lowered to 480p" and the like sit above whatever is along the screen's bottom: the key bar ({@code hints} px), and a stream's own bar. */
+    private void liftMessages(int hints) {
+        int over = hints;
+        int[][] r = rects();
+        for (int i = 0; i < panes.size() && i < r.length; i++) {
+            StreamView s = panes.get(i).s;
+            if (s != null && !s.released && s.health() != null && atBottom(r[i], root.getHeight())) over = Math.max(over, s.health().footTaken(Ui.dp(this, 8)));
+        }
+        ProgressPill.of(this).over(over);
+    }
+
+    @Override
+    public void barMoved() {
+        liftMessages(hintsTall); // as last worked out: this can come in the middle of a layout, no time to measure
     }
 
     /** A pane reaching the screen's bottom edge (within a pixel or two of rounding). */
@@ -978,12 +1004,12 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         }
     }
 
-    /** Settings that change what chat lines already shown look like (changed on the phone page, say): hidden chatters, highlighted words, the boxes' colours,
+    /** Settings that change what chat lines already shown look like (changed on the phone page, say): hidden chatters, highlighted words, the stripes' colours,
      *  badges, profile pictures, mentions and the filters. */
     static boolean chatFilterKey(String key) {
         if (key == null) return false;
         switch (key) {
-            case "chatBadges": case "chatAvatars": case "streamerMentions": case "hideEmoteOnly": case "hideBots": case "showSupport": case "showRemoved": case "highlightRemoved": case Store.HIDE_HIDDEN_REPLIES: case Store.PINNED_MESSAGES:
+            case "chatBadges": case "chatAvatars": case "streamerMentions": case "supportHighlight": case "hideEmoteOnly": case "hideBots": case "showSupport": case "showRemoved": case "highlightRemoved": case Store.HIDE_HIDDEN_REPLIES: case Store.PINNED_MESSAGES:
                 return true;
             default:
                 return NameList.isKey(key) || Highlight.isKey(key);
@@ -1107,7 +1133,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         // The one black behind everything here, in place of the theme's grey, which every frame drew only to be covered:
         // the window's own fills it whatever the layout, so the screen and its streams have none of their own.
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF000000));
-        hint = Ui.keys(this, HINT_LEAVE, 13, 0xFFD0D7DE, false);
+        hint = Ui.keys(this, StreamView.OPTIONS_HINT, Sp.SMALL, 0xFFD0D7DE, false);
         hint.setGravity(Gravity.CENTER);
         hint.setPadding(Ui.dp(this, 24), Ui.dp(this, 16), Ui.dp(this, 24), Ui.dp(this, 16));
         hint.setBackground(Ui.bottomShade());
@@ -1120,7 +1146,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         });
         chatColumn = new FrameLayout(this);
         chatColumn.setVisibility(View.GONE);
-        TextView empty = columnNote = Ui.text(this, COLUMN_NOTE, 13, Ui.MUTED, false);
+        TextView empty = columnNote = Ui.text(this, COLUMN_NOTE, Sp.SMALL, Ui.MUTED, false);
         empty.setGravity(Gravity.CENTER);
         empty.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
         chatColumn.addView(empty, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1196,14 +1222,11 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         beginAll();
     }
 
-    /** Opened as a multi-view (Watch together, a line-up): Back leaves it. Streams added to one stream: Back keeps one. */
-    private static final String HINT_LEAVE = "◀ ▲ ▼ ▶  pick stream      OK  pause      Hold OK  options      BACK  leave";
-
     // ---------------- panes ----------------
 
     private final class Pane {
         final FrameLayout box = new FrameLayout(MultiView.this);
-        final TextView badge = Ui.text(MultiView.this, "", 14, 0xFFFFFFFF, true);
+        final TextView badge = Ui.rawText(MultiView.this, "", Sp.TEXT, Ui.TEXT, true);
         StreamView s;
 
         Pane() {
@@ -1216,6 +1239,8 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             badge.setSingleLine(true);
             badge.setEllipsize(TextUtils.TruncateAt.END);
             badge.setPadding(Ui.dp(MultiView.this, 12), Ui.dp(MultiView.this, 6), Ui.dp(MultiView.this, 12), Ui.dp(MultiView.this, 6));
+            badge.setCompoundDrawablePadding(Ui.dp(MultiView.this, 8));
+            badge.setBackground(Ui.rounded(Ui.FLOAT, Ui.dp(MultiView.this, 10)));
             badge.setVisibility(View.GONE);
             onHudLayer(badge);
             root.addView(box, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.START));
@@ -1275,7 +1300,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         for (Pane p : panes) {
             p.s.applyQuality();
             p.s.relayout();
-            p.s.rehint(); // one stream or several: what ◀ ▶ do
+            p.s.rehint(); // one stream's bar names the options' key; with several the screen's own does
         }
         placingChats = false;
         pinSeenChanged(); // once for all of them; a stream that left took its pinned message with it
@@ -1382,12 +1407,6 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     // ---------------- StreamView.Host ----------------
 
     @Override
-    public boolean seeking(StreamView s) {
-        Pane p = seekPane;
-        return p != null && p.s == s;
-    }
-
-    @Override
     public int count() {
         return panes.size();
     }
@@ -1432,10 +1451,12 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     @Override
     public void topRows(StreamView s, List<Sheet.Row> rows) {
         int n = panes.size();
-        // With several streams the menu has three parts: the streams on screen, this stream, all streams.
-        if (n > 1) rows.add(Sheet.Row.heading(I18n.t("Streams")));
-        if (n < MAX) rows.add(new Sheet.Row("➕  Add stream", n <= 1 ? "Watch up to 4 streams at once" : I18n.f("%d of %d streams", n, MAX), () -> pick(true), false));
-        rows.add(new Sheet.Row("📺  Change stream", "Followed live & past streams, or search streamers and categories", () -> pick(false), false));
+        // The menu's parts: the streams on screen, this stream, its channel, and with several all of them together.
+        rows.add(Sheet.Row.heading(I18n.t("Streams")));
+        if (n < MAX) rows.add(new Sheet.Row("➕  Add stream", n <= 1 ? I18n.f("Up to %d", MAX) : I18n.f("%d of %d streams", n, MAX), () -> pick(true), false));
+        rows.add(new Sheet.Row("📺  Change stream", null, () -> pick(false), false));
+        List<Store.Lineup> saved = store.lineups();
+        if (!saved.isEmpty()) rows.add(new Sheet.Row("📋  Line-ups", I18n.f("%d saved", saved.size()), this::lineupsSheet, false));
         if (n > 1) {
             Pane p = paneOf(s);
             if (focusLayout && p != null && panes.indexOf(p) != mainPane) {
@@ -1448,7 +1469,10 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 if (p != null && panes.contains(p)) keepOnly(p);
             }, false));
             rows.add(new Sheet.Row("➖  Remove this stream", null, () -> closeStream(s), false));
-            rows.add(Sheet.Row.heading(I18n.t("This stream") + " · " + s.name()));
+        }
+        rows.add(Sheet.Row.heading(n > 1 ? I18n.t("This stream") + " · " + s.name() : I18n.t("This stream")));
+        if (n > 1) {
+            Pane p = paneOf(s);
             Runnable toLive = s.liveJump();
             if (toLive != null) rows.add(new Sheet.Row("🔴  Jump to live", "The stream is still live. Go to where it is now", toLive, false));
             if (s.canSeek() && p != null) rows.add(new Sheet.Row("⏩  Rewind & fast-forward", "◀ ▶ move through this stream, OK when done", () -> startSeek(p), false));
@@ -1463,19 +1487,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     private TextView seekBanner;
     /** OK ends seeking when it's let go, but only an OK pressed while seeking (not the one that chose it). */
     private boolean seekOkDown;
-    private final Runnable seekIdle = this::seekLeftAlone;
-
-    /**
-     * Rewind & fast-forward was left alone for a while: it ends, but not while a long title is still going by on the
-     * stream's bar, which is waited for. OK, Back and any other key end it at once, bar and all, as ever (review,
-     * 2026-12-28: the bar went mid-title after 15 s; and Back must always put it away).
-     */
-    private void seekLeftAlone() {
-        Pane p = seekPane;
-        long left = p == null || !panes.contains(p) ? 0 : p.s.titleRollLeft();
-        if (left > 0) main.postDelayed(seekIdle, Math.min(left, StreamView.TITLE_LOOK_MS));
-        else endSeek();
-    }
+    private final Runnable seekIdle = this::endSeek;
 
     /**
      * A stream is about to leave its pane ({@code p}; null: any of them may): what was up for it goes first. An open
@@ -1498,8 +1510,8 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         seekPane = p;
         seekOkDown = false;
         if (seekBanner == null) {
-            seekBanner = Ui.text(this, "", 15, Ui.TEXT, true);
-            seekBanner.setBackground(Ui.rounded(0xE61E3A28, Ui.dp(this, 10)));
+            seekBanner = Ui.text(this, "", Sp.TEXT, Ui.TEXT, true);
+            seekBanner.setBackground(Ui.rounded(Ui.FLOAT, Ui.dp(this, 14)));
             seekBanner.setPadding(Ui.dp(this, 18), Ui.dp(this, 10), Ui.dp(this, 18), Ui.dp(this, 10));
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
             lp.topMargin = Ui.dp(this, 16);
@@ -1507,7 +1519,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         }
         android.text.SpannableString seeking = new android.text.SpannableString("⏪ ⏩  " + p.s.name());
         Icons.draw(seeking, 0, 3);
-        seekBanner.setText(android.text.TextUtils.concat(seeking, "      ", KeyHints.of("◀ ▶  move"), "    ", KeyHints.of("OK  done")));
+        seekBanner.setText(android.text.TextUtils.concat(seeking, "      ", KeyHints.of("◀ ▶  move", "OK  done")));
         seekBanner.setVisibility(View.VISIBLE);
         seekBanner.bringToFront();
         hideHud.run();
@@ -1525,11 +1537,10 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         seekPane = null;
         if (p != null && panes.contains(p)) {
             p.s.hideOverlays(); // a seek still on its way stays until it's done
-            p.s.rehint(); // ◀ ▶ move between streams again
         }
     }
 
-    /** While seeking one stream: ◀ ▶ (and ⏪ ⏩) move through it, ▲ ▼ show where it is, OK or Back finish. */
+    /** While seeking one stream: ◀ ▶ (and ⏪ ⏩) move through it, ▲ ▼ show where it is, OK or Back finish. Back first calls off a place still being chosen. */
     private boolean seekKey(KeyEvent e) {
         if (seekPane == null) return false;
         if (!panes.contains(seekPane) || seekPane != activePane()) {
@@ -1540,6 +1551,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         main.removeCallbacks(seekIdle);
         main.postDelayed(seekIdle, SEEK_IDLE_MS);
+        if (k == KeyEvent.KEYCODE_BACK && seekPane.s.choosing()) return seekPane.s.key(e);
         switch (k) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
             case KeyEvent.KEYCODE_DPAD_RIGHT:
@@ -1554,7 +1566,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_BACK:
-                if (down) seekOkDown = true;
+                if (down) seekOkDown |= e.getRepeatCount() == 0; // still held from calling a place off: not a press of its own
                 else if (seekOkDown) endSeek();
                 return true;
             default:
@@ -1613,8 +1625,6 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             rows.add(StreamView.sleepRow(this, () -> s.reopenMenu("🌙")));
             rows.add(new Sheet.Row("💾  Save this line-up", "Reopen these streams together", this::saveLineupSheet, false));
         }
-        List<Store.Lineup> saved = store.lineups();
-        if (!saved.isEmpty()) rows.add(new Sheet.Row("📋  Saved line-ups", I18n.f("%d saved", saved.size()), this::lineupsSheet, false));
         rows.add(DevicePanel.row(this, store, () -> s.reopenMenu("🖥")));
     }
 
@@ -1690,11 +1700,9 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         if (merged == null && mergingChats()) {
             merged = new ChatLines(this);
             merged.setGravity(Gravity.BOTTOM);
-            int pad = Ui.dp(this, 12);
-            merged.setPadding(pad, pad, pad, pad);
             merged.setFocusable(false);
             merged.setVisibility(View.GONE);
-            merged.note(Ui.text(this, MERGED_NOTE, 13, Ui.MUTED, true));
+            merged.note(ChatLines.hint(this, MERGED_NOTE));
             // just above the chat column, under everything shown over the screen (alerts, hints, menus)
             root.addView(merged, root.indexOfChild(chatColumn) + 1, new FrameLayout.LayoutParams(1, ViewGroup.LayoutParams.MATCH_PARENT));
         }
@@ -1923,40 +1931,30 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     }
 
 
+    /** What a stream's name tag says between its service's icon and its sound: whose it is; in grey the service while its icon isn't there, and that it is a past stream. */
+    static CharSequence tag(String name, String service, boolean past) {
+        String more = Ui.dots(service, past ? I18n.t("Past") : "");
+        if (more.isEmpty()) return name;
+        android.text.SpannableString s = new android.text.SpannableString(name + " · " + more);
+        s.setSpan(new android.text.style.ForegroundColorSpan(Ui.MUTED), name.length(), s.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return s;
+    }
+
     private void styleBadges() {
         for (int i = 0; i < panes.size(); i++) {
             Pane p = panes.get(i);
-            boolean on = i == active;
+            boolean heard = i == active && !allMuted;
             StreamView s = p.s;
             boolean hasIcon = ServiceIcons.cached(s.service()) != null;
-            String sig = (on ? "1" : "0") + (allMuted ? "m" : "u") + "|" + s.name() + "|" + s.service().name()
-                    + "|" + hasIcon + "|" + (s.video() != null) + "|" + s.quality() + "|" + s.qualityOverride;
-            if (!sig.equals(p.badge.getTag())) {
-                p.badge.setTag(sig);
-                android.graphics.drawable.Drawable fav = ServiceIcons.drawable(this, s.service(), 14);
-                android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(
-                        (on && !allMuted ? "🔊  " : "🔇  ") + s.name() + "  ");
-                Icons.draw(sb, 0, 2);
-                if (fav != null) {
-                    int start = sb.length();
-                    sb.append("\uFFFC");
-                    int align = android.os.Build.VERSION.SDK_INT >= 29
-                            ? android.text.style.DynamicDrawableSpan.ALIGN_CENTER
-                            : android.text.style.DynamicDrawableSpan.ALIGN_BOTTOM;
-                    sb.setSpan(new android.text.style.ImageSpan(fav, align), start, sb.length(),
-                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                } else {
-                    sb.append("·  ").append(s.service().label);
-                }
-                if (s.video() != null) sb.append("  ·  ").append(I18n.t("Past"));
-                sb.append("  ·  ").append(Options.qualityName(s.quality()));
-                if (s.qualityOverride >= 0) sb.append(" ✱");
-                p.badge.setText(sb);
-                p.badge.setTextColor(on ? 0xFFFFFFFF : Ui.MUTED);
-                GradientDrawable bg = Ui.rounded(on ? 0xD91E3A28 : 0xCC0D1117, Ui.dp(this, 8));
-                bg.setStroke(Ui.dp(this, 1), on ? Ui.ACCENT : 0x33FFFFFF);
-                p.badge.setBackground(bg);
-            }
+            String sig = heard + "|" + s.name() + "|" + s.service().name() + "|" + hasIcon + "|" + (s.video() != null);
+            if (sig.equals(p.badge.getTag())) continue;
+            p.badge.setTag(sig);
+            android.graphics.drawable.Drawable service = hasIcon ? ServiceIcons.drawable(this, s.service(), 17) : null,
+                    sound = Icons.drawable(this, heard ? Icons.SOUND : Icons.MUTED, 17);
+            sound.setTint(heard ? Ui.ACCENT : Ui.MUTED); // green: the one you hear
+            p.badge.setCompoundDrawablesRelative(service, null, sound, null); // each as large as asked: the service's own picture is far larger
+            p.badge.setEllipsize(s.video() != null ? TextUtils.TruncateAt.MIDDLE : TextUtils.TruncateAt.END); // too long: "Past" stays
+            p.badge.setText(tag(s.name(), hasIcon ? "" : s.service().label, s.video() != null));
         }
     }
 
@@ -2180,9 +2178,8 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         for (Pane p : panes) if (p.s.key().equals(LiveState.key(c))) return; // already on screen
         dismissAlert();
         LinearLayout box = Alerts.card(this, c);
-        TextView how = Ui.keys(this, panes.size() < MAX ? "OK  watch  ·  Hold OK  add beside  ·  BACK  dismiss" : "OK  watch  ·  BACK  dismiss",
-                13, Ui.MUTED, true);
-        how.setPadding(0, Ui.dp(this, 8), 0, 0);
+        TextView how = Ui.keys(this, panes.size() < MAX ? "OK  watch  ·  Hold OK  add beside" : "OK  watch", Sp.SMALL, Ui.MUTED, false);
+        how.setPadding(0, Ui.dp(this, 10), 0, 0);
         box.addView(how);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Ui.dp(this, 380), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
         lp.setMargins(0, Ui.dp(this, 24), Ui.dp(this, 24), 0);
@@ -2278,7 +2275,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         int seen = chats(LiveChat::pinSeen);
         if (java.util.Objects.equals(StreamView.pinHint(seen), StreamView.pinHint(hintPins))) return; // the same words: three for two changes nothing
         hintPins = seen;
-        hint.setText(KeyHints.of(HINT_LEAVE, StreamView.pinHint(seen)));
+        hint.setText(KeyHints.of(StreamView.OPTIONS_HINT, StreamView.pinHint(seen)));
     }
 
     /** With several streams, whether this arrow picks another stream now (its own bar isn't using it). */

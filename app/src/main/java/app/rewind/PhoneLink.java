@@ -307,6 +307,10 @@ final class PhoneLink {
                 sendPng(out, WebPage.icon());
                 return;
             }
+            case "/logo.png": {
+                sendPng(out, WebPage.logo());
+                return;
+            }
             case "/follows":
                 send(out, "200 OK", "application/json; charset=utf-8", WebFollows.list().toString());
                 return;

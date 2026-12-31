@@ -477,7 +477,7 @@ public class HiddenChattersTest {
         assertEquals("one box, whatever the services", 1, Sources.count(box, "serviceBox("));
         String row = Sources.method(tv, "    private int serviceBox(List<Service> services, Service service, java.util.function.Consumer<Service> picked, String key, String hint, String add, boolean off,\n");
         assertEquals(1, Sources.count(row, "textBox("));
-        ScreensTest.inOrder(row, "if (services.size() == 1) r.addView(Ui.serviceLabel(this, service, 14)", "final int next = idx + 1;", "Ui.servicePicker(this, pick, services, service, s -> {",
+        ScreensTest.inOrder(row, "if (services.size() == 1) r.addView(Ui.serviceLabel(this, service, Sp.TEXT)", "final int next = idx + 1;", "Ui.servicePicker(this, pick, services, service, s -> {",
                 "picked.accept(s);", "rebuild(next);", "EditText field = textBox(key, hint, \"\");", "TextView go = Ui.button(this, add);", "entered.accept(field)", "Ui.onEntered(field, go::performClick);", "return box;");
         // Hidden chatters, Highlighted words, Add channels and Add categories: the one row, and no other box but the Twitch client ID's.
         assertEquals("serviceBox itself and its two callers", 3, Sources.count(tv, "serviceBox("));

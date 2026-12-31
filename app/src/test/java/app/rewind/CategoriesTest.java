@@ -270,7 +270,7 @@ public class CategoriesTest {
         Store.Group g = new Store(app).group("EVENING");
         assertEquals(T("Chess"), g.cats);
         assertEquals(T("Chess"), Store.shownCats(g, store.categories()));
-        assertEquals("0 channels · 1 category", Store.holds(g, Collections.emptyList(), store.categories()));
+        assertEquals("no channels: only its categories are named", "1 category", Store.holds(g, Collections.emptyList(), store.categories()));
         assertEquals("3 channels", Store.holds(3, 0));
         assertEquals("1 channel · 2 categories", Store.holds(1, 2));
         store.unfollowCategory(t("Chess"));
@@ -296,7 +296,7 @@ public class CategoriesTest {
         assertNotEquals(all, Screens.follows(store));
         assertEquals(channels, Screens.channels(store));
         assertTrue(Sources.method(Sources.main("GuideActivity"), "    private String readFrom() {").contains("Screens.channels(store)"));
-        assertTrue(Sources.method(Sources.main("GroupsActivity"), "    private String shownFrom() {").contains("Screens.follows(store)"));
+        assertTrue(Sources.method(Sources.main("GroupActivity"), "    private String shownFrom() {").contains("Screens.follows(store)"));
         // Following ▶ Categories and Search hear of a change made on the page.
         String settingsNow = Sources.main("SettingsActivity");
         assertTrue(Sources.method(settingsNow, "    public void savedChanged() {").contains("else if (CATEGORIES.equals(section)) categoriesNow();"));
@@ -322,7 +322,7 @@ public class CategoriesTest {
         assertEquals("KICK", cats.getJSONObject(1).getString("service"));
         assertEquals(0, cats.getJSONObject(0).getJSONArray("groups").length());
         assertEquals("Evening", cats.getJSONObject(1).getJSONArray("groups").getString(0));
-        assertEquals("0 channels · 1 category", list.getJSONArray("groups").getJSONObject(0).getString("holds"));
+        assertEquals("1 category", list.getJSONArray("groups").getJSONObject(0).getString("holds"));
         int[] told = {0};
         assertEquals("Added to \"Evening\"", WebFollows.edit(new JSONObject().put("action", "category_group").put("category", t("Chess")).put("group", "Evening").put("in", true).toString(), () -> told[0]++));
         assertEquals(1, told[0]);
@@ -345,7 +345,7 @@ public class CategoriesTest {
         assertTrue(page.contains("editF({action:'category_unfollow',category:this.dataset.c})"));
         assertEquals("12 channels", Store.holds(12, 0));
         assertEquals("1 channel · 1 category", Store.holds(1, 1));
-        assertEquals("0 channels · 3 categories", Store.holds(0, 3));
+        assertEquals("3 categories", Store.holds(0, 3));
     }
 
     // ---------------- finding them by name ----------------
@@ -468,7 +468,7 @@ public class CategoriesTest {
         ScreensTest.inOrder(Sources.method(search, "    protected void onCreate(Bundle b) {"), "toService(Category.service(cat));", "cats.forService(Browse.categoryService(filter));", "cats.choose(Category.name(cat));");
         // The pop-up's rows: each with its service's icon, and choosing one goes to that service.
         String multi = Sources.main("MultiView");
-        assertTrue(multi.contains("return new Sheet.Row(Category.name(ref), categoryValue(counts), choose, true).iconFirst(Category.service(ref));"));
+        assertTrue(multi.contains("return new Sheet.Row(Category.name(ref), categoryValue(counts), choose, true).named().iconFirst(Category.service(ref));"));
         ScreensTest.inOrder(multi, "final java.util.function.Consumer<String> enterCategory = ref -> {", "if (Browse.categoryService(filterRef[0]) != its) {", "filterRef[0] = its;", "loadCats.run();", "at.cats.choose(Category.name(ref));",
                 "rows.add(categoryRow(ref, () -> enterCategory.accept(ref)));");
     }
@@ -485,7 +485,7 @@ public class CategoriesTest {
         assertTrue(ui.contains("return categoryTick(store, followed, category, g, Category.name(category), onChange).badge(Category.service(category), false);"));
         assertTrue(ui.contains("Sheet.show(a, Categories.label(name), rows -> {"));
         String settings = Sources.main("SettingsActivity");
-        assertTrue(settings.contains("badged(row(Ui.rawText(this, Category.name(ref), 17, Ui.TEXT, true), null, \"›\", () -> Ui.categorySheet(this, store, ref, this::categoriesNow)), Category.service(ref));"));
+        assertTrue(settings.contains("badged(row(Ui.rawText(this, Category.name(ref), Sp.NAME, Ui.TEXT, true), null, \"›\", () -> Ui.categorySheet(this, store, ref, this::categoriesNow)), Category.service(ref));"));
         assertEquals("the badge in front of a row is built once", 1, Sources.count(settings, "ServiceIcons.badge(this, s, 22, false)"));
         // Add categories and Add channels: one row, with a dropdown of the services (owner, 2026-12-29), on the TV and on the page.
         assertTrue(Sources.method(settings, "    private void addCategories() {").contains("addByName(Categories.services(), true);"));
@@ -639,18 +639,18 @@ public class CategoriesTest {
      */
     @Test public void aGroupsCategoriesAreOneTileOrRowAmongItsChannels() throws Exception {
         // The Groups screen: its list is the group's rows, the categories' among the channels' (GroupSortTest has the order).
-        String groupsSrc = Sources.main("GroupsActivity");
-        ScreensTest.inOrder(Sources.method(groupsSrc, "    private void select(String name, boolean focusBar) {"), "full = ordered();", "List<Category> its = Categories.pictured(store, Store.shownCats(group, store.categories()));",
+        String groupsSrc = Sources.main("GroupActivity");
+        ScreensTest.inOrder(Sources.method(groupsSrc, "    private void select(boolean focusBar) {"), "full = ordered();", "List<Category> its = Categories.pictured(store, Store.shownCats(group, store.categories()));",
                 "rowsNow = GroupSort.withCategories(store, full, refs, group.sort, MainActivity.groupVideos, ref -> CategoryLive.counts(ref, asked, catsIn));",
                 "for (Channel c : rowsNow) if (!groupServices.contains(c.service)) groupServices.add(c.service);",
                 "int rows = updateChannels(channels, filterService(rowsNow, serviceFilter));", "showInfoAt(list.getSelectedItemPosition());",
-                "boolean showEmpty = group != null && channels.isEmpty();", "actions(focusBar, full, GroupSort.channels(channels));");
+                "page.empty(channels.isEmpty() ?", "actions(focusBar, full, GroupSort.channels(channels));");
         ScreensTest.inOrder(groupsSrc, "String cat = GroupSort.category(c);", "row.bind(drawn(c), String.valueOf(i + 1), c.name, categoryLine(cat), c.live, color(c));");
         ScreensTest.inOrder(groupsSrc, "String cat = GroupSort.category(channels.get(position));", "if (cat != null) SearchActivity.browse(this, cat);", "else openStream(channels.get(position));",
-                "if (cat != null) Ui.categorySheet(this, store, cat, () -> reload(false));", "else channelMenu(position);");
+                "if (cat != null) Ui.categorySheet(this, store, cat, () -> reload());", "else channelMenu(position);");
         assertTrue("the row says what the pop-up's does", groupsSrc.contains("return MultiView.categoryValue(CategoryLive.known(ref));"));
         // What's played together, picked at random and counted is the channels alone.
-        assertTrue(groupsSrc.contains("String nextCount = Store.holds(shown.size(), channels.size() - shown.size());"));
+        assertTrue(groupsSrc.contains("Ui.setText(count, Store.holds(shown.size(), channels.size() - shown.size()));"));
         assertEquals(2, Sources.count(groupsSrc, "GroupSort.channels(channels))"));
         // The channels are sorted on their own first (owner, 2026-12-24: "the sorting doesn't work properly when you have a
         // category in a group"): nobody from a category is added among them, here or on Home.
@@ -702,7 +702,7 @@ public class CategoriesTest {
         String main = Sources.main("MainActivity");
         ScreensTest.inOrder(main, "if (stopped) groupsDue = true;", "else if (!isFinishing() && !isDestroyed()) fillGroups(Ui.shownFollowed(store));");
         ScreensTest.inOrder(Sources.method(main, "    protected void onStart() {"), "stopped = false;", "if (groupsDue) {", "groupsDue = false;", "fillGroups(Ui.shownFollowed(store));");
-        assertEquals("nowhere", 0, Sources.count(String.join("", Sources.main("MainActivity"), Sources.main("GroupsActivity"), Sources.main("MultiView"), Sources.main("CategoryLive")), "liveIn("));
+        assertEquals("nowhere", 0, Sources.count(String.join("", Sources.main("MainActivity"), Sources.main("GroupActivity"), Sources.main("MultiView"), Sources.main("CategoryLive")), "liveIn("));
         // The pop-up (owner, 2026-12-24: "only show one entry for the category and allow the person to enter the category
         // to select a stream"): a row for each of the group's categories, with how many watch; entered as a found one is.
         ScreensTest.inOrder(Sources.main("MultiView"), "if (g != null && q.isEmpty() && kind.live() && cat == null) {", "for (String ref : CategoryLive.first(Store.shownCats(g, at.cats.mine))) if (at.cats.offers(ref)) itsCats.add(ref);",
@@ -885,7 +885,7 @@ public class CategoriesTest {
         // The player: a category learned as the stream opened is shown, and kept on the stream (so its progress has it).
         ScreensTest.inOrder(Sources.method(Sources.main("SeekBar"), "    private void learnCategory() {"), "if (categoryKnown) return;",
                 "String c = video.category.isEmpty() ? Provider.of(video.service).categoryOf(video) : null;", "categoryKnown = c == null;", "if (c == null || c.isEmpty()) return;",
-                "categoryKnown = true;", "video.category = c;", "Ui.setText(sub, described(getContext(), video));");
+                "categoryKnown = true;", "video.category = c;", "Ui.setText(line, described(getContext(), video));");
         // Asked every second only where one can still come: YouTube says "" until its page is read, the others never tell one.
         Video v = new Video();
         v.id = "never-opened";
@@ -959,14 +959,13 @@ public class CategoriesTest {
 
     /** In a Custom group a channel moves among the channels: not past them into the rows of the group's categories. */
     @Test public void movingStaysAmongTheGroupsOwnChannels() throws Exception {
-        assertEquals("the last channel stays put", 1, GroupsActivity.stepTo(1, 1, 2));
-        assertEquals(0, GroupsActivity.stepTo(1, -1, 2));
-        assertNull("one channel: nothing to move past", GroupsActivity.moveRow(GroupSort.OWN, 1, null));
-        String groups = Sources.main("GroupsActivity");
+        assertEquals("the last channel stays put", 1, GroupActivity.stepTo(1, 1, 2));
+        assertEquals(0, GroupActivity.stepTo(1, -1, 2));
+        assertNull("one channel: nothing to move past", GroupActivity.moveRow(GroupSort.OWN, 1, null));
+        String groups = Sources.main("GroupActivity");
         assertTrue(Sources.method(groups, "    private void step(int direction) {").contains("int to = stepTo(at, direction, GroupSort.channels(channels).size());"));
-        assertTrue("another group's categories aren't waited for", Sources.method(groups, "    private void select(String name, boolean focusBar) {").contains("if (!sameGroup) CategoryLive.forget(catsIn);"));
         // A count that came in can change a category's place: the list is read again (the same rows are only told).
-        ScreensTest.inOrder(groups, "if (stopped) catsDue = true;", "else if (!isFinishing() && !isDestroyed()) select(group == null ? \"\" : group.name, false);");
+        ScreensTest.inOrder(groups, "if (stopped) catsDue = true;", "else if (!isFinishing() && !isDestroyed()) select(false);");
         ScreensTest.inOrder(groups, "if (rows == CHANGED) {", "((Rows) list.getAdapter()).notifyDataSetChanged();", "} else if (rows == REBIND) rebindShown();");
         // The pop-up tells a group's category streams apart as it does the followed ones ("GTA" finds "Grand Theft Auto V (GTA)").
         assertTrue(Sources.main("MultiView").contains("if (cat != null && !Browse.matches(c.liveCategory, cat)) continue;"));
@@ -999,7 +998,7 @@ public class CategoriesTest {
         String settings = Sources.main("SettingsActivity");
         assertTrue(Sources.method(settings, "    String[][] sections() {").contains("return offered(SECTIONS, false);"));
         assertTrue(Sources.main("FollowingActivity").contains("return offered(FOLLOWING, !store.categories().isEmpty());"));
-        assertTrue(settings.contains("if (sectionOffered(ADD_CATEGORIES, false)) link(\"Add categories\","));
+        assertTrue(settings.contains("sectionOffered(ADD_CATEGORIES, false) ? whereToAdd("));
         String page = Sources.main("WebPage");
         ScreensTest.inOrder(page, "boolean cats = SettingsActivity.sectionOffered(SettingsActivity.CATEGORIES, categories > 0);", "vars.put(\"CATS\", cats ? \"\" : \" hidden\");");
         assertTrue(page.contains("<div{{CATS}}><div class=grp>{{h:Categories}}</div>"));
@@ -1018,7 +1017,7 @@ public class CategoriesTest {
         store.addGroup("Evening");
         store.setCategoryInGroup("Evening", t("Chess"), true);
         JSONObject group = WebFollows.list().getJSONArray("groups").getJSONObject(0);
-        assertEquals("0 channels · 1 category", group.getString("holds"));
+        assertEquals("1 category", group.getString("holds"));
         // What the page hears back.
         assertEquals("Pick a category first", WebFollows.edit(new JSONObject().put("action", "category_group").put("category", "").put("group", "Evening").put("in", true).toString(), () -> { }));
         assertEquals("Pick a group first", WebFollows.edit(new JSONObject().put("action", "category_group").put("category", t("Chess")).put("group", "").put("in", true).toString(), () -> { }));
@@ -1365,7 +1364,7 @@ public class CategoriesTest {
         ScreensTest.inOrder(Sources.method(Sources.main("MainActivity"), "    private void checkCategories(boolean all, boolean channelsToo) {"), "catsChecking = false;", "showLiveClock();", "catTiles.count();", "drawGroupsAgain.run();");
         // Answers that come together are drawn once, on each screen that waits for them.
         assertTrue(Sources.main("MainActivity").contains("private final Runnable groupsAgain = CategoryLive.gathered(drawGroupsAgain);"));
-        assertTrue(Sources.main("GroupsActivity").contains("private final Runnable catsIn = CategoryLive.gathered(catsDraw);"));
+        assertTrue(Sources.main("GroupActivity").contains("private final Runnable catsIn = CategoryLive.gathered(catsDraw);"));
         assertTrue(Sources.main("MultiView").contains("groupCats[0] = CategoryLive.gathered(() -> {"));
         ScreensTest.inOrder(Sources.method(Sources.main("CategoryLive"), "    static Runnable gathered(Runnable draw) {"), "App.MAIN.removeCallbacks(draw);", "App.MAIN.postDelayed(draw, GATHER_MS);");
         ScreensTest.inOrder(Sources.method(Sources.main("LiveRefresh"), "    static int categories("), "CategoryLive.refresh(", "if (n > 0 && channelsToo) LiveState.channelsComing();");
@@ -1420,9 +1419,8 @@ public class CategoriesTest {
         String search = Sources.main("SearchActivity"), mv = Sources.main("MultiView"), texts = Sources.i18n();
         assertTrue(search.contains("field.setHint(I18n.t(\"Search channels, categories, or topics\"));"));
         assertTrue(mv.contains("}).search(\"Search streamers or categories…\", text -> {"));
-        assertTrue(mv.contains("\"Press OK or ▲ to search streamers or categories\""));
-        assertTrue(mv.contains("\"Followed live & past streams, or search streamers and categories\""));
-        for (String gone : new String[]{"Search channels, games or topics", "Press OK or ▲ to search any streamer", "Followed live & past streams, or search any streamer"}) {
+        assertTrue(mv.contains("\"Try another name or service\""));
+        for (String gone : new String[]{"Search channels, games or topics", "Press OK or ▲ to search any streamer", "Followed live & past streams, or search any streamer", "Followed live & past streams, or search streamers and categories"}) {
             assertFalse(gone, texts.contains("\n" + gone + "\t"));
             assertEquals(gone, 0, Sources.count(search + mv, "\"" + gone + "\""));
         }

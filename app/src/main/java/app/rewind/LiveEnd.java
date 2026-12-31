@@ -150,7 +150,7 @@ final class LiveEnd {
             else Sheet.close(s.a); // the streamer came back while it counted down
         };
         // keepOpen lets go close the sheet itself. Otherwise dismiss runs onClose before the row action.
-        String countdown = I18n.t("Starts in 10 seconds. OK goes now");
+        String countdown = I18n.t("Starts in 10 seconds");
         Sheet.show(s.a, I18n.f("%s's stream has ended", ended.name), rows -> {
             if (raid != null) {
                 String why = I18n.f("%s sent their viewers here", ended.name);

@@ -160,10 +160,10 @@ public class TwitchPlayerLogin extends Activity {
 
         String addr = PhoneLink.address().replaceFirst("^http://", "");
         String tip = addr.isEmpty()
-                ? "Sign in for Twitch Turbo / ad-free  ·  ▲ ▼  move  ·  OK  choose  ·  BACK  close"
-                : I18n.f("Sign in for Twitch Turbo · Type from %s (Remote & keyboard tab)  ·  ▲ ▼  move  ·  OK  choose  ·  BACK  close", addr);
-        TextView hint = Ui.keys(this, tip, 14, 0xFFFFFFFF, false);
-        if (!addr.isEmpty()) hint.setText(android.text.TextUtils.concat(KeyHints.of(tip), "\n", Ui.bold(I18n.t("Typing from the website isn't encrypted. For extra precaution, use the TV's remote to enter your password"), true)));
+                ? I18n.t("Sign in for Twitch Turbo / ad-free")
+                : I18n.f("Sign in for Twitch Turbo. Type from %s (Remote & keyboard tab)", addr);
+        TextView hint = Ui.rawText(this, tip, Sp.TEXT, 0xFFFFFFFF, false);
+        if (!addr.isEmpty()) hint.setText(android.text.TextUtils.concat(tip, "\n", Ui.bold(I18n.t("Typing from the website isn't encrypted. For extra precaution, use the TV's remote to enter your password"), true)));
         hint.setBackgroundColor(0xFF11161D);
         hint.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10));
         hint.setGravity(Gravity.CENTER);

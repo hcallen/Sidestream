@@ -15,6 +15,7 @@ class ChatLines extends LinearLayout {
         super(c);
         setOrientation(VERTICAL);
         setClipToPadding(false); // older lines run off the very top, not a margin below it
+        setPadding(Ui.dp(c, EDGE_DP - LEFT_DP), Ui.dp(c, EDGE_DP), Ui.dp(c, EDGE_DP - RIGHT_DP), Ui.dp(c, EDGE_DP));
     }
 
     /**
@@ -180,7 +181,9 @@ class ChatLines extends LinearLayout {
             at.getOverlay().add(at.pins);
             at.pins.setTranslationY(at.getScrollY());
         }
-        at.pins.addView(v, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+        LayoutParams lp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Ui.dp(getContext(), 4); // a little room before the next one, and before the lines that run under them
+        at.pins.addView(v, lp);
     }
 
     /** Whether this chat's pinned message is on show. */
@@ -215,7 +218,6 @@ class ChatLines extends LinearLayout {
             super(column.getContext());
             this.column = column;
             setOrientation(VERTICAL);
-            setPadding(0, 0, 0, Ui.dp(getContext(), 4)); // a little room before the lines that run under them
         }
 
         @Override
@@ -240,6 +242,25 @@ class ChatLines extends LinearLayout {
         canvas.clipRect(0, linesTop(getPaddingTop(), pinsHeight, getScrollY()), getWidth(), getScrollY() + getHeight());
         super.dispatchDraw(canvas);
         canvas.restoreToCount(save);
+    }
+
+    private final int[] inWindow = new int[2]; // asked for at every layout
+
+    /**
+     * Over the video Android leaves out of this window what nobody draws on. It asks the views, where they are at a
+     * layout: not their overlay, so a pinned message was cut off wherever no chat line ran behind it (owner, 2026-12-31:
+     * "doesn't show reliably when using over the screen"), and not where a line slides to afterwards. So all of a column
+     * with anything in it counts as drawn on. A TV's own video layer cuts it so; a screenshot of the emulator doesn't.
+     */
+    @Override
+    public boolean gatherTransparentRegion(android.graphics.Region region) {
+        boolean opaque = super.gatherTransparentRegion(region);
+        if (region != null && getVisibility() == VISIBLE && (pinsHeight > 0 || getChildCount() > 0)) {
+            int[] at = inWindow;
+            getLocationInWindow(at);
+            region.op(at[0], at[1], at[0] + getWidth(), at[1] + getHeight(), android.graphics.Region.Op.DIFFERENCE);
+        }
+        return opaque;
     }
 
     @Override
@@ -268,39 +289,84 @@ class ChatLines extends LinearLayout {
         t.setText(text);
         t.setTextColor(Ui.TEXT);
         t.setTextSize(sizeSp);
-        pad(t, 0, 3);
+        pad(t, LEFT_DP, 2, RIGHT_DP);
         shadow(t, seeThrough);
         return t;
     }
 
-    private static void pad(View line, int sideDp, int endsDp) {
-        int side = Ui.dp(line.getContext(), sideDp), ends = Ui.dp(line.getContext(), endsDp);
-        line.setPadding(side, ends, side, ends);
+    /** A column's own words while no line is in it, where the lines' words start. */
+    static android.widget.TextView hint(Context c, String text) {
+        android.widget.TextView t = Ui.text(c, text, Sp.SMALL, Ui.MUTED, true);
+        pad(t, LEFT_DP, 0, RIGHT_DP);
+        return t;
     }
 
-    /** A box of this colour around a line, or none (0); a line that's already so is left alone. */
+    /**
+     * The room at a line's sides: always there, so a highlight that comes or goes never breaks its words anew. The column
+     * leaves that much less at its own edges ({@link #EDGE_DP} is where the words start and end).
+     */
+    private static final int LEFT_DP = 9, RIGHT_DP = 5, EDGE_DP = 12;
+
+    private static void pad(View line, int leftDp, int endsDp, int rightDp) {
+        Context c = line.getContext();
+        line.setPadding(Ui.dp(c, leftDp), Ui.dp(c, endsDp), Ui.dp(c, rightDp), Ui.dp(c, endsDp));
+    }
+
+    /**
+     * A line that stands out: a stripe of this colour at its side and a small dark patch behind its words, see-through
+     * over the video (owner, 2026-12-31: option 3 of six, with chat's background clear); none (0) for the others. A line
+     * that's already so is left alone.
+     */
     static void box(View line, int color) {
         Object has = line.getTag(R.id.chat_box);
         if (color == (has instanceof Integer ? (Integer) has : 0)) return;
-        boolean on = color != 0;
-        line.setTag(R.id.chat_box, on ? (Integer) color : null);
-        Context c = line.getContext();
-        android.graphics.drawable.GradientDrawable d = null;
-        if (on) {
-            d = Ui.rounded(0, Ui.dp(c, 8));
-            d.setStroke(Ui.dp(c, 2), color);
-        }
-        // Boxes one after the other don't touch
-        line.setBackground(on ? new android.graphics.drawable.InsetDrawable(d, 0, Ui.dp(c, 2), 0, Ui.dp(c, 2)) : null);
-        // After the border, always: a view takes its background's own padding (the gap between boxes) when one is set,
-        // so a box given another colour would lose the room around its words.
-        pad(line, on ? 8 : 0, on ? 8 : 3);
+        line.setTag(R.id.chat_box, color != 0 ? (Integer) color : null);
+        patch(line);
     }
 
-    /** With the video showing behind it (a clear background) text gets a shadow to stay readable; on the solid panel, none. */
+    /** What is behind a line's words, by its colour and whether the video shows behind chat. */
+    private static void patch(View line) {
+        Object color = line.getTag(R.id.chat_box);
+        if (color instanceof Integer) stripe(line, (Integer) color, seeThrough(line) ? PATCH : Ui.CARD, 4, 1);
+        else {
+            line.setBackground(null);
+            line.setClipToOutline(false);
+        }
+    }
+
+    private static final int PATCH = 0xB8101316;
+
+    /** A pinned message's card: grey, with a stripe in its colour down the side it is read from (owner's mock-up, 2026-12-29). */
+    static void card(View line, int color) {
+        stripe(line, color, Ui.CARD, 8, 0);
+        pad(line, 11, 8, 11);
+    }
+
+    private static final int STRIPE_DP = 3;
+
+    /** A stripe of {@code color} and the ground beside it: nothing is drawn twice, and neither sets a padding of its own. {@code gapPx}: left clear over and under it. */
+    private static void stripe(View line, int color, int ground, int cornersDp, int gapPx) {
+        int wide = Ui.dp(line.getContext(), STRIPE_DP);
+        android.graphics.drawable.LayerDrawable d = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                new android.graphics.drawable.ColorDrawable(color), new android.graphics.drawable.ColorDrawable(ground)});
+        d.setLayerGravity(0, android.view.Gravity.LEFT | android.view.Gravity.FILL_VERTICAL);
+        d.setLayerWidth(0, wide);
+        d.setLayerInset(0, 0, gapPx, 0, gapPx);
+        d.setLayerInset(1, wide, gapPx, 0, gapPx);
+        Ui.roundCorners(line, cornersDp); // both at once: the stripe is too thin for corners of its own
+        line.setBackground(d);
+    }
+
+    /** With the video showing behind it (a clear background) text gets a shadow to stay readable; on the solid panel, none. A line that's already so is left alone. */
     static void shadow(android.widget.TextView t, boolean seeThrough) {
+        if (seeThrough == seeThrough(t)) return;
         if (seeThrough) t.setShadowLayer(Ui.dp(t.getContext(), 3), 0, Ui.dp(t.getContext(), 1), 0xFF000000);
         else t.setShadowLayer(0, 0, 0, 0);
+        if (t.getTag(R.id.chat_box) != null) patch(t);
+    }
+
+    private static boolean seeThrough(View line) {
+        return line instanceof android.widget.TextView && ((android.widget.TextView) line).getShadowRadius() > 0;
     }
 
     /** Lines kept on show, live and in replays alike. */
@@ -321,6 +387,7 @@ class ChatLines extends LinearLayout {
             return;
         }
         if (note != null && note.getParent() == this) removeView(note); // kept: back when its lines are all gone
+        fit(t);
         addView(t);
         trim(MAX_LINES, MAX_LINES * 4);
         if (t.getVisibility() == GONE) return;
@@ -340,7 +407,10 @@ class ChatLines extends LinearLayout {
     private void addLines(java.util.List<? extends View> lines) {
         if (lines.isEmpty()) return;
         if (note != null && note.getParent() == this) removeView(note);
-        for (View t : lines) addView(t);
+        for (View t : lines) {
+            if (t instanceof android.widget.TextView) fit((android.widget.TextView) t);
+            addView(t);
+        }
         trim(MAX_LINES, MAX_LINES * 4);
     }
 
@@ -362,6 +432,19 @@ class ChatLines extends LinearLayout {
         }
         addLines(views);
         for (android.widget.TextView t : waiting) Emotes.fill(t, avatars);
+    }
+
+    /** The width its lines' quotes were last cut for. */
+    private int fittedTo;
+
+    /** Keeps a line's quote on one line, as wide as this column is (nothing before that is known: {@link #onMeasure}). */
+    void fit(android.widget.TextView line) {
+        ChatReply.fit(line, fittedTo - getPaddingLeft() - getPaddingRight() - line.getPaddingLeft() - line.getPaddingRight());
+    }
+
+    /** The same for every line there is: the column or its text is another size. */
+    void fitAll() {
+        for (int i = 0; i < getChildCount(); i++) if (getChildAt(i) instanceof android.widget.TextView) fit((android.widget.TextView) getChildAt(i));
     }
 
     /** A chatter's colour made readable on dark: too dark a colour shows grey. */
@@ -409,6 +492,10 @@ class ChatLines extends LinearLayout {
     protected void onMeasure(int widthSpec, int heightSpec) {
         int w = MeasureSpec.getSize(widthSpec);
         int inner = Math.max(0, w - getPaddingLeft() - getPaddingRight());
+        if (w != fittedTo) { // before the lines are measured, so none shows with its whole quote first
+            fittedTo = w;
+            fitAll();
+        }
         int lineH = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
         int total = getPaddingTop() + getPaddingBottom();
         for (int i = 0; i < getChildCount(); i++) {

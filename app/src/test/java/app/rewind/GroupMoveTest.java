@@ -22,10 +22,10 @@ public class GroupMoveTest {
     }
 
     @Test public void stepsStayInsideTheList() {
-        assertEquals(1, GroupsActivity.stepTo(0, 1, 3));
-        assertEquals(0, GroupsActivity.stepTo(0, -1, 3));
-        assertEquals(2, GroupsActivity.stepTo(2, 1, 3));
-        assertEquals(1, GroupsActivity.stepTo(2, -1, 3));
+        assertEquals(1, GroupActivity.stepTo(0, 1, 3));
+        assertEquals(0, GroupActivity.stepTo(0, -1, 3));
+        assertEquals(2, GroupActivity.stepTo(2, 1, 3));
+        assertEquals(1, GroupActivity.stepTo(2, -1, 3));
     }
 
     @Test public void movedChannelTakesTheSlotItLandsOnAndFilteredChannelsKeepTheirs() {
@@ -37,18 +37,18 @@ public class GroupMoveTest {
         assertTrue(store.setGroupSort("Mix", GroupSort.OWN));
         // Kick only: a, c. Move a down one.
         List<Channel> before = Arrays.asList(a, c), now = Arrays.asList(c, a);
-        Channel target = GroupsActivity.moveTarget(before, now, a);
+        Channel target = GroupActivity.moveTarget(before, now, a);
         assertSame(c, target);
         assertTrue(store.moveGroupMember("Mix", a, target));
         assertEquals(Arrays.asList("youtube:b", "kick:c", "kick:a", "youtube:d"), keys(store));
         // Everything shown: d up two places, to where b was.
         List<Channel> all = new ArrayList<>(Arrays.asList(b, c, a, d));
         List<Channel> moved = Arrays.asList(b, d, c, a);
-        assertSame(c, GroupsActivity.moveTarget(all, moved, d));
+        assertSame(c, GroupActivity.moveTarget(all, moved, d));
         assertTrue(store.moveGroupMember("Mix", d, c));
         assertEquals(Arrays.asList("youtube:b", "youtube:d", "kick:c", "kick:a"), keys(store));
         // Put back where it started: nothing to save.
-        assertNull(GroupsActivity.moveTarget(all, all, d));
+        assertNull(GroupActivity.moveTarget(all, all, d));
     }
 
     private static List<String> keys(Store store) {
@@ -56,17 +56,16 @@ public class GroupMoveTest {
     }
 
     @Test public void hintsSayHowToMoveOnlyInCustomGroups() {
-        List<String> custom = GroupsActivity.hintLines(false, true, true);
+        List<String> custom = GroupActivity.hintLines(false, true, true);
         assertTrue(custom.contains("Hold OK  move it, or change its groups"));
         assertFalse(custom.contains("Hold OK  options"));
-        List<String> other = GroupsActivity.hintLines(false, false, true);
+        List<String> other = GroupActivity.hintLines(false, false, true);
         assertTrue(other.contains("Hold OK  options"));
         for (String line : other) assertFalse(line, line.contains("move"));
         assertEquals(Arrays.asList("▲ ▼  move it", "OK  leave it here", "BACK  put it back"),
-                GroupsActivity.hintLines(true, true, true));
-        List<String> none = GroupsActivity.hintLines(false, false, false);
-        for (String line : none) assertFalse(line, line.startsWith("OK") || line.startsWith("Hold OK"));
-        assertTrue(none.contains("▲ at the top  choose, sort, or edit the group"));
+                GroupActivity.hintLines(true, true, true));
+        List<String> none = GroupActivity.hintLines(false, false, false);
+        assertEquals("nobody to hold OK on", Arrays.asList(), none);
     }
 
     @Test public void rowSaysLiveStateOrLastStream() {
@@ -74,39 +73,39 @@ public class GroupMoveTest {
         live.live = true;
         live.viewers = 1500;
         live.liveCategory = "Chess";
-        assertEquals("LIVE · Chess · 1.5K watching", GroupsActivity.rowLine(live, Collections.emptyMap()));
+        assertEquals("LIVE · Chess · 1.5K watching", GroupActivity.rowLine(live, Collections.emptyMap()));
         Channel off = channel(Service.KICK, "o");
-        assertEquals("Offline", GroupsActivity.rowLine(off, Collections.emptyMap()));
+        assertEquals("Offline", GroupActivity.rowLine(off, Collections.emptyMap()));
         Video v = new Video();
         v.title = "Endgame study";
         Map<String, List<Video>> videos = new HashMap<>();
         videos.put(LiveState.key(off), Collections.singletonList(v));
-        assertEquals("Offline · Endgame study", GroupsActivity.rowLine(off, videos));
+        assertEquals("Offline · Endgame study", GroupActivity.rowLine(off, videos));
     }
 
     /** Under the picture: when the last stream was, with "Last live:" in front as the Following list has it (owner, 2026-12-26). */
     @Test public void thePaneSaysLastLiveAsTheFollowingListDoes() throws Exception {
         Channel off = channel(Service.KICK, "o");
-        assertEquals("no stream known: just offline", "Offline", GroupsActivity.infoLine(null, off, null));
+        assertEquals("no stream known: just offline", "Offline", GroupActivity.infoLine(null, off, null));
         Video v = new Video();
         v.title = "Endgame study";
-        assertEquals("a stream with no day known", "Offline", GroupsActivity.infoLine(null, off, v));
+        assertEquals("a stream with no day known", "Offline", GroupActivity.infoLine(null, off, v));
         java.util.Calendar noon = java.util.Calendar.getInstance();
         noon.set(java.util.Calendar.HOUR_OF_DAY, 12);
         noon.add(java.util.Calendar.DAY_OF_YEAR, -3);
         v.startedAt = noon.getTimeInMillis();
-        assertEquals("Offline · Last live: 3 days ago", GroupsActivity.infoLine(null, off, v));
-        assertEquals("the Following list's own words", "Offline · " + LastLive.line(null, v.startedAt), GroupsActivity.infoLine(null, off, v));
+        assertEquals("Offline · Last live: 3 days ago", GroupActivity.infoLine(null, off, v));
+        assertEquals("the Following list's own words", "Offline · " + LastLive.line(null, v.startedAt), GroupActivity.infoLine(null, off, v));
         Channel live = channel(Service.KICK, "l");
         live.live = true;
         live.viewers = 1500;
         live.liveCategory = "Chess";
-        assertEquals("live: no last time", "LIVE · Chess · 1.5K watching", GroupsActivity.infoLine(null, live, v));
-        assertTrue("the pane shows that line", Sources.method(Sources.main("GroupsActivity"), "    private void showInfo(Channel c) {").contains("page.info(c, picture, infoLine(this, c, last), color(c),"));
+        assertEquals("live: no last time", "LIVE · Chess · 1.5K watching", GroupActivity.infoLine(null, live, v));
+        assertTrue("the pane shows that line", Sources.method(Sources.main("GroupActivity"), "    private void showInfo(Channel c) {").contains("page.info(c, GroupFace.picture(c, MainActivity.groupVideos), infoLine(this, c, last), color(c),"));
     }
 
     @Test public void movingKeysComeBeforeTheMenuAndRefreshesLeaveTheOrderAlone() throws Exception {
-        String src = Sources.main("GroupsActivity");
+        String src = Sources.main("GroupActivity");
         String keys = Sources.method(src, "public boolean dispatchKeyEvent(");
         int move = keys.indexOf("moving != null && moveKey(event)");
         assertTrue(move > 0 && move < keys.indexOf("side.secondaryKey(event)"));
@@ -119,7 +118,7 @@ public class GroupMoveTest {
         assertTrue(sheet0.contains("if (s.ok.released(e)) s.choose(s.focus);"));
         String finish = Sources.method(src, "private void finishMove(");
         assertTrue("reads the group again after a save, a refused save, or a refresh held back while moving",
-                finish.contains("if (reread && group != null) select(group.name, false);"));
+                finish.contains("if (reread) select(false);"));
         assertTrue(finish.contains("boolean reread = refreshSkipped;"));
         assertTrue(finish.indexOf("reread = true;") > finish.indexOf("store.moveGroupMember(group.name, c, target);"));
         assertFalse("not just when the save worked", finish.contains("if (saved)"));

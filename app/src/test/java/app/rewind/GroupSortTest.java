@@ -10,12 +10,12 @@ import static org.junit.Assert.*;
 public class GroupSortTest {
     @Test public void holdOkOffersMoveOnlyForCustomGroupsWithMovableMembers() {
         for (String sort : GroupSort.ALL) {
-            if (!"own".equals(sort)) assertNull(sort, GroupsActivity.moveRow(sort, 3, null));
+            if (!"own".equals(sort)) assertNull(sort, GroupActivity.moveRow(sort, 3, null));
         }
-        assertNull(GroupsActivity.moveRow("own", 1, null));
-        assertNull(GroupsActivity.moveRow("own", 0, null));
+        assertNull(GroupActivity.moveRow("own", 1, null));
+        assertNull(GroupActivity.moveRow("own", 0, null));
         int[] edits = {0};
-        Sheet.Row row = GroupsActivity.moveRow("own", 2, () -> edits[0]++);
+        Sheet.Row row = GroupActivity.moveRow("own", 2, () -> edits[0]++);
         assertEquals("↕  Move up or down", row.title);
         assertEquals(0, edits[0]);
         row.action.run();
@@ -241,7 +241,7 @@ public class GroupSortTest {
         assertSame("a group without categories: its channels as they are", channels, GroupSort.withCategories(store, channels, java.util.Collections.emptyList(), GroupSort.A_TO_Z, none, counts::get));
         assertEquals("the group's own list isn't touched", Arrays.asList(delta, alpha, bravo), channels);
         // One piece orders them wherever a group is listed: Home's row, the Groups screen and the stream pop-up.
-        for (String screen : Arrays.asList("MainActivity", "GroupsActivity", "MultiView"))
+        for (String screen : Arrays.asList("MainActivity", "GroupActivity", "MultiView"))
             assertEquals(screen, 1, Sources.count(Sources.main(screen), "GroupSort.withCategories(store, "));
         // The pop-up lists a group's own in the group's order, as its row on Home does.
         ScreensTest.inOrder(Sources.method(Sources.main("MultiView"), "    private static int followedRows("), "if (group != null && kind.live()) {",
@@ -299,7 +299,7 @@ public class GroupSortTest {
         String home = Sources.main("MainActivity");
         ScreensTest.inOrder(Sources.method(home, "    private void fillFollowing(boolean liveOnly)"), "GroupSort.missingStarts(store, live, GroupSort.DEFAULT, requestedStarts)", "GroupSort.sortLive(store, live);");
         ScreensTest.inOrder(Sources.method(home, "    private void fillGroups("), "GroupSort.missingStarts(store, members, g.sort, requestedStarts)", "GroupSort.order(store, members,");
-        assertTrue(Sources.main("GroupsActivity").contains("GroupSort.missingStarts(store, list, group.sort, requestedStarts)"));
+        assertTrue(Sources.main("GroupActivity").contains("GroupSort.missingStarts(store, list, group.sort, requestedStarts)"));
     }
 
     /** Renaming a group on the Groups screen went to the first group: the screen looked for the one it shows by its old name. */
@@ -316,6 +316,6 @@ public class GroupSortTest {
         assertNotNull(store.group(shown.name));
         assertNull(store.group("Chess"));
         assertTrue(Sources.method(Sources.main("Ui"), "    static void editGroup(").contains("renameGroup(store, trimmed, g, selected)"));
-        ScreensTest.inOrder(Sources.method(Sources.main("GroupsActivity"), "    private void actions("), "if (group != null) group.name = g.name;", "select(g.name, true);");
+        ScreensTest.inOrder(Sources.method(Sources.main("GroupActivity"), "    private void actions("), "group.name = g.name;", "getIntent().putExtra(EXTRA_NAME, g.name);", "select(true);");
     }
 }

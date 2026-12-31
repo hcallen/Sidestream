@@ -20,12 +20,13 @@ public class ProgressPillTest {
         assertTrue(src("MainActivity").contains("new ProgressPill(this, root)"));
         assertTrue(src("MainActivity").contains("livePopup.begin(\"live\", I18n.t(\"Checking who's live…\"))"));
         String scrub = src("LiveScrub");
-        assertTrue(scrub.contains("pill.begin(\"scrub\", I18n.f(\"Going back to %s…\""));
+        assertTrue(scrub.contains("pill.get().begin(\"scrub\", I18n.f(\"Going back to %s…\""));
         assertFalse("no plain toast for going back", scrub.matches("(?s).*Toast\\.makeText\\([^;]*Going back to.*"));
         for (String player : new String[]{"NativeStream", "WebStream"}) {
             String s = src(player);
-            assertTrue(player, s.contains("jumpPill = new ProgressPill(a, root)"));
-            assertTrue(player, s.contains("jumpPill.begin(\"jump\", I18n.f(\"Jumping to %s…\""));
+            assertFalse(player + ": a stream has one pill, which clears its bar", s.contains("new ProgressPill("));
+            assertTrue(player, s.contains("this::playInPlace, this::ownPill);"));
+            assertTrue(player, s.contains("ownPill().begin(\"jump\", I18n.f(\"Jumping to %s…\""));
         }
     }
 
@@ -178,6 +179,9 @@ public class ProgressPillTest {
         assertFalse(StreamView.jumpPillDue(499)); // a quick jump: nothing
         assertTrue(StreamView.jumpPillDue(500));
         assertTrue(StreamView.jumpPillDue(5_000));
+        assertFalse(WebStream.jumpGivenUp(20_000));
+        assertTrue("it goes at last, whatever the page says", WebStream.jumpGivenUp(20_001));
+        ScreensTest.inOrder(Sources.main("WebStream"), "jumpGivenUp(SystemClock.uptimeMillis() - jumpAt)) jumpLanded();", "if (video != null && found && !ad && d > 0) {");
         // The web player asks it on each poll; the app's own player waits that long, and a landing cancels the wait.
         String web = Sources.main("WebStream"), nat = Sources.main("NativeStream");
         assertTrue(web.contains("else if (jumpPillDue(waited)) {"));
@@ -249,7 +253,7 @@ public class ProgressPillTest {
         // The bottom-left pane and the whole screen: centres 480 apart, so it depends on how wide the pills are
         assertFalse(ProgressPill.sameSpot(bottomLeft, screen, 16, 400));
         assertTrue(ProgressPill.sameSpot(bottomLeft, screen, 16, 500));
-        assertTrue(src("ProgressPill").contains("view.setTranslationY(-lift());"));
+        assertTrue(src("ProgressPill").contains("up.get(i).view.setTranslationY(-at[i]);"));
     }
 
     /**
@@ -273,8 +277,9 @@ public class ProgressPillTest {
         for (String player : new String[]{"NativeStream", "WebStream"})
             assertTrue(player, src(player).matches("(?s).*void release\\(\\) \\{\\s*if \\(released\\) return;[^}]*released = true;\\s*endWaits\\(\\);.*"));
         String scrub = src("LiveScrub");
-        assertTrue(scrub.contains("if (pill != null) pill.end(\"scrub\");"));
-        assertTrue(scrub.contains("main.post(() -> {\n                pill.end(\"scrub\");\n                if (a.isFinishing()) return;"));
+        assertTrue(scrub.contains("if (goingBack) pill.get().end(\"scrub\");"));
+        assertTrue("closed while it was being found", Sources.method(scrub, "    void release() {").contains("endGoingBack();"));
+        assertTrue(scrub.contains("main.post(() -> {\n                endGoingBack();\n                if (released || a.isFinishing()) return;"));
     }
 
     /** Review: a message shown just before a screen opens ("Back to …", "Synced from …") carries on there for the rest of its time. */
@@ -299,10 +304,53 @@ public class ProgressPillTest {
     @Test public void aPillSitsAboveOneThatOnlyJustCameUp() throws Exception {
         assertEquals("laid out: as it is", 52, ProgressPill.size(52, () -> 99));
         assertEquals("not laid out yet: as it measures", 44, ProgressPill.size(0, () -> 44));
-        String lift = Sources.method(Sources.main("ProgressPill"), "private float lift()");
-        assertTrue(lift.contains("h = size(o.view.getHeight(), () -> measured(o.view).getMeasuredHeight());"));
-        assertTrue(lift.contains("up = Math.max(up, -o.view.getTranslationY() + h + gap);"));
-        assertEquals("no height read straight from a pill that may not be laid out", 0, Sources.count(lift, "o.view.getHeight() + gap"));
+        String place = Sources.method(Sources.main("ProgressPill"), "private static void placeAll()");
+        assertTrue(place.contains("heights[i] = size(p.view.getHeight(), () -> measured(p.view).getMeasuredHeight());"));
+    }
+
+    /** In multi-view a message ("lowered to 480p") lay on the key bar's words (Dec 31): it sits above the bar, and goes along when that comes or goes. */
+    @Test public void aMessageSitsAboveTheKeyBar() throws Exception {
+        assertEquals("no bar: where it always was", 0, ProgressPill.above(0, 48));
+        assertEquals("a bar 100 tall: from 48 to 100 off the bottom", 52, ProgressPill.above(100, 48));
+        assertEquals("one lower than the pill sits anyway", 0, ProgressPill.above(30, 48));
+        String pill = Sources.main("ProgressPill");
+        ScreensTest.inOrder(Sources.method(pill, "    void over(int barHeight) {"), "if (now == raised) return;", "raised = now;", "if (shown) placeAll();");
+        assertTrue("a stream closed mid-jump takes its message along", Sources.method(Sources.main("StreamView"), "    final void endWaits() {").contains("endOwn(\"jump\");"));
+        boolean[][] same = {{false, false}, {true, false}}, apart = new boolean[2][2];
+        assertArrayEquals("the later one sits over the earlier", new int[]{0, 44 + 8}, ProgressPill.places(new int[]{0, 0}, new int[]{44, 60}, same, 8));
+        assertArrayEquals("both go up with a bar", new int[]{90, 90 + 44 + 8}, ProgressPill.places(new int[]{90, 90}, new int[]{44, 60}, same, 8));
+        assertArrayEquals("only the lower one's bar came", new int[]{90, 142}, ProgressPill.places(new int[]{90, 0}, new int[]{44, 60}, same, 8));
+        assertArrayEquals("the upper one's bar is higher than both", new int[]{0, 200}, ProgressPill.places(new int[]{0, 200}, new int[]{44, 60}, same, 8));
+        assertArrayEquals("the lower one got a second line", new int[]{0, 70 + 8}, ProgressPill.places(new int[]{0, 0}, new int[]{70, 60}, same, 8));
+        assertArrayEquals("in two windows", new int[]{0, 30}, ProgressPill.places(new int[]{0, 30}, new int[]{44, 60}, apart, 8));
+        ScreensTest.inOrder(Sources.method(pill, "private static void placeAll()"), "if (p.shown) up.add(p);", "Integer.compare(a.turn, b.turn)", "places(raised, heights, meets,");
+        ScreensTest.inOrder(pill, "view.addOnLayoutChangeListener(", "if (b - t != wasB - wasT) placeAll();");
+        ScreensTest.inOrder(Sources.method(pill, "private void conceal()"), "view.setVisibility(View.GONE);", "placeAll();");
+        String screen = Sources.main("MultiView");
+        ScreensTest.inOrder(Sources.method(screen, "    private void liftBars() {"), "int h = hintsTall = hintsTall();", "liftMessages(h);");
+        // A stream's own bar too ("lowered to 720p" covered its key hints), alone on the screen or one of several at its foot.
+        ScreensTest.inOrder(Sources.method(screen, "    private void liftMessages(int hints) {"), "int over = hints;", "atBottom(r[i], root.getHeight())", "over = Math.max(over, s.health().footTaken(Ui.dp(this, 8)));", "ProgressPill.of(this).over(over);");
+        assertEquals("nothing there", 0, StreamHealth.footTaken(0, 0, 16));
+        assertEquals("only the key bar, which has room of its own over its words", 90, StreamHealth.footTaken(90, 0, 16));
+        assertEquals("a bar 210 high, with a gap", 226, StreamHealth.footTaken(0, 210, 16));
+        assertEquals("a bar lifted over the key bar: its height has that in it", 316, StreamHealth.footTaken(90, 300, 16));
+        assertTrue(Sources.method(screen, "    public void barMoved() {").contains("liftMessages(hintsTall);"));
+        String bar = Sources.main("StreamBar"), stream = Sources.main("StreamView"), health = Sources.main("StreamHealth"), scrub = Sources.main("LiveScrub");
+        ScreensTest.inOrder(Sources.method(bar, "    public void setVisibility(int to) {"), "boolean other = to != getVisibility();", "super.setVisibility(to);", "if (other) tellMoved();");
+        // Told once the card is laid out: a seek bar's room over its card made it seem 100 dp higher while it was being laid out.
+        ScreensTest.inOrder(bar, "card.addOnLayoutChangeListener(", "if (b - t != wasB - wasT) tellMoved();");
+        assertTrue(Sources.method(bar, "    int reach() {").contains("return card.getMeasuredHeight() + getPaddingBottom();"));
+        assertFalse(Sources.method(bar, "    protected void onSizeChanged(int w, int h, int oldW, int oldH) {").contains("oved()"));
+        // The stream's own message ("Jumping to…") goes along, one made while the bar is up too.
+        ScreensTest.inOrder(Sources.method(stream, "    final void barMoved() {"), "if (ownPill != null) liftOwn();", "host.barMoved();");
+        ScreensTest.inOrder(Sources.method(stream, "    final ProgressPill ownPill() {"), "ownPill = new ProgressPill(", "liftOwn();");
+        assertTrue(stream.contains("bar.moved = this::barMoved;"));
+        for (String player : new String[]{"NativeStream", "WebStream"}) assertTrue(player, src(player).contains("health.moved = this::barMoved;"));
+        // A bar that only moves, and the rewind bar, which is made and thrown away.
+        ScreensTest.inOrder(Sources.method(health, "    private void placeBars() {"), "bar.setLayoutParams(lp);", "if (bar.getVisibility() == View.VISIBLE && moved != null) moved.run();");
+        ScreensTest.inOrder(Sources.method(health, "    void liftBars(int px) {"), "boolean other = lift != px;", "placeBars();", "if (other && moved != null) moved.run();");
+        assertTrue(Sources.method(scrub, "    private void start(Channel c) {").contains("bar.moved = channelBar.moved;"));
+        ScreensTest.inOrder(Sources.method(scrub, "    private void cancel() {"), "root.removeView(bar);", "bars.remove(bar);", "bar.tellMoved();");
     }
 
     /** A message can have a smaller line under it saying how far it is ("38 of 207 channels"), on whichever pill says it (owner, 2026-12-22). */
@@ -326,7 +374,7 @@ public class ProgressPillTest {
         String show = Sources.method(pill, "private void showDetail()");
         assertTrue(show.contains("String line = DETAILS.of(waits.current());"));
         assertTrue("shown or hidden only when that changes", show.contains("if (detail.getVisibility() != want) detail.setVisibility(want);"));
-        assertTrue("smaller and lighter than the message", pill.contains("detail = Ui.rawText(c, \"\", 12, Ui.MUTED, false);"));
+        assertTrue("smaller and lighter than the message", pill.contains("detail = Ui.rawText(c, \"\", Sp.SMALL, Ui.MUTED, false);"));
         // The shared check says it under the message every screen's pill already shows: no screen has to ask.
         String said = Sources.method(src("LiveState"), "private static Inactive.Progress onPills()");
         ScreensTest.inOrder(said, "int[] at = total <= 0 ? null : new int[]{Math.min(done, total), total};", "App.MAIN.post(() -> channelsCounted(at));");

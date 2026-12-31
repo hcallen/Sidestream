@@ -154,7 +154,7 @@ final class Alerts {
     /** A planned stream you asked to be reminded of is about to begin, or has begun. */
     static void remind(Channel c, Planned.Stream s) {
         if (c.live) show(c);
-        else if (App.visible()) toast(card(Provider.app, c.service, Icons.BELL_HERE + " " + I18n.f("Reminder: %s", c.name), Ui.dots(Ui.plannedAt(s.at), s.title)));
+        else if (App.visible()) toast(card(Provider.app, c, Icons.BELL_HERE + " " + I18n.f("Reminder: %s", c.name), Ui.dots(Ui.plannedAt(s.at), s.title)));
     }
 
     private static void toast(LinearLayout card) {
@@ -167,27 +167,47 @@ final class Alerts {
 
     /** "Name is live" with the stream title. */
     static LinearLayout card(Context ctx, Channel c) {
-        return card(ctx, c.service, Icons.LIVE_HERE + " " + I18n.f("%s is live", c.name), c.liveTitle);
+        return card(ctx, c, I18n.f("%s is live", c.name), c.liveTitle);
     }
 
-    private static LinearLayout card(Context ctx, Service service, String heading, String line) {
+    /** As wide as the words get: a long title made the card as wide as the TV. */
+    private static final int WORDS_DP = 270;
+
+    /** The streamers' pictures on the cards: one loader for all of them, as they come and go on their own. */
+    private static ImageLoader images;
+
+    /** Who it is about, as the player's bar shows them (their round picture, ringed in red while they're live), what is up with them, and a line about it. */
+    private static LinearLayout card(Context ctx, Channel c, String heading, String line) {
+        if (images == null) {
+            images = new ImageLoader();
+            images.atOnce = true;
+        }
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(Ui.rounded(0xF2121619, Ui.dp(ctx, 12)));
+        box.setBackground(Sheet.panelBg(ctx, Ui.FLOAT)); // with its thin edge: Home is as dark as the card
         int p = Ui.dp(ctx, 14);
         box.setPadding(p, p, p, p);
         LinearLayout top = new LinearLayout(ctx);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(ServiceIcons.badge(ctx, service, 22, false));
-        TextView name = Ui.rawText(ctx, "  " + heading, 16, Ui.TEXT, true);
-        top.addView(name);
-        box.addView(top);
+        top.addView(Ui.avatarView(ctx, images, c.name, c.avatar, 46, c.live));
+        LinearLayout words = new LinearLayout(ctx);
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(Ui.dp(ctx, 14), 0, 0, 0);
+        TextView name = Ui.rawText(ctx, heading, Sp.NAME, Ui.TEXT, true);
+        name.setMaxLines(2);
+        name.setMaxWidth(Ui.dp(ctx, WORDS_DP));
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        words.addView(Ui.serviceNamed(ctx, c.service, name));
         if (!line.isEmpty()) {
-            TextView t = Ui.rawText(ctx, line, 13, Ui.MUTED, false);
+            TextView t = Ui.rawText(ctx, line, Sp.SMALL, Ui.MUTED, false);
             t.setMaxLines(2);
+            t.setMaxWidth(Ui.dp(ctx, WORDS_DP));
+            t.setEllipsize(android.text.TextUtils.TruncateAt.END);
             t.setPadding(0, Ui.dp(ctx, 4), 0, 0);
-            box.addView(t);
+            words.addView(t);
         }
+        top.addView(words, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        box.addView(top);
         return box;
     }
 }

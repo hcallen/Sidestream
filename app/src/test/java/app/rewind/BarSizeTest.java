@@ -43,18 +43,11 @@ public class BarSizeTest {
         assertEquals("text already under the smallest isn't made bigger", 9f, BarSize.sp(9, 0.5f), 0);
     }
 
-    @Test public void aSmallWindowsTitleTakesOneLine() {
-        assertEquals(2, BarSize.titleLines(1));
-        assertEquals(2, BarSize.titleLines(0.7f));
-        assertEquals(1, BarSize.titleLines(0.5f));
-        assertEquals(1, BarSize.titleLines(0.3f));
-    }
-
-    /** The picture shown while seeking fits above the line of a small bar (its top was cut off otherwise). */
+    /** The picture shown while seeking fits in the room over a small bar's card (its top was cut off otherwise). */
     @Test public void theSeekPictureFitsAboveTheLine() {
         assertEquals("room to spare: full size", 356, SeekBar.previewWidth(356, 1728, 280));
         assertEquals("a narrow bar: three fifths of it", 240, SeekBar.previewWidth(356, 400, 280));
-        assertEquals("little room above the line: as tall as the room, 178 wide for 100 tall", 178, SeekBar.previewWidth(356, 1728, 100));
+        assertEquals("little room above the card: as tall as the room, 178 wide for 100 tall", 178, SeekBar.previewWidth(356, 1728, 100));
         assertEquals(0, SeekBar.previewWidth(356, 1728, -12));
     }
 
@@ -64,40 +57,33 @@ public class BarSizeTest {
         String view = Sources.main("StreamView");
         String size = Sources.method(view, "final void sizeBars(float k)");
         assertTrue("nothing is laid out again for the same share", size.contains("if (k == barScale) return;"));
-        String apply = Sources.method(view, "final void sizeBars() {");
-        assertTrue(apply.contains("if (liveBar != null) liveBar.size(barScale);") && apply.contains("if (bar != null) bar.size(barScale);"));
+        assertTrue("every bar there is, a live stream's rewind bar too", Sources.method(view, "final void sizeBars() {").contains("for (View bar : h.bottomBars) ((StreamBar) bar).size(barScale);"));
         // A bar is made once its stream starts, after the window was sized: it takes the size as it's made.
+        assertTrue(Sources.method(view, "final <B extends StreamBar> B newBar(B bar)").contains("bar.size(barScale);"));
         for (String player : new String[]{"NativeStream", "WebStream"}) {
             String src = Sources.main(player);
-            assertEquals(player + ": the live bar", 1, Sources.count(src, "this::showOverlay);\n            sizeBars();"));
-            assertEquals(player + ": the seek bar", 1, Sources.count(src, "new SeekBar(a, video, SEEK_HINT);\n            sizeBars();"));
-            assertEquals(2, Sources.count(src, "sizeBars();"));
+            assertEquals(player + ": the live bar", 1, Sources.count(src, "liveBar = newBar(new LiveBar("));
+            assertEquals(player + ": the seek bar", 1, Sources.count(src, "= newBar(new SeekBar("));
+            assertEquals("no other way to make one", 2, Sources.count(src, "new LiveBar(") + Sources.count(src, "new SeekBar("));
         }
     }
 
+    /** Every length and text on the card goes through the window's share; only what is under a hair's width stays. */
     @Test public void bothBarsTakeEverySizeFromTheShare() throws Exception {
-        String seek = Sources.main("SeekBar"), live = Sources.main("LiveBar");
-        String size = Sources.method(seek, "void size(float k)");
-        assertTrue(size.contains("if (k == scale) return;"));
-        assertTrue(size.contains("title.setMaxLines(BarSize.titleLines(k));"));
-        assertTrue(size.contains("setPadding(px(c, 48), px(c, 48), px(c, 48), px(c, 28));"));
-        for (String text : new String[]{"state", "title", "sub", "countdown", "left", "right", "hint"})
-            assertTrue(text, size.contains(text + ".setTextSize(BarSize.sp("));
-        assertTrue("the whole screen's sizes are set by the same code", Sources.method(seek, "SeekBar(Context c, Video v, String hintText)").contains("size(1);"));
-        // No size is left fixed beside it: every length in the bar's layout goes through the share.
-        String made = Sources.method(seek, "SeekBar(Context c, Video v, String hintText)");
-        assertEquals(0, Sources.count(made, "setPadding("));
-        assertEquals(0, Sources.count(made, "setMaxLines("));
-        String resize = Sources.method(live, "void size(float k)");
-        assertTrue("drawn again at the new size, only when it changed", resize.contains("if (k == scale) return;") && resize.contains("if (shown != null) show(shown);"));
-        String show = Sources.method(live, "void show(Channel c)");
-        // Its padding is set with its size, not with each thing it shows: the room it made for chat stays.
-        assertEquals("the bar's own (what's inside it sets its own)", 0, Sources.count(show, "\n        setPadding("));
-        assertTrue(Sources.method(live, "private void pad()").contains("setPadding(px(36), px(32), px(36), px(24));\n        ChatLayout.ownPadding(this);"));
-        assertTrue(resize.contains("scale = k;\n        pad();"));
-        assertTrue(Sources.method(live, "LiveBar(Activity a, ImageLoader images, Store store, Runnable fromStart, Runnable multi, Runnable touched)").contains("pad();"));
-        assertTrue(size.contains("setPadding(px(c, 48), px(c, 48), px(c, 48), px(c, 28));\n        ChatLayout.ownPadding(this);"));
-        for (String sp : new String[]{"c.name, sp(22)", "c.liveTitle, sp(15)", "status(c), sp(13)", "hint = Ui.rawText(a, \"\", sp(13)"}) assertTrue(sp, show.contains(sp));
-        assertEquals("no text left at a fixed size", 0, Sources.count(show, ", 22, Ui.TEXT") + Sources.count(show, ", 15, Ui.TEXT") + Sources.count(show, ", 13, "));
+        String card = Sources.main("StreamBar"), seek = Sources.main("SeekBar"), live = Sources.main("LiveBar");
+        String size = Sources.method(card, "final void size(float k)");
+        ScreensTest.inOrder(size, "if (k == scale) return;", "scale = k;", "setPadding(px(SIDE), 0, px(SIDE), px(FOOT));", "title.setTextSize(sp(Sp.HEAD));", "line.setTextSize(sp(Sp.TEXT));", "drawFace();", "drawChips();", "sized();");
+        assertTrue(Sources.method(seek, "    void sized() {").contains("for (TextView t : new TextView[]{left, whole, state, countdown}) t.setTextSize(sp(Sp.TEXT));"));
+        assertTrue(Sources.method(seek, "    void sized() {").contains("hint.setTextSize(sp(Sp.SMALL));"));
+        assertTrue(Sources.method(live, "    void sized() {").contains("hint.setTextSize(sp(Sp.SMALL));"));
+        assertTrue("the whole screen's sizes are set by the same code", seek.contains("size(1);") && live.contains("size(1);"));
+        for (String made : new String[]{"    SeekBar(Activity a, ImageLoader images, Video v, String hintText) {", "    private TextView one(int color, boolean bold) {"})
+            assertEquals(made, 0, Sources.count(Sources.method(seek, made), "setPadding(") + Sources.count(Sources.method(seek, made), "setTextSize("));
+    }
+
+    /** In a small window the title gets the room the chips would take. */
+    @Test public void aSmallWindowHasNoChips() throws Exception {
+        assertTrue("one of four still has them, Focus's small ones don't", BarSize.of(960, 540, W, H) >= StreamBar.CHIPS_FROM && BarSize.of(538, 360, W, H) < StreamBar.CHIPS_FROM);
+        assertTrue(Sources.method(Sources.main("StreamBar"), "    private void drawChips() {").contains("chips.setVisibility(scale < CHIPS_FROM || said.isEmpty() ? GONE : VISIBLE);"));
     }
 }

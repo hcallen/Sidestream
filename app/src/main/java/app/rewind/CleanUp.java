@@ -15,7 +15,7 @@ import java.util.Set;
  * the companion website ticks, unticks and undoes the same.
  */
 final class CleanUp {
-    private static final String HINT = "OK  choose  ·  Hold OK  unfollow or undo  ·  ◀ or BACK  back";
+    private static final String HINT = "Hold OK  unfollow or undo";
     private final Activity a;
     private final Store store;
     private final String title;
@@ -86,7 +86,7 @@ final class CleanUp {
     private void choices(Channel c, int at) {
         String key = LiveState.key(c);
         Runnable list = () -> open(at);
-        Sheet.show(a, c.name, rows -> {
+        Sheet.showNamed(a, c.name, "", rows -> {
             rows.add(new Sheet.Row("Open channel", null, () -> ChannelActivity.open(a, c), true));
             if (store.isFollowed(c)) rows.add(new Sheet.Row(kept.contains(key) ? "Unfollow with the others" : "Keep following", null, () -> {
                 if (!kept.remove(key)) kept.add(key);

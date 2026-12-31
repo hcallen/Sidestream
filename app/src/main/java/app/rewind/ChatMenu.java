@@ -21,7 +21,7 @@ final class ChatMenu {
 
     /** The "💬  Chat" row of the live or past options menu. */
     Sheet.Row row(boolean live) {
-        return new Sheet.Row("💬  Chat", "Manage chat settings", () -> show(live), false);
+        return new Sheet.Row("💬  Chat", v.chatWanted(live) ? "On" : "Off", () -> show(live), false);
     }
 
     void show(boolean live) {
@@ -51,7 +51,7 @@ final class ChatMenu {
     private static final String HIGHLIGHTS = "🖍  Highlights";
 
     /**
-     * "Highlights", a sub-menu like Chat stats: the boxes chat draws around messages that stand out (the pinned one,
+     * "Highlights", a sub-menu like Chat stats: the stripes chat draws beside messages that stand out (the pinned one,
      * @mentions of the streamer, what moderators removed, the words on the viewer's list), a row each, saying how it is
      * set. Each opens a menu of its own ({@link #highlight}; owner, 2026-12-28). Only those a chat of {@code all} can have.
      */
@@ -69,7 +69,7 @@ final class ChatMenu {
         }).onBack(onBack);
     }
 
-    /** One highlight's menu: its switch (for the words, their list), and while its box is drawn the colour of it. */
+    /** One highlight's menu: its switch (for the words, their list), and while its stripe is drawn the colour of it. */
     private void highlight(Highlight h, List<StreamView> all, Runnable onBack) {
         Runnable again = () -> highlight(h, all, onBack);
         Store store = v.store;
@@ -80,6 +80,9 @@ final class ChatMenu {
                     break;
                 case MENTION:
                     rows.add(switchRow("📣  Highlight streamer mentions", store.streamerMentions(), "On", "Off", store::setStreamerMentions));
+                    break;
+                case SUPPORT:
+                    rows.add(switchRow("💰  Highlight support", store.supportHighlight(), "On", "Off", store::setSupportHighlight));
                     break;
                 case REMOVED:
                     rows.add(choiceRow("🛡", "Messages moderators remove", Options.REMOVED, Options::removedName,
@@ -93,11 +96,11 @@ final class ChatMenu {
     }
 
     /**
-     * Whether a chat of {@code all} can have this highlight: a pinned message, a moderator's removal (Twitch), or a box
-     * around a line, which only lines Sidestream draws can have.
+     * Whether a chat of {@code all} can have this highlight: a pinned message, a moderator's removal (Twitch), or a stripe
+     * beside a line, which only lines Sidestream draws can have.
      */
-    private static boolean offered(Highlight h, List<StreamView> all) {
-        return h == Highlight.PINNED ? pins(all) : h == Highlight.REMOVED ? removals(all) : boxes(all) && (h != Highlight.WORD || !chatServices(all).isEmpty());
+    private boolean offered(Highlight h, List<StreamView> all) {
+        return h == Highlight.PINNED ? pins(all) : h == Highlight.REMOVED ? removals(all) : boxes(all) && (h != Highlight.SUPPORT || v.store.showSupport() && hasSupport(all)) && (h != Highlight.WORD || !chatServices(all).isEmpty());
     }
 
     /** Whether Sidestream draws the chat lines of {@code all}: merged it always does; alone, not on a site's own chat page. */
@@ -105,13 +108,13 @@ final class ChatMenu {
         return all.size() > 1 || all.get(0).ownChatLines();
     }
 
-    private static boolean anyOffered(List<StreamView> all) {
+    private boolean anyOffered(List<StreamView> all) {
         for (Highlight h : Highlight.values()) if (offered(h, all)) return true;
         return false;
     }
 
     /**
-     * The colour of a highlight's box: a list of the colours, a swatch before each. Always there, also while that
+     * The colour of a highlight's stripe: a list of the colours, a swatch before each. Always there, also while that
      * highlight is switched off (owner, 2026-12-28: "I still want to see the option for its color").
      */
     private void colorRow(List<Sheet.Row> rows, Highlight h, Runnable again) {

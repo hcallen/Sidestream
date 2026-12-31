@@ -99,6 +99,9 @@ final class ImageLoader {
     private long nextBackgroundLoad;
     private final android.graphics.Rect seen = new android.graphics.Rect();
 
+    /** For what comes up by itself (a pop-up): not put off while arrows are pressed or a screen opens, since it is gone again in seconds. */
+    boolean atOnce;
+
     /** The screen closed: nothing more is fetched for it. */
     private volatile boolean closed;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -121,6 +124,12 @@ final class ImageLoader {
     /** The picture is still wanted there: {@code tag} is "address@size" (see load). */
     static boolean belongs(Object tag, String url) {
         return tag instanceof String && ((String) tag).startsWith(url + "@");
+    }
+
+    /** Whether a place showing what was loaded as {@code tag} must load {@code picture} instead. */
+    static boolean changed(Object tag, String picture) {
+        if (picture == null || picture.isEmpty()) return tag instanceof String && !((String) tag).startsWith("@"); // a picture to take away
+        return !belongs(tag, picture);
     }
 
     static boolean deferRetry(boolean cached, Long failedAt, long now) {
@@ -156,7 +165,7 @@ final class ImageLoader {
         }
         iv.setImageDrawable(null);
         if (closed) return; // the screen is closing
-        if (now - openedAt < OPENING_MS && !(iv.getWidth() > 0 && iv.isShown() && iv.getGlobalVisibleRect(seen))) {
+        if (!atOnce && now - openedAt < OPENING_MS && !(iv.getWidth() > 0 && iv.isShown() && iv.getGlobalVisibleRect(seen))) {
             if (iv.getWidth() == 0 && !lookedAgain) {
                 // Not laid out yet: look again once the screen is (whether it's on screen isn't known before).
                 final android.view.ViewTreeObserver.OnGlobalLayoutListener[] once = {null};
@@ -178,7 +187,7 @@ final class ImageLoader {
             }, due - now);
             return;
         }
-        if (now < movingUntil) {
+        if (now < movingUntil && !atOnce) {
             main.postDelayed(() -> {
                 if (!closed && key.equals(iv.getTag()) && iv.isAttachedToWindow()) load(url, iv, requested, true);
             }, movingUntil - now);
@@ -238,8 +247,9 @@ final class ImageLoader {
                     }
                     failures.remove(url);
                     for (ImageView v : waiting.keySet()) if (key.equals(v.getTag())) {
+                        missing.remove(v); // it came after all: not asked for again
                         long wait = movingUntil - android.os.SystemClock.uptimeMillis();
-                        if (wait <= 0) v.setImageBitmap(result);
+                        if (wait <= 0 || atOnce) v.setImageBitmap(result);
                         else main.postDelayed(() -> {
                             if (!closed && key.equals(v.getTag())) v.setImageBitmap(result);
                         }, wait);

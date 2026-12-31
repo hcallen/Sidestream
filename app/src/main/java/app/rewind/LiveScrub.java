@@ -19,6 +19,7 @@ final class LiveScrub {
     /** Recordings run about a minute behind live, so the nearest point offered is this far back. */
     static final long MIN_BEHIND_MS = 90_000;
     private final Activity a;
+    private final ImageLoader images;
     private final FrameLayout root;
     private final Store store;
     private final ExecutorService io;
@@ -32,25 +33,34 @@ final class LiveScrub {
     /** How far behind live the stream plays (it was paused): going back starts from there. */
     java.util.function.LongSupplier behind = () -> 0;
     /** The stream's channel bar, which keeps clear of chat: this bar takes the same place. */
-    android.view.View channelBar;
+    StreamBar channelBar;
+    /** Shows that bar again, with its time started over. */
+    Runnable showBar;
+    /** It was up when this one took its place. */
+    private boolean barWasUp;
+    /** The stream was closed: an answer still on its way is for nobody. */
+    private boolean released;
     /**
      * The stream's bars along the bottom ({@link StreamHealth#bottomBars}): the rewind bar is one of them while it's up,
      * so it's lifted over multi-view's key bar, kept on the picture and sized with the rest when the window changes.
      */
     java.util.List<android.view.View> bars;
-    /** The stream's chat: drawn over the bars, whose shade runs on behind it. */
-    android.view.View chat;
 
     /** "Going back to …" while the recording is found and opened. */
-    private ProgressPill pill;
+    private final java.util.function.Supplier<ProgressPill> pill;
+    /** It was said, and its end isn't yet. */
+    private boolean goingBack;
 
-    LiveScrub(Activity a, FrameLayout root, Store store, ExecutorService io, Handler main, java.util.function.ObjLongConsumer<Video> play) {
+    LiveScrub(Activity a, ImageLoader images, FrameLayout root, Store store, ExecutorService io, Handler main, java.util.function.ObjLongConsumer<Video> play,
+              java.util.function.Supplier<ProgressPill> pill) {
         this.a = a;
+        this.images = images;
         this.root = root;
         this.store = store;
         this.io = io;
         this.main = main;
         this.play = play;
+        this.pill = pill;
     }
 
     boolean active() {
@@ -78,6 +88,7 @@ final class LiveScrub {
         if (k == KeyEvent.KEYCODE_BACK) {
             if (down) {
                 cancel();
+                barAgain();
                 Ui.liveAgain(a);
             }
             return true;
@@ -105,16 +116,20 @@ final class LiveScrub {
         v.service = c.service;
         v.title = c.liveTitle.isEmpty() ? c.name : c.liveTitle;
         v.channelName = c.name;
+        v.avatar = c.avatar;
         v.startedAt = c.liveStartedAt;
         v.live = true;
-        bar = new SeekBar(a, v, "◀ ▶  move  ·  OK  watch from here  ·  BACK  return to live");
+        bar = new SeekBar(a, images, v, "BACK  return to live");
         bar.setPreviews(Previews.ofLive(c));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
-        if (channelBar instanceof LiveBar) bar.size(((LiveBar) channelBar).scale()); // the size of the bar it takes the place of
+        bar.facts = channelBar.facts; // the size of the bar it takes the place of, and what is set there
+        bar.size(channelBar.scale());
+        bar.moved = channelBar.moved;
         ChatLayout.sameRoom(bar, lp, channelBar);
         root.addView(bar, lp);
         if (bars != null) bars.add(bar);
-        if (chat != null && chat.getParent() == root) chat.bringToFront(); // over this bar too, as over the channel's
+        barWasUp |= channelBar.getVisibility() == android.view.View.VISIBLE; // or still from the time before, whose recording is being looked up
+        channelBar.setVisibility(android.view.View.GONE); // not under this one, its clock and title still going
         pending = liveEdge() - Math.max(MIN_BEHIND_MS, behind.getAsLong()) + 10_000; // the first step lands there
     }
 
@@ -124,10 +139,11 @@ final class LiveScrub {
         pending = Math.max(earliest(), Math.min(edge - MIN_BEHIND_MS + 1, pending + dir * step));
         if (dir > 0 && pending > edge - MIN_BEHIND_MS) {
             cancel();
+            barAgain();
             Ui.liveAgain(a);
             return;
         }
-        bar.update(edge, pending, edge, "◀◀ " + I18n.f("%s behind live", Ui.clock(edge - pending)), Ui.clock(edge));
+        bar.update(edge, pending, edge, "◀◀ " + I18n.f("%s behind live", Ui.clock(edge - pending)), true, Ui.clock(edge));
         main.removeCallbacks(commit);
         main.postDelayed(commit, COMMIT_AFTER_MS);
     }
@@ -137,9 +153,16 @@ final class LiveScrub {
         if (bar != null) {
             root.removeView(bar);
             if (bars != null) bars.remove(bar);
+            bar.tellMoved(); // gone, not hidden
         }
         bar = null;
         pending = -1;
+    }
+
+    /** Still live after all: the bar that was up comes back (a paused stream keeps its bar). */
+    private void barAgain() {
+        if (barWasUp) showBar.run();
+        barWasUp = false;
     }
 
     /** Plays the stream's recording from the chosen point, over the live player. */
@@ -148,21 +171,29 @@ final class LiveScrub {
         final long at = pending;
         final Channel ch = channel;
         cancel();
-        if (pill == null) pill = new ProgressPill(a, root);
-        pill.begin("scrub", I18n.f("Going back to %s…", Ui.clock(at)));
+        goingBack = true;
+        pill.get().begin("scrub", I18n.f("Going back to %s…", Ui.clock(at)));
         io.execute(() -> {
             final Video v = Replays.recording(ch, at);
             main.post(() -> {
-                pill.end("scrub");
-                if (a.isFinishing()) return;
-                if (v == null) Ui.notice(a, I18n.t(Replays.NOT_AVAILABLE));
-                else play.accept(v, at); // in the place of the stream that went back, wherever the highlight is now
+                endGoingBack();
+                if (released || a.isFinishing()) return;
+                if (v == null) {
+                    if (!active()) barAgain(); // going back again already: that bar has its place
+                    Ui.notice(a, I18n.t(Replays.NOT_AVAILABLE));
+                } else play.accept(v, at); // in the place of the stream that went back, wherever the highlight is now
             });
         });
     }
 
     void release() {
+        released = true;
         cancel();
-        if (pill != null) pill.end("scrub"); // closed mid-check: its answer never comes
+        endGoingBack(); // closed mid-check: its answer never comes
+    }
+
+    private void endGoingBack() {
+        if (goingBack) pill.get().end("scrub");
+        goingBack = false;
     }
 }

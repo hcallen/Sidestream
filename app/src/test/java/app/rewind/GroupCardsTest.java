@@ -5,8 +5,103 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class GroupCardsTest {
+    private static Channel channel(Service s, String id, boolean live) {
+        Channel c = new Channel();
+        c.service = s;
+        c.id = c.name = id;
+        c.avatar = "avatar-" + id;
+        c.live = live;
+        if (live) c.liveThumb = "live-" + id;
+        return c;
+    }
+
+    private static GroupFace face(Channel... rows) {
+        return new GroupFace("Music", Arrays.asList(rows), Collections.emptyMap(), Collections.emptyMap());
+    }
+
+    /** The owner's mock-up: pictures of who is in the group, its services, "12 channels · 3 live", and dimmed with nobody live. */
+    @Test public void aGroupsCardSaysWhoIsInIt() {
+        Channel live = channel(Service.TWITCH, "a", true), off = channel(Service.KICK, "b", false);
+        Map<String, List<Video>> videos = new HashMap<>();
+        Video last = new Video();
+        last.thumb = "last-b";
+        videos.put(LiveState.key(off), Collections.singletonList(last));
+        GroupFace f = new GroupFace("Music", Arrays.asList(live, off, channel(Service.TWITCH, "c", false), channel(Service.TWITCH, "d", true)), Collections.emptyMap(), videos);
+        assertEquals("4 channels", f.holds);
+        assertEquals(2, f.live);
+        assertTrue(f.lit);
+        assertEquals("each once, by name", Arrays.asList(Service.KICK, Service.TWITCH), f.services);
+        List<String> pictures = new ArrayList<>();
+        for (GroupFace.Picture p : f.pictures) pictures.add(p.url + (p.stream ? " 16:9" : ""));
+        assertEquals("live picture, last stream's, the channel's own; three at most", Arrays.asList("live-a 16:9", "last-b 16:9", "avatar-c"), pictures);
+        assertFalse("nobody live", face(off).lit);
+        assertTrue("an empty group", face().pictures.isEmpty());
+        assertFalse(face().lit);
+    }
+
+    /** Somebody live in one of its categories lights the card too, but isn't one of the group's channels live. */
+    @Test public void aCategoryLightsItsGroupsCard() {
+        String ref = new Category(Service.TWITCH, "Chess", "").ref();
+        CategoryLive.Counts n = new CategoryLive.Counts(5, 900, false);
+        GroupFace f = new GroupFace("Games", Arrays.asList(channel(Service.TWITCH, "a", false), GroupSort.face(ref, n)), Collections.singletonMap(ref, "art"), Collections.emptyMap());
+        assertEquals("1 channel · 1 category", f.holds);
+        assertEquals(0, f.live);
+        assertTrue(f.lit);
+        assertEquals("art", f.pictures.get(1).url);
+    }
+
+    /** A check that finds the same leaves the cards alone; what they show changing draws that card. */
+    @Test public void aCardIsDrawnAgainOnlyWhenItShowsSomethingElse() {
+        RowKeys<Object> drawn = new RowKeys<>();
+        Object grid = new Object();
+        List<List<Object>> was = Arrays.asList(face(channel(Service.TWITCH, "a", true)).look(), face(channel(Service.TWITCH, "b", false)).look());
+        assertSame(RowKeys.ALL, drawn.changed(grid, Collections.emptyList(), was));
+        assertEquals(Collections.emptyList(), drawn.changed(grid, Collections.emptyList(),
+                Arrays.asList(face(channel(Service.TWITCH, "a", true)).look(), face(channel(Service.TWITCH, "b", false)).look())));
+        assertEquals(Collections.singletonList(1), drawn.changed(grid, Collections.emptyList(),
+                Arrays.asList(face(channel(Service.TWITCH, "a", true)).look(), face(channel(Service.TWITCH, "b", true)).look())));
+    }
+
+    /** OK on a card opens that group's own page, Back from it comes to the cards, and a group deleted meanwhile closes its page. */
+    @Test public void aCardOpensItsGroup() throws Exception {
+        String cards = Sources.main("GroupsActivity"), page = Sources.main("GroupActivity");
+        assertTrue(cards.contains("card.setOnClickListener(v -> GroupActivity.open(this, f.name));"));
+        assertTrue(cards.contains("Ui.newGroup(this, store, name -> GroupActivity.open(this, name))"));
+        ScreensTest.inOrder(page, "Store.Group now = store.group(group.name);", "if (now == null) {", "finish();", "return;", "group = now;");
+        assertTrue(Sources.manifest().contains("android:name=\".GroupActivity\""));
+        assertTrue("its entry in the menu is Groups", Sources.main("SideBar").contains("here || a instanceof GroupActivity && screen == GroupsActivity.class"));
+    }
+
+    /** Names in the lists of groups are names, too; a group called "Music" stays that (review, 2026-12-31). */
+    @Test public void aGroupsNameIsNeverTranslated() {
+        Store.Group g = new Store.Group();
+        g.name = "Music";
+        List<Sheet.Row> rows = new ArrayList<>();
+        Ui.groupChoices(rows, Collections.singletonList(g), Collections.emptyList(), Collections.emptyList(), null, x -> { });
+        rows.add(Ui.membershipRow(null, channel(Service.KICK, "a", false), g, "1 channel", null));
+        for (Sheet.Row r : rows) assertTrue(r.title, r.raw);
+        assertEquals(2, rows.size());
+        assertTrue("in a category's menu", Ui.categoryGroupRow(null, new ArrayList<>(), "KICK:Chess", g, null).raw);
+    }
+
+    /** A card that goes while it is highlighted leaves the highlight in its place, and one drawn again behind the menu gets it back. */
+    @Test public void theHighlightStaysAtACardsPlace() throws Exception {
+        ScreensTest.inOrder(Sources.method(Sources.main("GroupsActivity"), "    private void fill() {"), "FocusHold.take(grid);", "grid.removeAllViews();", "FocusHold.giveInPlace(grid);");
+        ScreensTest.inOrder(Sources.method(Sources.main("FocusHold"), "    static View take(ViewGroup g)"), "child = v;", "PLACE.put(g, g.indexOfChild(child));");
+        assertTrue(Sources.method(Sources.main("FocusHold"), "    static boolean giveInPlace(").contains("PLACE.get(g)"));
+        assertFalse("its service's pill too", Sources.main("MainActivity").contains("int from = bar.getChildCount();"));
+        assertTrue(Sources.main("MainActivity").contains("for (int i = 0; i < bar.getChildCount(); i++) bar.getChildAt(i).setTag(fk + ") && Sources.main("MainActivity").contains("bar.findViewWithTag(fk + \"|\" + SERVICE_PILL)"));
+        assertTrue("on Home each group's own", Sources.main("MainActivity").contains("bar.getChildAt(i).setTag(fk + \"|\" + bar.getChildAt(i).getTag());"));
+        assertTrue("a pill of the group's page is found again when the bar changes under a menu", Sources.method(Sources.main("GroupBar"), "    static TextView action(").contains("pill.setTag(icon);"));
+    }
+
+    /** Back from Add stream, Sort, or Rename goes to the group's menu it was opened from, on that row (it went out of both). */
+    @Test public void backFromAListOfAGroupGoesToItsMenu() throws Exception {
+        ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static void editGroup("), "Sheet.showNamed(a, g.name,", "}).options(row -> {", "editGroup(a, store, selected, onChange);", "again.focusRow(row);");
+    }
+
     @Test public void downFromGroupControlsGoesToListBeforeAndroidFocusSearch() throws Exception {
-        String keys = Sources.method(Sources.main("GroupsActivity"), "public boolean dispatchKeyEvent(");
+        String keys = Sources.method(Sources.main("GroupActivity"), "public boolean dispatchKeyEvent(");
         int route = keys.indexOf("KeyEvent.KEYCODE_DPAD_DOWN && bar.hasFocus()");
         assertTrue(route > keys.indexOf("side.secondaryKey(event)"));
         int target = keys.indexOf("list.requestFocus(View.FOCUS_DOWN)", route);
@@ -17,34 +112,34 @@ public class GroupCardsTest {
 
     @Test public void asyncRefreshRetainsFocusedFilterWithoutStealingGridFocus() {
         List<String> five = Arrays.asList("Relax", "All services", "Add stream", "Sort", "Edit");
-        assertEquals(1, GroupsActivity.barFocusAfterRebuild(false, 1, null, five));
-        assertEquals(-1, GroupsActivity.barFocusAfterRebuild(false, -1, null, five));
-        assertEquals(0, GroupsActivity.barFocusAfterRebuild(true, -1, null, five));
-        assertEquals(2, GroupsActivity.barFocusAfterRebuild(false, 3, null, Arrays.asList("Relax", "Sort", "Edit")));
+        assertEquals(1, GroupActivity.barFocusAfterRebuild(false, 1, null, five));
+        assertEquals(-1, GroupActivity.barFocusAfterRebuild(false, -1, null, five));
+        assertEquals(0, GroupActivity.barFocusAfterRebuild(true, -1, null, five));
+        assertEquals(2, GroupActivity.barFocusAfterRebuild(false, 3, null, Arrays.asList("Relax", "Sort", "Edit")));
     }
 
     @Test public void refreshKeepsFocusOnTheSamePillWhenOneAppearsBeforeIt() {
         // Random was 4th; Multi-view appears before it once enough channels are live.
         List<String> after = Arrays.asList("Relax", "Add stream", "Multi-view", "Random", "Sort", "Edit");
-        assertEquals(3, GroupsActivity.barFocusAfterRebuild(false, 2, "Random", after));
+        assertEquals(3, GroupActivity.barFocusAfterRebuild(false, 2, "Random", after));
         // A pill that's gone: the nearest slot.
-        assertEquals(2, GroupsActivity.barFocusAfterRebuild(false, 2, "Gone", after));
+        assertEquals(2, GroupActivity.barFocusAfterRebuild(false, 2, "Gone", after));
     }
 
     @Test public void reSortKeepsHighlightOnTheSameChannel() {
         Channel a = new Channel(), b = new Channel(), c = new Channel(), copyOfB = new Channel();
         a.id = "a"; b.id = "b"; c.id = "c"; copyOfB.id = "b";
-        assertEquals(0, GroupsActivity.movedTo(b, Arrays.asList(copyOfB, a, c)));
-        assertEquals(2, GroupsActivity.movedTo(a, Arrays.asList(c, b, a)));
-        assertEquals(-1, GroupsActivity.movedTo(a, Arrays.asList(b, c)));
-        assertEquals(-1, GroupsActivity.movedTo(null, Arrays.asList(b, c)));
+        assertEquals(0, GroupActivity.movedTo(b, Arrays.asList(copyOfB, a, c)));
+        assertEquals(2, GroupActivity.movedTo(a, Arrays.asList(c, b, a)));
+        assertEquals(-1, GroupActivity.movedTo(a, Arrays.asList(b, c)));
+        assertEquals(-1, GroupActivity.movedTo(null, Arrays.asList(b, c)));
     }
 
     @Test public void groupsScreenUsesTheHighlightAndPillHelpers() throws Exception {
-        String src = Sources.main("GroupsActivity");
+        String src = Sources.main("GroupActivity");
         assertTrue(src.contains("int moved = movedTo(highlighted, channels);"));
         assertTrue(src.contains("else if (moved >= 0 && moved != pos) page.selectInPlace(moved, 0);"));
-        assertTrue(src.contains("barFocusAfterRebuild(focus, index, focusedName, names)"));
+        assertTrue(src.contains("barFocusAfterRebuild(focus && Sheet.current(this) == null, index, focusedName, names)"));
     }
 
     @Test public void completedGroupLoadOnlyRequestsNewOrExpiredMembersAndForgetsRemovedOnes() {
@@ -71,8 +166,8 @@ public class GroupCardsTest {
         first.id = "a";
         second.id = "b";
         List<Channel> shown = new ArrayList<>(Arrays.asList(first, second));
-        assertEquals(GroupsActivity.SAME, GroupsActivity.updateChannels(shown, Arrays.asList(first, second)));
-        assertEquals(GroupsActivity.CHANGED, GroupsActivity.updateChannels(shown, Arrays.asList(second, first)));
+        assertEquals(GroupActivity.SAME, GroupActivity.updateChannels(shown, Arrays.asList(first, second)));
+        assertEquals(GroupActivity.CHANGED, GroupActivity.updateChannels(shown, Arrays.asList(second, first)));
         assertSame(second, shown.get(0));
         // The list read again (coming back, a check of who's live): the same channels in the same places are other
         // objects. The rows are told, each drawing only what it shows differently; the list isn't laid out again.
@@ -80,18 +175,18 @@ public class GroupCardsTest {
         secondAgain.id = "b";
         firstAgain.id = "a";
         firstAgain.live = true;
-        assertEquals(GroupsActivity.REBIND, GroupsActivity.updateChannels(shown, Arrays.asList(secondAgain, firstAgain)));
+        assertEquals(GroupActivity.REBIND, GroupActivity.updateChannels(shown, Arrays.asList(secondAgain, firstAgain)));
         assertSame("the new reading is what the rows show", firstAgain, shown.get(1));
-        assertEquals("one more", GroupsActivity.CHANGED, GroupsActivity.updateChannels(shown, Arrays.asList(secondAgain, firstAgain, new Channel())));
-        assertEquals(GroupsActivity.CHANGED, GroupsActivity.updateChannels(shown, Collections.emptyList()));
+        assertEquals("one more", GroupActivity.CHANGED, GroupActivity.updateChannels(shown, Arrays.asList(secondAgain, firstAgain, new Channel())));
+        assertEquals(GroupActivity.CHANGED, GroupActivity.updateChannels(shown, Collections.emptyList()));
         assertTrue(shown.isEmpty());
         // A category's row is made anew at each reading: saying the same, it's the same row, and nothing is told.
         String chess = Category.ref(Service.KICK, "Chess");
         shown.add(GroupSort.face(chess, new CategoryLive.Counts(3, 100, false)));
-        assertEquals(GroupsActivity.SAME, GroupsActivity.updateChannels(shown, Arrays.asList(GroupSort.face(chess, new CategoryLive.Counts(3, 100, false)))));
-        assertEquals("more watching", GroupsActivity.REBIND, GroupsActivity.updateChannels(shown, Arrays.asList(GroupSort.face(chess, new CategoryLive.Counts(3, 250, false)))));
+        assertEquals(GroupActivity.SAME, GroupActivity.updateChannels(shown, Arrays.asList(GroupSort.face(chess, new CategoryLive.Counts(3, 100, false)))));
+        assertEquals("more watching", GroupActivity.REBIND, GroupActivity.updateChannels(shown, Arrays.asList(GroupSort.face(chess, new CategoryLive.Counts(3, 250, false)))));
         assertEquals(250, shown.get(0).viewers);
-        assertEquals("nobody live in it any more", GroupsActivity.REBIND, GroupsActivity.updateChannels(shown, Arrays.asList(GroupSort.face(chess, new CategoryLive.Counts(0, 0, false)))));
+        assertEquals("nobody live in it any more", GroupActivity.REBIND, GroupActivity.updateChannels(shown, Arrays.asList(GroupSort.face(chess, new CategoryLive.Counts(0, 0, false)))));
     }
 
     /**
@@ -201,16 +296,15 @@ public class GroupCardsTest {
         Store.Group g = new Store.Group();
         g.name = "Music";
         g.sort = GroupSort.DEFAULT;
-        String s3 = GroupsActivity.barSignature(g, null, true, true, 3, 2, 3);
-        String s4 = GroupsActivity.barSignature(g, null, true, true, 4, 3, 4);
+        String s3 = GroupActivity.barSignature(g, null, true, true, 3, 2, 3);
+        String s4 = GroupActivity.barSignature(g, null, true, true, 4, 3, 4);
         assertEquals(s3, s4);
-        assertNotEquals(s3, GroupsActivity.barSignature(g, Service.YOUTUBE, true, true, 3, 2, 3));
-        assertNotEquals(s3, GroupsActivity.barSignature(g, null, false, true, 3, 2, 3));
-        assertNotEquals(s3, GroupsActivity.barSignature(g, null, true, true, 1, 1, 1));
-        assertNotEquals(s3, GroupsActivity.barSignature(g, null, true, true, 5, 5, 5)); // >4 live hides Multi-view
+        assertNotEquals(s3, GroupActivity.barSignature(g, Service.YOUTUBE, true, true, 3, 2, 3));
+        assertNotEquals(s3, GroupActivity.barSignature(g, null, false, true, 3, 2, 3));
+        assertNotEquals(s3, GroupActivity.barSignature(g, null, true, true, 1, 1, 1));
+        assertNotEquals(s3, GroupActivity.barSignature(g, null, true, true, 5, 5, 5)); // >4 live hides Multi-view
         g.sort = GroupSort.RECENT;
-        assertNotEquals(s3, GroupsActivity.barSignature(g, null, true, true, 3, 2, 3));
-        assertEquals("none", GroupsActivity.barSignature(null, null, false, false, 0, 0, 0));
+        assertNotEquals(s3, GroupActivity.barSignature(g, null, true, true, 3, 2, 3));
     }
 
     @Test public void groupsOnlyShowMembersFilteredByServiceAndFollowedPickerIsAlphabeticalWithIcons() {
@@ -225,10 +319,10 @@ public class GroupCardsTest {
         Store.Group g = new Store.Group();
         g.name = "Mix";
         g.keys = new ArrayList<>(Arrays.asList(LiveState.key(yt), LiveState.key(kick)));
-        List<Channel> in = GroupsActivity.members(g, followed);
+        List<Channel> in = GroupActivity.members(g, followed);
         assertEquals(2, in.size());
-        assertEquals(1, GroupsActivity.filterService(in, Service.KICK).size());
-        assertSame(kick, GroupsActivity.filterService(in, Service.KICK).get(0));
+        assertEquals(1, GroupActivity.filterService(in, Service.KICK).size());
+        assertSame(kick, GroupActivity.filterService(in, Service.KICK).get(0));
 
         // Add-stream list of all followed streams is alphabetical and carries live status.
         List<Store.Followed> raw = new ArrayList<>();
@@ -248,5 +342,16 @@ public class GroupCardsTest {
             assertTrue(s.name(), glyphs.add(s.iconGlyph()));
         }
         assertEquals("▶", Service.YOUTUBE.iconGlyph());
+    }
+
+    /** Someone new is told what the page is for and how to go on, not only that it is empty (owner, 2026-12-31). */
+    @Test public void emptyPagesSayWhatToDo() throws Exception {
+        String groups = Sources.main("GroupsActivity");
+        assertFalse("nothing but that there are none", groups.contains("\"No groups yet\""));
+        assertTrue(groups.contains("Ui.lines(\"Put channels and categories that belong together in a group\","));
+        assertTrue("only while there are none", groups.contains("empty.setVisibility(faces.isEmpty() ? View.VISIBLE : View.GONE);"));
+        assertEquals("Follow channels to see them here\nAdd some in Settings ▶ Add channels", SettingsActivity.followFirst());
+        for (String page : new String[]{"GroupActivity", "GuideActivity"}) assertTrue(page, Sources.main(page).contains("SettingsActivity.followFirst()"));
+        assertTrue("by the button's own name", Sources.main("GroupActivity").contains("I18n.f(\"Choose %s above to put some in\", I18n.t(\"Add stream\"))"));
     }
 }

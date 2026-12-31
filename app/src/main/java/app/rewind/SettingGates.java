@@ -73,6 +73,8 @@ final class SettingGates {
             case "autoNext":
                 return where(Service::pastStreams);
             case "showSupport": // where a chat can carry support
+            case "supportHighlight":
+            case "supportColor":
                 return where(s -> Support.inChat(s, false));
             case "liveChat": // everything about chat itself: where there is one (owner, 2026-12-29)
             case "chatPosition":
@@ -144,7 +146,7 @@ final class SettingGates {
                 return only(Service.KICK, Service.TWITCH);
             case "showSupport":
                 return where(s -> Support.inChat(s, true));
-            case "streamerMentions": // boxes are only drawn where the chat's lines are Sidestream's own ({@link StreamView#ownChatLines})
+            case "streamerMentions": // stripes are only drawn where the chat's lines are Sidestream's own ({@link StreamView#ownChatLines})
             case "highlightWords":
                 return only(Service.KICK);
             case "chatBadges":
@@ -153,6 +155,7 @@ final class SettingGates {
                 return only(Service.YOUTUBE);
             case Store.PINNED_MESSAGES: // told of live only
             case "removedMessages":
+            case "supportHighlight": // a replay with support is the site's own page (Twitch's only in multi-view isn't)
                 return only();
             default:
                 return null;

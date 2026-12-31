@@ -76,7 +76,7 @@ final class RowOption {
     static String summary(String row) {
         switch (row) {
             case "continue": case "past": case "groups": return "Choose how many streams it shows";
-            case "live": return "Choose the order of its streams";
+            case "live": return "Choose how its streams are sorted";
             case "recent": return "Choose how many channels it keeps";
             default: return null;
         }

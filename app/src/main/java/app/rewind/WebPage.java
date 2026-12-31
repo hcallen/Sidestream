@@ -50,24 +50,34 @@ final class WebPage {
         return json.replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
     }
 
-    private static byte[] icon;
+    private static byte[] icon, logo;
 
-    /** The app icon as a PNG, at its sharpest size, for the page's logo and the browser tab. */
+    /** The app's icon with its tile, as a PNG for the browser's tab (which may be light). */
     static synchronized byte[] icon() {
-        if (icon != null) return icon;
+        if (icon == null) icon = png(R.mipmap.ic_launcher);
+        return icon;
+    }
+
+    /** The mark alone, as a PNG for the page, which is as dark as the TV's menu. */
+    static synchronized byte[] logo() {
+        if (logo == null) logo = png(R.drawable.logo);
+        return logo;
+    }
+
+    /** One of the app's own pictures as a PNG, big enough for a sharp logo. */
+    private static byte[] png(int picture) {
         try {
-            android.graphics.drawable.Drawable d = Provider.app.getResources().getDrawableForDensity(R.mipmap.ic_launcher, android.util.DisplayMetrics.DENSITY_XXXHIGH, null);
-            int w = Math.max(1, d.getIntrinsicWidth()), h = Math.max(1, d.getIntrinsicHeight());
-            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
-            d.setBounds(0, 0, w, h);
+            int size = 192;
+            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888);
+            android.graphics.drawable.Drawable d = Provider.app.getResources().getDrawableForDensity(picture, android.util.DisplayMetrics.DENSITY_XXXHIGH, null);
+            d.setBounds(0, 0, size, size);
             d.draw(new android.graphics.Canvas(b));
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
             b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out);
-            icon = out.toByteArray();
+            return out.toByteArray();
         } catch (Exception e) {
-            icon = new byte[0];
+            return new byte[0];
         }
-        return icon;
     }
 
     /** An icon among words, in their colour. */
@@ -161,7 +171,6 @@ final class WebPage {
         vars.put("I_BACK", inline(Icons.BACK));
         vars.put("I_PLAY", inline(Icons.PLAY_PAUSE));
         vars.put("I_MENU", inline(Icons.MENU));
-        vars.put("SOURCES", notes(SettingsActivity.SOURCES) + notes(SettingsActivity.HOSTS));
         vars.put("PRIVACY", notes(SettingsActivity.PRIVACY));
         vars.put("LICENSE", notes(SettingsActivity.LICENSE));
         int categories = new Store(Provider.app).categories().size();
@@ -344,8 +353,9 @@ body{margin:0;font:16px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-seri
 a{color:var(--acc)}
 .app{display:grid;grid-template-columns:300px minmax(0,1fr);max-width:1210px;margin:0 auto;min-height:100vh}
 aside{position:sticky;top:0;align-self:start;height:100vh;overflow:hidden auto;scrollbar-width:thin;padding:26px 18px 20px 26px}
-.brand{display:flex;align-items:center;gap:12px}.brand>div{min-width:0}.brand b{font-size:24px}.brand small{display:block;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}.brand .mi{display:flex;gap:4px}.mi span{overflow:hidden;text-overflow:ellipsis}.mi i{flex:none;font-style:normal}
-.logo{width:44px;height:44px;border-radius:12px;flex:none;display:block}
+/* The mark and the TV's lines start where the menu's icons do (16 px in; on a narrow screen 14), the name where their names do (52 px in). */
+.brand{display:flex;align-items:center;gap:4px}.brand b{font-size:24px}.dev{display:block;padding-left:16px;color:var(--muted);font-size:12px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mi{display:flex;gap:4px}.mi span{overflow:hidden;text-overflow:ellipsis}.mi i{flex:none;font-style:normal}
+.logo{width:34px;height:34px;margin-left:14px;flex:none;display:block} /* the mark starts 2 px into its picture */
 .hint{color:var(--muted);font-size:13px;margin:8px 0 16px;padding-left:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .dot{width:8px;height:8px;margin:0 8px;border-radius:50%;background:var(--acc);display:inline-block}
 nav{display:flex;flex-direction:column;gap:4px}
@@ -356,7 +366,7 @@ nav a:hover{background:var(--card2)}
 nav a.on{background:var(--card);color:var(--acc)}
 nav a:focus-visible{background:var(--acc);color:var(--ink);outline:none}
 main{padding:26px 30px 80px;min-width:0}.tab{max-width:760px}#t_following{max-width:none}
-h1{color:var(--acc);font-size:30px;margin:4px 0 6px}
+h1{font-size:30px;margin:4px 0 6px}
 .desc{color:var(--muted);margin:0 0 6px;font-size:15px}
 .grp{color:var(--muted);font-weight:700;font-size:13px;letter-spacing:1.4px;text-transform:uppercase;margin:24px 4px 8px}
 .tab{display:none}.tab.on{display:block}
@@ -367,7 +377,7 @@ h2{margin:0 0 2px;font-size:18px}.sub{color:var(--muted);margin:0 0 10px;font-si
 .rowi{display:flex;align-items:center;gap:14px;background:var(--card);border:2px solid transparent;border-radius:14px;padding:14px 20px;margin-top:10px;color:var(--text);text-decoration:none}
 .rowi:hover,.rowi:focus{border-color:var(--acc);background:var(--sel);outline:none}
 .rowi span{flex:1;min-width:0}.rowi b{font-size:17px;display:block}.rowi small{color:var(--muted);font-size:14px}
-.rowi em{font-style:normal;color:var(--acc);font-weight:700;white-space:nowrap}.rowi em.warn{color:var(--warn)}
+.rowi em{font-style:normal;color:var(--muted);font-weight:700;white-space:nowrap}.rowi em.warn{color:var(--warn)}
 .muted{color:var(--muted);font-size:14px;margin:8px 0 0}.warn{color:var(--warn);font-size:14px;margin:6px 0 0}.warn.danger{color:var(--bad);font-size:15px;margin:10px 0 0}
 input[type=text],input[type=password],input[type=url],input[type=search],textarea,select{width:100%;font:inherit;font-size:17px;padding:12px 14px;border-radius:10px;border:1px solid var(--line);background:#121518;color:var(--text);outline:none}
 /* A drop-down is as wide as its longest choice, with an arrow of its own (owner, 2026-12-29). */
@@ -390,18 +400,18 @@ input.sw{-webkit-appearance:none;appearance:none;width:44px;height:26px;border-r
 input.sw:checked{background:var(--acc)}.sw:checked::after{transform:translateX(18px);background:var(--accd)}.sw:focus-visible{outline:2px solid var(--text);outline-offset:2px}
 @media(max-width:560px){.sitem.one{display:block}.sitem.one>.stx{display:block;margin-bottom:8px}.sitem>.pick,.sitem>.stx+div{max-width:none}.sitem{gap:16px}.sitem select{font-size:16px;padding:12px 32px 12px 12px;background-position:right 11px center}}
 .check:not(.sitem) input{top:-1px}
-kbd{display:inline-block;padding:0 .5em;border-radius:.35em;background:rgba(255,255,255,.18);color:var(--text);font:inherit;font-weight:700;line-height:1.35}.snote{display:block;color:var(--muted);font-size:14px;line-height:1.45;margin-top:2px}.chip{cursor:pointer}
+kbd{color:var(--text);font:inherit;font-weight:700}.snote{display:block;color:var(--muted);font-size:14px;line-height:1.45;margin-top:2px}.chip{cursor:pointer}
 button,.b{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-size:16px;font-weight:700;padding:11px 16px;border-radius:10px;border:2px solid transparent;margin:12px 8px 0 0;background:var(--card2);color:var(--text);text-decoration:none;cursor:pointer}
 button:hover,.b:hover{border-color:var(--acc)}
 .go{background:var(--acc);color:var(--accd)}.go.tw{background:var(--tw);color:#fff}.go.tw:hover{border-color:#c9b0ff}
 .ghost{background:transparent;border-color:var(--line)}
 button:disabled{opacity:.4;cursor:default;border-color:transparent}
-.btns{display:flex;flex-wrap:wrap}.glbl{margin:0 0 12px;color:var(--acc);font-size:15px}.sub+.glbl{margin-top:18px}
+.btns{display:flex;flex-wrap:wrap}.glbl{margin:0 0 12px;color:var(--muted);font-size:15px}.sub+.glbl{margin-top:18px}
 .snote .svs{display:block;margin-bottom:3px}.snote .svt{display:grid;grid-template-columns:max-content 1fr;column-gap:14px}.snote .sv-ic{margin-top:3px}label.sitem .snote .sv{display:inline-block;margin-right:6px}.svl{flex:none;font-weight:600;align-self:center}.addto .pick{flex:none;width:210px;position:relative}.addto .pick select{width:100%;padding-left:42px}.pick>.svl{position:absolute;left:14px;top:50%;transform:translateY(-50%);line-height:0;pointer-events:none}.pick>.svl img{margin:0!important}.addn{display:flex;gap:10px;align-items:stretch}.addn+.addn{margin-top:6px}.addn input,.addn .nm{flex:1;min-width:0}.addn input{text-overflow:ellipsis}.addn button{margin:0;flex:none;min-width:132px;padding-left:10px;padding-right:10px;white-space:nowrap}
 @media(max-width:480px){.addn{gap:6px}.addto{flex-wrap:wrap}.addto>.pick,.addto>.svl,.addto>input,.addto>button{width:100%;flex:none}.addn input{padding-left:10px;padding-right:6px;font-size:15px}.addn button{min-width:112px;font-size:15px}}
 .nm{padding:12px 14px;border-radius:10px;border:1px solid var(--line);font-size:17px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 details{margin-top:10px;background:#15191c;border-radius:10px;padding:12px 14px}
-summary{cursor:pointer;font-weight:700;color:var(--acc)}
+summary{cursor:pointer;font-weight:700;color:var(--text)}
 .steps{padding-left:20px;color:#cfd6da;font-size:15px}.steps li{margin:10px 0}
 ol.steps3{list-style:none;padding:0;margin:0}
 .steps3 li{display:flex;gap:14px;padding:14px 0;border-top:1px solid var(--line)}.steps3 li:first-child{border-top:0;padding-top:4px}
@@ -433,7 +443,7 @@ body.off #off{display:flex}body.off .dot{background:var(--bad)}
 .sv-ic{width:16px;height:16px;border-radius:3px;vertical-align:-3px;object-fit:contain;margin-right:4px;flex:none}
 .lbl .sv-ic{margin-right:6px}.chip .sv-ic{width:14px;height:14px;vertical-align:-2px;margin-right:2px}
 .st-bar .sv-ic{width:20px;height:20px;vertical-align:-4px;margin-right:8px}.st-legend .sv-ic{margin-right:0}
-.tag.on-air{color:#fff;background:#e5383b}.fl{color:var(--muted);font-size:13px;margin:4px 0 0}.fsel{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.tag.on-air{color:#fff;background:#e5383b}.av.on-air{outline:2px solid #e5383b;outline-offset:1px}.fl{color:var(--muted);font-size:13px;margin:4px 0 0}.fsel{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .tag{display:inline-block;font-size:12px;color:var(--muted);background:var(--card2);padding:2px 8px;border-radius:10px;margin:4px 4px 0 0}
 .fa{display:flex;gap:6px;flex-wrap:wrap}.fr>.fa{justify-content:flex-end;max-width:calc(100% - 256px)}@media(max-width:1200px){.fr>.fa{flex:0 0 100%;max-width:none;justify-content:flex-start}}.fa button{margin:0;padding:8px 12px;font-size:14px}
 .gp{width:100%;border-top:1px solid var(--line);padding-top:8px}.gp .chips{margin-top:0}.gp .row{margin-top:10px}
@@ -445,17 +455,18 @@ body.off #off{display:flex}body.off .dot{background:var(--bad)}
 code{background:var(--card2);padding:2px 6px;border-radius:6px;font-size:14px;word-break:break-all}
 .tri{display:inline-block;position:relative}
 @media(max-width:820px){body{background:var(--bg)}.app{display:block}aside{position:sticky;height:auto;z-index:5;background:rgba(14,16,18,.94);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:14px 16px 10px;border-bottom:1px solid var(--line)}
-.brand b{font-size:20px}.hint{margin:4px 0 8px;padding-left:14px;gap:6px}.dot{margin:0 6px}nav{flex-direction:row;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+.brand{gap:6px}.logo{width:32px;height:32px;margin-left:12px}.dev{padding-left:14px}.brand b{font-size:20px}.hint{margin:4px 0 8px;padding-left:14px;gap:6px}.dot{margin:0 6px}nav{flex-direction:row;overflow-x:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
 nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;height:20px}main{padding:12px 16px 70px}h1{font-size:26px}}
 </style></head><body>
 <div class=app><aside>
-<div class=brand><img class=logo src='{{K}}/icon.png' alt='' onerror="this.style.visibility='hidden'">
-<div><b>Sidestream</b><small>{{I_TV}} {{DEVICE}}</small><small class=mi><span>{{MODEL}}</span><i>· {{IP}}</i></small></div></div>
+<div class=brand><img class=logo src='{{K}}/logo.png' alt='' onerror="this.style.visibility='hidden'">
+<b>Sidestream</b></div>
+<small class=dev>{{I_TV}} {{DEVICE}}</small><small class='dev mi'><span>{{MODEL}}</span><i>· {{IP}}</i></small>
 <div class=hint><span class=dot></span><span id=cs>{{h:Connected}}</span></div>
 <nav>{{NAV}}</nav>
 </aside><main>
 
-<section class=tab id=t_home><h1>{{h:Remote & keyboard}}</h1><p class=desc>{{h:Type text or send links and control Sidestream on %s from here. Pick a section on the left for the rest.|@DEVICE}}</p>
+<section class=tab id=t_home><h1>{{h:Remote & keyboard}}</h1><p class=desc>{{h:Type text or send links and control Sidestream on %s from here.|@DEVICE}}</p>
 <p class='warn danger'>{{I_WARNING}} {{h:Traffic between this website and the TV isn't encrypted. Someone on your home network could see everything you type including passwords.}}</p>
 <div class=grp>{{h:Send to %s|@DEVICE}}</div>
 <div class=card><h2>{{h:Send text or links to the TV}}</h2><p class=sub>{{h:Type into any open box on the TV for searches or logins. Paste a stream link to open it or save a video to Watch later.}}</p>
@@ -574,8 +585,6 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 <div class=card><h2>{{h:Check for updates}}</h2><p class=sub>{{h:Version %s is installed|@VERSION}}</p><div class=btns><button class=go onclick="go('update','','{{a:Checking for updates on the TV}}')">{{h:Check on the TV}}</button></div><div id=sAbout></div></div>
 <div class=grp>{{h:Feedback}}</div>
 <a class=rowi href='https://{{PROJECT}}' target=_blank rel=noopener><span><b>{{h:Sidestream on GitHub}}</b><small>{{h:Report a problem or suggest a feature}}</small></span><em>↗</em></a>
-<div class=grp>{{h:Sources}}</div>
-{{SOURCES}}
 <div class=grp>{{h:Privacy}}</div>
 {{PRIVACY}}
 <div class=grp>{{h:License}}</div>
@@ -584,7 +593,7 @@ nav a{flex:none;padding:8px 12px;font-size:15px;gap:6px}nav a i{width:20px;heigh
 </section>
 </main></div>
 
-<div id=off><div class=offc><img src='{{K}}/icon.png' alt='' onerror="this.style.display='none'" style='width:72px;height:72px;border-radius:18px;display:block;margin:0 auto 18px'><div class=spin></div><h2>{{h:Reconnecting to %s…|@DEVICE}}</h2><p class=sub>{{h:The TV isn't answering. This website reconnects automatically.}}</p>
+<div id=off><div class=offc><img src='{{K}}/logo.png' alt='' onerror="this.style.display='none'" style='width:72px;height:72px;display:block;margin:0 auto 18px'><div class=spin></div><h2>{{h:Reconnecting to %s…|@DEVICE}}</h2><p class=sub>{{h:The TV isn't answering. This website reconnects automatically.}}</p>
 <ol><li>{{h:Turn on the TV and open %s.|<b>Sidestream</b>}}</li><li>{{h:Keep Sidestream open. The website works only while it's open.}}</li><li>{{h:Make sure this phone or computer is on the same network as the TV.}}</li><li>{{h:Still nothing? Open the side menu ▶ %s on the TV and scan the code again (the TV's address may have changed).|<b>[[Phone & computer]]</b>}}</li></ol>
 <p class=muted id=offt></p><button class=go onclick='poll()'>{{h:Try now}}</button></div></div>
 <dialog id=ask class=card><p id=askQ></p><div class=btns><button id=askY class=go></button><button class=ghost onclick="$('ask').close()">{{h:Cancel}}</button></div></dialog>
@@ -601,7 +610,7 @@ function $(i){return document.getElementById(i)}
 var sending=0; // what's on its way to the TV and not answered yet: an import, a change
 (function(f){window.fetch=function(u,o){o=o||{};o.headers={'X-Sidestream':'1'};var p=f.call(window,u,o);p.then(function(r){if(r.status==401||r.status==410)location.reload()},function(){});if(o.method){sending++;var d=function(){sending--};p.then(d,d)}return p}})(window.fetch);
 function loadS(){fetch(K+'/settings',{cache:'no-store'}).then(function(r){return r.json()}).then(function(o){if(o.made!=MADE&&/^#(channels|addcategories|following)$/.test(location.hash)&&!unsaved())location.reload();else renderS(o)}).catch(lost)}
-// A description, with the keys it names as keycaps, as the TV draws them (KeyHints.named); a ▶ without a ◀ is a path.
+// A description, with the keys it names in bold white, as the TV draws them (KeyHints.named); a ▶ without a ◀ is a path.
 function noteS(t){return esc(t).replace(String(t).indexOf('◀')<0?/\\bOK\\b|[▲▼]/g:/\\bOK\\b|[◀▲▼▶]/g,'<kbd>$&</kbd>')}
 function itemS(it){var id=esc(it.id),note=it.note||it.services?"<small class=snote>"+iconsS(it)+noteS(it.note||'')+"</small>":"";
  if(it.type=='heading')return "<div class=shead>"+esc(it.label)+"</div>";
@@ -830,13 +839,13 @@ function renderF(){var q=($('fq').value||'').trim().toLowerCase(),n=Object.creat
   +"<button class=ghost data-c=\\""+esc(c.ref)+"\\" onclick=\\"editF({action:'category_unfollow',category:this.dataset.c})\\">{{q:Unfollow}}</button></div>"}).join('')
   :C.length?"<p class=muted>{{q:No categories match.}}</p>":"<p class=muted>{{q:You don't follow any categories yet}} <a href='#addcategories'>{{q:Add categories}}</a></p>"}
 }
-function avErr(img){var d=document.createElement('div');d.className='av';d.textContent=img.dataset.ch||'?';img.replaceWith(d)}
+function avErr(img){var d=document.createElement('div');d.className=img.className;d.textContent=img.dataset.ch||'?';img.replaceWith(d)}
 function rowF(f){var on=!!fsel[f.key],open=fopen==f.key,gs=f.groups||[],ch=(f.name||'?').charAt(0).toUpperCase();
  var gp=open?"<div class=gp><div class=chips>"+(F.groups.length?F.groups.map(function(g){var has=gs.indexOf(g.name)>=0;
   return "<button class='chip"+(has?" on":"")+"' data-g=\\""+esc(g.name)+"\\" onclick='togG(kOf(this),this.dataset.g,"+(has?"false":"true")+")'>"+(has?"✓ ":"＋ ")+esc(g.name)+"</button>"}).join(''):"<span class=muted>{{q:No groups yet — create one below}}</span>")
   +"</div><div class=row><input type=text placeholder='{{q:New group name…}}' onkeydown='keyNewG(event,this)'><button onclick='addNewG(kOf(this),this.previousElementSibling)'>{{q:Add}}</button></div></div>":"";
  return "<div class='fr"+(on?" sel":"")+"' data-k=\\""+esc(f.key)+"\\"><label class=fc><input type=checkbox"+(on?" checked":"")+" onchange='selF(kOf(this),this.checked)'></label>"
- +(f.avatar?"<img class=av src=\\""+esc(f.avatar)+"\\" alt='' referrerpolicy=no-referrer loading=lazy data-ch=\\""+esc(ch)+"\\" onerror='avErr(this)'>":"<div class=av>"+esc(ch)+"</div>")
+ +(f.avatar?"<img class='av"+(f.live?" on-air":"")+"' src=\\""+esc(f.avatar)+"\\" alt='' referrerpolicy=no-referrer loading=lazy data-ch=\\""+esc(ch)+"\\" onerror='avErr(this)'>":"<div class='av"+(f.live?" on-air":"")+"'>"+esc(ch)+"</div>")
  +"<div class=fm><img class=sv-ic src='"+K+"/favicon/"+esc(f.service)+"' alt='"+esc(f.label)+"' title='"+esc(f.label)+"' data-l='"+esc(f.label)+"' data-c='"+esc(f.color)+"' data-t='"+esc(f.text)+"' onerror='svErr(this)'><b>"+esc(f.name)+"</b>"+(f.live?"<span class='tag on-air'>{{q:Live now}}</span>":"")+(f.hidden?"<span class=tag>{{q:Hidden}}</span>":"")
  +gs.map(function(g){return "<span class=tag>{{I_FOLDER}} "+esc(g)+"</span>"}).join('')+(!f.live&&f.last?"<p class=fl>"+esc(f.last)+"</p>":"")+"</div>"
  +"<div class=fa>"+(f.live?"<button class=ghost onclick=\\"onTv({action:'watch',keys:[kOf(this)]})\\">{{q:Watch live on TV}}</button>":"")+"<button class=ghost onclick=\\"onTv({action:'open',keys:[kOf(this)]})\\">{{q:Open on TV}}</button>"
@@ -1008,7 +1017,7 @@ ol{display:inline-block;text-align:left;color:#9aa3a8;margin:4px 0 0;padding-lef
 input,button{display:block;width:100%;font:inherit;border-radius:10px;padding:12px 14px;margin-top:12px}
 input{font-size:26px;letter-spacing:.2em;text-align:center;border:1px solid #262c31;background:#121518;color:#f2f4f5;outline:none}input:focus{border-color:#5ee37a}
 button{border:0;background:#5ee37a;color:#06210d;font-weight:700;cursor:pointer}button:disabled{opacity:.6}#said{color:#f0b429;margin-top:12px;min-height:26px}
-</style></head><body><main><img src='{{K}}/icon.png' alt=''>
+</style></head><body><main><img src='{{K}}/logo.png' alt=''>
 """;
 
     private static final String OFF = """

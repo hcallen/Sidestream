@@ -324,7 +324,7 @@ public class ReplaysTest {
         assertTrue(tile.contains("live, v, null, false, rewinds ? null : Boolean.FALSE"));
         // The menu puts the highlight there as it opens, and moves it off a Resume the answer ruled out.
         String code = Sources.method(ui, "    private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p, boolean resume, Boolean saved,");
-        ScreensTest.inOrder(code, "Sheet s = Sheet.show(", "if (resume) s.focusRow(firstChoice(s.rows(), true, checking[0]));", "if (ask == null) return;",
+        ScreensTest.inOrder(code, "Sheet s = Sheet.showNamed(", "if (resume) s.focusRow(firstChoice(s.rows(), true, checking[0]));", "if (ask == null) return;",
                 "s.refresh();", "Sheet.Row on = s.focused();",
                 "if (resume && on != null && on.off != null && on.title.startsWith(\"▶\")) s.focusRow(firstChoice(s.rows(), true, false));");
     }
@@ -335,7 +335,7 @@ public class ReplaysTest {
         String code = Sources.method(ui, "    private static void liveChoices(Activity a, String title, Runnable live, Video v, Store.Progress p, boolean resume, Boolean saved,");
         // Watch live is offered at once (owner, 2026-12-21: on Live now, during a check of who's live, it didn't come);
         // what's looked up comes meanwhile, on threads a refresh doesn't fill, and the menu is then drawn again.
-        ScreensTest.inOrder(code, "Sheet s = Sheet.show(", "replayRows(rows, a, now[0].v, p, now[0].saved", "if (ask == null) return;",
+        ScreensTest.inOrder(code, "Sheet s = Sheet.showNamed(", "replayRows(rows, a, now[0].v, p, now[0].saved", "if (ask == null) return;",
                 "pill.end(key);", "checking[0] = false;", "if (Sheet.current(a) != s) return;", "s.refresh();",
                 "Runnable task = () -> {", "if (waiting.get() == null) return;", "got = ask.get();", "} catch (RuntimeException e) {",
                 "got = new Found(v, Boolean.FALSE);", "waiting.getAndSet(null)", "if (accept != null) accept.accept(answer);",

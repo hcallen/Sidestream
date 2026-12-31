@@ -29,23 +29,18 @@ public class MultiSeekTest {
         assertTrue(StreamView.arrowMovesBetween(DOWN, false, false));
     }
 
+    /** Owner, 2026-12-31: only the key nobody would guess; with several streams the screen says it once for all of them. */
     @Test
-    public void hintSaysWhatTheArrowsDo() {
-        assertEquals("OK  pause  ·  ◀ ▶  seek  ·  Hold OK  options", StreamView.seekHint(false, false, false)); // one stream
-        assertEquals("OK  pause  ·  Hold OK  options", StreamView.seekHint(false, true, false)); // several: no ◀ ▶ seek
-        assertEquals("◀ ▶  move", StreamView.seekHint(true, true, false)); // moving through it from its options
-        // paused, OK plays (as the live bar says it)
-        assertEquals("OK  play  ·  ◀ ▶  seek  ·  Hold OK  options", StreamView.seekHint(false, false, true));
-        assertEquals("OK  play  ·  Hold OK  options", StreamView.seekHint(false, true, true));
-        assertEquals(LiveBar.hint(true, false), StreamView.seekHint(false, true, true));
-        assertEquals("◀ ▶  move", StreamView.seekHint(true, false, true));
+    public void aBarNamesOnlyTheOptionsKey() {
+        assertEquals("Hold OK  options", StreamView.barHint(false));
+        assertNull(StreamView.barHint(true));
     }
 
     /** Both players use the hint when their bar shows; the screen asks the shared rule; the options offer the way to seek. */
     @Test
     public void wiredInEveryPlayer() throws Exception {
-        assertTrue(DriftTest.src("NativeStream.java").contains("seekBar.hint(seekHint());"));
-        assertTrue(DriftTest.src("WebStream.java").contains("overlay.hint(seekHint());"));
+        assertTrue(DriftTest.src("NativeStream.java").contains("seekBar.hint(barHint(several()));"));
+        assertTrue(DriftTest.src("WebStream.java").contains("overlay.hint(barHint(several()));"));
         String mv = DriftTest.src("MultiView.java");
         assertTrue(mv.contains("if (arrow && arrowPicks(k, s)) {"));
         assertTrue(Sources.method(mv, "    private static boolean arrowPicks(int k, StreamView s) {").contains("return s == null || StreamView.arrowMovesBetween(k, s.usesArrow(k), s.video() != null);"));
@@ -59,10 +54,7 @@ public class MultiSeekTest {
      */
     @Test
     public void liveBarLeavesKeysToTheScreen() throws Exception {
-        assertEquals("OK  pause  ·  Hold OK  options", LiveBar.hint(false, false));
-        assertEquals("OK  play  ·  Hold OK  options", LiveBar.hint(true, false)); // paused: OK plays
-        assertNull(LiveBar.hint(false, true));
-        assertNull(LiveBar.hint(true, true));
+        assertTrue(Sources.method(DriftTest.src("LiveBar.java"), "    private void showHint() {").contains("String h = hasButtons() ? null : StreamView.barHint(several);"));
         assertTrue(DriftTest.src("NativeStream.java").contains("if (liveBar != null) liveBar.setSeveral(several());"));
         assertTrue(DriftTest.src("WebStream.java").contains("if (liveBar != null) liveBar.setSeveral(several());"));
     }

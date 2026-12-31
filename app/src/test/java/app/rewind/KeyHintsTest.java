@@ -17,7 +17,7 @@ public class KeyHintsTest {
         assertArrayEquals(new String[]{"◀ or BACK", "Close"}, p.get(3));
     }
 
-    /** Every language names the same number of keys, so none of them loses its keycaps. */
+    /** Every language names the same number of keys, so none of them loses its marked keys. */
     @Test
     public void translationsKeepTheirKeys() throws Exception {
         int checked = 0;
@@ -31,7 +31,51 @@ public class KeyHintsTest {
                 for (String[] item : tr) assertNotNull(c[i], item[0]);
             }
         }
-        assertTrue("hints found: " + checked, checked >= 17);
+        assertTrue("hints found: " + checked, checked >= 12);
+    }
+
+    /**
+     * Owner, 2026-12-31: "I don't think we need hints everywhere about pressing ok will select something or pressing
+     * return will go back". A plain key is named only where it does what nobody would expect of it.
+     */
+    @Test
+    public void whatAnyoneWouldTryIsNotSaid() throws Exception {
+        java.util.List<String> expected = java.util.Arrays.asList(
+                "OK remind me", "OK remove the reminder", // it doesn't open the stream
+                "OK watch", // over a stream that plays: OK would pause it
+                "◀ ▶ move", "OK done", // Rewind & fast-forward among several streams, where the arrows pick one
+                "▲ ▼ move it", "OK leave it here", "BACK put it back", // a channel picked up in a group
+                "BACK return to live"); // it doesn't leave the stream
+        java.util.Set<String> said = new java.util.TreeSet<>();
+        for (String line : Sources.i18n().split("\n")) {
+            String en = line.split("\t", 2)[0];
+            if (!en.contains("  ")) continue;
+            for (String part : en.split("\\s+·\\s+|\\s{3,}"))
+                if (part.matches("(OK|BACK|OK or BACK|[◀▶▲▼ ]+|[◀▶] or BACK)  \\S.*")) said.add(part.replaceAll("\\s+", " "));
+        }
+        assertEquals(new java.util.TreeSet<>(expected), said);
+        String sheet = Sources.main("Sheet");
+        assertFalse("a menu says nothing of OK and Back", sheet.contains("Ui.keys("));
+        assertTrue(sheet.contains("sub.setVisibility(GONE);"));
+        assertFalse(Sources.main("SettingsActivity").contains("Ui.keys("));
+        for (String line : Sources.i18n().split("\n")) {
+            String en = line.split("\t", 2)[0];
+            assertFalse(en, en.contains("Press OK on one") || en.contains("Press OK to see how") || en.contains("OK goes now") || en.contains("Back cancels"));
+        }
+    }
+
+    /** Owner, 2026-12-31 ("try a"): no boxes around the keys, on the TV and the website alike; bold white tells them from the rest. */
+    @Test
+    public void keysAreBoldWhiteWithNoBox() throws Exception {
+        String src = Sources.main("KeyHints"), mark = Sources.method(src, "    private static void mark(SpannableStringBuilder b, int from, int to) {");
+        assertTrue(mark.contains("new StyleSpan(Typeface.BOLD), from, to") && mark.contains("new ForegroundColorSpan(KEY), from, to"));
+        assertTrue(src.contains("KEY = 0xFFF0F3F6;"));
+        assertFalse(src.contains("drawRoundRect") || src.contains("ReplacementSpan") || src.contains("BackgroundColorSpan"));
+        ScreensTest.inOrder(Sources.method(src, "    static CharSequence of(String... texts) {"), "b.append(item[0].replace(' ', '\\u00a0'));", "mark(b, at, b.length());", "b.append(item[1]);");
+        assertTrue(Sources.method(src, "    static CharSequence inText(CharSequence text) {").contains("mark(b, k[0], k[1]);"));
+        String page = Sources.main("WebPage"), kbd = page.substring(page.indexOf("kbd{"), page.indexOf("}", page.indexOf("kbd{")));
+        assertTrue(kbd, kbd.contains("color:var(--text)") && kbd.contains("font-weight:700"));
+        assertFalse(kbd, kbd.contains("background") || kbd.contains("border") || kbd.contains("padding"));
     }
 
     /** Several hints make one line, in their order; one that's null (nothing to say just now) is left out. */
@@ -93,10 +137,7 @@ public class KeyHintsTest {
         List<String> describe = new java.util.ArrayList<>();
         for (String[] t : SettingsActivity.TEXT.values()) if (t[1] != null && !named(t[1]).isEmpty()) describe.add(t[1]);
         describe.add(SettingsActivity.HIDDEN_CHANNELS);
-        describe.add("%s. Press OK on one to open it or unfollow it.");
-        describe.add("%s. Press OK on one to see its live streams or manage it.");
-        describe.add("Use your phone or computer. Press OK to see how");
-        assertTrue(describe.toString(), describe.size() >= 6);
+        assertTrue(describe.toString(), describe.size() >= 3);
         for (String en : describe) {
             String row = null;
             for (String line : Sources.i18n().split("\n")) if (line.startsWith(en + "\t")) row = line;
@@ -115,7 +156,24 @@ public class KeyHintsTest {
         String settings = Sources.main("SettingsActivity");
         assertTrue(Sources.method(settings, "    private TextView small(String note) {").contains("small.setText(KeyHints.inText("));
         assertTrue(Sources.method(settings, "    private TextView under(TextView line) {").contains("line.setText(KeyHints.inText(line.getText()));"));
-        assertEquals("the count under Following, drawn again as it changes", 2, Sources.count(settings, "Ui.setText(followCount, KeyHints.inText(followSaid("));
         assertEquals("on the page, every note", 0, Sources.count(Sources.main("WebPage"), "esc(it.note"));
+    }
+
+    /** The search box shows its whole hint in every language (it was cut off after "categories,"). Letters are measured roughly: 7 dp, and 14 dp for Chinese, Japanese, and Korean. */
+    @Test
+    public void theSearchBoxFitsItsHint() throws Exception {
+        String row = null;
+        for (String l : Sources.asset("i18n.tsv").split("\n"))
+            if (l.startsWith("Search channels, categories, or topics\t")) row = l;
+        assertNotNull(row);
+        String[] hints = row.split("\t");
+        assertEquals(13, hints.length);
+        int icon = 18 + 6, sides = 12 + 12;
+        for (String h : hints) {
+            int wide = 0;
+            for (char c : h.toCharArray()) wide += c >= 0x3000 ? 14 : 7;
+            assertTrue(h + " needs " + (wide + icon + sides), wide + icon + sides <= SearchActivity.FIELD_DP);
+        }
+        assertTrue(Sources.main("SearchActivity").contains("top.addView(field, new LinearLayout.LayoutParams(Ui.dp(this, FIELD_DP),"));
     }
 }

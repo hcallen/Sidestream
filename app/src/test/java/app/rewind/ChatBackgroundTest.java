@@ -98,8 +98,7 @@ public class ChatBackgroundTest {
     @Test
     public void thePagesOwnChatsFollowIt() throws Exception {
         String web = DriftTest.src("WebStream.java");
-        assertTrue(web.contains("String cbg = !clear ? \"#000\" : shaded ? shadeCss("));
-        assertTrue(web.contains(": \"transparent\";"));
+        assertTrue(web.contains("String cbg = clear ? \"transparent\" : \"#000\";"));
         assertTrue(web.contains("html.__tw_on.__tw_showchat .__tw_chat :is(div,ul,li){background-color:transparent!important}"));
         String yt = Sources.method(web, "private void styleYtChat()");
         assertTrue(yt.contains("ytChat.setBackgroundColor(clear ? android.graphics.Color.TRANSPARENT : android.graphics.Color.BLACK);"));

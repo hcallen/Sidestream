@@ -40,6 +40,11 @@ final class Options {
         return height <= 0 ? "Best available" : height + "p";
     }
 
+    /** "Auto · 1080p", in the TV's language: what Auto comes to now. */
+    static String autoName(int height) {
+        return Ui.join("Auto", qualityName(height));
+    }
+
     /** Chat text sizes, sp. */
     static final int[] CHAT_SIZES = {11, 13, 16, 19};
 

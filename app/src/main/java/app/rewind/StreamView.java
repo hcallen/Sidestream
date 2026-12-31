@@ -7,6 +7,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -43,14 +44,14 @@ abstract class StreamView {
         /** Picks a stream to add beside this one. */
         void addStream(StreamView s);
 
-        /** This stream is being moved through from its options (Rewind & fast-forward): ◀ ▶ are its own. */
-        boolean seeking(StreamView s);
-
         /** The picture height for this stream when nobody chose one for it. */
         int autoQuality(StreamView s);
 
         /** Several streams with their chats merged into one: that chat, which every stream's lines go to; else null. */
         ChatLines mergedChat();
+
+        /** A stream's bar came up, went, or is another height. */
+        void barMoved();
 
         /** A pinned message came into view in a stream's chat, or left it. */
         void pinSeenChanged();
@@ -302,6 +303,7 @@ abstract class StreamView {
         ProgressPill p = ProgressPill.of(a);
         p.end(ProgressPill.key("carryOn", this));
         p.end(Ui.fromStartWait(io));
+        endOwn("jump");
     }
 
     /** Keys for this stream; false lets the screen handle it. */
@@ -331,13 +333,8 @@ abstract class StreamView {
     static final int CHAT_W = 300;
     /** How long the live bar stays up after a key. */
     static final long LIVE_OVERLAY_MS = 6000;
-    /** The keys under a past stream's seek bar. */
-    static final String SEEK_HINT = "OK  pause  ·  ◀ ▶  seek  ·  Hold OK  options";
-    /** With several streams ◀ ▶ move between them, as for live ones: Rewind & fast-forward is in the options. */
-    static final String MULTI_SEEK_HINT = "OK  pause  ·  Hold OK  options";
-    /** Paused: OK plays (also a live stream's bar, {@link LiveBar#hint}). */
-    static final String PAUSED_HINT = "OK  play  ·  Hold OK  options", PAUSED_SEEK_HINT = "OK  play  ·  ◀ ▶  seek  ·  Hold OK  options";
-    static final String SEEKING_HINT = "◀ ▶  move"; // the banner above says OK finishes
+    /** The key under a stream's bar: only the one nobody would guess (owner, 2026-12-31: OK, the arrows, and Back speak for themselves). */
+    static final String OPTIONS_HINT = "Hold OK  options";
     /** ▲ held down closes the pinned message in chat, or with chats merged every stream's (owner's words, 2026-12-28). */
     static final String PIN_HINT = "Hold ▲  Dismiss pinned message", PINS_HINT = "Hold ▲  Dismiss pinned messages";
 
@@ -369,14 +366,9 @@ abstract class StreamView {
         return chat;
     }
 
-    /** The keys under this past stream's bar, as things are now. */
-    String seekHint() {
-        return seekHint(host.seeking(this), several(), pausedSign != null && pausedSign.shown());
-    }
-
-    /** Paused, OK plays: said as the live bar says it ({@link LiveBar#hint}). */
-    static String seekHint(boolean seeking, boolean several, boolean paused) {
-        return seeking ? SEEKING_HINT : several ? (paused ? PAUSED_HINT : MULTI_SEEK_HINT) : paused ? PAUSED_SEEK_HINT : SEEK_HINT;
+    /** What a stream's own bar says of the keys: nothing with several streams, whose screen says it once for all. */
+    static String barHint(boolean several) {
+        return several ? null : OPTIONS_HINT;
     }
 
     /**
@@ -432,7 +424,7 @@ abstract class StreamView {
         return true;
     }
 
-    /** Whether Sidestream draws this stream's chat lines itself, so it can box them; not a site's own chat page (Twitch's past streams). */
+    /** Whether Sidestream draws this stream's chat lines itself, so it can mark them; not a site's own chat page (Twitch's past streams). */
     boolean ownChatLines() {
         return true;
     }
@@ -506,7 +498,7 @@ abstract class StreamView {
      */
     private void liveMenuClosed() {
         Channel c = channel();
-        if (!released && c != null && c.live) scheduleHide(LIVE_OVERLAY_MS);
+        if (!released && barTimed(c)) scheduleHide(LIVE_OVERLAY_MS);
     }
 
     /** Rows only this player's live streams have (YouTube's closed captions). */
@@ -581,7 +573,6 @@ abstract class StreamView {
     final void showPaused(boolean on, boolean played) {
         if (pausedSign == null || pausedSign.shown() == (on && !released)) return;
         pausedSign.show(on && !released, played && !released);
-        rehint(); // a past stream's bar says what OK does now
     }
 
     /**
@@ -638,6 +629,8 @@ abstract class StreamView {
 
     // ---------------- a live stream's bar, keys and saved spot ----------------
 
+    /** The pictures of its bars and menus. */
+    ImageLoader images;
     /** A live stream's channel bar (null for a past stream). */
     LiveBar liveBar;
     /** The live stream's recording, once found: quitting saves your spot in it to Continue watching. */
@@ -645,29 +638,13 @@ abstract class StreamView {
     /** When the live stream first played (uptime ms; 0: not yet), and when its spot was last saved. */
     long livePlayStartMs, lastSave;
 
-    /** The bar's time is up: hides what should hide now (a paused stream keeps its bar). */
+    /**
+     * The bar's time is up: hides what should hide now (a paused stream keeps its bar). Nothing puts it off, a long title
+     * still going by neither (owner, 2026-12-31: "just have a flat rule to dismiss always").
+     */
     abstract void overlayTimedOut();
 
-    final Runnable hideOverlay = this::overlayTimeUp;
-
-    /** How often a bar that waits for its title looks again: a pass can be cut short (chat came or went beside it) and nothing is left to wait for. */
-    static final long TITLE_LOOK_MS = 1000;
-
-    /**
-     * The bar's time is up: it goes, unless its title is still going by, which is waited for (owner, 2026-12-28: the
-     * bar stays "until the scrolling completes once or the user presses the return key"; Back hides it as ever).
-     */
-    private void overlayTimeUp() {
-        long left = titleRollLeft();
-        if (left > 0) main.postDelayed(hideOverlay, Math.min(left, TITLE_LOOK_MS));
-        else overlayTimedOut();
-    }
-
-    /** How long this stream's bar still has to stay for its title (0: the title isn't moving); multi-view's Rewind & fast-forward waits for it too. */
-    final long titleRollLeft() {
-        SeekBar bar = seekBar();
-        return Math.max(liveBar == null ? 0 : liveBar.roll.leftMs(), bar == null ? 0 : bar.roll.leftMs());
-    }
+    final Runnable hideOverlay = this::overlayTimedOut;
 
     final void scheduleHide() {
         scheduleHide(OVERLAY_MS);
@@ -870,14 +847,77 @@ abstract class StreamView {
         sizeBars();
     }
 
-    /** Gives the bars there are the size for this stream's window: called when one is made. */
+    /** Gives the bars there are the size for this stream's window. */
     final void sizeBars() {
-        if (liveBar != null) liveBar.size(barScale);
-        SeekBar bar = seekBar();
-        if (bar != null) bar.size(barScale);
-        StreamHealth h = health(); // a bar that joined them later: the rewind bar of a live stream
-        if (h != null) for (View joined : h.bottomBars) if (joined != bar && joined instanceof SeekBar) ((SeekBar) joined).size(barScale);
+        StreamHealth h = health(); // the rewind bar of a live stream too, while it's up
+        if (h != null) for (View bar : h.bottomBars) ((StreamBar) bar).size(barScale);
     }
+
+    /** A bar over this stream came up, went, or moved: its own message and the screen's sit above it. */
+    final void barMoved() {
+        if (ownPill != null) liftOwn();
+        host.barMoved();
+    }
+
+    /** The one message over this stream alone ("Jumping to…", "Going back to…"), made when it is first needed. */
+    final ProgressPill ownPill() {
+        if (ownPill == null) {
+            ownPill = new ProgressPill(a, health().root);
+            liftOwn();
+        }
+        return ownPill;
+    }
+
+    private ProgressPill ownPill;
+
+    private void liftOwn() {
+        StreamHealth h = health();
+        if (h != null) ownPill.over(h.footTaken(Ui.dp(a, 8)));
+    }
+
+    /** That wait is over, if it was ever said. */
+    final void endOwn(String key) {
+        if (ownPill != null) ownPill.end(key);
+    }
+
+    /** Whether a live bar goes by itself: also over a stream that plays while its channel isn't known to be live (a line-up's, looked up only once open). */
+    final boolean barTimed(Channel c) {
+        return c != null && barTimed(c.live, playingNow());
+    }
+
+    static boolean barTimed(boolean live, boolean playing) {
+        return live || playing;
+    }
+
+    /** A bar was made: it takes the size for this stream's window, and says what is set here. */
+    final <B extends StreamBar> B newBar(B bar) {
+        bar.facts = () -> facts(barSpeed(), SleepTimer.on() ? SleepTimer.label() : null, pictureHeight());
+        bar.size(barScale);
+        bar.moved = this::barMoved;
+        return bar;
+    }
+
+    /** Something its chips say is another: a live stream's bar looks again (a past stream's looks every second). */
+    final void factsChanged() {
+        if (liveBar != null) liveBar.factsChanged();
+    }
+
+    /** What a bar's chips say: a speed other than the usual, the sleep timer once it's set, and the picture's quality once it's known (0: not yet). */
+    static List<String> facts(float speed, String sleep, int height) {
+        List<String> out = new ArrayList<>();
+        if (speed != 1f) out.add(speedLabel(speed));
+        if (sleep != null) out.add("🌙  " + I18n.t(sleep));
+        if (height > 0) out.add(height + "p");
+        return out;
+    }
+
+    /** How fast it plays (1: as usual), and how tall the picture it plays is (px; 0: not known). */
+    abstract float barSpeed();
+
+    abstract int pictureHeight();
+
+    /** A place to go to is being chosen (◀ ▶), and nothing went there yet: Back calls it off. */
+    abstract boolean choosing();
 
     /** A past stream's bar; null for a live one, or before it's made. */
     abstract SeekBar seekBar();
@@ -1333,7 +1373,7 @@ abstract class StreamView {
         return c != null && c.service.liveChat();
     }
 
-    /** Shows again what the arrows do (one stream, or several), if its bar is up. */
+    /** Its bar's hint, now that there is one stream, or several. */
     void rehint() {
     }
 
@@ -1539,12 +1579,12 @@ abstract class StreamView {
     }
 
     Sheet.Row qualityRow() {
-        String value = qualityOverride < 0 ? I18n.t("Auto") + " · " + Options.qualityName(quality()) : Options.qualityName(qualityOverride);
+        String value = qualityOverride < 0 ? Options.autoName(quality()) : Options.qualityName(qualityOverride);
         return new Sheet.Row("🎚  Quality", value, () -> {
             String[] names = new String[Options.QUALITIES.length + 1]; // Auto first
             for (int k = 0; k < names.length; k++) {
                 int q = Options.withAuto(k);
-                names[k] = q < 0 ? I18n.t("Auto") + " · " + Options.qualityName(autoQuality()) : Options.qualityName(q);
+                names[k] = q < 0 ? Options.autoName(autoQuality()) : Options.qualityName(q);
             }
             Ui.choiceSheet(a, "Quality", names, Options.autoIndex(qualityOverride), i -> {
                 qualityOverride = Options.withAuto(i);
@@ -1580,14 +1620,14 @@ abstract class StreamView {
             "📑", // Bookmarks
             "🎬", "🔥", "🔁", "⏳", // Clips, Hype moments, Most replayed (and while they load)
             "🔇", // Skip muted portions (Twitch past streams)
-            "☆", // Follow
-            "★", // Unfollow
-            "👤", // The channel: its page has its groups and past streams, so neither has a row here (owner, 2026-12-23)
             "🔤", // Closed captions
             "🎧", // Audio only
             "🌙", // Sleep timer
             "📱", // Open on your phone
             "📊", // Stream health
+            "☆", // Follow: from here on, the channel's
+            "★", // Unfollow
+            "👤", // The channel: its page has its groups and past streams, so neither has a row here (owner, 2026-12-23)
     };
 
     /** Where a row goes in {@link #MENU_ORDER}; one it doesn't name goes after them, in the order it was added. */
@@ -1679,7 +1719,32 @@ abstract class StreamView {
                 if (in.isEmpty()) continue;
                 int first = out.indexOf(in.get(0).heading ? in.get(1) : in.get(0));
                 out.removeIf(r -> !r.heading && f.has(r.title));
-                out.add(f == MORE ? out.size() : first, new Sheet.Row(f.title, says(in), () -> open.accept(f), false));
+                out.add(f == MORE ? moreAt(out) : first, new Sheet.Row(f.title, says(in), () -> open.accept(f), false));
+            }
+            return labelled(out);
+        }
+
+        /** Where More options goes: last, but before the channel's rows when they end the menu, since it isn't about the channel. */
+        private static int moreAt(List<Sheet.Row> rows) {
+            int at = rows.size();
+            while (at > 0 && ofChannel(rows.get(at - 1))) at--;
+            return at;
+        }
+
+        private static boolean ofChannel(Sheet.Row r) {
+            return !r.heading && (r.title.startsWith("☆") || r.title.startsWith("★") || r.title.startsWith("👤"));
+        }
+
+        /** The options with the channel's rows under a label of their own, and no label left with nothing under it. */
+        private static List<Sheet.Row> labelled(List<Sheet.Row> rows) {
+            List<Sheet.Row> out = new java.util.ArrayList<>();
+            boolean channel = false;
+            for (Sheet.Row r : rows) {
+                boolean opens = !channel && ofChannel(r);
+                if ((r.heading || opens) && !out.isEmpty() && out.get(out.size() - 1).heading) out.remove(out.size() - 1);
+                if (opens) out.add(Sheet.Row.heading(I18n.t("Channel")));
+                channel |= opens;
+                out.add(r);
             }
             return out;
         }
@@ -1694,9 +1759,15 @@ abstract class StreamView {
             openFold(returnTo, own, closed);
             return;
         }
-        Sheet.show(a, title, rows -> rows.addAll(Fold.fold(menuRows(own), f -> {
+        Sheet.showNamed(a, title, "", rows -> rows.addAll(Fold.fold(menuRows(own), f -> {
             if (!released) openFold(f, own, closed);
         }))).options(this::reopenMenu).onClose(closed);
+        Sheet menu = Sheet.current(a);
+        Video v = menuLive ? null : video();
+        Channel c = v == null ? channel() : Ui.channelOf(v);
+        if (menu == null || c == null) return;
+        menu.about(images, c.name, v == null ? c.avatar : v.avatar, v == null ? c.live : v.live, c.service,
+                v != null ? c.name : c.live && c.viewers > 0 ? I18n.f("%s watching", Ui.count(c.viewers)) : I18n.t(c.live ? "LIVE" : "Offline"));
     }
 
     private Sheet openFold(Fold f, java.util.function.Consumer<List<Sheet.Row>> own, Runnable closed) {

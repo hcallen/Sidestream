@@ -756,7 +756,7 @@ final class Store {
         return settings.getBoolean("showRemoved", true);
     }
 
-    /** Twitch chat: a red box around the messages a moderator removes, which then aren't dimmed (only while they're shown). */
+    /** Twitch chat: a red stripe beside the messages a moderator removes, which then aren't dimmed (only while they're shown). */
     boolean highlightRemoved() {
         return settings.getBoolean("highlightRemoved", false);
     }
@@ -955,6 +955,15 @@ final class Store {
         settings.edit().putBoolean("streamerMentions", on).apply();
     }
 
+    /** Support in chat (subs, gifts, tips) stands out. */
+    boolean supportHighlight() {
+        return settings.getBoolean("supportHighlight", true);
+    }
+
+    void setSupportHighlight(boolean on) {
+        settings.edit().putBoolean("supportHighlight", on).apply();
+    }
+
     /** The message a streamer or moderator pinned stays at the top of chat (where the service has them: {@link Service#pins}). */
     boolean pinnedMessages() {
         return settings.getBoolean(PINNED_MESSAGES, true);
@@ -966,7 +975,7 @@ final class Store {
 
     static final String PINNED_MESSAGES = "pinnedMessages";
 
-    /** The colour of a highlight's box: the one picked, or its own. */
+    /** The colour of a highlight's stripe: the one picked, or its own. */
     int highlightColor(Highlight h) {
         return h.valid(settings.getInt(h.key, h.byDefault));
     }
@@ -2092,9 +2101,9 @@ final class Store {
         return null;
     }
 
-    /** "3 channels", "3 channels · 2 categories": what a group holds, the same wherever a group is listed. */
+    /** "3 channels", "3 channels · 2 categories", "2 categories": what a group holds, the same wherever a group is listed. */
     static String holds(int channels, int categories) {
-        return Categories.and(I18n.channels(channels), categories);
+        return channels == 0 && categories > 0 ? Categories.count(categories) : Categories.and(I18n.channels(channels), categories);
     }
 
     /** {@link #holds(int, int)} for a group: its channels still followed, and its categories still followed. */

@@ -84,7 +84,6 @@ final class NativeStream extends StreamView {
         }
     }
 
-    private ImageLoader images;
 
     private Channel channel; // live mode
     private Video video;     // video mode
@@ -276,15 +275,15 @@ final class NativeStream extends StreamView {
         outer.addView(root, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         surface = new SurfaceView(a);
         root.addView(surface, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
-        spinner = new ProgressBar(a);
+        spinner = Ui.spinner(a);
         root.addView(spinner, new FrameLayout.LayoutParams(Ui.dp(a, SPINNER_DP), Ui.dp(a, SPINNER_DP), Gravity.CENTER));
         // Under the spinner until the picture first shows: the same words the web player's loading cover uses.
-        startText = Ui.text(a, startLabel(atLive, startMs), 18, Ui.TEXT, false);
+        startText = Ui.text(a, startLabel(atLive, startMs), Sp.NAME, Ui.TEXT, false);
         startText.setGravity(Gravity.CENTER);
         FrameLayout.LayoutParams stl = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         stl.topMargin = Ui.dp(a, SPINNER_DP / 2 + 14 + 12); // half the spinner, the web cover's gap, half a line
         root.addView(startText, stl);
-        message = Ui.text(a, "", 18, Ui.TEXT, false);
+        message = Ui.text(a, "", Sp.NAME, Ui.TEXT, false);
         message.setGravity(Gravity.CENTER);
         // Over a picture that froze (a stream that stopped), not only over black: the paused sign's backing keeps it readable.
         message.setBackground(Ui.rounded(PausedSign.BACKING, Ui.dp(a, 12)));
@@ -297,18 +296,16 @@ final class NativeStream extends StreamView {
         if (video == null) {
             liveChat = newLiveChat(this::syncLiveBarMargin);
             liveChat.attach(outer, root);
-            liveBar = new LiveBar(a, images, store, this::watchFromStart, () -> host.addStream(this), this::showOverlay);
-            sizeBars();
-            scrub = new LiveScrub(a, root, store, io, main, this::playInPlace);
+            liveBar = newBar(new LiveBar(a, images, store, channel.service, () -> host.addStream(this), this::showOverlay));
+            scrub = new LiveScrub(a, images, root, store, io, main, this::playInPlace, this::ownPill);
             scrub.behind = this::behindFromPause;
             scrub.channelBar = liveBar;
-            scrub.chat = liveChat.panel();
+            scrub.showBar = this::showOverlay;
             liveBar.show(channel);
             liveBar.setVisibility(View.GONE);
             root.addView(liveBar, bottom);
         } else {
-            seekBar = new SeekBar(a, video, SEEK_HINT);
-            sizeBars();
+            seekBar = newBar(new SeekBar(a, images, video, barHint(several())));
             seekBar.setBookmarks(store.bookmarks(video));
             seekBar.setVisibility(View.GONE);
             root.addView(seekBar, bottom);
@@ -344,12 +341,13 @@ final class NativeStream extends StreamView {
             maps.start();
         }
         health = new StreamHealth(root, store);
+        health.moved = this::barMoved;
         if (liveBar != null) health.bottomBars.add(liveBar);
         if (seekBar != null) health.bottomBars.add(seekBar);
         if (scrub != null) scrub.bars = health.bottomBars;
         health.who = this::whoLabel;
         health.chatShown = () -> (liveChat != null && liveChat.visible()) || (chat != null && chat.getVisibility() == View.VISIBLE);
-        chatStats = new ChatStats(a, store, io, health);
+        chatStats = new ChatStats(a, store, io, health, this::factsChanged);
         chatStats.onSwitched = this::relayout;
         if (liveChat != null) liveChat.stats = chatStats;
         if (chat != null && video != null) {
@@ -494,7 +492,7 @@ final class NativeStream extends StreamView {
                 if (!playing) {
                     boolean wasUp = seekBar.getVisibility() == View.VISIBLE;
                     raise(seekBar);
-                    // up by itself while the stream loads on: not to be read, so a long title doesn't hold it up for a pass
+                    // up by itself while the stream loads on: not to be read, so a long title stays put
                     if (!wasUp && player != null && player.getPlayWhenReady()) seekBar.roll.sit();
                     main.removeCallbacks(hideOverlay);
                     updateSeekBar();
@@ -526,6 +524,7 @@ final class NativeStream extends StreamView {
             @Override
             public void onVideoSizeChanged(VideoSize size) {
                 lastSize = size;
+                factsChanged();
                 fitVideo(size);
             }
         });
@@ -643,6 +642,16 @@ final class NativeStream extends StreamView {
     }
 
     @Override
+    float barSpeed() {
+        return speed;
+    }
+
+    @Override
+    int pictureHeight() {
+        return lastSize == null ? 0 : Math.min(lastSize.width, lastSize.height); // a tall (phone) picture goes by its narrow side
+    }
+
+    @Override
     void relayout() {
         routeChat();
         if (liveChat != null && channel != null && started) liveChat.show(channel, chatHere());
@@ -652,7 +661,7 @@ final class NativeStream extends StreamView {
             boolean over = ChatLayout.overVideo(store);
             chat.setClear(ChatLayout.seeThrough(store));
             ChatLayout.place(chat, root, on, over, store); // what chat beside the video pushes aside
-            ChatLayout.keepBarClear(seekBar, box, store, on && over, true); // beside the video, the bar moves with it
+            ChatLayout.keepBarClear(seekBar, box, store, on && over); // beside the video, the bar moves with it
             signClearOfChat(on && over);
         }
         if (lastSize != null) root.post(() -> fitVideo(lastSize));
@@ -661,7 +670,7 @@ final class NativeStream extends StreamView {
     /** Chat over the video: the channel bar stays clear of it. (Beside the video, the bar moves with the video.) */
     private void syncLiveBarMargin() {
         boolean over = liveChat != null && liveChat.visible() && ChatLayout.overVideo(store);
-        ChatLayout.keepBarClear(liveBar, box, store, over, true);
+        ChatLayout.keepBarClear(liveBar, box, store, over);
         signClearOfChat(over);
     }
 
@@ -708,6 +717,11 @@ final class NativeStream extends StreamView {
     }
 
     @Override
+    boolean choosing() {
+        return pendingSeekMs >= 0 || scrub != null && scrub.active();
+    }
+
+    @Override
     void hideOverlays() {
         main.removeCallbacks(hideOverlay);
         if (liveBar != null) liveBar.setVisibility(View.GONE);
@@ -730,7 +744,6 @@ final class NativeStream extends StreamView {
         message.setVisibility(View.GONE);
         if (attempt == 0) { // a retry while it loads keeps a pause pressed meanwhile
             livePaused = false;
-            liveBar.setPaused(false);
         }
         liveLagMs = 0;
         syncPaused();
@@ -806,7 +819,6 @@ final class NativeStream extends StreamView {
         livePaused = true;
         player.pause();
         saveLive();
-        liveBar.setPaused(true);
         showOverlay();
         syncPaused();
     }
@@ -828,7 +840,6 @@ final class NativeStream extends StreamView {
 
     private void endPause() {
         livePaused = false;
-        liveBar.setPaused(false);
         showOverlay();
         syncPaused();
     }
@@ -1106,21 +1117,19 @@ final class NativeStream extends StreamView {
     private long jumpTo;
     /** A jump is loading: the pill (after a moment) says so, not the spinner, so there's one sign of waiting, as on Home. */
     private boolean jumping;
-    private ProgressPill jumpPill;
     private final Runnable jumpSlow = () -> {
         if (player == null) return;
         if (player.getPlaybackState() != Player.STATE_BUFFERING) { // landed without waiting (it was buffered)
             jumpLanded();
             return;
         }
-        if (jumpPill == null) jumpPill = new ProgressPill(a, root);
-        jumpPill.begin("jump", I18n.f("Jumping to %s…", Ui.clock(jumpTo)));
+        ownPill().begin("jump", I18n.f("Jumping to %s…", Ui.clock(jumpTo)));
     };
 
     private void jumpLanded() {
         jumping = false;
         main.removeCallbacks(jumpSlow);
-        if (jumpPill != null) jumpPill.end("jump");
+        endOwn("jump");
     }
 
     /** Jumps to a chosen point (a bookmark, a chapter, the start): landing on or just before it, never after. */
@@ -1222,11 +1231,13 @@ final class NativeStream extends StreamView {
         long pos = streamPos(), dur = SeekBar.total(streamDur(), liveEdgeMs(), video.live);
         boolean playing = player.isPlaying(), ended = player.getPlaybackState() == Player.STATE_ENDED;
         // At the end of a recording of a stream still going it is carrying on (a newer copy, or the live stream): not "Finished".
+        boolean behind = pendingSeekMs < 0 && !goingLive && saysBehind(video.live, playing, ended, !player.getPlayWhenReady());
+        boolean atLive = pendingSeekMs < 0 && atLiveEdge() || behind;
         String state = pendingSeekMs >= 0 ? SeekBar.seeking(pos, pendingSeekMs)
                 : atLiveEdge() ? I18n.t("LIVE") : goingLive ? I18n.upper("Caught up with live")
-                : saysBehind(video.live, playing, ended, !player.getPlayWhenReady()) ? SeekBar.behind(liveEdgeMs() - pos)
+                : behind ? SeekBar.behind(liveEdgeMs() - pos)
                 : saysFinished(ended, video.live) ? I18n.upper("Finished") : ""; // paused: the big sign says so (PausedSign)
-        seekBar.update(pos, pendingSeekMs, dur, state, Ui.clock(dur)); // a stream still going: its time alone, no words after it (owner, 2026-12-23)
+        seekBar.update(pos, pendingSeekMs, dur, state, atLive, Ui.clock(dur)); // a stream still going: its time alone, no words after it (owner, 2026-12-23)
     }
 
     /** As far forward as the bar goes: a little short of live in a recording that grows, else of its end. */
@@ -1264,7 +1275,7 @@ final class NativeStream extends StreamView {
         if (released) return;
         centerLongPressed = false; // the release of this press goes to the panel
         main.removeCallbacks(hideOverlay);
-        openMenu(video.title.isEmpty() ? "Past stream" : video.title, rows -> {
+        openMenu(video.title.isEmpty() ? I18n.t("Past stream") : video.title, rows -> {
             rows.add(new Sheet.Row("⏩  Speed", speed == 1f ? "Normal" : speedLabel(speed), () -> Ui.choiceSheet(a, "Speed", speedNames(), speedIndex(speed), i -> {
                 catchUp = false;
                 setSpeed(SPEEDS[i]);
@@ -1321,7 +1332,7 @@ final class NativeStream extends StreamView {
 
     @Override
     void rehint() {
-        if (seekBar != null) seekBar.hint(seekHint());
+        if (seekBar != null) seekBar.hint(barHint(several()));
         if (liveBar != null) liveBar.setSeveral(several());
     }
 
@@ -1360,10 +1371,10 @@ final class NativeStream extends StreamView {
             raise(liveBar);
             if (wasHidden) liveBar.focusFirst();
             main.removeCallbacks(hideOverlay);
-            if (channel.live && !livePaused) main.postDelayed(hideOverlay, LIVE_OVERLAY_MS);
+            if (barTimed(channel) && !livePaused) main.postDelayed(hideOverlay, LIVE_OVERLAY_MS);
             return;
         }
-        seekBar.hint(seekHint());
+        seekBar.hint(barHint(several()));
         raise(seekBar);
         seekBar.roll.asked();
         updateSeekBar();

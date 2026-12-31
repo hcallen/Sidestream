@@ -156,7 +156,11 @@ final class ChatStats implements Support.Counter {
     /** This view's chat is running (only then is the panel shown: in multi-view, the pane with chat). */
     private boolean active;
 
-    ChatStats(Activity a, Store store, ExecutorService io, StreamHealth health) {
+    /** Told when the stream's viewers or start were asked for again: its bar says them too. */
+    private final Runnable factsChanged;
+
+    ChatStats(Activity a, Store store, ExecutorService io, StreamHealth health, Runnable factsChanged) {
+        this.factsChanged = factsChanged;
         this.a = a;
         this.store = store;
         this.io = io;
@@ -942,6 +946,7 @@ final class ChatStats implements Support.Counter {
                             c.liveVideoId = fresh.liveVideoId;
                             retryLive();
                         }
+                        factsChanged.run();
                     });
                 } catch (Exception ignored) { // keeps the count it had
                 }

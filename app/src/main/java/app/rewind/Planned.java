@@ -140,6 +140,14 @@ final class Planned {
         return next;
     }
 
+    /** The same for a channel that may be live: then the first one after what is on now. */
+    static long nextAfterNow(Channel c) {
+        if (!c.live) return next(c);
+        long now = System.currentTimeMillis(), on = on(c), next = 0;
+        for (Stream s : streams(c, now)) if (s.at > now && s.at != on) next = sooner(next, s.at, now);
+        return next;
+    }
+
     /** This channel's planned streams still to come or going on, soonest first. One it already ended isn't. */
     static List<Stream> streams(Channel c, long now) {
         List<Stream> out = new ArrayList<>();

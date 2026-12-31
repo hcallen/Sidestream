@@ -150,8 +150,37 @@ public class MenusMatchTest {
     @Test public void unchangedPlayerBadgesSkipLayerMovesAndDrawableCreation() throws Exception {
         String style = method(Sources.main("MultiView"), "private void styleBadges()");
         assertFalse(style.contains("bringToFront"));
-        int guard = style.indexOf("if (!sig.equals");
-        assertTrue(guard >= 0 && style.indexOf("ServiceIcons.drawable") > guard);
+        int guard = style.indexOf("if (sig.equals(p.badge.getTag())) continue;");
+        assertTrue(guard >= 0 && style.indexOf("ServiceIcons.drawable") > guard && style.indexOf("setText(") > guard);
+        assertFalse("its look is the same for every stream: set once", style.contains("setBackground("));
+    }
+
+    /** A stream's tag says whose it is and whether it is a past one; its quality is in the options (the owner's mock-up, 2026-12-29). */
+    @Test public void aStreamsTagIsItsName() throws Exception {
+        assertEquals("NASA", MultiView.tag("NASA", "", false).toString());
+        ScreensTest.inOrder(Sources.method(Sources.main("MultiView"), "    static CharSequence tag("), "Ui.dots(service, past ? I18n.t(\"Past\") : \"\")", "name + \" · \" + more", "new android.text.style.ForegroundColorSpan(Ui.MUTED), name.length()");
+        assertTrue("a long name is cut in the middle, not the word after it", Sources.main("MultiView").contains("s.video() != null ? TextUtils.TruncateAt.MIDDLE"));
+        String style = method(Sources.main("MultiView"), "private void styleBadges()");
+        assertFalse(style.contains("quality"));
+        assertFalse("a service's own picture is far larger than the words", style.contains("WithIntrinsicBounds"));
+        assertTrue("green is the one you hear, and none while all are muted", style.contains("boolean heard = i == active && !allMuted;") && style.contains("sound.setTint(heard ? Ui.ACCENT : Ui.MUTED);"));
+    }
+
+    /** Every loading circle is the same one (a player's was the system's teal, 2026-12-31). */
+    @Test public void everyLoadingCircleIsTheSame() throws Exception {
+        for (String screen : new String[]{"MainActivity", "ProgressPill", "NativeStream", "WebStream"}) {
+            assertTrue(screen, Sources.main(screen).contains("Ui.spinner("));
+            assertFalse(screen, Sources.main(screen).contains("new ProgressBar(") || Sources.main(screen).contains("new android.widget.ProgressBar("));
+        }
+        assertTrue(method(Sources.main("Ui"), "    static android.widget.ProgressBar spinner(Context c) {").contains("valueOf(ACCENT)"));
+    }
+
+    /** What floats over a playing picture has the player's dark card, not one of its own. */
+    @Test public void whatFloatsOverThePictureLooksTheSame() throws Exception {
+        String multi = Sources.main("MultiView");
+        assertEquals("the tags and the rewind banner", 2, Sources.count(multi, "Ui.rounded(Ui.FLOAT, "));
+        assertTrue(Sources.main("Alerts").contains("box.setBackground(Sheet.panelBg(ctx, Ui.FLOAT));"));
+        assertTrue("who went live, with their picture", Sources.main("Alerts").contains("Ui.avatarView(ctx, images, c.name, c.avatar, 46, c.live)"));
     }
 
     @Test public void rowsChipsAndTitlesShareOneStyle() throws Exception {
@@ -159,7 +188,7 @@ public class MenusMatchTest {
         assertTrue(method(settings, "private View row(View label").contains("Ui.rowBg(this)"));
         assertTrue(method(sheet, "private View rowView(").contains("option(a, r)"));
         assertTrue(method(sheet, "private static void showDropdown(").contains("option(a, r)"));
-        assertTrue(method(sheet, "private static LinearLayout option(").contains("Ui.rowBg(a)"));
+        assertTrue(method(sheet, "private static LinearLayout option(").contains("Ui.optionBg(a)"));
         assertTrue(method(Sources.main("GroupBar"), "static TextView iconPill(").contains("Ui.chip(tv, Ui.ACCENT, false, false)"));
         assertTrue(method(sheet, "private void styleChips()").contains("Ui.chip("));
         assertTrue(method(Sources.main("CompactChip"), "static void active(").contains("Ui.chip(chip, Ui.ACCENT, active, false)"));
@@ -219,7 +248,7 @@ public class MenusMatchTest {
         said.add(SettingsActivity.STAT_ROWS[2]);
         said.add(SettingsActivity.HIDDEN_CHATTERS[2]);
         for (String row : Store.HOME_ROWS) said.add(RowOption.summary(row));
-        for (String[][] card : new String[][][]{SettingsActivity.SOURCES, SettingsActivity.HOSTS, SettingsActivity.PRIVACY, SettingsActivity.LICENSE}) for (String[] note : card) said.addAll(java.util.Arrays.asList(note));
+        for (String[][] card : new String[][][]{SettingsActivity.PRIVACY, SettingsActivity.LICENSE}) for (String[] note : card) said.addAll(java.util.Arrays.asList(note));
         for (NameList l : NameList.values()) said.add(l.note);
         for (ChatMetric m : ChatMetric.values()) said.add(m.settingNote());
         said.addAll(java.util.Arrays.asList(SettingsActivity.HIDDEN_CHANNELS, SettingsActivity.CLEANUP_NOTE, SettingsActivity.ICONS_NOTE));

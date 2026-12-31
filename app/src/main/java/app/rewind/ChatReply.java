@@ -14,7 +14,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Who a chat line answers and all they had said, shown small above it ("↩ @name  their message"), the same on every
+ * Who a chat line answers and what they had said, shown small above it on one line ({@link #fit}) ("↩ @name  their message"), the same on every
  * service that says so; and the @names in what people say. The quote's place in a line is marked with this object.
  */
 final class ChatReply {
@@ -116,6 +116,31 @@ final class ChatReply {
         if (answered) out.add(answers);
         for (int[] m : at) out.add(ODYSEE_END.matcher(said.substring(m[0] + 1, m[1])).replaceFirst(""));
         return out.toArray(new String[0]);
+    }
+
+    /**
+     * Cuts a line's quote off with "…" where it no longer fits {@code room} pixels, so it takes one line however much they
+     * had said (owner, 2026-12-31: chat is to be compact). What is cut is gone: a line made wider later stays as it is.
+     */
+    static void fit(TextView line, int room) {
+        CharSequence text = line.getText();
+        if (room <= 0 || !(text instanceof Spanned)) return;
+        ChatReply[] all = ((Spanned) text).getSpans(0, text.length(), ChatReply.class);
+        if (all.length == 0) return; // most lines answer nobody
+        int end = ((Spanned) text).getSpanEnd(all[0]) - 1; // its line break
+        if (end <= 0) return;
+        CharSequence quote = text.subSequence(0, end);
+        CharSequence cut = android.text.TextUtils.ellipsize(quote, line.getPaint(), room, android.text.TextUtils.TruncateAt.END);
+        if (cut == quote || cut.length() == 0) return; // it fits, or nothing would
+        int keep = cut.length() - 1;
+        SpannableStringBuilder b = new SpannableStringBuilder(text);
+        // The pictures cut off go too: one that covers just what "…" replaces would be drawn in its place.
+        // An emote still loading goes also when only its end is cut: its picture would come for half a name.
+        for (Object o : b.getSpans(keep, end, Object.class))
+            if (o instanceof Emotes.Pending || o instanceof android.text.style.ReplacementSpan && b.getSpanStart(o) >= keep) b.removeSpan(o);
+        b.replace(keep, end, "…");
+        Support.shift(line, cut.length() - end); // support taken out goes back where it was
+        line.setText(b);
     }
 
     /** Takes the quote of a chatter you hid out of a line, new or already shown: their words leave the line that answers them. */

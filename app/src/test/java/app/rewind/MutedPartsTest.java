@@ -196,7 +196,7 @@ public class MutedPartsTest {
         String maps = DriftTest.src("SeekMaps.java");
         assertTrue(maps.contains("if (hasMuted())\n            rows.add(new Sheet.Row(\"🔇  Skip muted parts\", store.skipMuted() ? \"On\" : \"Off\", this::toggleSkipMuted, true));"));
         String web = DriftTest.src("WebStream.java");
-        assertTrue(web.contains("if (pageTimeCounts(pendingSeekMs, jumpTo)) {\n                posMs = now;\n                if (maps != null && positionTrusted && !paused && !ended && readyState >= 2) maps.playedTo(now);"));
+        assertTrue(web.contains("if (pageTimeCounts(pendingSeekMs, jumpTo, readyState)) {\n                posMs = now;\n                if (maps != null && positionTrusted && !paused && !ended && readyState >= 2) maps.playedTo(now);"));
         assertTrue(web.contains("pendingSeekMs = Math.max(0, Math.min(max, base + deltaMs));\n        if (maps != null) pendingSeekMs = Math.min(max, maps.seekOver(base, pendingSeekMs));"));
         // every seek counts as a jump, not as playing into a part; switched on in the menu, it waits for playback
         assertTrue(web.contains("private void seekTo(long ms) {\n        if (maps != null) maps.jumped(ms);"));

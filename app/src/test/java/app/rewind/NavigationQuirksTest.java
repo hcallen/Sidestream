@@ -16,29 +16,23 @@ public class NavigationQuirksTest {
     @Test public void returningToSettingsFromMainMenuResetsToTopSectionAndSetting() throws Exception {
         String src = Sources.main("SettingsActivity");
         assertTrue(src.contains("side.toContent = this::focusTop;"));
-        String newIntent = Sources.method(src, "    protected void onNewIntent(Intent intent) {");
-        ScreensTest.inOrder(newIntent,
-                "Sheet open = Sheet.current(this);",
-                "if (open != null) open.dismiss();",
-                "listSections();",
-                "justReset = focusTop(openSection(sections(),");
         String resume = Sources.method(src, "    protected void onResume() {");
         ScreensTest.inOrder(resume,
-                "boolean built = reset || (started && sectionsNow());",
+                "boolean built = started && sectionsNow();",
                 "if (!built) {",
                 "if (FOLLOWED.equals(section) && followCount != null && followCount.getParent() == pane)",
                 "if (!followsNow()) followCheck();",
                 "} else build();");
         String secsNow = Sources.method(src, "    private boolean sectionsNow() {");
         ScreensTest.inOrder(secsNow, "section = to;", "page = null;", "sub = null;");
-        String top = Sources.method(src, "    private boolean focusTop(String target) {");
+        String top = Sources.method(src, "    private void focusTop(String target) {");
         ScreensTest.inOrder(top,
                 "boolean changed = !target.equals(section);",
                 "section = target;",
                 "focusNav();",
                 "if (target.equals(sections()[0][0])) SideBar.revealHeading(navScroll);",
-                "return resetTo(target, changed);");
-        String reset = Sources.method(src, "    private boolean resetTo(String target, boolean force) {");
+                "resetTo(target, changed);");
+        String reset = Sources.method(src, "    private void resetTo(String target, boolean force) {");
         ScreensTest.inOrder(reset,
                 "boolean changed = force || paneStale || !target.equals(section) || page != null || sub != null || homeOpen != null;",
                 "section = target;",
@@ -46,10 +40,9 @@ public class NavigationQuirksTest {
                 "sub = null;",
                 "homeOpen = null;",
                 "focusAfter = -1;",
-                "lastPaneIdx = 0;",
+                "lastPaneIdx = -1;",
                 "if (changed) build(true);",
-                "else paneScroll.scrollTo(0, 0);",
-                "return changed;");
+                "else paneScroll.scrollTo(0, 0);");
         String keys = Sources.method(src, "    public boolean dispatchKeyEvent(KeyEvent e) {");
         ScreensTest.inOrder(keys,
                 "if (k == KeyEvent.KEYCODE_DPAD_LEFT)",
@@ -116,7 +109,7 @@ public class NavigationQuirksTest {
     }
 
     @Test public void groupsRefreshDoesNotStealFocusToTopBar() throws Exception {
-        String onCreate = Sources.method(Sources.main("GroupsActivity"), "    @Override protected void onCreate(Bundle state) {");
-        ScreensTest.inOrder(onCreate, "side = SideBar.secondary(this, () -> {", "reload(false);", "LiveRefresh.run(this, its,");
+        String onCreate = Sources.method(Sources.main("GroupActivity"), "    @Override protected void onCreate(Bundle state) {");
+        ScreensTest.inOrder(onCreate, "side = SideBar.secondary(this, () -> {", "reload();", "LiveRefresh.run(this, its,");
     }
 }

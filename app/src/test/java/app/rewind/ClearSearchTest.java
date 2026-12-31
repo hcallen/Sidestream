@@ -131,7 +131,7 @@ public class ClearSearchTest {
     @Test
     public void allFilterBarsUseCollapsiblePills() throws Exception {
         String main = DriftTest.src("MainActivity.java");
-        assertTrue(main.contains("GroupBar.servicePill(this, selected, "));
+        assertTrue(main.contains("GroupBar.servicePill(this, current, "));
         assertTrue(Sources.method(Sources.main("GroupBar"), "static TextView servicePill(Activity a, Service service, String label").contains("action(a, Icons.TV, label, service != null, action)"));
         String mv = DriftTest.src("MultiView.java");
         assertTrue(mv.contains(".filters(pickerFilters("));

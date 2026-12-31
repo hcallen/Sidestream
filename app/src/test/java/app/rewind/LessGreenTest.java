@@ -42,13 +42,26 @@ public class LessGreenTest {
     }
 
     @Test public void settingsAndMenusColourTheirValuesTheSameWay() throws Exception {
-        assertTrue(Sources.method(Sources.main("SettingsActivity"), "    private View row(View label, View note, String value, Runnable run) {").contains("Ui.value(this, value, 16)"));
-        assertTrue(Sources.method(Sources.main("Sheet"), "    private static LinearLayout option(Activity a, Row r) {").contains("Ui.value(a, r.value, 12)"));
+        assertTrue(Sources.method(Sources.main("SettingsActivity"), "    private View row(View label, View note, String value, Runnable run) {").contains("Ui.value(this, value, Sp.TEXT)"));
+        assertTrue(Sources.method(Sources.main("Sheet"), "    private static LinearLayout option(Activity a, Row r) {").contains("Ui.value(a, r.value, Sp.SMALL)"));
     }
 
     @Test public void titlesAreWhite() throws Exception {
         assertTrue(Sources.method(Sources.main("Ui"), "    static TextView title(Context c, String en) {").contains("TEXT, true"));
         assertTrue(Sources.method(Sources.main("SideBar"), "    static LinearLayout header(Activity a, ImageView icon, String name) {").contains("Ui.TEXT, true"));
+    }
+
+    /** The website as the TV: its titles and the rows that fold out are white, its small headings and values grey. */
+    @Test public void theWebsitesTitlesAndValuesAreNotGreen() throws Exception {
+        String page = Sources.main("WebPage");
+        for (String rule : new String[]{"h1", "summary", ".rowi em", ".glbl"}) {
+            int at = page.indexOf((rule.equals(".glbl") ? "" : "\n") + rule + "{"); // the rule itself, not ".crash summary"
+            assertTrue(rule, at > 0);
+            String style = page.substring(at, page.indexOf('}', at));
+            assertFalse(rule + " is green", style.contains("--acc") || style.contains("#5ee37a"));
+            assertEquals(rule, rule.startsWith("."), style.contains("color:var(--muted)"));
+        }
+        assertTrue("the page you are on stays green", page.contains("nav a.on{background:var(--card);color:var(--acc)}"));
     }
 
     /** The files that may still draw green words or fills, each for a reason and so many times; one more is a title or value gone green again. */
@@ -57,22 +70,20 @@ public class LessGreenTest {
                 "Ui", // the highlight, chosen entries, On, and a picture's progress
                 "CompactChip", "GroupBar", "Sheet", // the highlighted or chosen pill
                 "MultiView", // the picked stream
-                "SeekBar", // how far it has played, and the player bar's state word
-                "ProgressPill", "MainActivity", // the spinner
+                "SeekBar", // how far it has played
                 "Emotes", "Highlight", // chat's own colours
                 "Stats", "StreamHealth", "Diagnostics", // a bar in a chart, "all is well"
+                "PlanRow", // a reminder that is on
                 "ChannelPage"); // a jump's date over the list, green by the owner's order of 2026-12-20
         for (java.io.File f : Sources.mainFiles()) {
             String name = f.getName().replace(".java", "");
             if (!may.contains(name)) assertFalse(name, Sources.text(f).contains("Ui.ACCENT"));
         }
         String ui = Sources.main("Ui").replaceAll("(?m)//.*$", "");
-        assertEquals("its own value, a menu entry's text, three highlights, On, ink on it, and a progress bar", 8, ui.split("\\bACCENT\\b", -1).length - 1);
-        for (String once : new String[]{"CompactChip", "GroupBar", "Stats", "StreamHealth", "Diagnostics", "ChannelPage", "Emotes"})
+        assertEquals("its own value, a menu entry's text, three highlights, On, a switch that is on, the chosen one of a few, ink on it, a progress bar, and the loading circle", 11, ui.split("\\bACCENT\\b", -1).length - 1);
+        for (String once : new String[]{"CompactChip", "GroupBar", "Stats", "StreamHealth", "Diagnostics", "ChannelPage", "Emotes", "SeekBar", "PlanRow"})
             assertEquals(once, 1, Sources.count(Sources.main(once), "Ui.ACCENT"));
-        for (String twice : new String[]{"SeekBar", "Highlight"}) assertEquals(twice, 2, Sources.count(Sources.main(twice), "Ui.ACCENT"));
-        assertEquals("only the loading spinner", 1, Sources.count(Sources.main("MainActivity"), "Ui.ACCENT"));
-        assertEquals("only the spinner", 1, Sources.count(Sources.main("ProgressPill"), "Ui.ACCENT"));
+        assertEquals(2, Sources.count(Sources.main("Highlight"), "Ui.ACCENT"));
         assertEquals("only the pills", 4, Sources.count(Sources.main("Sheet"), "Ui.ACCENT"));
         assertEquals("the ring and the picked stream's tag", 2, Sources.count(Sources.main("MultiView"), "Ui.ACCENT"));
     }

@@ -103,7 +103,7 @@ public class PhoneActivity extends Activity {
         });
         if (WebAccess.get().siteOn()) address(row);
         else row.addView(off());
-        side.readingPage(row, !getIntent().hasExtra(SECTION)); // there, if only as null, when another screen opened this one: Back returns to it
+        side.readingPage(row);
         if (getIntent().getBooleanExtra(CHECK, false)) {
             getIntent().removeExtra(CHECK);
             checkLive();
@@ -123,7 +123,7 @@ public class PhoneActivity extends Activity {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
         page.addView(Ui.title(this, "The companion website is turned off"));
-        TextView what = Ui.text(this, "Control Sidestream from a phone or computer", 15, Ui.MUTED, false);
+        TextView what = Ui.text(this, "Control Sidestream from a phone or computer", Sp.TEXT, Ui.MUTED, false);
         what.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 14));
         page.addView(what);
         numbered(page, java.util.Arrays.asList(
@@ -136,7 +136,7 @@ public class PhoneActivity extends Activity {
 
     private void numbered(LinearLayout page, List<String> steps) {
         for (int i = 0; i < steps.size(); i++) {
-            TextView t = Ui.rawText(this, (i + 1) + ".  " + steps.get(i), 17, Ui.TEXT, false);
+            TextView t = Ui.rawText(this, (i + 1) + ".  " + steps.get(i), Sp.NAME, Ui.TEXT, false);
             t.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
             page.addView(t);
         }
@@ -151,13 +151,13 @@ public class PhoneActivity extends Activity {
             ImageView qr = new ImageView(this);
             qr.setImageBitmap(PhoneLink.qr(section == null ? url : url + "#" + section, Ui.dp(this, 240)));
             left.addView(qr, new LinearLayout.LayoutParams(Ui.dp(this, 240), Ui.dp(this, 240)));
-            TextView addr = Ui.text(this, url.replaceFirst("^http://", ""), 15, Ui.TEXT, true);
+            TextView addr = Ui.text(this, url.replaceFirst("^http://", ""), Sp.TEXT, Ui.TEXT, true);
             addr.setPadding(0, Ui.dp(this, 10), 0, 0);
             left.addView(addr);
             WebAccess web = WebAccess.get();
-            if (web.codeOn()) left.addView(Ui.rawText(this, I18n.f("Code: %s", web.code), 20, Ui.TEXT, true));
+            if (web.codeOn()) left.addView(Ui.rawText(this, I18n.f("Code: %s", web.code), Sp.HEAD, Ui.TEXT, true));
         } else {
-            left.addView(Ui.text(this, "Connect the TV to your home network to use your phone.", 16, Ui.MUTED, false));
+            left.addView(Ui.text(this, "Connect the TV to your home network to use your phone.", Sp.NAME, Ui.MUTED, false));
         }
         row.addView(left);
 
@@ -171,7 +171,7 @@ public class PhoneActivity extends Activity {
             right.addView(title);
             numbered(right, steps(section, WebAccess.get().codeOn()));
         }
-        TextView note = Ui.text(this, "This website runs only on your home network while Sidestream is open — nothing is tracked or sent anywhere.", 13, Ui.MUTED, false);
+        TextView note = Ui.text(this, "This website runs only on your home network while Sidestream is open — nothing is tracked or sent anywhere.", Sp.SMALL, Ui.MUTED, false);
         note.setPadding(0, Ui.dp(this, 14), 0, 0);
         right.addView(note);
         row.addView(right, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -180,7 +180,7 @@ public class PhoneActivity extends Activity {
     /** Everything the website is for. */
     private void uses(LinearLayout right) {
         right.addView(Ui.title(this, "Use your phone or computer"));
-        TextView how = Ui.text(this, "Scan the code with your phone, or open the address on the left in any browser on a computer on the same network", 15, Ui.MUTED, false);
+        TextView how = Ui.text(this, "Scan the code with your phone, or open the address on the left in any browser on a computer on the same network", Sp.TEXT, Ui.MUTED, false);
         how.setPadding(0, Ui.dp(this, 8), 0, Ui.dp(this, 14));
         right.addView(how);
         for (String s : new String[]{
@@ -191,7 +191,7 @@ public class PhoneActivity extends Activity {
                 "🔑  Paste your Twitch client ID, which is easiest from a computer",
                 "📥  Import followed channels from Kick, Rumble, and YouTube",
                 "💾  Back up Sidestream, or restore it here or on another TV"}) {
-            TextView t = Ui.rawText(this, "", 17, Ui.TEXT, false);
+            TextView t = Ui.rawText(this, "", Sp.NAME, Ui.TEXT, false);
             t.setText(Sheet.iconSlot(I18n.t(s)));
             t.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 6));
             right.addView(t);

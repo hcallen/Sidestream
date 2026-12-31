@@ -156,12 +156,6 @@ public class PausedSignTest {
         assertFalse(WebStream.pausedForKeys(false, true, false));
     }
 
-    @Test public void aPausedReplaysBarSaysOkPlays() throws Exception {
-        String sv = Sources.main("StreamView");
-        assertTrue(body(sv, "    String seekHint() {").contains("pausedSign != null && pausedSign.shown()"));
-        assertTrue("the bar's words change with the sign", body(sv, "    final void showPaused(boolean on, boolean played) {").contains("rehint();"));
-    }
-
     @Test public void bothPlayersPutTheSignOverThePictureAndPauseWhileLoading() throws Exception {
         String nat = Sources.main("NativeStream"), web = Sources.main("WebStream");
         for (String src : new String[]{nat, web}) {

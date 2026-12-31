@@ -21,6 +21,16 @@ final class SleepTimer {
     private SleepTimer() {
     }
 
+    /** It is set: playback stops by itself, after a while or at the stream's end. */
+    static boolean on() {
+        return atEnd || endsAt != 0;
+    }
+
+    /** It is counting down: what {@link #label} says changes by itself. */
+    static boolean counting() {
+        return !atEnd && endsAt != 0;
+    }
+
     static String label() {
         if (atEnd) return "End of video";
         if (endsAt == 0) return "Off";
@@ -64,14 +74,12 @@ final class SleepTimer {
     /** Sets the timer to {@link #choices}[i], counting from now. */
     static void set(int i) {
         App.MAIN.removeCallbacks(fire);
-        boolean was = atEnd;
         atEnd = i >= STEPS.length;
-        endsAt = 0;
+        long ms = atEnd || i <= 0 ? 0 : STEPS[i] * 60_000L;
+        endsAt = ms == 0 ? 0 : System.currentTimeMillis() + ms;
+        if (ms > 0) App.MAIN.postDelayed(fire, ms);
         Activity on = App.current();
-        if (atEnd != was && on instanceof MultiView) ((MultiView) on).updateEndChecks(); // a live stream's end is looked for now, or no longer
-        if (atEnd || i <= 0) return;
-        endsAt = System.currentTimeMillis() + STEPS[i] * 60_000L;
-        App.MAIN.postDelayed(fire, STEPS[i] * 60_000L);
+        if (on instanceof MultiView) ((MultiView) on).sleepChanged();
     }
 
     /** Off → every 30 min up to 3 h → End of video → Off. */

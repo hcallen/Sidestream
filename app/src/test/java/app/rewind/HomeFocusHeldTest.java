@@ -40,9 +40,11 @@ public class HomeFocusHeldTest {
         assertEquals("the row is empty", -1, FocusHold.target(Collections.emptyList(), "c:kick:b", 1));
 
         String sheet = Sources.main("Sheet");
-        String origin = Sources.method(sheet, "private View origin()");
-        assertTrue("still there: back to it", origin.contains("if (from == null || onScreen(from)) return from;"));
-        assertTrue(origin.contains("int at = FocusHold.target(tags, tag, fromAt);"));
+        String origin = Sources.method(Sources.main("FocusHold"), "        View now(View content, ViewGroup not)");
+        assertTrue(Sources.method(sheet, "private View origin()").contains("return from.now("));
+        assertTrue("the menu on the left too", Sources.method(Sources.main("SideBar"), "    private void returnToContent()").contains("View to = last.now(content, null);"));
+        assertTrue("still there: back to it", origin.contains("if (view == null || onScreen(view)) return view;"));
+        assertTrue(origin.contains("target(tags(in), tag, at)"));
         assertTrue("its row went too: the same tile anywhere", origin.contains("content.findViewWithTag(tag)"));
         String close = Sources.method(sheet, "void dismiss()");
         ScreensTest.inOrder(close, "View to = origin();", "to.requestFocus();", "content.requestFocus();", "removeView(this);");
@@ -50,8 +52,8 @@ public class HomeFocusHeldTest {
         // Where it sat is noted as the menu opens, for a menu opened from a menu too.
         assertTrue(Sources.method(sheet, "static Sheet show(Activity a, String title, Rows rows)").contains("s.comeFrom(open, focus);"));
         assertTrue(Sources.method(sheet, "private static Sheet box(").contains("s.comeFrom(open, focus);"));
-        String came = Sources.method(sheet, "private void from(View v)");
-        assertTrue(came.contains("fromAt = fromIn == null ? -1 : fromIn.indexOfChild(v);"));
+        String came = Sources.method(Sources.main("FocusHold"), "        void note(View v)");
+        assertTrue(came.contains("at = in == null ? -1 : in.indexOfChild(v);"));
     }
 
     /** Another service answering adds its tiles between the others (the lists are mixed); the tiles there stay. */
@@ -87,7 +89,7 @@ public class HomeFocusHeldTest {
     @Test public void theOtherScreensHoldItTheSameWay() throws Exception {
         ScreensTest.inOrder(Sources.method(Sources.main("GuideActivity"), "    private void pills("), "FocusHold.take(bar);", "bar.removeAllViews();",
                 "FocusHold.give(bar);", "FocusHold.release(bar, this::focusPage);");
-        ScreensTest.inOrder(Sources.method(Sources.main("GroupsActivity"), "    private void actions("), "FocusHold.take(bar);", "bar.removeAllViews();",
+        ScreensTest.inOrder(Sources.method(Sources.main("GroupActivity"), "    private void actions("), "FocusHold.take(bar);", "bar.removeAllViews();",
                 "bar.getChildAt(target).requestFocus();", "FocusHold.release(bar,");
         String channel = Sources.main("ChannelActivity");
         ScreensTest.inOrder(Sources.method(channel, "    void fillHeader()"), "FocusHold.take(header);", "header.removeAllViews();",
@@ -96,9 +98,9 @@ public class HomeFocusHeldTest {
                 "FocusHold.release(grid,", "FocusHold.give(grid);");
         // The hold hands the highlight on before it lets go, so it never passes anywhere else.
         String hold = Sources.main("FocusHold");
-        ScreensTest.inOrder(Sources.method(hold, "    static boolean give(ViewGroup g)"), "View to = next(g);", "to.requestFocus();", "drop(g);");
+        ScreensTest.inOrder(Sources.method(hold, "    private static boolean give(ViewGroup g, int otherwise)"), "View to = next(g, otherwise);", "to.requestFocus();", "drop(g);");
         ScreensTest.inOrder(Sources.method(hold, "    static void release(ViewGroup g, Runnable elsewhere)"), "if (g.isFocused()) elsewhere.run();", "drop(g);");
-        assertTrue("moved on meanwhile: left there", Sources.method(hold, "    static boolean give(ViewGroup g)").contains("if (!g.isFocused()) {"));
+        assertTrue("moved on meanwhile: left there", Sources.method(hold, "    private static boolean give(ViewGroup g, int otherwise)").contains("if (!g.isFocused()) {"));
     }
 
     /**
@@ -115,7 +117,7 @@ public class HomeFocusHeldTest {
         assertEquals(0, Sources.count(grown, "requestFocus()"));
         String hold = Sources.main("FocusHold");
         ScreensTest.inOrder(Sources.method(hold, "    static View take(ViewGroup g)"), "if (had == null && v.getTag() != null) had = v;", "g.requestFocus();", "return had;");
-        ScreensTest.inOrder(Sources.method(hold, "    static View next(ViewGroup g)"), "int at = target(tags, was);", "if (at < 0) return null;",
+        ScreensTest.inOrder(Sources.method(hold, "    private static View next(ViewGroup g, int otherwise)"), "int at = target(tags(g), was, otherwise);", "if (at < 0) return null;",
                 "View deep = g.findViewWithTag(was);", "if (deep != null && deep != g) to = deep;", "return to;");
     }
 

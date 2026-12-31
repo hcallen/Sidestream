@@ -833,9 +833,9 @@ final class Stats {
                 .tile("Last 30 days", time(lastDays(MONTH)), null).tile("All time", time(total), null);
         int sessions = prefs().getInt("sessions", 0);
         if (sessions > 0) watch.tile("Sessions", String.valueOf(sessions), time(total / sessions) + " " + I18n.t("on average"));
-        out.add(watch);
         int[] st = streaks();
-        out.add(new Block(Block.TILES, "").tile("Streak", I18n.days(st[0]), null).tile("Best streak", I18n.days(st[1]), null));
+        watch.tile("Streak", I18n.days(st[0]), st[1] > 0 ? I18n.f("Best %s", I18n.days(st[1])) : null);
+        out.add(watch);
 
         String[][] days = twoWeeks();
         out.add(new Block(Block.HEADING, "The last two weeks"));
@@ -914,14 +914,13 @@ final class Stats {
     static String html(List<Block> blocks) {
         StringBuilder b = new StringBuilder();
         b.append("<div class=grp>").append(J.escHtml(I18n.t("Watch time"))).append("</div><div class=card>");
-        int before = -1;
         for (Block k : blocks) {
             switch (k.kind) {
                 case Block.HEADING:
                     b.append("</div><div class=grp>").append(J.escHtml(I18n.t(k.text))).append("</div><div class=card>");
                     break;
                 case Block.TILES:
-                    b.append(before == Block.TILES ? "<div class=st-tiles style='margin-top:10px'>" : "<div class=st-tiles>");
+                    b.append("<div class=st-tiles>");
                     for (String[] t : k.tiles) tileHtml(b, I18n.t(t[0]), t[1], t[2]);
                     b.append("</div>");
                     break;
@@ -934,7 +933,6 @@ final class Stats {
                 default:
                     b.append(k.alone ? "<p class=muted style='margin:0'>" : "<p class=muted>").append(J.escHtml(I18n.t(k.text))).append("</p>");
             }
-            before = k.kind;
         }
         return b.append("</div>").toString();
     }

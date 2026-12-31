@@ -442,11 +442,11 @@ public class EfficiencyTest {
     @Test public void stepsDuringAJumpCountFromIt() {
         long page = 24_552_000, jump = 24_420_000; // the page still at 6:49:12 while a jump to 6:47:00 loads
         assertEquals(jump, WebStream.stepFrom(-1, jump, page));
-        assertFalse(WebStream.pageTimeCounts(-1, jump)); // its old time doesn't move the bar back meanwhile
+        assertFalse(WebStream.pageTimeCounts(-1, jump, 4)); // its old time doesn't move the bar back meanwhile
         assertEquals(24_400_000, WebStream.stepFrom(24_400_000, jump, page)); // a spot still being chosen comes first
         assertEquals(page, WebStream.stepFrom(-1, -1, page)); // nothing in flight: from where it plays
-        assertTrue(WebStream.pageTimeCounts(-1, -1));
-        assertFalse(WebStream.pageTimeCounts(24_400_000, -1));
+        assertTrue(WebStream.pageTimeCounts(-1, -1, 4));
+        assertFalse(WebStream.pageTimeCounts(24_400_000, -1, 4));
     }
 
     /** Home pressed, or the screensaver: back within a minute, pictures load in full. Only a shortage while in use makes them small. */

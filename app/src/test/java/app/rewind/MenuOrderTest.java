@@ -32,7 +32,7 @@ public class MenuOrderTest {
         StreamView.mostUsedFirst(rows);
         assertEquals(Arrays.asList("🔴  Jump to live", "💬  Chat", "🎚  Quality", "⏩  Speed", "🏃  Catch up to live",
                 "⏮  Start from the beginning", "✓  Mark as watched and close", "📑  Bookmarks (2)", "🎬  Clips", "🔥  Hype moments",
-                "★  Unfollow", "👤  SomeChannel", "🔤  Closed captions", "🎧  Audio only", "🌙  Sleep timer", "📱  Open on your phone", "📊  Stream health"), titles(rows));
+                "🔤  Closed captions", "🎧  Audio only", "🌙  Sleep timer", "📱  Open on your phone", "📊  Stream health", "★  Unfollow", "👤  SomeChannel"), titles(rows));
     }
 
     /**
@@ -104,7 +104,7 @@ public class MenuOrderTest {
             for (String t : Arrays.asList("🎧  Audio only", "👤  SomeChannel", title, "📑  Bookmarks", "⏮  Start from the beginning"))
                 rows.add(new Sheet.Row(t, null, null, false));
             StreamView.mostUsedFirst(rows);
-            assertEquals(Arrays.asList("⏮  Start from the beginning", "📑  Bookmarks", title, "👤  SomeChannel", "🎧  Audio only"), titles(rows));
+            assertEquals(Arrays.asList("⏮  Start from the beginning", "📑  Bookmarks", "🎧  Audio only", title, "👤  SomeChannel"), titles(rows));
         }
     }
 
@@ -129,7 +129,7 @@ public class MenuOrderTest {
         for (String title : Arrays.asList("👤  SomeChannel", "🎧  Audio only", "★  Unfollow", "💬  Chat"))
             rows.add(new Sheet.Row(title, null, null, false));
         StreamView.mostUsedFirst(rows);
-        assertEquals(Arrays.asList("💬  Chat", "★  Unfollow", "👤  SomeChannel", "🎧  Audio only"), titles(rows));
+        assertEquals(Arrays.asList("💬  Chat", "🎧  Audio only", "★  Unfollow", "👤  SomeChannel"), titles(rows));
     }
 
     /** A live stream's rows, added in the players' old order, come out most used first; a row the order doesn't name goes last. */
@@ -140,8 +140,8 @@ public class MenuOrderTest {
                 "💬  Chat", "👤  SomeChannel", "📱  Open on your phone", "📊  Stream health", "🌙  Sleep timer", "☆  Follow"})
             rows.add(new Sheet.Row(t, null, null, false));
         StreamView.mostUsedFirst(rows);
-        assertEquals(Arrays.asList("🔴  Jump to live", "💬  Chat", "🎚  Quality", "⏮  Watch from the start", "☆  Follow", "👤  SomeChannel",
-                "🎧  Audio only", "🌙  Sleep timer", "📱  Open on your phone", "📊  Stream health", "🧪  Something new"), titles(rows));
+        assertEquals(Arrays.asList("🔴  Jump to live", "💬  Chat", "🎚  Quality", "⏮  Watch from the start",
+                "🎧  Audio only", "🌙  Sleep timer", "📱  Open on your phone", "📊  Stream health", "☆  Follow", "👤  SomeChannel", "🧪  Something new"), titles(rows));
     }
 
     /** Each menu (the live one all players share, and each player's past one) goes through the shared order, and none adds the screen's rows itself. */
@@ -191,16 +191,16 @@ public class MenuOrderTest {
     @Test
     public void jumpsAndSeldomUsedRowsShareARowEach() {
         List<Sheet.Row> all = rows("➕  Add stream", "📺  Change stream", "💬  Chat", "🎚  Quality", "⏩  Speed", "✓  Mark as watched and close", "📑  Bookmarks (2)",
-                "🎬  Clips", "🔥  Hype moments", "🔇  Skip muted parts", "★  Unfollow", "👤  SomeChannel", "🎧  Audio only", "🌙  Sleep timer", "📱  Open on your phone",
-                "📊  Stream health", "📋  Saved line-ups", "🖥  Device status");
+                "🎬  Clips", "🔥  Hype moments", "🔇  Skip muted parts", "🎧  Audio only", "🌙  Sleep timer", "📱  Open on your phone",
+                "📊  Stream health", "★  Unfollow", "👤  SomeChannel", "🖥  Device status");
         List<StreamView.Fold> opened = new ArrayList<>();
         List<Sheet.Row> menu = StreamView.Fold.fold(all, opened::add);
         assertEquals(Arrays.asList("➕  Add stream", "📺  Change stream", "💬  Chat", "🎚  Quality", "⏩  Speed", "✓  Mark as watched and close", "🕒  Jump to a moment",
-                "★  Unfollow", "👤  SomeChannel", "📋  Saved line-ups", "⋯  More options"), titles(menu));
+                "⋯  More options", "Channel", "★  Unfollow", "👤  SomeChannel"), titles(menu));
         assertEquals("says what is in it, without how many", "Bookmarks, Clips, Hype moments, Skip muted parts", menu.get(6).value);
-        assertEquals("Audio only, Sleep timer, Open on your phone, Stream health, Device status", menu.get(10).value);
+        assertEquals("Audio only, Sleep timer, Open on your phone, Stream health, Device status", menu.get(7).value);
         menu.get(6).action.run();
-        menu.get(10).action.run();
+        menu.get(7).action.run();
         assertEquals(Arrays.asList(StreamView.Fold.JUMP, StreamView.Fold.MORE), opened);
         assertEquals(Arrays.asList("📑  Bookmarks (2)", "🎬  Clips", "🔥  Hype moments", "🔇  Skip muted parts"), titles(StreamView.Fold.JUMP.of(all)));
         for (StreamView.Fold f : StreamView.Fold.values()) {
@@ -217,7 +217,7 @@ public class MenuOrderTest {
     public void everyServicesOptionsHaveTheSameRowsInTheSamePlace() throws Exception {
         List<Sheet.Row> bookmarks = StreamView.Fold.fold(rows("💬  Chat", "📑  Bookmarks", "👤  SomeChannel", "📊  Stream health"), f -> { });
         List<Sheet.Row> many = StreamView.Fold.fold(rows("💬  Chat", "📑  Bookmarks", "🎬  Clips", "🔇  Skip muted parts", "👤  SomeChannel", "🎧  Audio only", "📊  Stream health"), f -> { });
-        assertEquals(Arrays.asList("💬  Chat", "🕒  Jump to a moment", "👤  SomeChannel", "⋯  More options"), titles(bookmarks));
+        assertEquals(Arrays.asList("💬  Chat", "🕒  Jump to a moment", "⋯  More options", "Channel", "👤  SomeChannel"), titles(bookmarks));
         assertEquals(titles(many), titles(bookmarks));
         assertEquals("Bookmarks", bookmarks.get(1).value);
         assertEquals("a live stream has no moments to jump to", Arrays.asList("💬  Chat"), titles(StreamView.Fold.fold(rows("💬  Chat"), f -> { })));
@@ -235,6 +235,15 @@ public class MenuOrderTest {
                 titles(StreamView.Fold.fold(all, f -> { })));
         assertEquals(Arrays.asList("This stream · A", "🎧  Audio only", "📊  Stream health", "All streams", "🌙  Sleep timer", "🖥  Device status"), titles(StreamView.Fold.MORE.of(all)));
         assertEquals(Arrays.asList("📑  Bookmarks", "🎬  Clips"), titles(StreamView.Fold.JUMP.of(all)));
+    }
+
+    /** Each part of the menu has its label, and no label is left with nothing under it. */
+    @Test
+    public void everyLabelHasRowsUnderIt() {
+        assertEquals("More options isn't about the channel", Arrays.asList("Streams", "📺  Change stream", "This stream", "⋯  More options", "Channel", "☆  Follow", "👤  A"),
+                titles(StreamView.Fold.fold(rows("#Streams", "📺  Change stream", "#This stream", "🎧  Audio only", "☆  Follow", "👤  A", "🖥  Device status"), f -> { })));
+        assertEquals("the parts for all streams come after the channel", Arrays.asList("This stream · A", "💬  Chat", "Channel", "★  Unfollow", "👤  A", "All streams", "📐  Layout"),
+                titles(StreamView.Fold.fold(rows("#This stream · A", "💬  Chat", "★  Unfollow", "👤  A", "#All streams", "📐  Layout"), f -> { })));
     }
 
     /** Back from a page opened in a group (Sleep timer's choices, a clip list) returns to that group, on its row, and from there to the options. */

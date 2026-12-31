@@ -411,7 +411,7 @@ final class SeekMaps {
                 rows.add(new Sheet.Row((here ? "▶  " : icon + "  ") + Ui.clock(at), here ? I18n.t("You're here") + " · " + how : how,
                         () -> p.jump(at), false));
             }
-        }).hint("OK  jump there  ·  ◀ or BACK  options").onBack(back);
+        }).onBack(back);
     }
 
     /** The stream's clips, most watched first: where it is, its name, how long, views, who made it and when. */
@@ -447,6 +447,6 @@ final class SeekMaps {
                 rows.add(new Sheet.Row((here ? "▶  " : "🎬  ") + Ui.clock(c.atMs) + "  ·  " + name, String.join(" · ", about),
                         () -> p.jump(c.atMs), false));
             }
-        }).hint("OK  jump there  ·  ◀ or BACK  options").onBack(back);
+        }).onBack(back);
     }
 }

@@ -87,14 +87,13 @@ public class ServiceIconsTest {
         String ui = DriftTest.src("Ui.java");
         assertFalse("text serviceChip should be retired in favor of website favicons", ui.contains("serviceChip("));
         assertTrue(ui.contains("ServiceIcons.badge(c, s, TILE_ICON_DP, false)") && ui.contains("static final int TILE_ICON_DP = 14"));
-        // 20 dp, by its name: the seek bar sizes its own from the same number (BarSizeTest).
         assertTrue(ui.contains("ServiceIcons.badge(c, s, SERVICE_ICON_DP, false)") && ui.contains("static final int SERVICE_ICON_DP = 20;"));
-        assertTrue(DriftTest.src("SeekBar.java").contains("ServiceIcons.badge(c, video.service, Math.round(BarSize.sp(Ui.SERVICE_ICON_DP, k)), false)"));
-        assertTrue(DriftTest.src("MainActivity.java").contains("GroupBar.servicePill(this, selected, "));
+        assertTrue("a playing stream's bar", DriftTest.src("StreamBar.java").contains("ServiceIcons.badge(a, service, Math.round(sp(Sp.NAME)), false)"));
+        assertTrue(DriftTest.src("MainActivity.java").contains("GroupBar.servicePill(this, current, "));
         assertTrue(DriftTest.src("GuideActivity.java").contains("GroupBar.servicePill(this, serviceFilter, "));
         assertTrue(DriftTest.src("GroupBar.java").contains("ServiceIcons.applyFilterIcon(pill, service, 16)"));
         assertTrue(DriftTest.src("SearchActivity.java").contains("ServiceIcons.applyFilterIcon(serviceBtn, filter, 16)"));
-        assertTrue(DriftTest.src("GroupsActivity.java").contains("GroupBar.servicePill(this, serviceFilter, "));
+        assertTrue(DriftTest.src("GroupActivity.java").contains("GroupBar.servicePill(this, serviceFilter, "));
         assertTrue(DriftTest.src("Sheet.java").contains("ServiceIcons.applyFilterIcon(tv, f.serviceIcon.get(), 16)"));
         assertTrue(DriftTest.src("PhoneLink.java").contains("route.startsWith(\"/favicon/\")"));
     }

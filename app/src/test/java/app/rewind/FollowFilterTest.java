@@ -100,7 +100,7 @@ public class FollowFilterTest {
         assertEquals("Hidden · Last live 2 days ago", FollowFilter.labelled("Last live 2 days ago", true));
         assertEquals("Hidden", FollowFilter.labelled("", true));
         assertEquals("Last live 2 days ago", FollowFilter.labelled("Last live 2 days ago", false));
-        assertTrue(Sources.main("SettingsActivity").contains("FollowFilter.labelled(live != null ? Ui.liveLine(live) : FollowFilter.line(this, e), e.hidden);"));
+        assertTrue(Sources.main("SettingsActivity").contains("FollowFilter.labelled(live != null ? Ui.liveLine(live) : FollowFilter.line(this, e), e.hidden)"));
         assertTrue(Sources.main("WebPage").contains("(f.hidden?\"<span class=tag>{{q:Hidden}}</span>\":\"\")"));
         assertEquals("Never streamed live", FollowFilter.showLabel(FollowFilter.NEVER));
         assertEquals("No live stream in 90 days", FollowFilter.showLabel(FollowFilter.quiet(90)));
@@ -141,13 +141,13 @@ public class FollowFilterTest {
     @Test public void theTvsListHasThePillsAndKeepsItsRowsUnderAFilter() throws Exception {
         String settings = Sources.main("SettingsActivity");
         String list = Sources.method(settings, "private void followed()");
-        ScreensTest.inOrder(list, "Follows now = new Follows();", "link(\"Add channels\"", "if (followTotal > 0) followPills(now.shows, now.sort);", "for (FollowFilter.Entry e : now.shown) {");
+        ScreensTest.inOrder(list, "Follows now = new Follows();", "if (followTotal > 0) followPills(now.shows, now.sort);", "for (FollowFilter.Entry e : now.shown) {");
         ScreensTest.inOrder(Sources.method(settings, "    private final class Follows {"), "shows = FollowFilter.shows(entries, true);",
                 "shown = FollowFilter.filtered(entries, followService, followShow, System.currentTimeMillis());", "FollowFilter.order(shown, sort);");
-        ScreensTest.inOrder(list, "boolean headed = FollowFilter.BY_SERVICE.equals(now.sort);", "if (headed && e.service != under) {"); // headings only in the order that keeps services together
+        ScreensTest.inOrder(list, "boolean headed = FollowFilter.BY_SERVICE.equals(now.sort);", "if (headed && e.service != heading) {"); // headings only in the order that keeps services together
         assertTrue("a choice that can't apply any more falls back", settings.contains("if (!shows.contains(followShow)) followShow = FollowFilter.ALL;"));
         assertTrue(settings.contains("if (followService != null && !FollowFilter.counts(all).containsKey(followService)) followService = null;"));
-        assertTrue("nobody matches: it says so", list.contains("if (now.shown.isEmpty() && followTotal > 0) pane.addView(Ui.text(this, \"No channels match.\", 15, Ui.MUTED, false));"));
+        assertTrue("nobody matches: it says so", list.contains("if (now.shown.isEmpty() && followTotal > 0) pane.addView(Ui.text(this, \"No channels match.\", Sp.TEXT, Ui.MUTED, false));"));
         // The same pills Groups has: the shared service pill and its sheet, icon pills for Show and Sort.
         String pills = Sources.method(settings, "private void followPills(");
         ScreensTest.inOrder(pills, "TextView first = GroupBar.servicePill(this, followService, v -> {", "Ui.serviceSheet(this, v, new ArrayList<>(counts.keySet()), counts, all.size(), followService, s -> {",
@@ -161,15 +161,15 @@ public class FollowFilterTest {
         assertEquals("the pill's text is written once", 1, Sources.count(bar, "\"Sort: %s\""));
         assertTrue(bar.contains("if (several) bar.addView(sortPill(a, GroupSort.label(g.sort), !GroupSort.DEFAULT.equals(g.sort), v -> Ui.sortGroup(a, v, store, g, refresh)));"));
         assertEquals(0, Sources.count(settings, "\"Sort: %s\""));
-        // Down from "Add channels" lands on the first pill and Up from the first channel too (seen on the TV: it went to the nearest one, Sort).
-        ScreensTest.inOrder(pills, "first.setId(View.generateViewId());", "pane.getChildAt(pane.getChildCount() - 1).setNextFocusDownId(first.getId());", "followBar.addView(first);");
+        // Up from the first channel lands on the first pill (seen on the TV: it went to the nearest one, Sort).
+        ScreensTest.inOrder(pills, "first.setId(View.generateViewId());", "followBar.addView(first);");
         assertTrue(list.contains("firstToPills();"));
         ScreensTest.inOrder(Sources.method(settings, "private void followsAgain(int at)"), "build(true);", "View again = followBar.getParent() == pane ? followBar.getChildAt(at) : null;", "if (again != null) again.requestFocus();");
         // The count says how many of all are shown; an unfollow under a filter still takes one row out, not the whole list.
-        assertEquals("207 channels. Press OK on one to open it or unfollow it.", SettingsActivity.followSaid(207, 207));
-        assertEquals("12 of 207 channels. Press OK on one to open it or unfollow it.", SettingsActivity.followSaid(12, 207));
-        assertEquals("0 of 207 channels. Press OK on one to open it or unfollow it.", SettingsActivity.followSaid(0, 207));
-        assertEquals("You don't follow any channels yet.", SettingsActivity.followSaid(0, 0));
+        assertEquals("207 channels. Add more in Settings ▶ Add channels", SettingsActivity.followSaid(207, 207));
+        assertEquals("12 of 207 channels. Add more in Settings ▶ Add channels", SettingsActivity.followSaid(12, 207));
+        assertEquals("0 of 207 channels. Add more in Settings ▶ Add channels", SettingsActivity.followSaid(0, 207));
+        assertEquals("You don't follow any channels yet. Add some in Settings ▶ Add channels", SettingsActivity.followSaid(0, 0));
         // The order is saved (as a group's is), and only when it changes. (What the list does when things change: FollowingScreenTest.)
         ScreensTest.inOrder(Sources.method(Sources.main("Store"), "boolean setFollowSort(String sort)"), "if (sort.equals(followSort())) return false;", "settings.edit().putString(\"followSort\", sort).apply();");
     }
@@ -275,7 +275,7 @@ public class FollowFilterTest {
         assertEquals(1, Sources.count(Sources.main("SettingsActivity"), "LiveState.gone()"));
         assertEquals(1, Sources.count(Sources.main("WebFollows"), "LiveState.gone()"));
         assertTrue(Sources.main("WebFollows").contains(".put(\"last\", FollowFilter.line(Provider.app, e))"));
-        assertTrue(Sources.main("SettingsActivity").contains("String text = FollowFilter.labelled(live != null ? Ui.liveLine(live) : FollowFilter.line(this, e), e.hidden);"));
+        assertTrue(Sources.main("SettingsActivity").contains("String text = J.first(FollowFilter.labelled(live != null ? Ui.liveLine(live) : FollowFilter.line(this, e), e.hidden), e.service.label);"));
     }
 
     private static Store.Followed follow(Service s, String id, String name) {
@@ -344,6 +344,6 @@ public class FollowFilterTest {
     /** The count sits centred under the message in every pill that has one (owner, 2026-12-22). */
     @Test public void theCountLineIsCentredUnderTheMessage() throws Exception {
         String pill = Sources.main("ProgressPill");
-        ScreensTest.inOrder(pill, "words.setOrientation(LinearLayout.VERTICAL);", "words.addView(text);", "text.setGravity(Gravity.CENTER_HORIZONTAL);", "detail.setGravity(Gravity.CENTER_HORIZONTAL);", "words.addView(detail);");
+        ScreensTest.inOrder(pill, "words.setOrientation(LinearLayout.VERTICAL);", "words.setGravity(Gravity.CENTER_HORIZONTAL);", "words.addView(text, new LinearLayout.LayoutParams(", "text.setGravity(Gravity.CENTER_HORIZONTAL);", "detail.setGravity(Gravity.CENTER_HORIZONTAL);", "words.addView(detail);");
     }
 }

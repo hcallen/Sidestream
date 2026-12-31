@@ -33,7 +33,8 @@ final class SideBar {
     private View current; // the entry focus returns to
     private View own; // this screen's own entry, reset to when the menu closes
 
-    private View content, lastContent;
+    private View content;
+    private final FocusHold.Spot last = new FocusHold.Spot();
     private boolean secondary;
     private final ReturnKey returnKey = new ReturnKey();
     private ScrollView reading;
@@ -78,12 +79,13 @@ final class SideBar {
                 returnToContent();
                 return;
             }
-            // One already open underneath (Following, then a channel, then Following again) comes forward: never two of a screen.
-            a.startActivity(new Intent(a, screen).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
-            if (secondary) a.finish();
-            else leftFromMenu();
+            if (screen == GroupsActivity.class && GroupActivity.toCards(a)) return;
+            // This screen stays underneath, so Back returns to it, not to Home (owner, 2026-12-31).
+            a.startActivity(new Intent(a, screen));
+            App.closeOthers(a, screen);
+            leftFromMenu();
         });
-        if (here) {
+        if (here || a instanceof GroupActivity && screen == GroupsActivity.class) { // one group is under Groups, whose entry leads to all of them
             current = own = row;
             row.setSelected(true);
         }
@@ -95,7 +97,7 @@ final class SideBar {
         view = panel(a, col, Ui.paneBg(a, Ui.PANEL, false, true));
 
         ImageView logo = new ImageView(a);
-        logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setImageResource(R.drawable.logo);
         LinearLayout brand = header(a, logo, "Sidestream");
         labels.add((TextView) brand.getChildAt(1));
         col.addView(brand);
@@ -204,7 +206,7 @@ final class SideBar {
         h.setGravity(Gravity.CENTER_VERTICAL);
         h.setPadding(Ui.dp(a, 7), 0, 0, Ui.dp(a, 18));
         h.addView(icon, new LinearLayout.LayoutParams(Ui.dp(a, 38), Ui.dp(a, 38)));
-        TextView t = Ui.text(a, name, 22, Ui.TEXT, true);
+        TextView t = Ui.text(a, name, Sp.HEAD, Ui.TEXT, true);
         t.setPadding(Ui.dp(a, 12), 0, 0, 0);
         h.addView(t);
         return h;
@@ -253,7 +255,7 @@ final class SideBar {
     }
 
     /** The room a label has on one line of an open menu, and its letters: smaller when it takes two lines. */
-    static final int COLUMN_PAD_DP = 12, ENTRY_PAD_DP = 14, ICON_DP = 24, LABEL_GAP_DP = 16, LABEL_SP = 17, LONG_LABEL_SP = 14,
+    static final int COLUMN_PAD_DP = 12, ENTRY_PAD_DP = 14, ICON_DP = 24, LABEL_GAP_DP = 16, LABEL_SP = Sp.NAME, LONG_LABEL_SP = Sp.SMALL,
             LABEL_DP = OPEN_DP - 2 * (COLUMN_PAD_DP + ENTRY_PAD_DP) - ICON_DP - LABEL_GAP_DP;
 
     static int labelSp(float oneLine, float room) {
@@ -338,15 +340,8 @@ final class SideBar {
         }
     }
 
-    /** Back on this screen's page goes to the menu ({@link ReturnKey#back}). */
-    private boolean backToMenu;
-
-    /**
-     * A read-only page keeps focus on its scroll area, including when the heading has scrolled away. {@code backToMenu}:
-     * Back goes to the menu it was chosen from first; false for one opened from another screen, where Back returns there.
-     */
-    void readingPage(View page, boolean backToMenu) {
-        this.backToMenu = backToMenu;
+    /** A read-only page keeps focus on its scroll area, including when the heading has scrolled away. */
+    void readingPage(View page) {
         reading = new ScrollView(a);
         reading.setFocusable(true);
         reading.setFillViewport(true);
@@ -357,20 +352,38 @@ final class SideBar {
     }
 
     /**
-     * Home stays underneath the screen chosen from its menu: close the menu there, with Home's own entry first again,
-     * so coming back (Back, or Home in that screen's menu) shows Home where it was, not its menu.
+     * Which of the other open screens ({@code kinds}, oldest first) make way when {@code chosen} opens from a
+     * {@code from}: all of those two kinds, and of any other all but the newest.
+     */
+    static List<Integer> surplus(List<Class<?>> kinds, Class<?> from, Class<?> chosen) {
+        List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < kinds.size(); i++) {
+            Class<?> kind = kinds.get(i);
+            if (kind == from || kind == chosen || kinds.lastIndexOf(kind) > i) out.add(i);
+        }
+        return out;
+    }
+
+    /**
+     * A screen stays underneath the one chosen from its menu: close the menu there, with its own entry first again,
+     * so coming back shows it where it was, not its menu.
      */
     private void leftFromMenu() {
-        current = col.getChildAt(1);
-        returnToContent();
+        current = own != null ? own : col.getChildAt(1);
+        if (asItWas != null) asItWas.run();
+        else returnToContent();
     }
+
+    /** A screen whose {@link #toContent} starts it over: puts it back as it was before its menu opened. */
+    Runnable asItWas;
 
     private void returnToContent() {
         if (toContent != null) {
             toContent.run();
             return;
         }
-        if (lastContent != null && lastContent.isShown() && lastContent.requestFocus()) return;
+        View to = last.now(content, null);
+        if (to != null && to.requestFocus()) return;
         content.requestFocus();
     }
 
@@ -393,22 +406,6 @@ final class SideBar {
     /** Back/Right moves focus once. Keep its repeats and release out of the content it just focused. */
     static final class ReturnKey {
         private int held;
-
-        /**
-         * Back on a page there is only to read: into the menu it was chosen from ({@code enter}), as Back in Settings goes
-         * to its section list (owner, 2026-12-29); in the menu it's the screen's own and leaves it. The rest of the press
-         * that opened the menu is eaten by {@link #handle}. Null: not for this.
-         */
-        Boolean back(int key, boolean down, boolean first, boolean inMenu, Runnable enter) {
-            if (key != KeyEvent.KEYCODE_BACK || held == key) return null;
-            if (inMenu) return false;
-            if (!down) return null;
-            if (first) {
-                held = key;
-                enter.run();
-            }
-            return true;
-        }
 
         boolean handle(int key, boolean down, boolean inMenu, Runnable leave) {
             if (key != KeyEvent.KEYCODE_DPAD_RIGHT && key != KeyEvent.KEYCODE_BACK) return false;
@@ -434,8 +431,6 @@ final class SideBar {
         int key = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         View f = a.getCurrentFocus();
-        Boolean back = backToMenu ? returnKey.back(key, down, e.getRepeatCount() == 0, open, this::focus) : null;
-        if (back != null) return back;
         if (returnKey.handle(key, down, open, leave)) return true;
         if (open) {
             if (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
@@ -477,7 +472,7 @@ final class SideBar {
             this.content = content;
             root.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> {
                 focusChanged(now);
-                if (now != null && Ui.isInside(now, content)) lastContent = now;
+                if (now != null && Ui.isInside(now, content)) last.note(now);
             });
         }
         root.addView(view, new FrameLayout.LayoutParams(Ui.dp(a, RAIL_DP), ViewGroup.LayoutParams.MATCH_PARENT));

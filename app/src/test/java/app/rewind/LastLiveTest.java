@@ -145,13 +145,13 @@ public class LastLiveTest {
     @Test public void theTvsListMarksWhoIsLiveAndTouchesOnlyWhatChanged() throws Exception {
         String settings = Sources.main("SettingsActivity");
         String list = Sources.method(settings, "private void followed()");
-        ScreensTest.inOrder(list, "Follows now = new Follows();", "followLine(line, now.live.get(e.key), e);", "followLines.put(e.key, line);", "followCheck();");
+        ScreensTest.inOrder(list, "Follows now = new Follows();", "followLines.put(e.key, line);", "faces.addTo(row, e.key, e.name);", "followShown(e, now.live.get(e.key));", "followCheck();");
+        assertTrue(Sources.method(settings, "    private void followShown(").contains("followLine(followLines.get(e.key), live, e);"));
         String line = Sources.method(settings, "private void followLine(TextView line, Channel live, FollowFilter.Entry e)");
-        assertTrue("live: the line Groups shows, in red", line.contains("String text = FollowFilter.labelled(live != null ? Ui.liveLine(live) : FollowFilter.line(this, e), e.hidden);")
+        assertTrue("live: the line Groups shows, in red", line.contains("String text = J.first(FollowFilter.labelled(live != null ? Ui.liveLine(live) : FollowFilter.line(this, e), e.hidden), e.service.label);")
                 && line.contains("int color = live != null ? Ui.LIVE : Ui.MUTED"));
         assertTrue(line.contains("if (!text.contentEquals(line.getText())) line.setText(text);"));
         assertTrue(line.contains("if (line.getCurrentTextColor() != color) line.setTextColor(color);"));
-        assertTrue(line.contains("if (line.getVisibility() != shown) line.setVisibility(shown);"));
         // Who's live comes from the check every screen shares (the saved one while it is fresh), never one of its own.
         String check = Sources.method(settings, "private void followCheck()");
         ScreensTest.inOrder(check, "long drawn = followsAt;", "LiveState.check(store.allFollowed(), null, LiveState.freshMs(), 0, null);",

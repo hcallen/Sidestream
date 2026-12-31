@@ -201,6 +201,7 @@ public class WebAccessTest {
         }
         answered("GET /"); // sent on to the page
         answered("GET /sidestream/icon.png");
+        answered("GET /sidestream/logo.png");
     }
 
     /** Other TVs still find this one and ask: it asks on its own screen before anything goes either way. */
@@ -500,14 +501,14 @@ public class WebAccessTest {
             assertTrue(button, web.matches("(?s).*onclick=\\\\?['\"]" + java.util.regex.Pattern.quote(button) + "\\\\?['\"]>\\{\\{h:Save}}</button>.*"));
         assertTrue("the menu's own row shows everything again", Sources.method(Sources.main("SideBar"), "    private void destination(").contains("if (a instanceof PhoneActivity) ((PhoneActivity) a).everything();"));
         assertTrue("the QR code goes straight there", Sources.main("PhoneActivity").contains("PhoneLink.qr(section == null ? url : url + \"#\" + section, "));
-        assertTrue(Sources.main("SettingsActivity").contains("onWebsite(\"Save or restore a backup\", \"Use your phone or computer. Press OK to see how\", BACKUP);"));
+        assertTrue(Sources.main("SettingsActivity").contains("onWebsite(\"Save or restore a backup\", \"Use your phone or computer\", BACKUP);"));
     }
 
     /** A password typed from the website, and a backup with keys in it, come with a warning (owner, 2026-12-29). */
     @Test
     public void typingAPasswordAndSavingKeysAreWarnedAbout() throws Exception {
         String login = Sources.main("TwitchPlayerLogin"), typed = "Typing from the website isn't encrypted. For extra precaution, use the TV's remote to enter your password";
-        ScreensTest.inOrder(login, "TextView hint = Ui.keys(this, tip,", "if (!addr.isEmpty()) hint.setText(", "Ui.bold(I18n.t(\"" + typed + "\"), true)", "root.addView(hint,", "root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));");
+        ScreensTest.inOrder(login, "TextView hint = Ui.rawText(this, tip,", "if (!addr.isEmpty()) hint.setText(", "Ui.bold(I18n.t(\"" + typed + "\"), true)", "root.addView(hint,", "root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));");
         assertTrue("the page is below the bar, not under it", login.contains("root.setOrientation(LinearLayout.VERTICAL);"));
         String page = Sources.main("WebPage");
         String turbo = Sources.method(page, "    private static String twitchTurbo() {");

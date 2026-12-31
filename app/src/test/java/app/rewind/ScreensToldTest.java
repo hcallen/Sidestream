@@ -192,7 +192,7 @@ public class ScreensToldTest {
         assertEquals(1, s.told);
         Screens.tell(null); // nothing in front
         Screens.tell(new Activity()); // a player, say
-        for (Class<?> c : Arrays.asList(MainActivity.class, GroupsActivity.class, GuideActivity.class, ChannelActivity.class, SettingsActivity.class))
+        for (Class<?> c : Arrays.asList(MainActivity.class, GroupsActivity.class, GroupActivity.class, GuideActivity.class, ChannelActivity.class, SettingsActivity.class))
             assertTrue(c.getSimpleName(), Screens.Told.class.isAssignableFrom(c));
     }
 
@@ -219,8 +219,8 @@ public class ScreensToldTest {
 
     /** Groups comes back from a channel's page (unfollowed there, say) as it is now, and is left alone when nothing changed. */
     @Test public void groupsReadsAgainOnReturnWhenSomethingChanged() throws Exception {
-        String groups = Sources.main("GroupsActivity"), back = Sources.method(groups, "protected void onResume()");
-        assertTrue(back.contains("if (!readFrom.equals(shownFrom()) || LiveState.newerThan(readAt) != null) reload(false);"));
+        String groups = Sources.main("GroupActivity"), back = Sources.method(groups, "protected void onResume()");
+        assertTrue(back.contains("if (!readFrom.equals(shownFrom()) || LiveState.newerThan(readAt) != null) reload();"));
         assertTrue(Sources.method(groups, "private String shownFrom()").contains("return Screens.follows(store) + "));
     }
 
@@ -228,13 +228,13 @@ public class ScreensToldTest {
 
     @Test public void aNewMenuLanguageRedrawsEveryScreenButAPlayer() {
         for (Class<? extends Activity> c : Arrays.asList(MainActivity.class, SearchActivity.class, SettingsActivity.class, FollowingActivity.class,
-                PhoneActivity.class, StatsActivity.class, GroupsActivity.class, GuideActivity.class, ChannelActivity.class))
+                PhoneActivity.class, StatsActivity.class, GroupsActivity.class, GroupActivity.class, GuideActivity.class, ChannelActivity.class))
             assertTrue(c.getSimpleName(), WebSettings.redrawn(c, true, true));
         assertFalse(WebSettings.redrawn(MultiView.class, true, true));
         assertFalse(WebSettings.redrawn(TwitchPlayerLogin.class, true, true));
         // A service turned off: the lists, not the pages without any (Groups is told instead, and keeps its place).
         assertTrue(WebSettings.redrawn(MainActivity.class, true, false));
-        assertFalse(WebSettings.redrawn(GroupsActivity.class, true, false));
+        assertFalse(WebSettings.redrawn(GroupActivity.class, true, false));
         assertFalse(WebSettings.redrawn(PhoneActivity.class, true, false));
         // A chat setting changes nothing there.
         assertFalse(WebSettings.redrawn(MainActivity.class, false, false));
@@ -254,9 +254,9 @@ public class ScreensToldTest {
         assertEquals(SettingsActivity.CLEANUP, SettingsActivity.openSection(all, SettingsActivity.CLEANUP));
         assertEquals(SettingsActivity.FOLLOWED, SettingsActivity.openSection(one, SettingsActivity.CLEANUP));
         assertEquals(SettingsActivity.FOLLOWED, SettingsActivity.openSection(all, null));
-        ScreensTest.inOrder(Sources.method(src, "    private boolean sectionsNow() {"), "section = to;", "if (here) focusNav();", "lastPaneIdx = 0;", "build(true);", "listSections();");
+        ScreensTest.inOrder(Sources.method(src, "    private boolean sectionsNow() {"), "section = to;", "if (here) focusNav();", "lastPaneIdx = -1;", "build(true);", "listSections();");
         assertTrue("only when one of them changed", Sources.method(src, "    private void cleanUpNow() {").contains("if (!cleanUpHas(store).equals(cleanUpShown)) build(false);"));
-        ScreensTest.inOrder(Sources.method(src, "    protected void onResume() {"), "boolean built = reset || (started && sectionsNow());", "boolean inPane = notePlace();", "if (!built) {", "} else build();");
+        ScreensTest.inOrder(Sources.method(src, "    protected void onResume() {"), "boolean built = started && sectionsNow();", "boolean inPane = notePlace();", "if (!built) {", "} else build();");
     }
 
     /** Android gives the highlight to the scroll area itself past a long text (About): Back and ◀ still go to the sections. */

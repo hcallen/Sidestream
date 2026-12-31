@@ -125,8 +125,7 @@ final class ChatPanel extends ChatLines {
         setOrientation(VERTICAL);
         setGravity(Gravity.BOTTOM);
         ChatLayout.background(this, false);
-        setPadding(Ui.dp(c, 12), Ui.dp(c, 12), Ui.dp(c, 12), Ui.dp(c, 12));
-        empty = Ui.text(c, "Chat replay", 13, Ui.MUTED, true);
+        empty = hint(c, "Chat replay");
         addView(empty);
     }
 
@@ -511,7 +510,7 @@ final class ChatPanel extends ChatLines {
                 Badges.resolve(m.badges, emoteChannel, how == Emotes.Load.ALL), store.chatAvatars(), ChatReply.withWords(m.reply, words));
     }
 
-    /** Shows, hides and boxes the lines already on screen as the settings say now: gone over only when one they go by changed. */
+    /** Shows, hides, and marks the lines already on screen as the settings say now: gone over only when one they go by changed. */
     void applyEmoteOnly() {
         LiveChat.filterLines(lines(), store, emoteService);
     }
@@ -523,6 +522,7 @@ final class ChatPanel extends ChatLines {
             View v = at.getChildAt(i);
             if (v instanceof TextView && v != empty) ((TextView) v).setTextSize(store.chatSize());
         }
+        at.fitAll();
     }
 
     private boolean clear;

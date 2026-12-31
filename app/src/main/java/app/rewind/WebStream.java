@@ -232,7 +232,6 @@ final class WebStream extends StreamView {
                     + "return JSON.stringify({health:health?health(m):null,ms:ms,g:gt?gt.textContent:'',f:!!m,t:m?m.currentTime:0,d:duration,p:m?m.paused:true,"
                     + "e:m?m.ended:false,ad:!!(a&&a!==m),r:m?m.readyState:0,ch:!!c,cm:!!(c&&c.querySelector('li .chat-author__display-name,li .video-chat__message'))});})";
 
-    private ImageLoader images;
     private Video video;     // a video or recording; null when watching live
     private Channel channel; // live (Twitch, YouTube)
     private boolean twitchVodPage;
@@ -390,7 +389,7 @@ final class WebStream extends StreamView {
 
     @Override
     void rehint() {
-        if (overlay != null) overlay.hint(seekHint());
+        if (overlay != null) overlay.hint(barHint(several()));
         if (liveBar != null) liveBar.setSeveral(several());
     }
 
@@ -651,7 +650,7 @@ final class WebStream extends StreamView {
         @Override
         public void run() {
             if (!polls(web != null, liveGone, resumed)) return;
-            boolean numbers = health.shown() || (!twitchVodPage && dropsDue()); // Stream health, or a look at dropped frames
+            boolean numbers = health.shown() || barShows() || (!twitchVodPage && dropsDue()); // Stream health, the quality on the bar, or a look at dropped frames
             android.webkit.ValueCallback<String> then = pollAnswer();
             String before = volumePage.syncJs(EvenVolume.on);
             if (twitchVodPage) Embed.call(web, before, VOD_FN, TWITCH_VOD_POLL_JS, twitchVodArgs(false), then);
@@ -661,6 +660,12 @@ final class WebStream extends StreamView {
             schedulePoll();
         }
     };
+
+    /** The stream's bar is up (or the one for going back through a live stream), with the picture's quality on it: asked for as long as it is, since a fixed quality has no other look at it. */
+    private boolean barShows() {
+        StreamBar bar = liveBar != null ? liveBar : overlay;
+        return bar != null && bar.getVisibility() == View.VISIBLE || scrub != null && scrub.active();
+    }
 
     /** What to do with a poll's answer: read it, unless the page has been replaced or the screen left since it was asked. */
     private android.webkit.ValueCallback<String> pollAnswer() {
@@ -781,11 +786,6 @@ final class WebStream extends StreamView {
         return 0xFF000000 | (Math.min(255, Integer.parseInt(x.group(1))) << 16) | (Math.min(255, Integer.parseInt(x.group(2))) << 8) | Math.min(255, Integer.parseInt(x.group(3)));
     }
 
-    /** The bars' shade ({@link Ui#BOTTOM_SHADE}) as a page's background, {@code vh} percent of the screen high: behind Twitch's own chat, which the bar ends beside. */
-    static String shadeCss(int vh) {
-        return "linear-gradient(to top,#000 0,rgba(0,0,0,.95) " + vh / 2f + "vh,transparent " + vh + "vh)";
-    }
-
     /** Short videos before a long recording are pre-rolls. Use the same cutoff for sound and playback state. */
     static int twitchVodMinSeconds(Video v) {
         return v != null && v.durationMs > 180_000 ? 65 : 0;
@@ -812,12 +812,11 @@ final class WebStream extends StreamView {
         String cw = wPct + "vw";
         String ch = side ? "100vh" : hPct + "vh";
         String co = "1";
-        boolean shaded = overlay != null && overlay.getVisibility() == View.VISIBLE && !pos.startsWith("top") && box.getHeight() > 0;
-        String cbg = !clear ? "#000" : shaded ? shadeCss(Math.round(overlay.getHeight() * 100f / box.getHeight())) : "transparent";
+        String cbg = clear ? "transparent" : "#000";
         String cfs = Math.max(11, Math.min(22, store.chatSize() + 1)) + "px";
         String csh = clear ? "0 1px 3px rgba(0,0,0,0.9)" : "none";
         String args = on + "," + show + ",'" + vl + "','" + vw + "','" + cl + "','" + cr + "','" + ct + "','" + cb
-                + "','" + cw + "','" + ch + "','" + co + "','" + cbg + "','" + cfs + "','" + csh + "'," + store.chatBadges() + "," + scrape + "," + (health.shown() ? Embed.VIDEO_HEALTH : "null")
+                + "','" + cw + "','" + ch + "','" + co + "','" + cbg + "','" + cfs + "','" + csh + "'," + store.chatBadges() + "," + scrape + "," + (!pictureOnly && (health.shown() || barShows()) ? Embed.VIDEO_HEALTH : "null")
                 + "," + (!pictureOnly && !scrape && chatStats != null && chatStats.on() && (show || (store.chatStatsPanel() && chatHere()))) // single view: the page's own chat, read only to count it
                 + "," + (pictureOnly ? "null" : String.valueOf(muted || holdingFirst)) + "," + twitchVodMinSeconds(video);
         return args;
@@ -926,9 +925,9 @@ final class WebStream extends StreamView {
         LinearLayout cl = new LinearLayout(a);
         cl.setOrientation(LinearLayout.VERTICAL);
         cl.setGravity(Gravity.CENTER_HORIZONTAL);
-        coverSpinner = new ProgressBar(a);
+        coverSpinner = Ui.spinner(a);
         cl.addView(coverSpinner, new LinearLayout.LayoutParams(Ui.dp(a, NativeStream.SPINNER_DP), Ui.dp(a, NativeStream.SPINNER_DP)));
-        coverText = Ui.text(a, NativeStream.startLabel(atLive, startMs), 18, Ui.TEXT, false);
+        coverText = Ui.text(a, NativeStream.startLabel(atLive, startMs), Sp.NAME, Ui.TEXT, false);
         coverText.setGravity(Gravity.CENTER);
         coverText.setPadding(0, Ui.dp(a, 14), 0, 0);
         cl.addView(coverText, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -937,13 +936,9 @@ final class WebStream extends StreamView {
         addPausedSign(root, () -> web, cl);
 
         if (video != null) {
-            overlay = new SeekBar(a, video, SEEK_HINT);
-            sizeBars();
+            overlay = newBar(new SeekBar(a, images, video, barHint(several())));
             overlay.setBookmarks(store.bookmarks(video));
             overlay.setVisibility(View.GONE);
-            overlay.onShown = () -> {
-                if (twitchVodPage && !feedMode() && chatOn() && ChatLayout.seeThrough(store)) applyChatLayout(); // its shade behind the page's own chat
-            };
             root.addView(overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
             maps = new SeekMaps(a, store, video, chat == null ? null : chat.source(), new SeekMaps.Player() {
                 @Override
@@ -973,27 +968,27 @@ final class WebStream extends StreamView {
             });
             maps.start();
         } else {
-            liveBar = new LiveBar(a, images, store, this::watchFromStart, () -> host.addStream(this), this::showOverlay);
-            sizeBars();
-            scrub = new LiveScrub(a, root, store, io, main, this::playInPlace);
+            liveBar = newBar(new LiveBar(a, images, store, channel.service, () -> host.addStream(this), this::showOverlay));
+            scrub = new LiveScrub(a, images, root, store, io, main, this::playInPlace, this::ownPill);
             scrub.behind = this::behindFromPause;
             scrub.channelBar = liveBar;
-            scrub.chat = liveChat.panel();
+            scrub.showBar = this::showOverlay;
             liveBar.show(channel);
             liveBar.setVisibility(View.GONE);
             root.addView(liveBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         }
 
-        // Chat over the bars, whose shade runs on behind it (ChatLayout.keepBarClear).
+        // Chat over whatever else is on the picture but a past stream's bar; the bars end beside it (ChatLayout.keepBarClear).
         for (View panel : new View[]{liveChat == null ? null : liveChat.panel(), chat, feed, ytChat}) if (panel != null) panel.bringToFront();
 
         health = new StreamHealth(root, store);
+        health.moved = this::barMoved;
         if (liveBar != null) health.bottomBars.add(liveBar);
         if (overlay != null) health.bottomBars.add(overlay);
         if (scrub != null) scrub.bars = health.bottomBars;
         health.who = this::whoLabel;
         health.chatShown = () -> chatOn() || (liveChat != null && liveChat.visible()) || (feed != null && feed.getVisibility() == View.VISIBLE);
-        chatStats = new ChatStats(a, store, io, health);
+        chatStats = new ChatStats(a, store, io, health, this::factsChanged);
         chatStats.onSwitched = () -> {
             if (video != null && video.service == Service.TWITCH && vodPage(store)) openVodPage();
             relayout();
@@ -1225,6 +1220,19 @@ final class WebStream extends StreamView {
     }
 
     @Override
+    float barSpeed() {
+        return speed;
+    }
+
+    /** As the page last said ({@link Embed#VIDEO_HEALTH}); 0 before that. Asked for while the bar is up. */
+    private int pictureHeight;
+
+    @Override
+    int pictureHeight() {
+        return pictureHeight;
+    }
+
+    @Override
     void relayout() {
         placePanels();
         routeChat();
@@ -1240,6 +1248,11 @@ final class WebStream extends StreamView {
         if (video == null) return (liveBar.getVisibility() == View.VISIBLE && liveBar.hasButtons())
                 || (scrub != null && scrub.active() && sideways(keyCode));
         return sideways(keyCode) && (pendingSeekMs >= 0 || overlay.getVisibility() == View.VISIBLE);
+    }
+
+    @Override
+    boolean choosing() {
+        return pendingSeekMs >= 0 || scrub != null && scrub.active();
     }
 
     @Override
@@ -1436,7 +1449,10 @@ final class WebStream extends StreamView {
                     }
                     boolean shown = liveBar.getVisibility() == View.VISIBLE;
                     liveBar.show(fresh);
-                    if (shown) liveBar.focusFirst();
+                    if (shown) {
+                        liveBar.focusFirst();
+                        timeLiveBar(); // it is known only now whether the channel is live
+                    }
                 });
             } catch (Exception ignored) {
             }
@@ -1704,7 +1720,7 @@ final class WebStream extends StreamView {
 
     private void syncLiveBarMargin() {
         boolean on = liveChat != null && liveChat.visible();
-        ChatLayout.keepBarClear(liveBar, box, store, on, true);
+        ChatLayout.keepBarClear(liveBar, box, store, on);
         signClearOfChat(on && ChatLayout.overVideo(store));
     }
 
@@ -1736,7 +1752,7 @@ final class WebStream extends StreamView {
 
     /** The title and bar stay clear of the chat ({@code on}: it shows), also when the chat sits over the video. */
     private void barClearOfChat(boolean on) {
-        ChatLayout.keepBarClear(overlay, box, store, on, !pageChat()); // Twitch's own page draws its chat under the bar
+        ChatLayout.keepBarClear(overlay, box, store, on);
         // Twitch's own page fills the player and puts its chat inside it, beside the video or over it: covered either way.
         signClearOfChat(on && (pageChat() || ChatLayout.overVideo(store)));
     }
@@ -1746,13 +1762,14 @@ final class WebStream extends StreamView {
     private void updateOverlay() {
         if (overlay == null) return;
         // At the end of a copy of a stream still going it is carrying on (a newer copy, or the live stream): not "Finished".
+        boolean behind = !ad && !caughtUp() && !(switchingToLive && video.live) && pendingSeekMs < 0 && saysBehind(video.live, !paused, ended, userPaused);
         String state = ad ? I18n.upper("Ad") : caughtUp() || (switchingToLive && video.live) ? I18n.upper("Caught up with live")
-                : pendingSeekMs < 0 && saysBehind(video.live, !paused, ended, userPaused) ? SeekBar.behind(liveEdgeMs() - posMs)
+                : behind ? SeekBar.behind(liveEdgeMs() - posMs)
                 : saysFinished(ended, video.live) ? I18n.upper("Finished")
                 : pendingSeekMs >= 0 ? SeekBar.seeking(posMs, pendingSeekMs)
                 : paused && found && readyState > 0 && !userPaused && readyState < 3 ? I18n.upper("Loading…") // after a seek the page waits for the video, not you
                 : ""; // paused: the big sign says so (PausedSign)
-        overlay.update(posMs, pendingSeekMs, SeekBar.total(durMs, liveEdgeMs(), video.live), state,
+        overlay.update(posMs, pendingSeekMs, SeekBar.total(durMs, liveEdgeMs(), video.live), state, behind,
                 video.live ? Ui.clock(liveEdgeMs()) : durMs > 0 ? Ui.clock(durMs) : "");
     }
 
@@ -1763,14 +1780,33 @@ final class WebStream extends StreamView {
             boolean wasHidden = liveBar.getVisibility() != View.VISIBLE;
             raise(liveBar);
             if (wasHidden) liveBar.focusFirst();
-            main.removeCallbacks(hideOverlay);
-            main.postDelayed(hideOverlay, LIVE_OVERLAY_MS);
+            timeLiveBar();
             return;
         }
-        overlay.hint(seekHint());
+        overlay.hint(barHint(several()));
         raise(overlay);
         updateOverlay();
         scheduleHide();
+    }
+
+    /**
+     * The live bar's time starts over. An offline channel's stays: it has the buttons (as in {@link NativeStream#showOverlay}).
+     * One that plays is live whatever is known of it yet: a line-up's channels are looked up only once they're open.
+     */
+    private void timeLiveBar() {
+        main.removeCallbacks(hideOverlay);
+        if (barTimed(channel)) main.postDelayed(hideOverlay, LIVE_OVERLAY_MS);
+    }
+
+    /**
+     * Playing on after the screen was away: a bar still up gets its time again. That ran out unseen, while the stream
+     * counted as paused and kept its bar, and nothing else would put it away (review, 2026-12-31).
+     */
+    private void playsOnAfterAway() {
+        paused = false;
+        if (liveBar == null) {
+            if (overlay.getVisibility() == View.VISIBLE) scheduleHide();
+        } else if (liveBar.getVisibility() == View.VISIBLE) timeLiveBar();
     }
 
     // ---------------- polling & saving ----------------
@@ -1889,9 +1925,13 @@ final class WebStream extends StreamView {
             health.web(state, found && !ad ? o.optJSONObject("health") : null, video == null);
         }
         JSONObject numbers = found && !ad ? o.optJSONObject("health") : null;
-        if (numbers != null && numbers.has("skippedFrames") && !twitchVodPage) // that page is looked at only with Stream health
-            noteDrops(numbers.optLong("skippedFrames", -1), !paused && readyState >= 2 && speed == 1f,
-                    StreamHealth.height(numbers.optString("videoResolution", "")));
+        int tall = numbers == null ? 0 : StreamHealth.height(numbers.optString("videoResolution", ""));
+        if (tall > 0 && tall != pictureHeight) {
+            pictureHeight = tall;
+            factsChanged();
+        }
+        if (numbers != null && numbers.has("skippedFrames") && !twitchVodPage) // that page's dropped frames change nothing
+            noteDrops(numbers.optLong("skippedFrames", -1), !paused && readyState >= 2 && speed == 1f, tall);
         if (isStream && found && !paused && !ad && readyState >= 2) {
             if (waitingForSwitch) {
                 waitingForSwitch = false;
@@ -1919,7 +1959,9 @@ final class WebStream extends StreamView {
         if (video == null && found && !ad && t > 60 && channel != null && channel.live && channel.service == Service.YOUTUBE
                 && channel.liveStartedAt <= 0 && !o.optBoolean("p", true) && o.optInt("r") >= 3) {
             channel.liveStartedAt = System.currentTimeMillis() - (long) (t * 1000);
+            factsChanged();
         }
+        if (jumpTo >= 0 && jumpGivenUp(SystemClock.uptimeMillis() - jumpAt)) jumpLanded(); // also in an ad, or with the player gone
         if (video != null && found && !ad && d > 0) {
             durMs = (long) (d * 1000);
             if (maps != null) maps.duration(durMs);
@@ -1952,16 +1994,15 @@ final class WebStream extends StreamView {
                     if (video.live) Ui.notice(a, I18n.t("This stream can't be rewound that far, so it plays from where it can."));
                 }
             }
-            if (pageTimeCounts(pendingSeekMs, jumpTo)) {
+            if (pageTimeCounts(pendingSeekMs, jumpTo, readyState)) {
                 posMs = now;
                 if (maps != null && positionTrusted && !paused && !ended && readyState >= 2) maps.playedTo(now); // Skip muted portions
             }
             if (jumpTo >= 0) {
                 long waited = SystemClock.uptimeMillis() - jumpAt;
-                if ((jumpNear(jumpTo, now) && (paused || !o.optBoolean("p", true)) && readyState >= 3) || waited > 20_000) jumpLanded();
+                if (jumpNear(jumpTo, now) && (paused || !o.optBoolean("p", true)) && readyState >= 3) jumpLanded();
                 else if (jumpPillDue(waited)) {
-                    if (jumpPill == null) jumpPill = new ProgressPill(a, root);
-                    jumpPill.begin("jump", I18n.f("Jumping to %s…", Ui.clock(jumpTo)));
+                    ownPill().begin("jump", I18n.f("Jumping to %s…", Ui.clock(jumpTo)));
                 }
             }
             if (positionTrusted && autosaveDue(posMs)) save();
@@ -1982,10 +2023,7 @@ final class WebStream extends StreamView {
         if (!saysStopped() && gateDue(waitingForSwitch, playing, loading(), userPaused && !holdingFirst)) passGate(); // loading to its first picture: helped along
         if (video == null) {
             // The bar's timer leaves it up while paused; a slow autoplay starts later, so time it again from then.
-            if (wasPaused && !paused && liveBar != null && liveBar.getVisibility() == View.VISIBLE) {
-                main.removeCallbacks(hideOverlay);
-                main.postDelayed(hideOverlay, LIVE_OVERLAY_MS);
-            }
+            if (wasPaused && !paused && liveBar != null && liveBar.getVisibility() == View.VISIBLE) timeLiveBar();
             if (found && !ad) {
                 if (d > 0) durMs = (long) (d * 1000);
                 if (t > 0) posMs = (long) (t * 1000);
@@ -2084,7 +2122,6 @@ final class WebStream extends StreamView {
 
     /** Where a jump is going, while it loads (see JUMP_PILL_AFTER_MS). */
     private long jumpTo = -1, jumpAt;
-    private ProgressPill jumpPill;
 
     /**
      * Where the next seek step counts from: the spot still being chosen, else a jump still loading (the page goes on
@@ -2094,9 +2131,9 @@ final class WebStream extends StreamView {
         return pendingMs >= 0 ? pendingMs : jumpToMs >= 0 ? jumpToMs : posMs;
     }
 
-    /** Whether the page's own time is where it is: not while a spot is being chosen or a jump is still loading. */
-    static boolean pageTimeCounts(long pendingMs, long jumpToMs) {
-        return pendingMs < 0 && jumpToMs < 0;
+    /** Whether the page's own time is where it is: not while a spot is being chosen or a jump is still loading, nor with no video in it yet (another quality on its way: it says 0:00). */
+    static boolean pageTimeCounts(long pendingMs, long jumpToMs, int readyState) {
+        return pendingMs < 0 && jumpToMs < 0 && readyState > 0;
     }
 
     /**
@@ -2107,6 +2144,11 @@ final class WebStream extends StreamView {
         return pageSays && (jumpToMs < 0 || jumpNear(jumpToMs, nowMs));
     }
 
+    /** A jump that has taken this long isn't waited for any more: "Jumping to…" goes. */
+    static boolean jumpGivenUp(long waitedMs) {
+        return waitedMs > 20_000;
+    }
+
     /** The page's time is where the jump was going. */
     private static boolean jumpNear(long jumpToMs, long nowMs) {
         return Math.abs(nowMs - jumpToMs) < 5000;
@@ -2114,7 +2156,7 @@ final class WebStream extends StreamView {
 
     private void jumpLanded() {
         jumpTo = -1;
-        if (jumpPill != null) jumpPill.end("jump");
+        endOwn("jump");
     }
 
     private void seekTo(long ms) {
@@ -2279,7 +2321,6 @@ final class WebStream extends StreamView {
         }
         userPaused = true;
         saveLive();
-        liveBar.setPaused(true);
         showOverlay();
         syncPaused();
         getReady();
@@ -2304,7 +2345,6 @@ final class WebStream extends StreamView {
         livePaused = false;
         userPaused = false;
         paused = false;
-        liveBar.setPaused(false);
         holdFirstFrame(false);
         loadWaitFromNow();
         if (waitingForSwitch) { // its deadline passed while paused (it doesn't retry then): it gets another
@@ -2514,7 +2554,7 @@ final class WebStream extends StreamView {
         if (released) return;
         centerLongPressed = false; // the release of this press goes to the panel
         main.removeCallbacks(hideOverlay);
-        openMenu(video.title.isEmpty() ? "Past stream" : video.title, rows -> {
+        openMenu(video.title.isEmpty() ? I18n.t("Past stream") : video.title, rows -> {
             if (speedable()) rows.add(new Sheet.Row("⏩  Speed", speed == 1f ? "Normal" : speedLabel(speed), () -> Ui.choiceSheet(a, "Speed", speedNames(), speedIndex(speed), i -> {
                 catchUp = false;
                 setSpeed(SPEEDS[i]);
@@ -2785,11 +2825,11 @@ final class WebStream extends StreamView {
                 return;
             }
             play();
-            paused = false;
+            playsOnAfterAway();
         } else if (startApplied) {
             if (resumesPlaying()) {
                 play(); // it was playing when the screen went away (a QR code, the phone page): it carries on
-                paused = false;
+                playsOnAfterAway();
             } else {
                 userPaused = !ended; // away too long to play on: it waits for you, as a pause of yours does
                 raise(overlay);

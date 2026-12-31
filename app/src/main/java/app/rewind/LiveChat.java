@@ -111,11 +111,10 @@ final class LiveChat {
         nativePanel = new ChatLines(a);
         nativePanel.setOrientation(LinearLayout.VERTICAL);
         nativePanel.setGravity(Gravity.BOTTOM);
-        nativePanel.setPadding(Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 12), Ui.dp(a, 12));
         nativePanel.setFocusable(false);
         nativePanel.setVisibility(View.GONE);
         nativePanel.onMoved(this::drawPin); // its lines go to the merged chat, or come back: its pinned message with them
-        nativeEmpty = Ui.text(a, "Live chat", 13, Ui.MUTED, true);
+        nativeEmpty = ChatLines.hint(a, "Live chat");
         nativePanel.addView(nativeEmpty);
         outer.addView(nativePanel, new FrameLayout.LayoutParams(Ui.dp(a, WIDTH_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
     }
@@ -442,8 +441,8 @@ final class LiveChat {
     }
 
     /** Everything a pinned message's look depends on: drawn again only when one of these is another. */
-    static java.util.List<Object> pinKey(Object message, Object column, Object mark, int size, boolean seeThrough, int color, boolean avatars, boolean badges) {
-        return java.util.Arrays.asList(message, column, mark, size, seeThrough, color, avatars, badges);
+    static java.util.List<Object> pinKey(Object message, Object column, Object mark, int size, int color, boolean avatars, boolean badges) {
+        return java.util.Arrays.asList(message, column, mark, size, color, avatars, badges);
     }
 
     /** Whether a pinned message goes with a chatter you hid, as a line would: written by them, or answering or @mentioning them while those are hidden too. */
@@ -458,7 +457,7 @@ final class LiveChat {
 
     /**
      * The pinned message at the top of where this chat's lines are, as the settings say now: a little pin in its top
-     * left corner and a box around it ({@link Highlight#PINNED}), its stream's mark first in the merged chat. One
+     * left corner, on a card with a stripe in its colour ({@link Highlight#PINNED}), its stream's mark first in the merged chat. One
      * that's drawn so already is left alone. Whoever shows how to dismiss it is told when it comes into view or leaves.
      */
     private void drawPin() {
@@ -476,10 +475,10 @@ final class LiveChat {
         boolean wanted = store.pinnedMessages();
         if (!wanted) pinClosed.forget(); // switched off: on again, it shows whatever is pinned
         boolean shows = pinShows(running, lines, wanted, p != null, p != null && service != null && pinHidden(p, service, store), pinClosed.is(pinnedId));
-        boolean avatars = store.chatAvatars(), clear = ChatLayout.seeThrough(store);
+        boolean avatars = store.chatAvatars();
         int color = store.highlightColor(Highlight.PINNED);
         CharSequence mark = nativePanel.mark();
-        java.util.List<Object> key = shows ? pinKey(p, nativePanel.lines(), mark, store.chatSize(), clear, color, avatars, store.chatBadges()) : null;
+        java.util.List<Object> key = shows ? pinKey(p, nativePanel.lines(), mark, store.chatSize(), color, avatars, store.chatBadges()) : null;
         if (java.util.Objects.equals(key, pinDrawn) && (key != null) == nativePanel.pinned()) return;
         pinDrawn = key;
         if (!shows) {
@@ -495,10 +494,10 @@ final class LiveChat {
         int from = b.length();
         b.append(said);
         if (p.user.isEmpty()) while (b.length() > from && b.charAt(from) == ' ') b.delete(from, from + 1); // nobody named (Rumble): no gap left for the name
-        TextView t = ChatLines.line(a, b, store.chatSize(), clear);
+        TextView t = ChatLines.line(a, b, store.chatSize(), false); // on its own card, whatever is behind chat
         t.setMaxLines(nativePanel.merged() ? PIN_LINES_MERGED : PIN_LINES);
         t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        ChatLines.box(t, color);
+        ChatLines.card(t, color);
         nativePanel.pin(t);
         if (r.pending) Emotes.fill(t, avatars);
     }
@@ -551,23 +550,24 @@ final class LiveChat {
         return b.toString();
     }
 
-    /** The red of a removed message: its "Deleted" label, and the box around it while those are highlighted. */
+    /** The red of a removed message: its "Deleted" label, and the stripe beside it while those are highlighted. */
     static final int REMOVED_BOX = 0xFFE57373;
-    /** A removed message is dimmed; highlighted, it's as bright as the rest so the box stands out. */
+    /** A removed message is dimmed; highlighted, it's as bright as the rest so the stripe stands out. */
     static final float REMOVED_DIM = 0.55f;
 
     /**
-     * The colour of a line's box (0: none), each while its highlight is on, the first that applies: one a moderator
-     * removed, one with a highlighted word, one that @mentions the streamer.
+     * The colour of a line's stripe (0: none), each while its highlight is on, the first that applies: one a moderator
+     * removed, one with a highlighted word, one that @mentions the streamer, one with support (while that is shown).
      */
-    static int boxColor(Store store, boolean removed, boolean word, boolean mentions) {
+    static int boxColor(Store store, boolean removed, boolean word, boolean mentions, boolean support) {
         Highlight h = removed && Highlight.REMOVED.on(store) ? Highlight.REMOVED : word && Highlight.WORD.on(store) ? Highlight.WORD
-                : mentions && Highlight.MENTION.on(store) ? Highlight.MENTION : null;
+                : mentions && Highlight.MENTION.on(store) ? Highlight.MENTION
+                : support && Highlight.SUPPORT.on(store) ? Highlight.SUPPORT : null;
         return h == null ? 0 : store.highlightColor(h);
     }
 
     /**
-     * Puts the box around a line that stands out ({@link #boxColor}), or takes it off, as the settings and
+     * Marks a line that stands out ({@link #boxColor}, {@link ChatLines#box}), or takes that off, as the settings and
      * {@code service}'s highlighted words are now. One a moderator removed is dimmed, unless those are highlighted.
      */
     private static void boxLine(TextView line, Store store, Service service) {
@@ -579,7 +579,7 @@ final class LiveChat {
             if (line.getAlpha() != alpha) line.setAlpha(alpha);
         }
         boolean word = ChatWords.has((String) line.getTag(R.id.chat_said), store.names(NameList.WORDS, service));
-        ChatLines.box(line, boxColor(store, removed, word, mentions));
+        ChatLines.box(line, boxColor(store, removed, word, mentions, store.showSupport() && Support.in(line)));
     }
 
     /** The service whose chat a line is from (in the merged chat, lines of several sit together); {@code otherwise} for one that doesn't say. */
@@ -679,10 +679,10 @@ final class LiveChat {
         if (nativePanel != null) filterLines(nativePanel.lines(), store, currentChannel == null ? null : currentChannel.service);
     }
 
-    /** What each column of lines was last filtered and boxed with (the merged one is gone over once for all its streams). */
+    /** What each column of lines was last filtered and marked with (the merged one is gone over once for all its streams). */
     private static final RowKeys<ChatLines> filtered = new RowKeys<>();
 
-    /** The lines in a column, live or a replay's, filtered and boxed as the settings say now: gone over only when one they go by ({@link #filterKey}) changed. */
+    /** The lines in a column, live or a replay's, filtered and marked as the settings say now: gone over only when one they go by ({@link #filterKey}) changed. */
     static void filterLines(ChatLines at, Store store, Service service) {
         if (!filtered.same(at, filterKey(store))) applyFilters(at, store, service); // (a new line is drawn as the settings are)
     }
@@ -693,7 +693,7 @@ final class LiveChat {
     /** Every setting {@link #applyFilters} goes by, live and in replays: lines already on screen are gone over again only when one changes. */
     static java.util.List<Object> filterKey(Store store) {
         java.util.List<Object> key = new java.util.ArrayList<>(java.util.Arrays.asList(store.hideEmoteOnly(), store.hideBots(), store.showSupport(),
-                store.showRemoved(), store.highlightRemoved(), store.chatBadges(), store.chatAvatars(), store.streamerMentions(), store.hideHiddenReplies()));
+                store.showRemoved(), store.highlightRemoved(), store.chatBadges(), store.chatAvatars(), store.streamerMentions(), store.supportHighlight(), store.hideHiddenReplies()));
         for (Highlight h : Highlight.values()) if (h != Highlight.PINNED) key.add(store.highlightColor(h)); // the pinned message isn't one of the lines (drawPin)
         for (NameList list : NameList.values()) for (Service s : Service.values()) key.add(store.namesText(list, s));
         return key;
@@ -725,6 +725,7 @@ final class LiveChat {
                 ChatLines.shadow(tv, clear);
             }
         }
+        at.fitAll();
     }
 
     private void startIrc(String login, int myGen) {
@@ -2494,7 +2495,7 @@ final class LiveChat {
         t.setText(b);
         int f = (t.getTag() instanceof Integer ? (Integer) t.getTag() : 0) | REMOVED;
         t.setTag(f);
-        boxLine(t, store, serviceOf(t, null)); // dimmed, or boxed while those are highlighted
+        boxLine(t, store, serviceOf(t, null)); // dimmed, or marked while those are highlighted
         if (hidden(f, store)) t.setVisibility(View.GONE);
     }
 

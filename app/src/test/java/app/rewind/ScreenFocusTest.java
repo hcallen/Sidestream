@@ -56,7 +56,7 @@ public class ScreenFocusTest {
         assertTrue(header.contains("} else Sheet.returnTo(this, header, header.findViewWithTag(\"primary\"));"));
         String back = Sources.method(Sources.main("Sheet"), "static void returnTo(");
         assertTrue(back.contains("in.findViewWithTag(tag)"));
-        assertTrue(back.contains("s.from(again != null ? again : otherwise);"));
+        assertTrue(back.contains("s.from.note(again != null ? again : otherwise);"));
         String grid = Sources.method(Sources.main("ChannelActivity"), "private void fillGrid()");
         assertTrue("a past stream's own menu", grid.contains("Sheet.returnTo(this, grid, grid.getChildAt(0));"));
     }
@@ -80,13 +80,13 @@ public class ScreenFocusTest {
 
     // ---- Groups
 
-    /** A change from a row's menu leaves the highlight in the list: only opening or refreshing gives it to the pills. */
+    /** A change from a row's menu leaves the highlight in the list: only a choice in one of the pills gives it to them. */
     @Test public void aChangeFromTheListDoesNotMoveToThePills() throws Exception {
-        String src = Sources.main("GroupsActivity");
-        assertTrue(Sources.method(src, "private void channelMenu(").contains("Ui.channelSheet(this, store, c, () -> reload(false),"));
-        assertTrue(Sources.method(src, "private void reload(boolean focusBar)").contains("select(group == null ? \"\" : group.name, focusBar);"));
-        assertTrue(Sources.method(src, "public void savedChanged()").contains("reload(false)"));
-        String select = Sources.method(src, "private void select(String name, boolean focusBar)");
+        String src = Sources.main("GroupActivity");
+        assertTrue(Sources.method(src, "private void channelMenu(").contains("Ui.channelSheet(this, store, c, () -> reload(),"));
+        assertTrue(Sources.method(src, "private void reload()").contains("select(false);"));
+        assertTrue(Sources.method(src, "public void savedChanged()").contains("reload()"));
+        String select = Sources.method(src, "private void select(boolean focusBar)");
         int pills = select.indexOf("if (channels.isEmpty() && list.hasFocus() && bar.getChildCount() > 0) bar.getChildAt(0).requestFocus();");
         assertTrue("the last row gone: the pills, before the list lets go", pills > 0 && pills < select.indexOf("notifyDataSetChanged()"));
     }
@@ -127,7 +127,7 @@ public class ScreenFocusTest {
         String src = Sources.main("SettingsActivity");
         ScreensTest.inOrder(Sources.method(src, "    private View navItem(String id, String icon, String label) {"), "t.setOnFocusChangeListener((v, has) -> {",
                 "if (building) return;", "SideBar.revealHeading(navScroll);", "SideBar.snapToRows(navScroll, v);", "styleNav();");
-        ScreensTest.inOrder(src, "root.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> {", "if (building) return;", "showKeys(keysAt(", "navPanel.setVisibility(");
+        ScreensTest.inOrder(src, "root.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> {", "if (building) return;", "navPanel.setVisibility(");
         // The highlight is put back once: by build, or after it when it wasn't among the settings.
         String build = Sources.method(src, "    private void build(boolean resetScroll) {"), rebuild = Sources.method(src, "    private void rebuild(int keepIdx) {");
         assertEquals("with the one focusPane does", 1, Sources.count(build, "styleNav();"));

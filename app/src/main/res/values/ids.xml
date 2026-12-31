@@ -3,7 +3,7 @@
     <!-- A Twitch chat line's message id, sender and send time (LiveChat), to mark it when a moderator removes it. -->
     <item name="chat_msg" type="id" />
     <item name="chat_sender" type="id" />
-    <!-- The colour of the box around a chat line (Highlight). -->
+    <!-- The colour of the stripe beside a chat line (Highlight). -->
     <item name="chat_box" type="id" />
     <!-- Multi-view with chats merged: the chat a line came from, and its service (for hidden chatters). -->
     <item name="chat_owner" type="id" />
@@ -14,8 +14,6 @@
     <item name="chat_said" type="id" />
     <!-- A chat line's support label while "Show support" is off (Support.show). -->
     <item name="chat_support" type="id" />
-    <!-- A player bar's own side padding, before it makes room for chat (ChatLayout.keepBarClear). -->
-    <item name="bar_padding" type="id" />
     <!-- What a player bar keeps clear of: the chat and, in a multi-view window, the black bars beside the picture (ChatLayout.place). -->
     <item name="bar_place" type="id" />
     <item name="progress_pill" type="id" />

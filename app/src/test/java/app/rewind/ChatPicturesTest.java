@@ -116,7 +116,7 @@ public class ChatPicturesTest {
         String js = Sources.main("WebPage");
         assertTrue("the picture follows the choice", js.contains("p.innerHTML=op.getAttribute('data-ic')"));
         // One choice list draws them: its rows put the picture after the tick.
-        String ui = Sources.method(DriftTest.src("Ui.java"), "    private static void choiceSheet(Activity a, View anchor,");
+        String ui = Sources.method(DriftTest.src("Ui.java"), "    private static Sheet choiceSheet(Activity a, View anchor,");
         assertTrue(ui.contains("rows.add(swatches != null ? r.iconFirst(Icons.DOT).tint(swatches[i]) : icons == null ? r : r.iconFirst(icons[i]));"));
         assertEquals(ChatLayout.menuLabels().length, ChatLayout.menuIcons().length);
     }

@@ -22,11 +22,7 @@ final class App implements Application.ActivityLifecycleCallbacks {
     /** No Sidestream screen shows any more: Home was pressed, another app opened, or the screensaver came on. */
     private static final Runnable toBackground = () -> {
         if (!shown.isEmpty()) return; // one came back meanwhile
-        java.util.List<Activity> open;
-        synchronized (App.language) {
-            open = new java.util.ArrayList<>(App.language.keySet());
-        }
-        for (Activity a : open) if (a instanceof Background && !a.isDestroyed()) ((Background) a).toBackground();
+        for (Activity a : open()) if (a instanceof Background && !a.isDestroyed()) ((Background) a).toBackground();
         if (Provider.app != null) ReopenAfterUpdate.mark(Provider.app.getFilesDir(), false); // an update now leaves the app in front alone
         Crashes.note("App: To the background");
         SessionLog.left(System.currentTimeMillis());
@@ -84,6 +80,32 @@ final class App implements Application.ActivityLifecycleCallbacks {
         });
     }
 
+    /**
+     * Another screen was chosen in {@code from}'s menu: going round the menu never piles screens up. One of each kind is
+     * kept for Back, the newest: {@code from}, the chosen one, and for any other kind (a player, which has no menu and
+     * so is never either) the last one opened.
+     */
+    static void closeOthers(Activity from, Class<? extends Activity> chosen) {
+        java.util.List<Activity> open = open();
+        open.removeIf(a -> a == from || a.isFinishing() || a.isDestroyed());
+        java.util.List<Class<?>> kinds = new java.util.ArrayList<>();
+        for (Activity a : open) kinds.add(a.getClass());
+        for (int i : SideBar.surplus(kinds, from.getClass(), chosen)) open.get(i).finish();
+    }
+
+    /** Every open Sidestream screen, also those behind another, in the order they were opened. */
+    private static final java.util.List<Activity> open = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    private static java.util.List<Activity> open() {
+        return new java.util.ArrayList<>(open);
+    }
+
+    /** Whether a screen of this kind is open, in front or behind. */
+    static boolean has(Class<? extends Activity> kind) {
+        for (Activity a : open) if (a.getClass() == kind && !a.isFinishing()) return true;
+        return false;
+    }
+
     /** The activity on screen, or null. */
     static Activity current() {
         return current.get();
@@ -108,6 +130,7 @@ final class App implements Application.ActivityLifecycleCallbacks {
     }
 
     private static void show(Activity a) {
+        if (!open.contains(a)) open.add(a); // the first screen opens before this tracker starts
         boolean first = shown.isEmpty();
         shown.add(a);
         main.removeCallbacks(stopAll);
@@ -166,7 +189,7 @@ final class App implements Application.ActivityLifecycleCallbacks {
         }
     }
 
-    /** The language generation each open screen was drawn in; its keys are every open Sidestream screen. */
+    /** The language generation each open screen was drawn in. */
     private static final java.util.Map<Activity, Integer> language = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     @Override
@@ -179,6 +202,7 @@ final class App implements Application.ActivityLifecycleCallbacks {
         if (shown.isEmpty()) session(a); // before it makes its streams: what they say belongs to the new session
         I18n.followTv(a);
         language.put(a, I18n.generation());
+        open.add(a);
     }
 
     @Override
@@ -188,5 +212,6 @@ final class App implements Application.ActivityLifecycleCallbacks {
     @Override
     public void onActivityDestroyed(Activity a) {
         if (shown.contains(a)) gone(a);
+        open.remove(a);
     }
 }

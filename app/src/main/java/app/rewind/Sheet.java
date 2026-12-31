@@ -45,6 +45,12 @@ final class Sheet extends FrameLayout {
         /** In a pill's menu: choosing it while it's ticked changes something too (a category picked again is dropped). */
         boolean again;
 
+        /** Its words are a name: {@link #raw}. */
+        Row named() {
+            raw = true;
+            return this;
+        }
+
         Row(String title, String value, Runnable action, boolean keepOpen) {
             this.title = title;
             this.value = value;
@@ -206,6 +212,7 @@ final class Sheet extends FrameLayout {
     private final List<Filter> filterList = new ArrayList<>();
     private final LinearLayout list;
     private final ScrollView scroll;
+    private final TextView title;
     private final LinearLayout panel;
     private android.widget.EditText search;
     private android.widget.HorizontalScrollView chipBar;
@@ -255,7 +262,6 @@ final class Sheet extends FrameLayout {
         return () -> parent.accept(title);
     }
     private final TextView hint;
-    private boolean customHint;
     /** Text to read under the rows; ▼ from the last row scrolls it. */
     private ScrollView note;
     private int focus;
@@ -273,14 +279,15 @@ final class Sheet extends FrameLayout {
 
         panel = new LinearLayout(a);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(panelBg(a, 0xF2121619));
+        panel.setBackground(panelBg(a, Ui.FLOAT));
         panel.setPadding(Ui.dp(a, 20), Ui.dp(a, 22), Ui.dp(a, 20), Ui.dp(a, 20));
-        TextView t = Ui.text(a, title, 20, Ui.TEXT, true);
-        t.setSingleLine(true);
-        t.setEllipsize(TextUtils.TruncateAt.END);
+        TextView t = this.title = Ui.text(a, title, Sp.HEAD, Ui.TEXT, true);
+        Ui.scrollOnceShown(t);
         panel.addView(t);
-        TextView sub = Ui.keys(a, "OK  choose  ·  ◀ or BACK  close", 12, Ui.MUTED, false);
-        sub.setPadding(0, Ui.dp(a, 3), 0, Ui.dp(a, 14));
+        t.setPadding(0, 0, 0, Ui.dp(a, 12));
+        TextView sub = Ui.rawText(a, "", Sp.SMALL, Ui.MUTED, false); // only what can't be guessed ({@link #hint}), or a box's own words
+        sub.setPadding(0, 0, 0, Ui.dp(a, 14));
+        sub.setVisibility(GONE);
         panel.addView(sub);
         hint = sub;
         list = new LinearLayout(a);
@@ -297,8 +304,8 @@ final class Sheet extends FrameLayout {
     }
 
     /** The panel: its fill, with a faint edge. */
-    private static GradientDrawable panelBg(Activity a, int fill) {
-        GradientDrawable bg = Ui.rounded(fill, Ui.dp(a, 12));
+    static GradientDrawable panelBg(android.content.Context a, int fill) {
+        GradientDrawable bg = Ui.rounded(fill, Ui.dp(a, 14));
         bg.setStroke(Ui.dp(a, 1), Ui.EDGE);
         return bg;
     }
@@ -306,6 +313,17 @@ final class Sheet extends FrameLayout {
     private void attach() {
         ViewGroup content = a.findViewById(android.R.id.content);
         content.addView(this, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /** A menu about something with a name of its own (a channel, a stream, a group), which is never translated: a channel called "Music" stays that. {@code otherwise}: the title when it has none. */
+    static Sheet showNamed(Activity a, String name, String otherwise, Rows rows) {
+        return show(a, otherwise, rows).named(name);
+    }
+
+    /** Takes a name as its title, as it is written; "": keeps the one it has. */
+    Sheet named(String name) {
+        if (!name.isEmpty()) Ui.setText(title, name);
+        return this;
     }
 
     static Sheet show(Activity a, String title, Rows rows) {
@@ -328,16 +346,13 @@ final class Sheet extends FrameLayout {
     static void qr(Activity a, String title, String what, String url, Runnable back) {
         Sheet s = box(a, title, "Point your phone's camera at the code", 340);
         s.onBack = back;
-        TextView name = Ui.rawText(a, what, 15, Ui.TEXT, true);
+        TextView name = Ui.rawText(a, what, Sp.TEXT, Ui.TEXT, true);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         s.panel.addView(name, 1);
         android.widget.ImageView code = new android.widget.ImageView(a);
         code.setImageBitmap(PhoneLink.qr(url, Ui.dp(a, 240)));
         s.panel.addView(code, new LinearLayout.LayoutParams(Ui.dp(a, 240), Ui.dp(a, 240)));
-        TextView keys = Ui.keys(a, "OK or BACK  back to options", 12, Ui.MUTED, false);
-        keys.setPadding(0, Ui.dp(a, 14), 0, 0);
-        s.panel.addView(keys);
         s.open();
     }
 
@@ -363,10 +378,40 @@ final class Sheet extends FrameLayout {
         s.popup = true;
         s.panel.removeView(s.scroll);
         s.panel.setGravity(Gravity.CENTER_HORIZONTAL);
-        s.hint.setText(I18n.t(line));
-        if (line == null) s.hint.setVisibility(GONE); // no empty line under the title
+        if (line != null) s.say(I18n.t(line));
         s.panel.setLayoutParams(new LayoutParams(Ui.dp(a, widthDp), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         return s;
+    }
+
+    /** The menu is about a stream: whose it is goes in front of the title, and {@code line} with the service's icon under it. */
+    Sheet about(ImageLoader images, String name, String pic, boolean live, Service service, String line) {
+        View title = panel.getChildAt(0);
+        panel.removeViewAt(0);
+        title.setPadding(0, 0, 0, 0);
+        LinearLayout head = new LinearLayout(a), words = new LinearLayout(a), who = new LinearLayout(a);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(0, 0, 0, Ui.dp(a, 8));
+        head.addView(Ui.avatarView(a, images, name, pic, 44, live));
+        words.setOrientation(LinearLayout.VERTICAL);
+        words.setPadding(Ui.dp(a, 12), 0, 0, 0);
+        words.addView(title);
+        who.setGravity(Gravity.CENTER_VERTICAL);
+        who.addView(ServiceIcons.badge(a, service, 16, false));
+        TextView under = Ui.rawText(a, line, Sp.SMALL, Ui.MUTED, false);
+        under.setSingleLine(true);
+        under.setEllipsize(TextUtils.TruncateAt.END);
+        under.setPadding(Ui.dp(a, 8), 0, 0, 0);
+        who.addView(under);
+        words.addView(who);
+        head.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        panel.addView(head, 0);
+        return this;
+    }
+
+    /** The line under the title. */
+    private void say(CharSequence line) {
+        hint.setText(line);
+        hint.setVisibility(VISIBLE);
     }
 
     private void open() {
@@ -385,14 +430,12 @@ final class Sheet extends FrameLayout {
 
     Sheet onBack(Runnable r) {
         onBack = r;
-        if (!customHint) hint.setText(KeyHints.of("OK  choose  ·  ◀ or BACK  back"));
         return this;
     }
 
-    /** Replaces the hint line under the title. */
+    /** What a key does here that can't be guessed: OK choosing and Back going back are never said (owner, 2026-12-31). */
     Sheet hint(String text) {
-        customHint = true;
-        hint.setText(KeyHints.of(text));
+        say(KeyHints.of(text));
         return this;
     }
 
@@ -403,10 +446,10 @@ final class Sheet extends FrameLayout {
         panel.setLayoutParams(pp);
         panel.setBackground(panelBg(a, 0xFF121619)); // solid: nothing shows through the text
         scroll.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView h = Ui.text(a, heading, 16, Ui.TEXT, true);
+        TextView h = Ui.text(a, heading, Sp.NAME, Ui.TEXT, true);
         h.setPadding(Ui.dp(a, 4), Ui.dp(a, 10), 0, Ui.dp(a, 8));
         panel.addView(h);
-        TextView t = Ui.rawText(a, "", 15, Ui.TEXT, false);
+        TextView t = Ui.rawText(a, "", Sp.TEXT, Ui.TEXT, false);
         t.setText(body);
         t.setLineSpacing(0, 1.15f);
         t.setPadding(Ui.dp(a, 4), 0, Ui.dp(a, 4), Ui.dp(a, 4));
@@ -579,7 +622,7 @@ final class Sheet extends FrameLayout {
         search.setHint(I18n.t(hint));
         search.setHintTextColor(Ui.MUTED);
         search.setTextColor(Ui.TEXT);
-        search.setTextSize(15);
+        search.setTextSize(Sp.TEXT);
         search.setSingleLine(true);
         search.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
@@ -631,7 +674,7 @@ final class Sheet extends FrameLayout {
             final int idx = i;
             int col = colors != null && i < colors.length ? colors[i] : Ui.ACCENT;
             chipColors.add(col);
-            TextView tv = Ui.text(a, labels.get(i), 12, Ui.TEXT, true);
+            TextView tv = Ui.text(a, labels.get(i), Sp.SMALL, Ui.TEXT, true);
             tv.setSingleLine(true);
             tv.setPadding(Ui.dp(a, 10), Ui.dp(a, 6), Ui.dp(a, 10), Ui.dp(a, 6));
             tv.setFocusable(true);
@@ -643,7 +686,7 @@ final class Sheet extends FrameLayout {
         }
         clearChip = -1;
         if (search != null) { // Clear: the search term and the filter, at once
-            TextView tv = Ui.rawText(a, "✕  " + I18n.t("Clear"), 12, Ui.TEXT, true);
+            TextView tv = Ui.rawText(a, "✕  " + I18n.t("Clear"), Sp.SMALL, Ui.TEXT, true);
             tv.setSingleLine(true);
             tv.setPadding(Ui.dp(a, 10), Ui.dp(a, 6), Ui.dp(a, 10), Ui.dp(a, 6));
             tv.setFocusable(true);
@@ -995,51 +1038,24 @@ final class Sheet extends FrameLayout {
     }
 
     /** What had focus when the menu opened: focus goes back there when it closes (if it's still on screen). */
-    private View from;
-    /** The row, grid or bar it sat in, and its place there: a screen that draws its tiles again under the menu puts another view there. */
-    private ViewGroup fromIn;
-    private int fromAt = -1;
-
-    private void from(View v) {
-        from = v;
-        fromIn = v != null && v.getParent() instanceof ViewGroup ? (ViewGroup) v.getParent() : null;
-        fromAt = fromIn == null ? -1 : fromIn.indexOfChild(v);
-    }
+    private final FocusHold.Spot from = new FocusHold.Spot();
 
     /** A menu opened from the menu {@code open} goes back where that one would; with none open, to {@code focus} (what has the highlight). */
     private void comeFrom(Sheet open, View focus) {
         if (open == null) {
-            from(focus);
+            from.note(focus);
             return;
         }
-        from = open.from;
-        fromIn = open.fromIn;
-        fromAt = open.fromAt;
-    }
-
-    private static boolean onScreen(View v) {
-        return v != null && v.isAttachedToWindow() && v.isShown();
+        from.copy(open.from);
     }
 
     /**
-     * Where the highlight goes as the menu closes: what had it. When the screen drew that again under the menu (Home
-     * after a check of who's live, which comes right after a stream is left), the same tile's new view, found by its
-     * tag where it sat, else the one now in its place; with that row gone too, the same tile anywhere on the screen.
-     * Null: nothing to go back to. Without this the highlight went to the screen's first view (a filter pill), and
+     * Where the highlight goes as the menu closes, also when the screen drew its tiles again under the menu (Home
+     * after a check of who's live, which comes right after a stream is left); null: nowhere. Without this the highlight went to the screen's first view (a filter pill), and
      * the next OK opened that instead of the tile (owner, 2026-12-22).
      */
     private View origin() {
-        if (from == null || onScreen(from)) return from;
-        Object tag = from.getTag();
-        if (onScreen(fromIn)) {
-            List<Object> tags = new ArrayList<>();
-            for (int i = 0; i < fromIn.getChildCount(); i++) tags.add(fromIn.getChildAt(i).getTag());
-            int at = FocusHold.target(tags, tag, fromAt);
-            return at < 0 ? null : fromIn.getChildAt(at);
-        }
-        View content = tag == null ? null : a.findViewById(android.R.id.content);
-        View again = content == null ? null : content.findViewWithTag(tag);
-        return onScreen(again) && !Ui.isInside(again, this) ? again : null;
+        return from.now(a.findViewById(android.R.id.content), this);
     }
 
     /**
@@ -1048,10 +1064,10 @@ final class Sheet extends FrameLayout {
      */
     static void returnTo(Activity a, View in, View otherwise) {
         Sheet s = current(a);
-        if (s == null || onScreen(s.from)) return;
-        Object tag = s.from == null ? null : s.from.getTag();
+        if (s == null || FocusHold.onScreen(s.from.view)) return;
+        Object tag = s.from.view == null ? null : s.from.view.getTag();
         View again = tag == null ? null : in.findViewWithTag(tag);
-        s.from(again != null ? again : otherwise);
+        s.from.note(again != null ? again : otherwise);
     }
 
     void dismiss() {
@@ -1151,14 +1167,14 @@ final class Sheet extends FrameLayout {
 
     private LinearLayout.LayoutParams rowParams() {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = Ui.dp(a, 6);
+        lp.bottomMargin = Ui.dp(a, 2);
         return lp;
     }
 
     private View rowView(Row r) {
         if (r.heading) {
             TextView h = Ui.caps(a, r.title);
-            h.setPadding(Ui.dp(a, 4), Ui.dp(a, 10), 0, Ui.dp(a, 2));
+            h.setPadding(Ui.dp(a, 14), Ui.dp(a, 10), 0, Ui.dp(a, 4)); // in line with the rows' icons
             h.setFocusable(false);
             return h;
         }
@@ -1179,14 +1195,15 @@ final class Sheet extends FrameLayout {
     private static LinearLayout option(Activity a, Row r) {
         LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(Ui.dp(a, 14), Ui.dp(a, 11), Ui.dp(a, 14), Ui.dp(a, 11));
-        row.setBackground(Ui.rowBg(a));
+        row.setPadding(Ui.dp(a, 14), Ui.dp(a, 8), Ui.dp(a, 14), Ui.dp(a, 8));
+        row.setBackground(Ui.optionBg(a));
         row.setFocusable(true);
-        TextView t = Ui.rawText(a, "", 15, Ui.TEXT, true);
+        TextView t = Ui.rawText(a, "", Sp.TEXT, Ui.TEXT, true);
         String title = r.raw ? r.title : I18n.t(r.title);
         t.setText(r.iconFirst ? unticked(title) : iconSlot(title));
-        t.setSingleLine(true);
-        t.setEllipsize(TextUtils.TruncateAt.END);
+        Ui.scrollWhenFocused(t); // a name too long for the menu goes by while its row is highlighted (owner, 2026-12-31)
+        row.setOnFocusChangeListener(Ui.scrollsLines(row));
+        View said = t;
         if (r.iconFirst) {
             LinearLayout top = new LinearLayout(a);
             top.setGravity(Gravity.CENTER_VERTICAL);
@@ -1196,7 +1213,7 @@ final class Sheet extends FrameLayout {
             LinearLayout.LayoutParams name = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
             name.setMarginStart(Ui.dp(a, 10));
             top.addView(t, name);
-            row.addView(top);
+            said = top;
         } else if (r.service != null) {
             LinearLayout top = new LinearLayout(a);
             top.setGravity(Gravity.CENTER_VERTICAL);
@@ -1211,26 +1228,90 @@ final class Sheet extends FrameLayout {
             LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.dp(a, 20), Ui.dp(a, 20));
             slp.leftMargin = Ui.dp(a, 6);
             top.addView(svc, slp);
-            row.addView(top);
-        } else {
-            row.addView(t);
+            said = top;
         }
-        if (r.about != null && !r.about.isEmpty()) row.addView(Ui.text(a, r.about, 12, Ui.MUTED, false));
+        row.addView(said);
+        boolean about = r.about != null && !r.about.isEmpty();
+        if (about) row.addView(Ui.text(a, r.about, Sp.SMALL, Ui.MUTED, false));
         if (r.value != null && !r.value.isEmpty()) {
-            TextView v = Ui.value(a, r.value, 12);
+            TextView v = Ui.value(a, r.value, Sp.SMALL);
             v.setMaxLines(linesFor(r.value));
             v.setEllipsize(TextUtils.TruncateAt.END);
-            if (r.swatch == 0) row.addView(v);
-            else {
-                LinearLayout set = new LinearLayout(a);
-                set.setGravity(Gravity.CENTER_VERTICAL);
-                set.addView(Ui.swatch(a, r.swatch, 12, 6));
-                set.addView(v);
+            View set = v;
+            if (r.swatch != 0) {
+                LinearLayout both = new LinearLayout(a);
+                both.setGravity(Gravity.CENTER_VERTICAL);
+                both.addView(Ui.swatch(a, r.swatch, 12, 6));
+                both.addView(v);
+                set = both;
+            }
+            if (about || said != t) { // a line of its own under what is there, and under the words, not under an icon in front of them
+                if (!about && !r.iconFirst) set.setPaddingRelative(wordsAt(t), 0, 0, 0);
                 row.addView(set);
+            } else {
+                row.removeView(t);
+                row.addView(new Line(a, t, set, r.value.indexOf('\n') < 0));
             }
         }
         if (r.off != null) for (int i = 0; i < row.getChildCount(); i++) row.getChildAt(i).setAlpha(0.4f);
         return row;
+    }
+
+    /**
+     * A row's words with what it is set to: at the right on the same line where that is short, else under the words
+     * (a sentence that says what the row does). Measured, so it holds in every language and width.
+     */
+    private static final class Line extends ViewGroup {
+        private final TextView words;
+        private final View value;
+        private final boolean oneLine;
+        private boolean beside;
+
+        Line(Activity a, TextView words, View value, boolean oneLine) {
+            super(a);
+            this.words = words;
+            this.value = value;
+            this.oneLine = oneLine;
+            addView(words);
+            addView(value);
+        }
+
+        @Override
+        protected void onMeasure(int widthSpec, int heightSpec) {
+            int width = MeasureSpec.getSize(widthSpec), free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+            words.measure(free, free);
+            value.measure(free, free);
+            beside = oneLine && beside(words.getMeasuredWidth(), value.getMeasuredWidth(), Ui.dp(getContext(), 12), width);
+            if (!beside) {
+                words.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST), free);
+                value.measure(MeasureSpec.makeMeasureSpec(width - indent(), MeasureSpec.AT_MOST), free);
+            }
+            int a = words.getMeasuredHeight(), b = value.getMeasuredHeight();
+            setMeasuredDimension(width, beside ? Math.max(a, b) : a + b);
+        }
+
+        /** Where the words start after their icon: what goes under them starts there too. */
+        private int indent() {
+            return wordsAt(words);
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int w = words.getMeasuredWidth(), h = words.getMeasuredHeight(), vw = value.getMeasuredWidth(), vh = value.getMeasuredHeight();
+            if (beside) {
+                words.layout(0, (b - t - h) / 2, w, (b - t - h) / 2 + h);
+                value.layout(r - l - vw, (b - t - vh) / 2, r - l, (b - t - vh) / 2 + vh);
+            } else {
+                int in = indent();
+                words.layout(0, 0, w, h);
+                value.layout(in, h, in + vw, h + vh);
+            }
+        }
+    }
+
+    /** Whether a value goes beside its words: it takes less than half the row, and both fit with a gap between them. */
+    static boolean beside(int words, int value, int gap, int width) {
+        return value < width / 2 && words + gap + value <= width;
     }
 
     private void setFocus(int i) {
@@ -1454,20 +1535,32 @@ final class Sheet extends FrameLayout {
         return Math.max(0f, textSize * 1.3f - iconWidth) + gapWidth;
     }
 
-    /** The title with its icon drawn ({@link Icons}) in a fixed-width slot, so every row's words line up whatever the icon's width. */
-    static CharSequence iconSlot(String title) {
+    /** How far in a row's words start after the icon in front of them, px: what is under them starts there too. */
+    private static int wordsAt(TextView words) {
+        int from = wordsFrom(words.getText().toString());
+        return from == 0 ? 0 : Math.round(android.text.Layout.getDesiredWidth(words.getText(), 0, from, words.getPaint()));
+    }
+
+    /** Where a row title's own words start: after its icon, or the room kept for a tick; 0: right away. */
+    static int wordsFrom(String title) {
         int cut = iconEnd(title);
-        if (cut < 0) return title;
+        return title.startsWith(tick(false)) ? tick(false).length() : cut < 0 ? 0 : cut + 2;
+    }
+
+    /** The title with its icon drawn ({@link Icons}) in a fixed-width slot (empty for one that isn't ticked), so every row's words line up whatever the icon's width. */
+    static CharSequence iconSlot(String title) {
+        int words = wordsFrom(title), cut = Math.max(0, iconEnd(title));
+        if (words == 0) return title;
         android.text.SpannableString s = new android.text.SpannableString(title);
         boolean drawn = Icons.of(title.substring(0, cut)) != null;
         if (drawn) Icons.draw(s, 0, cut);
         s.setSpan(new android.text.style.ReplacementSpan() {
             @Override public int getSize(android.graphics.Paint p, CharSequence text, int start, int end, android.graphics.Paint.FontMetricsInt fm) {
                 if (fm != null) p.getFontMetricsInt(fm);
-                return Math.round(gapWidth(p.getTextSize(), drawn ? Icons.InText.width(p) : p.measureText(text, 0, cut), p.measureText(text, start, end)));
+                return Math.round(gapWidth(p.getTextSize(), drawn ? Icons.InText.width(p) : p.measureText(text, 0, cut), p.measureText("  ")));
             }
             @Override public void draw(android.graphics.Canvas c, CharSequence text, int start, int end, float x, int top, int y, int bottom, android.graphics.Paint p) { }
-        }, cut, cut + 2, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }, cut, words, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return s;
     }
 }

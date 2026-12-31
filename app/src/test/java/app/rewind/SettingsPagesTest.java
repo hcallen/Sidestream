@@ -71,7 +71,7 @@ public class SettingsPagesTest {
         ScreensTest.inOrder(chat, "if (open == null) {", "page = null;", "(\"liveChat\",", "toggle(\"chatReplay\",",
                 "for (String[] p : CHAT_PAGES) if (chatPageOffered(p[0], store)) {", "link(p[1], p[2], () -> openPage(p[0], my));", "return;");
         ScreensTest.inOrder(chat, "return;", "case \"place\":", "label(\"chatPosition\")", "label(\"chatWidth\")", "(\"chatSize\",",
-                "case \"highlights\":", "if (menu != null) highlight(menu);", "else for (Highlight h : Highlight.values()) if (h.offered(Provider::shown)) {",
+                "case \"highlights\":", "if (menu != null) highlight(menu);", "else for (Highlight h : Highlight.values()) if (h.offered(store)) {",
                 "row(h.title, about(h), h.state(store, ChatMetric.services()), store.highlightColor(h), () -> openSub(h.id, my));",
                 "case \"messages\":", "if (chatters) {", "listNote(NameList.HIDDEN);", "nameList(NameList.HIDDEN);", "(\"hiddenReplies\",", "break;",
                 "(\"emoteOnly\",", "(\"bots\",", "(\"showSupport\",", "if (chatServices) {", "link(HIDDEN_CHATTERS[1], HIDDEN_CHATTERS[2], () -> openSub(HIDDEN_CHATTERS[0], my));",
@@ -85,9 +85,9 @@ public class SettingsPagesTest {
         String menu = Sources.method(Sources.main("SettingsActivity"), "    private void highlight(Highlight h) {");
         assertEquals(1, Sources.count(menu, "toggle(\"streamerMentions\", "));
         assertEquals(1, Sources.count(menu, "choose(\"removedMessages\", "));
-        for (String id : new String[]{"streamerMentions", "removedMessages"}) assertFalse(id, chat.contains("\"" + id + "\""));
+        for (String id : new String[]{"streamerMentions", "supportHighlight", "removedMessages"}) assertFalse(id, chat.contains("\"" + id + "\""));
         ScreensTest.inOrder(menu, "case PINNED:", "toggle(Store.PINNED_MESSAGES, store.pinnedMessages(), store::setPinnedMessages);",
-                "case MENTION:", "store.streamerMentions(), store::setStreamerMentions);", "case REMOVED:", "i -> store.setRemovedMessages(Options.REMOVED[i]));",
+                "case MENTION:", "store.streamerMentions(), store::setStreamerMentions);", "case SUPPORT:", "store.supportHighlight(), store::setSupportHighlight);", "case REMOVED:", "i -> store.setRemovedMessages(Options.REMOVED[i]));",
                 "default:", "listNote(NameList.WORDS);", "colorRow(h);");
         assertFalse("no group headings left on one long page", chat.contains("group(\""));
         for (String[] p : SettingsActivity.CHAT_PAGES)
@@ -121,7 +121,7 @@ public class SettingsPagesTest {
         ScreensTest.inOrder(Sources.method(src, "    private void closePage() {"), "if (sub != null) {", "sub = null;", "focusAfter = subRow;", "} else {", "page = null;", "focusAfter = pageRow;");
         ScreensTest.inOrder(Sources.method(src, "    private void openPage(String id, int from) {"), "page = id;", "sub = null;");
         String chat = Sources.method(src, "    private void chat() {");
-        ScreensTest.inOrder(chat, "Highlight menu = \"highlights\".equals(page) ? Highlight.of(sub) : null;", "if (menu != null && !menu.offered(Provider::shown)) menu = null;",
+        ScreensTest.inOrder(chat, "Highlight menu = \"highlights\".equals(page) ? Highlight.of(sub) : null;", "if (menu != null && !menu.offered(store)) menu = null;",
                 "if (menu == null && !statRows && !chatters) sub = null;", "(sub == null ? \"\" : \"  ▶  \" + I18n.t(statRows ? STAT_ROWS[1] : chatters ? HIDDEN_CHATTERS[1] : menu.title))");
         assertTrue("the same menu after the TV makes the screen again", src.contains("out.putString(EXTRA_SUB, sub);") && src.contains("sub = b.getString(EXTRA_SUB);"));
         // One menu each, found by its id; no two alike.
@@ -137,7 +137,7 @@ public class SettingsPagesTest {
         ScreensTest.inOrder(Sources.method(menu, "    private void highlights(List<StreamView> all, Runnable onBack) {"), "for (Highlight h : Highlight.values())",
                 "if (offered(h, all)) rows.add(new Sheet.Row(h.row(), h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false).swatch(v.store.highlightColor(h)));");
         ScreensTest.inOrder(Sources.method(menu, "    private void highlight(Highlight h, List<StreamView> all, Runnable onBack) {"), "Sheet.show(v.a, h.title, rows -> {",
-                "case PINNED:", "switchRow(\"📌  Pinned messages\"", "case MENTION:", "case REMOVED:", "default:", "colorRow(rows, h, again);", "}).onBack(onBack);");
+                "case PINNED:", "switchRow(\"📌  Pinned messages\"", "case MENTION:", "case SUPPORT:", "case REMOVED:", "default:", "colorRow(rows, h, again);", "}).onBack(onBack);");
         // Every text of it is in the TV's languages.
         Set<String> rows = new HashSet<>();
         for (String row : Sources.i18n().split("\n")) rows.add(row.split("\t", -1)[0]);
@@ -271,7 +271,7 @@ public class SettingsPagesTest {
         assertEquals("270 wide, less the column's and the row's edges, the icon and the gap", 178, SideBar.LABEL_DP);
         assertEquals(17, SideBar.labelSp(178f, 178f));
         assertEquals(17, SideBar.labelSp(60f, 178f));
-        assertEquals(14, SideBar.labelSp(178.5f, 178f));
+        assertEquals(13, SideBar.labelSp(178.5f, 178f));
         assertTrue(entry.contains("t.setTextSize(labelSp(t.getPaint().measureText(t.getText().toString()), Ui.dp(a, LABEL_DP)));"));
         assertFalse("the heading is the main menu's, as tall", src.contains("head.setPadding("));
         assertEquals("nothing above the sections in their list", 1, Sources.count(src.substring(src.indexOf("left.addView(head);"), src.indexOf("navScroll = SideBar.panel(")), "list.addView("));
@@ -358,24 +358,5 @@ public class SettingsPagesTest {
         assertTrue(Sources.method(bar, "    FrameLayout wrap(View content) {").contains("clp.leftMargin = Ui.dp(a, contentLeftDp(false, makesRoom));"));
         assertTrue("the menu opens and shuts only when the highlight goes in or out of it",
                 Sources.method(bar, "    void focusChanged(View now) {").contains("if (on != open) setOpen(on);"));
-    }
-
-    /** What the keys do stands over the settings, as in WorldTV (owner, 2026-12-29), and says what they do where the highlight is. */
-    @Test public void theKeysOverTheSettingsFollowTheHighlight() throws Exception {
-        assertEquals("OK Open, ◀ Show the menu", said(SettingsActivity.keysAt(false, true, false)));
-        assertEquals("OK Choose, ◀ or BACK Back", said(SettingsActivity.keysAt(false, false, true)));
-        assertEquals("OK Open, ▶ or BACK Close the menu", said(SettingsActivity.keysAt(true, false, false)));
-        assertNull("a pop-up has its own line: this one stays as it was", SettingsActivity.keysAt(false, false, false));
-        String src = Sources.main("SettingsActivity");
-        ScreensTest.inOrder(src, "keys.setSingleLine(true);", "right.addView(keys,", "right.addView(paneScroll,", "root.addView(right, plp);",
-                "if (now == null) return;", "showKeys(keysAt(side.contains(now), Ui.isInside(now, nav), Ui.isInside(now, pane)));");
-        assertFalse("not in what scrolls", src.contains("pane.addView(keys"));
-        ScreensTest.inOrder(Sources.method(src, "    private void showKeys(String[] now) {"), "if (now == null || now == keysShown) return;", "keys.setText(");
-    }
-
-    private static String said(String[] keys) {
-        java.util.List<String> out = new java.util.ArrayList<>();
-        for (String[] k : KeyHints.items(keys)) out.add(k[0] + " " + k[1]);
-        return String.join(", ", out);
     }
 }

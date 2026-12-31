@@ -66,7 +66,7 @@ public class CleanUpTest {
         assertFalse(store.isFollowed(c));
         rows(list).get(4).hold.run();
         assertTrue(store.isFollowed(c));
-        assertTrue(Sources.main("CleanUp").contains("\"OK  choose  ·  Hold OK  unfollow or undo  ·  ◀ or BACK  back\""));
+        assertTrue(Sources.main("CleanUp").contains("\"Hold OK  unfollow or undo\""));
     }
 
     /** Its page on Following is drawn again when the website changed what is on it: a setting, or a service with its icon there. */

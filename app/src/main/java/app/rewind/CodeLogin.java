@@ -47,12 +47,12 @@ public class CodeLogin extends Activity {
         col.setPadding(Ui.dp(this, 48), Ui.dp(this, 24), Ui.dp(this, 48), Ui.dp(this, 24));
         TextView title = Ui.title(this, I18n.f("Sign in to %s", service.label));
         col.addView(title);
-        TextView step = Ui.text(this, "On your phone or computer, go to", 16, Ui.MUTED, false);
+        TextView step = Ui.text(this, "On your phone or computer, go to", Sp.NAME, Ui.MUTED, false);
         step.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 4));
         col.addView(step);
-        url = Ui.text(this, "…", 22, Ui.TEXT, true);
+        url = Ui.text(this, "…", Sp.HEAD, Ui.TEXT, true);
         col.addView(url);
-        TextView step2 = Ui.text(this, "and enter this code", 16, Ui.MUTED, false);
+        TextView step2 = Ui.text(this, "and enter this code", Sp.NAME, Ui.MUTED, false);
         step2.setPadding(0, Ui.dp(this, 16), 0, Ui.dp(this, 4));
         col.addView(step2);
         codeView = Ui.text(this, "", 44, service.color, true);
@@ -62,10 +62,10 @@ public class CodeLogin extends Activity {
         LinearLayout.LayoutParams qp = new LinearLayout.LayoutParams(Ui.dp(this, 140), Ui.dp(this, 140));
         qp.topMargin = Ui.dp(this, 18);
         col.addView(qr, qp);
-        TextView scan = Ui.text(this, "or scan this with your phone", 14, Ui.MUTED, false);
+        TextView scan = Ui.text(this, "or scan this with your phone", Sp.TEXT, Ui.MUTED, false);
         scan.setPadding(0, Ui.dp(this, 6), 0, 0);
         col.addView(scan);
-        status = Ui.text(this, "", 15, Ui.MUTED, false); // getting the code is the pill's
+        status = Ui.text(this, "", Sp.TEXT, Ui.MUTED, false); // getting the code is the pill's
         status.setPadding(0, Ui.dp(this, 20), 0, 0);
         col.addView(status);
         setContentView(col, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -86,7 +86,7 @@ public class CodeLogin extends Activity {
                     codeView.setText(c.userCode);
                     String link = J.first(c.verifyUrlComplete, c.verifyUrl);
                     if (!link.isEmpty()) qr.setImageBitmap(PhoneLink.qr(link, Ui.dp(this, 140)));
-                    status.setText(I18n.t("Waiting for you to enter the code… (Back cancels)"));
+                    status.setText(I18n.t("Waiting for you to enter the code…"));
                     main.postDelayed(pollRun, c.intervalSec * 1000L);
                 });
             } catch (Http.HttpError e) {

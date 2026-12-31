@@ -83,8 +83,8 @@ public class StoreTest {
         assertFalse(sort.contains("reorder"));
         String edit = Sources.method(ui, "static void editGroup(");
         assertFalse(edit.contains("\"Order\"") || edit.contains("reorder") || edit.contains("Move"));
-        assertTrue(Sources.method(Sources.main("GroupsActivity"), "private void channelMenu(")
-                .contains("group != null ? moveRow(group.sort, GroupSort.channels(channels).size(), () -> startMove(c)) : null"));
+        assertTrue(Sources.method(Sources.main("GroupActivity"), "private void channelMenu(")
+                .contains("moveRow(group.sort, GroupSort.channels(channels).size(), () -> startMove(c))"));
     }
 
     /** A Kick channel whose name is its id ("chess") keeps the service's spelling, so Home and Groups agree on it. */
@@ -148,7 +148,7 @@ public class StoreTest {
     }
 
     @Test
-    public void streamPopupAddsAndRemovesChannelOnceEvenIfTappedAgain() {
+    public void streamPopupAddsAndRemovesChannelOnceEvenIfTappedAgain() throws Exception {
         Channel c = Ui.channelOf(video("42", false));
         List<Sheet.Row> rows = new ArrayList<>();
         Ui.addGroupsRow(rows, null, store, new Channel());
@@ -158,14 +158,16 @@ public class StoreTest {
         store.addGroup("Music");
         int[] changes = {0};
         Runnable update = () -> changes[0]++;
-        Sheet.Row add = Ui.membershipRow(store, c, store.groups().get(0), 0, update);
+        Sheet.Row add = Ui.membershipRow(store, c, store.groups().get(0), "2 categories", update);
         assertEquals("☐  Music", add.title);
+        assertEquals("what it holds, as wherever groups are listed", "2 categories", add.value);
+        assertTrue(Sources.method(Sources.main("Ui"), "    static void groupSheet(").contains("membershipRow(store, c, g, Store.holds(g, followed, categories), onChange)"));
         add.action.run();
         add.action.run();
         assertEquals(1, changes[0]);
         assertTrue(store.isFollowed(c));
         assertEquals(Arrays.asList("Music"), store.groupsOf(c));
-        Sheet.Row remove = Ui.membershipRow(store, c, store.groups().get(0), 1, update);
+        Sheet.Row remove = Ui.membershipRow(store, c, store.groups().get(0), "1 channel", update);
         assertEquals("☑  Music", remove.title);
         remove.action.run();
         assertEquals(2, changes[0]);

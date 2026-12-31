@@ -8,13 +8,13 @@ import android.widget.TextView;
 
 import java.util.List;
 
-/** Shared group actions on Home and the Groups screen. */
+/** Shared group actions on Home and a group's page. */
 final class GroupBar {
     private GroupBar() {
     }
 
     static TextView iconPill(Activity a, String icon) {
-        TextView tv = Ui.text(a, "", 12, Ui.TEXT, true);
+        TextView tv = Ui.text(a, "", Sp.SMALL, Ui.TEXT, true);
         tv.setGravity(android.view.Gravity.CENTER);
         tv.setSingleLine(true);
         Ui.evenLines(tv); // as tall with its name (and its ▾) as with only its icon: the rows under it stay put
@@ -42,6 +42,7 @@ final class GroupBar {
     /** A pill that's only its icon until it's highlighted. */
     static TextView action(Activity a, String icon, String label, boolean active, View.OnClickListener action) {
         TextView pill = iconPill(a, icon);
+        pill.setTag(icon); // the same pill when the bar is drawn again, whatever it says by then
         CompactChip.action(pill, label, active);
         return inBar(pill, action);
     }
@@ -52,14 +53,6 @@ final class GroupBar {
         lp.rightMargin = Ui.dp(pill.getContext(), 8);
         pill.setLayoutParams(lp);
         return pill;
-    }
-
-    /** A pill that always says what it is, beside its icon (the group shown). */
-    static TextView named(Activity a, String icon, String label, View.OnClickListener action) {
-        TextView pill = iconPill(a, icon);
-        CompactChip.active(pill, true);
-        pill.setText("  " + label);
-        return inBar(pill, action);
     }
 
     /** The Sort pill, on a group and on the Following list: the order's name (not yet translated), lit when it isn't the usual one. */

@@ -119,7 +119,7 @@ public class ChatHiddenLinesTest {
     @Test
     public void addedTogether() throws Exception {
         String add = Sources.method(Sources.main("ChatLines"), "    private void addLines(java.util.List<? extends View> lines) {");
-        ScreensTest.inOrder(add, "for (View t : lines) addView(t);", "trim(MAX_LINES, MAX_LINES * 4);");
+        ScreensTest.inOrder(add, "for (View t : lines) {", "addView(t);", "trim(MAX_LINES, MAX_LINES * 4);");
         assertFalse(add.contains("slideUp"));
         assertFalse(add.contains("measure("));
     }

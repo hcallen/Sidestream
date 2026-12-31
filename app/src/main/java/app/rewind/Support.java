@@ -65,6 +65,13 @@ final class Support {
         private int at;
     }
 
+    /** Whether a line came with support, shown now or taken out ({@link #show}). */
+    static boolean in(TextView line) {
+        if (line.getTag(R.id.chat_support) instanceof Label) return true;
+        CharSequence text = line.getText();
+        return text instanceof Spanned && ((Spanned) text).getSpans(0, text.length(), Label.class).length > 0;
+    }
+
     /** The line's text got {@code by} characters in front (the merged chat's mark): support taken out goes back after them. */
     static void shift(TextView line, int by) {
         Object out = line.getTag(R.id.chat_support);

@@ -11,7 +11,7 @@ import android.widget.ScrollView;
  * a highlighted tile is drawn larger than the place it rests in, and is brought on as it is drawn, with a little
  * room; and it stays where it is on the screen when the rows above it grow or shrink, whichever redraw did that
  * (a row growing a moment after its redraw pushed the tile down a little each time, till the edge cut it);
- * and Home's rows come on with their title ({@link #showsFrom}).
+ * and rows come on with their title ({@link #showsFrom}).
  */
 final class TileScroll extends ScrollView {
     /** A place in the page that isn't known yet: the view hasn't been laid out. */

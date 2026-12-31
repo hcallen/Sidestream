@@ -15,7 +15,7 @@ import android.widget.TextView;
 import java.util.List;
 
 /**
- * What Groups and the Guide are made of: a title with a count, a strip of pills and a list of channels, and beside
+ * What a group's page and the Schedule are made of: a title with a count, a strip of pills and a list of channels, and beside
  * them the highlighted one's picture, details and keys.
  */
 final class ChannelPage {
@@ -23,7 +23,7 @@ final class ChannelPage {
     private final ImageLoader images;
     final LinearLayout root, bar;
     final ListView list;
-    final TextView count, empty;
+    final TextView title, count, empty;
     private final LinearLayout infoBox, infoLogo, hints;
     private final ImageView infoPicture;
     private final TextView said, infoInitial, infoName, infoLine, infoTitle, infoFoot;
@@ -38,8 +38,11 @@ final class ChannelPage {
         page.setPadding(pad, pad, 0, 0);
         LinearLayout head = new LinearLayout(a);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.addView(Ui.title(a, title), new LinearLayout.LayoutParams(0, -2, 1));
-        count = Ui.text(a, "", 14, Ui.MUTED, true);
+        this.title = Ui.title(a, title);
+        this.title.setSingleLine(true);
+        this.title.setEllipsize(TextUtils.TruncateAt.END);
+        head.addView(this.title, new LinearLayout.LayoutParams(0, -2, 1));
+        count = Ui.text(a, "", Sp.TEXT, Ui.MUTED, true);
         head.addView(count);
         page.addView(head);
         HorizontalScrollView strip = new HorizontalScrollView(a);
@@ -51,7 +54,7 @@ final class ChannelPage {
         bar.setPadding(0, Ui.dp(a, 12), 0, Ui.dp(a, 16));
         strip.addView(bar);
         page.addView(strip);
-        empty = Ui.text(a, emptyText, 15, Ui.MUTED, false);
+        empty = Ui.text(a, emptyText, Sp.TEXT, Ui.MUTED, false);
         empty.setPadding(0, Ui.dp(a, 16), 0, 0);
         empty.setVisibility(View.GONE);
         page.addView(empty);
@@ -64,7 +67,7 @@ final class ChannelPage {
         list.setPadding(0, 0, 0, Ui.dp(a, 24));
         FrameLayout over = new FrameLayout(a);
         over.addView(list, new FrameLayout.LayoutParams(-1, -1));
-        said = Ui.rawText(a, "", 24, Ui.INK, true); // the colours of Home's notes: nothing else in the list is filled green
+        said = Ui.rawText(a, "", Sp.HEAD, Ui.INK, true); // the colours of Home's notes: nothing else in the list is filled green
         said.setGravity(Gravity.CENTER);
         said.setPadding(Ui.dp(a, 28), Ui.dp(a, 16), Ui.dp(a, 28), Ui.dp(a, 16));
         said.setBackground(Ui.rounded(Ui.ACCENT, Ui.dp(a, 14)));
@@ -94,23 +97,23 @@ final class ChannelPage {
         infoPicture.setScaleType(ImageView.ScaleType.CENTER_CROP);
         frame.addView(infoPicture, new FrameLayout.LayoutParams(-1, -1));
         infoBox.addView(frame, new LinearLayout.LayoutParams(-1, -2));
-        infoName = Ui.rawText(a, "", 22, Ui.TEXT, true);
+        infoName = Ui.rawText(a, "", Sp.HEAD, Ui.TEXT, true);
         infoName.setSingleLine(true);
         infoName.setEllipsize(TextUtils.TruncateAt.END);
         infoLogo = new LinearLayout(a);
         LinearLayout named = beside(infoLogo, infoName);
         named.setPadding(0, Ui.dp(a, 16), 0, Ui.dp(a, 4));
         infoBox.addView(named);
-        infoLine = Ui.rawText(a, "", 15, Ui.MUTED, false);
+        infoLine = Ui.rawText(a, "", Sp.TEXT, Ui.MUTED, false);
         infoLine.setSingleLine(true);
         infoLine.setEllipsize(TextUtils.TruncateAt.END);
         infoBox.addView(infoLine);
-        infoTitle = Ui.rawText(a, "", 14, Ui.MUTED, false);
+        infoTitle = Ui.rawText(a, "", Sp.TEXT, Ui.MUTED, false);
         infoTitle.setMaxLines(2);
         infoTitle.setEllipsize(TextUtils.TruncateAt.END);
         infoTitle.setPadding(0, Ui.dp(a, 4), 0, 0);
         infoBox.addView(infoTitle);
-        infoFoot = Ui.rawText(a, "", 14, Ui.MUTED, false);
+        infoFoot = Ui.rawText(a, "", Sp.TEXT, Ui.MUTED, false);
         infoFoot.setPadding(0, Ui.dp(a, 4), 0, 0);
         infoBox.addView(infoFoot);
         infoBox.setVisibility(View.GONE);
@@ -147,7 +150,7 @@ final class ChannelPage {
     }
 
     /** A channel's name with its service's logo to the left ({@link #logo}). */
-    private LinearLayout beside(LinearLayout logo, TextView name) {
+    LinearLayout beside(LinearLayout logo, TextView name) {
         LinearLayout l = new LinearLayout(a);
         l.setGravity(Gravity.CENTER_VERTICAL);
         l.addView(logo);
@@ -156,7 +159,7 @@ final class ChannelPage {
         return l;
     }
 
-    private void logo(LinearLayout at, Service s, int dp) {
+    void logo(LinearLayout at, Service s, int dp) {
         at.removeAllViews();
         at.addView(Ui.serviceIcon(a, s), new LinearLayout.LayoutParams(Ui.dp(a, dp), Ui.dp(a, dp)));
     }
@@ -192,14 +195,14 @@ final class ChannelPage {
         if (hide.getVisibility() != View.GONE) hide.setVisibility(View.GONE);
     }
 
-    private static void textOrGone(TextView t, String s) {
+    static void textOrGone(TextView t, String s) {
         Ui.setText(t, s);
         int visible = s.isEmpty() ? View.GONE : View.VISIBLE;
         if (t.getVisibility() != visible) t.setVisibility(visible);
     }
 
     /** Set only when it changes. */
-    private static void color(TextView t, int color) {
+    static void color(TextView t, int color) {
         if (t.getCurrentTextColor() != color) t.setTextColor(color);
     }
 
@@ -210,7 +213,7 @@ final class ChannelPage {
         hintsSig = sig;
         hints.removeAllViews();
         for (String line : lines) {
-            TextView t = Ui.keys(a, line, 15, Ui.MUTED, false);
+            TextView t = Ui.keys(a, line, Sp.TEXT, Ui.MUTED, false);
             t.setPadding(0, Ui.dp(a, 5), 0, Ui.dp(a, 5));
             hints.addView(t);
         }
@@ -253,13 +256,13 @@ final class ChannelPage {
             setGravity(Gravity.CENTER_VERTICAL);
             int pad = Ui.dp(a, 10);
             setPadding(pad, pad, Ui.dp(a, 16), pad);
-            lead = Ui.rawText(a, "", 16, Ui.MUTED, false);
+            lead = Ui.rawText(a, "", Sp.TEXT, Ui.MUTED, false);
             lead.setGravity(Gravity.CENTER);
             lead.setSingleLine(true);
             addView(lead, new LinearLayout.LayoutParams(Ui.dp(a, leadDp), -2));
             LinearLayout labels = column();
             labels.setPadding(Ui.dp(a, 14), 0, 0, 0);
-            name = Ui.rawText(a, "", 17, Ui.TEXT, true);
+            name = Ui.rawText(a, "", Sp.NAME, Ui.TEXT, true);
             name.setSingleLine(true);
             name.setEllipsize(TextUtils.TruncateAt.END);
             logo = new LinearLayout(a);
@@ -269,7 +272,7 @@ final class ChannelPage {
             line.setPadding(0, Ui.dp(a, 4), 0, 0);
             dot = new LinearLayout(a);
             line.addView(dot);
-            meta = Ui.rawText(a, "", 13, Ui.MUTED, false);
+            meta = Ui.rawText(a, "", Sp.SMALL, Ui.MUTED, false);
             meta.setSingleLine(true);
             meta.setEllipsize(TextUtils.TruncateAt.END);
             line.addView(meta);
@@ -284,9 +287,8 @@ final class ChannelPage {
             color(meta, color);
             if (sameFace(bound, c) && boundLive == live) return;
             if (bound == null || bound.service != c.service) logo(logo, c.service, 18);
-            if (bound == null || boundLive != live) { // its ring and the dot beside the line: built for that
-                if (bound != null) removeViewAt(1);
-                addView(Ui.avatarView(a, images, c.name, c.avatar, AVATAR_DP, live), 1);
+            avatar(this, 1, bound != null, boundLive, c, live);
+            if (bound == null || boundLive != live) { // the dot beside the line
                 dot.removeAllViews();
                 if (live) {
                     ImageView liveDot = Ui.liveIcon(a);
@@ -294,29 +296,30 @@ final class ChannelPage {
                     dlp.rightMargin = Ui.dp(a, 8);
                     dot.addView(liveDot, dlp);
                 }
-            } else face((ViewGroup) getChildAt(1), c.name, c.avatar); // another channel scrolled in: the same view shows it
+            }
             bound = c;
             boundLive = live;
         }
+    }
 
-        /**
-         * Shows another channel in an avatar Ui.avatarView made (its initial under its picture): the picture is asked
-         * for only when it's another one, so scrolling back and forth doesn't load or redraw it again.
-         */
-        private void face(ViewGroup avatar, String name, String picture) {
-            Ui.setText((TextView) avatar.getChildAt(0), Ui.initialOf(name));
+    /**
+     * A row's round picture, at {@code at} in {@code row}: built when the row has none yet ({@code had}) or its live ring
+     * comes or goes, else another channel scrolled in and the same view shows it: its picture is asked for only when it's
+     * another one, so scrolling back and forth doesn't load or redraw it again.
+     */
+    void avatar(ViewGroup row, int at, boolean had, boolean wasLive, Channel c, boolean live) {
+        if (had && wasLive == live) {
+            ViewGroup avatar = (ViewGroup) row.getChildAt(at);
+            Ui.setText((TextView) avatar.getChildAt(0), Ui.initialOf(c.name));
             ImageView iv = (ImageView) avatar.getChildAt(1);
-            if (avatarChanged(iv.getTag(), picture)) images.load(picture, iv, Ui.dp(a, AVATAR_DP)); // the old one goes meanwhile
+            if (ImageLoader.changed(iv.getTag(), c.avatar)) images.load(c.avatar, iv, Ui.dp(a, AVATAR_DP)); // the old one goes meanwhile
+            return;
         }
+        if (had) row.removeViewAt(at);
+        row.addView(Ui.avatarView(a, images, c.name, c.avatar, AVATAR_DP, live), at);
     }
 
     private static final int AVATAR_DP = 48;
-
-    /** Whether an avatar showing the picture loaded as {@code tag} (ImageLoader's) must load {@code picture} instead. */
-    static boolean avatarChanged(Object tag, String picture) {
-        if (picture == null || picture.isEmpty()) return tag instanceof String && !((String) tag).startsWith("@"); // a picture to take away
-        return !ImageLoader.belongs(tag, picture);
-    }
 
     /** Whether two channels' pictures and icons are the same, so a row keeps the ones it has. */
     static boolean sameFace(Channel a, Channel b) {

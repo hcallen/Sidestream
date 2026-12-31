@@ -33,7 +33,32 @@ public class HomeRowButtonsTest {
         String addBar = home("private LinearLayout addFilterBar(LinearLayout sec, String hintText) {");
         assertTrue(addBar.contains("line.addView(hs,"));
         assertTrue("uses RTL-safe relative padding for buttons and hint", addBar.contains("hs.setPaddingRelative(") && addBar.contains("hint.setPaddingRelative("));
-        assertTrue("shows a Hold ▲ hint beside the row's buttons", addBar.contains("Ui.keys(this, hintText, 12, Ui.MUTED, false)"));
+        assertTrue("shows a Hold ▲ hint beside the row's buttons", addBar.contains("Ui.keys(this, hintText, Sp.SMALL, Ui.MUTED, false)"));
+    }
+
+    /** Owner, 2026-12-31: Live now's order can be set right there, not only in Settings. The same setting and choices, on the pill Groups has. */
+    @Test public void liveNowsButtonsSetItsOrderToo() throws Exception {
+        String pill = home("private List<Tile> liveSortPill(int streams) {");
+        ScreensTest.inOrder(pill, "if (streams < 2) return Collections.emptyList();", "if (its.isEmpty()) return Collections.emptyList();", "RowOption order = its.get(0);",
+                "java.util.Arrays.asList(\"sort\", order.values[at])", "GroupBar.sortPill(this, order.names[at], at != 0,",
+                "if (i == at) return;", "order.set.accept(order.values[i]);", "fillFollowing();");
+        assertTrue("counts what the chosen service has", home("private void fillLive(List<Channel> live,").contains("s -> liveSortPill(s == null ? live.size() : liveCounts.getOrDefault(s, 0))"));
+        String fill = Sources.main("MainActivity");
+        fill = fill.substring(fill.indexOf("java.util.function.Function<Service, List<Tile>> more) {"), fill.indexOf("private void addServicePill("));
+        // With everyone on one service there is nothing to filter, but still an order to set.
+        ScreensTest.inOrder(fill, "List<Tile> others = more.apply(selected);", "if (!several && others.isEmpty()) {", "hideBar(barHost);",
+                "for (Tile t : others) from.addAll(t.look);", "if (drawn.same(bar, from)) return selected;", "if (several) addServicePill(",
+                "for (Tile t : others) bar.addView(tagged(", "FocusHold.give(bar);");
+        // One word for it, the pill's, in Settings and on the website too, in every language (owner, 2026-12-31: "change live now to sort").
+        assertEquals("Sort", SettingsActivity.label("liveSort"));
+        assertEquals("Choose how its streams are sorted", RowOption.summary("live"));
+        String[] name = null, onPill = null;
+        for (String row : Sources.i18n().split("\n")) {
+            if (row.startsWith("Sort\t")) name = row.split("\t");
+            if (row.startsWith("Sort: %s\t")) onPill = row.split("\t");
+        }
+        for (int i = 0; i < onPill.length; i++) assertEquals(name[i], onPill[i].split("\\s*[:：]")[0]);
+        assertTrue("the hint names more than a filter", Sources.main("MainActivity").contains("liveFilterBar = addFilterBar(section(\"live\"), \"Hold ▲  Row options\");"));
     }
 
     /** Hidden, they keep their room (INVISIBLE, not GONE): a step to another row lays nothing out, and a step along a row does nothing at all. */
@@ -145,5 +170,32 @@ public class HomeRowButtonsTest {
         ScreensTest.inOrder(Sources.method(Sources.main("TileScroll"), "    void goTo(View v) {"), "if (off != 0) smoothScrollBy(0, off);", "v.requestFocus();");
         assertTrue(Sources.method(Sources.main("TileScroll"), "    protected int computeScrollDeltaToGetChildRectOnScreen(Rect rect) {")
                 .contains("Math.min(rect.top - more, from.applyAsInt(rect.top))"));
+    }
+
+    /**
+     * On a TV set to Arabic, Home's first tiles and its rows' titles were under the menu, which was at the right while
+     * ◀ opens it. The app has no language written from right to left, so nothing in it is turned round.
+     */
+    @Test public void aTvInArabicHasTheSameLayoutAsAnyOther() throws Exception {
+        String languages = Sources.i18n().substring(0, Sources.i18n().indexOf('\n'));
+        for (String rtl : new String[]{"ar", "he", "iw", "fa", "ur"}) assertFalse(rtl + ": once there is one, the layout has to be turned round with it", languages.matches(".*\\b" + rtl + "\\b.*"));
+        assertTrue(Sources.manifest().contains("android:supportsRtl=\"false\""));
+    }
+
+    /** The highlight on a row's button never jumps to the top of Home while the buttons are drawn again, and goes to the row's tiles when they go (independent review, 2026-12-31). */
+    @Test public void theHighlightOnAButtonStaysInItsRow() throws Exception {
+        String fill = Sources.main("MainActivity");
+        fill = fill.substring(fill.indexOf("java.util.function.Function<Service, List<Tile>> more) {"), fill.indexOf("private void addServicePill("));
+        ScreensTest.inOrder(fill, "if (!several && others.isEmpty()) {", "FocusHold.take(bar);", "bar.removeAllViews();", "FocusHold.release(bar, () -> {", "returnTile(rowOf(bar));", "barHost.setVisibility(View.INVISIBLE);", "firstIn(col);", "to.requestFocus();", "hideBar(barHost);",
+                "FocusHold.take(bar);", "bar.removeAllViews();", "FocusHold.give(bar);");
+        assertEquals("never emptied without holding it", Sources.count(fill, "FocusHold.take(bar);"), Sources.count(fill, "bar.removeAllViews();"));
+        assertTrue("its last tile went with them", home("private void fillFollowing(boolean liveOnly) {").contains("if (hadLiveFocus || onLiveButton && !liveFilterBar.hasFocus() && !liveRow.hasFocus()) restoreFocus(liveRow, liveFilterBar);"));
+    }
+
+    /** Sort showed over Live now with one stream in it when the other one was hidden (independent review, 2026-12-31). */
+    @Test public void hiddenChannelsDontCountInLiveNow() throws Exception {
+        String fill = home("private void fillFollowing(boolean liveOnly) {");
+        assertTrue(fill.contains("if (!Store.hidden(c)) liveCounts.put("));
+        assertTrue(fill.contains("fillLive(Store.dropHidden(live), liveCounts, followCounts.keySet());"));
     }
 }

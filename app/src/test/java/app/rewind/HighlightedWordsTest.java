@@ -154,17 +154,17 @@ public class HighlightedWordsTest {
 
     @Test
     public void aRemovedMessageComesBeforeAWordAndAWordBeforeAMention() {
-        assertEquals("yellow until picked", YELLOW, LiveChat.boxColor(store, false, true, false));
-        assertEquals(YELLOW, LiveChat.boxColor(store, false, true, true));
-        assertEquals("removed, not highlighted: the word's", YELLOW, LiveChat.boxColor(store, true, true, true));
+        assertEquals("yellow until picked", YELLOW, LiveChat.boxColor(store, false, true, false, false));
+        assertEquals(YELLOW, LiveChat.boxColor(store, false, true, true, false));
+        assertEquals("removed, not highlighted: the word's", YELLOW, LiveChat.boxColor(store, true, true, true, false));
         store.setRemovedMessages(Options.REMOVED_HIGHLIGHTED);
-        assertEquals(RED, LiveChat.boxColor(store, true, true, true));
-        assertEquals("another message", YELLOW, LiveChat.boxColor(store, false, true, true));
+        assertEquals(RED, LiveChat.boxColor(store, true, true, true, false));
+        assertEquals("another message", YELLOW, LiveChat.boxColor(store, false, true, true, false));
         store.setHighlightColor(Highlight.WORD, BLUE);
-        assertEquals(BLUE, LiveChat.boxColor(store, false, true, true));
-        assertEquals(GREEN, LiveChat.boxColor(store, false, false, true));
+        assertEquals(BLUE, LiveChat.boxColor(store, false, true, true, false));
+        assertEquals(GREEN, LiveChat.boxColor(store, false, false, true, false));
         store.setStreamerMentions(false);
-        assertEquals("mentions off: words still", BLUE, LiveChat.boxColor(store, false, true, true));
+        assertEquals("mentions off: words still", BLUE, LiveChat.boxColor(store, false, true, true, false));
     }
 
     /** A chat line that ends the drawing of its box once its colour is known: the box itself takes a real view. */
@@ -229,6 +229,8 @@ public class HighlightedWordsTest {
                 () -> store.setHighlightColor(Highlight.WORD, BLUE),
                 () -> store.setHighlightColor(Highlight.MENTION, BLUE),
                 () -> store.setHighlightColor(Highlight.REMOVED, BLUE),
+                () -> store.setHighlightColor(Highlight.SUPPORT, BLUE),
+                () -> store.setSupportHighlight(false),
                 () -> store.setChatterHidden(Service.KICK, "troll", true));
         for (int i = 0; i < changes.size(); i++) {
             changes.get(i).run();
@@ -267,13 +269,13 @@ public class HighlightedWordsTest {
         List<Service> both = Arrays.asList(Service.KICK, Service.TWITCH);
         Sheet.Row row = ChatMenu.namesRow(store, NameList.WORDS, both, () -> { });
         assertEquals("❝  Highlighted words", row.title);
-        assertEquals("Put a box around messages with a word you pick", row.value);
+        assertEquals("Highlight messages with a word you pick", row.value);
         assertEquals("its symbol is drawn", Icons.QUOTE, Icons.of(NameList.WORDS.symbol));
         assertNotNull(Icons.of(NameList.WORDS.entrySymbol));
 
         assertEquals("no replies switch here", Collections.singletonList("❝  No highlighted words | Type a word or phrase above to highlight it"), rows(both, ""));
-        assertEquals(Arrays.asList("❝  Highlight \"good game\" | Messages with it get a box in Kick chat",
-                "❝  Highlight \"good game\" | Messages with it get a box in Twitch chat"), rows(both, " Good,  GAME"));
+        assertEquals(Arrays.asList("❝  Highlight \"good game\" | Messages with it stand out in Kick chat",
+                "❝  Highlight \"good game\" | Messages with it stand out in Twitch chat"), rows(both, " Good,  GAME"));
 
         List<String> heard = new ArrayList<>();
         List<Sheet.Row> rows = new ArrayList<>();
@@ -397,5 +399,19 @@ public class HighlightedWordsTest {
             for (int i = 0; i < items.length(); i++) if (items.getJSONObject(i).getString("id").equals(id)) return items.getJSONObject(i);
         }
         throw new AssertionError("the page has no " + id);
+    }
+
+    /** Each list's note names its two buttons as they are written on them, in every language. */
+    @Test
+    public void theNoteNamesTheButtonsAsTheyAre() throws Exception {
+        java.util.Map<String, String[]> rows = new java.util.HashMap<>();
+        for (String line : Sources.asset("i18n.tsv").split("\n")) rows.put(line.split("\t")[0], line.split("\t"));
+        for (NameList list : NameList.values()) {
+            String[] note = rows.get(list.note), add = rows.get(list.add), remove = rows.get(list.remove);
+            for (int lang = 0; lang < 13; lang++) {
+                assertTrue(note[lang] + ": " + add[lang], note[lang].contains(add[lang]));
+                assertTrue(note[lang] + ": " + remove[lang], note[lang].contains(remove[lang]));
+            }
+        }
     }
 }

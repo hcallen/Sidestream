@@ -16,7 +16,8 @@ final class Sources {
     private Sources() {
     }
 
-    private static File under(String path) {
+    /** A file of the project, wherever the tests are run from. */
+    static File under(String path) {
         File f = new File(path);
         return f.exists() ? f : new File("app/" + path);
     }

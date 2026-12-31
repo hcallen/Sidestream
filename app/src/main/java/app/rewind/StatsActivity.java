@@ -28,7 +28,14 @@ public class StatsActivity extends Activity {
             LiveRefresh.run(this, java.util.Collections.emptyList(), r -> {
             });
         });
-        side.readingPage(col, true);
+        side.readingPage(col);
+        build();
+    }
+
+    /** Back here from a screen chosen in the menu: with what was watched since. */
+    @Override
+    protected void onRestart() {
+        super.onRestart();
         build();
     }
 
@@ -61,7 +68,7 @@ public class StatsActivity extends Activity {
                     bar(k);
                     break;
                 default:
-                    col.addView(Ui.text(this, k.text, k.alone ? 15 : 14, Ui.MUTED, false));
+                    col.addView(Ui.text(this, k.text, Sp.TEXT, Ui.MUTED, false));
             }
             first = false;
         }
@@ -71,23 +78,23 @@ public class StatsActivity extends Activity {
     }
 
     private void heading(String t) {
-        TextView h = Ui.text(this, t, 20, Ui.TEXT, true);
+        TextView h = Ui.text(this, t, Sp.HEAD, Ui.TEXT, true);
         h.setPadding(0, Ui.dp(this, 24), 0, Ui.dp(this, 8));
         col.addView(h);
     }
 
     /** Tiles per row everywhere, so every tile is the same width. */
-    private static final int TILES_PER_ROW = 5;
+    private static final int TILES_PER_ROW = 6;
 
     /** A tile; every tile keeps room for a second line, so all are the same height. */
     private void tile(LinearLayout row, String label, String value, String sub) {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setBackground(Ui.rounded(Ui.CARD, Ui.dp(this, 10)));
-        t.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
-        t.addView(Ui.text(this, label, 13, Ui.MUTED, false));
-        t.addView(Ui.text(this, value, 19, Ui.TEXT, true));
-        TextView s = Ui.rawText(this, sub == null ? " " : sub, 12, Ui.MUTED, false);
+        t.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12));
+        t.addView(Ui.text(this, label, Sp.SMALL, Ui.MUTED, false));
+        t.addView(Ui.text(this, value, Sp.NAME, Ui.TEXT, true));
+        TextView s = Ui.rawText(this, sub == null ? " " : sub, Sp.LABEL, Ui.MUTED, false);
         if (sub == null) s.setVisibility(View.INVISIBLE);
         t.addView(s);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1); // tiles in a row are as tall as the tallest
@@ -111,7 +118,7 @@ public class StatsActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4));
-        TextView name = Ui.text(this, k.text, 15, Ui.TEXT, false);
+        TextView name = Ui.text(this, k.text, Sp.TEXT, Ui.TEXT, false);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         row.addView(k.service != null ? Ui.serviceNamed(this, k.service, name) : name, new LinearLayout.LayoutParams(Ui.dp(this, 220), ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -122,7 +129,7 @@ public class StatsActivity extends Activity {
         track.addView(fill, new LinearLayout.LayoutParams(0, Ui.dp(this, 14), frac));
         track.addView(new View(this), new LinearLayout.LayoutParams(0, Ui.dp(this, 14), 1 - frac));
         row.addView(track, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView v = Ui.rawText(this, k.shown, 14, Ui.MUTED, false);
+        TextView v = Ui.rawText(this, k.shown, Sp.TEXT, Ui.MUTED, false);
         v.setGravity(Gravity.END);
         row.addView(v, new LinearLayout.LayoutParams(Ui.dp(this, 170), ViewGroup.LayoutParams.WRAP_CONTENT));
         col.addView(row);
@@ -150,7 +157,7 @@ public class StatsActivity extends Activity {
                 b.addView(part, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, st.parts[i][k]));
             }
             c.addView(b, new LinearLayout.LayoutParams(Ui.dp(this, 18), Math.max(Ui.dp(this, 2), (int) (h * sum / st.max))));
-            TextView l = Ui.text(this, labels[i], 11, Ui.MUTED, false);
+            TextView l = Ui.text(this, labels[i], Sp.LABEL, Ui.MUTED, false);
             l.setGravity(Gravity.CENTER);
             c.addView(l, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             row.addView(c, new LinearLayout.LayoutParams(0, h + Ui.dp(this, 20), 1));
@@ -168,7 +175,7 @@ public class StatsActivity extends Activity {
             dp.setMargins(0, 0, Ui.dp(this, 6), 0);
             part.addView(dot, dp);
             Service s = st.services.get(k);
-            part.addView(s != null ? Ui.serviceLabel(this, s, 13, Ui.MUTED, false) : Ui.text(this, st.names.get(k), 13, Ui.MUTED, false));
+            part.addView(s != null ? Ui.serviceLabel(this, s, Sp.SMALL, Ui.MUTED, false) : Ui.text(this, st.names.get(k), Sp.SMALL, Ui.MUTED, false));
             legend.addView(part);
         }
         col.addView(legend);

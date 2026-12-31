@@ -31,9 +31,4 @@ final class BarSize {
     static float sp(float full, float k) {
         return k >= 1 ? full : Math.max(Math.min(full, SMALLEST_SP), full * (float) Math.sqrt(k));
     }
-
-    /** A title's lines: two with room for them, one in a small window. */
-    static int titleLines(float k) {
-        return k < 0.7f ? 1 : 2;
-    }
 }

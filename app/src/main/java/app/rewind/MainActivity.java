@@ -70,16 +70,15 @@ public class MainActivity extends Activity implements Screens.Told {
         box.setBackgroundColor(Ui.PANEL);
         box.setClickable(true); // nothing underneath can be reached
         android.widget.ImageView logo = new android.widget.ImageView(this);
-        logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setImageResource(R.drawable.logo);
         box.addView(logo, new LinearLayout.LayoutParams(Ui.dp(this, 72), Ui.dp(this, 72)));
-        TextView name = Ui.text(this, "Sidestream", 28, Ui.TEXT, true);
+        TextView name = Ui.text(this, "Sidestream", Sp.TITLE, Ui.TEXT, true);
         name.setPadding(0, Ui.dp(this, 10), 0, Ui.dp(this, 22));
         name.setGravity(android.view.Gravity.CENTER);
         box.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        android.widget.ProgressBar spin = new android.widget.ProgressBar(this);
-        spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        android.widget.ProgressBar spin = Ui.spinner(this);
         box.addView(spin, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
-        TextView msg = Ui.text(this, "Checking who's live…", 16, Ui.MUTED, false);
+        TextView msg = Ui.text(this, "Checking who's live…", Sp.TEXT, Ui.MUTED, false);
         msg.setPadding(0, Ui.dp(this, 14), 0, 0);
         msg.setGravity(android.view.Gravity.CENTER);
         box.addView(msg, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -233,7 +232,7 @@ public class MainActivity extends Activity implements Screens.Told {
             }
         };
         page.addView(col, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        liveClock = Ui.rawText(this, "", 12, Ui.MUTED, false);
+        liveClock = Ui.rawText(this, "", Sp.SMALL, Ui.MUTED, false);
         liveClock.setVisibility(View.GONE);
         android.widget.FrameLayout.LayoutParams lcp = new android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP | android.view.Gravity.END);
@@ -253,7 +252,7 @@ public class MainActivity extends Activity implements Screens.Told {
         watchLaterFilterBar = addFilterBar(section("watchlater"));
         Ui.setRowVisible(watchLaterRow, false);
         liveRow = Ui.row(this, section("live"), "Live now");
-        liveFilterBar = addFilterBar(section("live"));
+        liveFilterBar = addFilterBar(section("live"), "Hold ▲  Row options"); // its order too
         liveStatus = Ui.message(this, "");
         liveStatus.setPadding(Ui.dp(this, 22), Ui.dp(this, 8), Ui.dp(this, 22), Ui.dp(this, 8));
         liveStatus.setVisibility(View.GONE);
@@ -745,7 +744,7 @@ public class MainActivity extends Activity implements Screens.Told {
 
     /**
      * Whether the highlight is, after a refresh, where it was before (so it's held at the same height on screen): on
-     * the tile with the same {@code tag}, or with that one gone on another in the same row; for a pill (no tag), in
+     * the tile with the same {@code tag}, or with that one gone on another in the same row; for a view without a tag, in
      * the same bar.
      */
     static boolean sameSpot(String tag, Object nowTag, boolean sameRow, boolean sameBar) {
@@ -852,7 +851,7 @@ public class MainActivity extends Activity implements Screens.Told {
         hs.setVisibility(View.GONE);
         LinearLayout line = (LinearLayout) sec.getChildAt(0);
         line.addView(hs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView hint = Ui.keys(this, hintText, 12, Ui.MUTED, false);
+        TextView hint = Ui.keys(this, hintText, Sp.SMALL, Ui.MUTED, false);
         hint.setSingleLine(true);
         hint.setGravity(Gravity.CENTER_VERTICAL);
         hint.setPaddingRelative(0, Ui.dp(this, 12), Ui.dp(this, EDGE_DP), Ui.dp(this, 6));
@@ -1119,6 +1118,9 @@ public class MainActivity extends Activity implements Screens.Told {
         if (hint != null) hint.setVisibility(View.GONE);
     }
 
+    /** The service pill's tag; a group's has the group before it. */
+    private static final String SERVICE_PILL = "service";
+
     /** Populates service filter pills (All + each service present) when 2+ services exist in the row. */
     private Service fillFilterBar(LinearLayout bar, Map<Service, Integer> counts, Service selected, java.util.function.Consumer<Service> onSelect) {
         return fillFilterBar(bar, counts, Collections.emptySet(), selected, onSelect);
@@ -1127,12 +1129,15 @@ public class MainActivity extends Activity implements Screens.Told {
     /** As above; services in {@code always} get a pill even with nothing in the row right now. */
     private Service fillFilterBar(LinearLayout bar, Map<Service, Integer> counts, java.util.Set<Service> always, Service selected,
                                   java.util.function.Consumer<Service> onSelect) {
-        return fillFilterBar(bar, counts, always, selected, -1, onSelect);
+        return fillFilterBar(bar, counts, always, selected, -1, onSelect, s -> Collections.emptyList());
     }
 
-    /** {@code allTotal}: the number on the All pill when it isn't the sum of the services (-1: the sum). */
+    /**
+     * {@code allTotal}: the number on the All pill when it isn't the sum of the services (-1: the sum). {@code more}: the
+     * row's other buttons, for the service that turns out to be chosen (null: all); they show with one service too.
+     */
     private Service fillFilterBar(LinearLayout bar, Map<Service, Integer> counts, java.util.Set<Service> always, Service selected,
-                                  int allTotal, java.util.function.Consumer<Service> onSelect) {
+                                  int allTotal, java.util.function.Consumer<Service> onSelect, java.util.function.Function<Service, List<Tile>> more) {
         View barHost = (View) bar.getParent();
         List<Service> present = new ArrayList<>();
         int total = 0;
@@ -1143,34 +1148,64 @@ public class MainActivity extends Activity implements Screens.Told {
                 if (c != null) total += c;
             }
         }
-        if (present.size() < 2) {
+        boolean several = present.size() > 1;
+        if (selected != null && !(several && present.contains(selected))) selected = null;
+        List<Tile> others = more.apply(selected);
+        if (!several && others.isEmpty()) {
+            FocusHold.take(bar);
             bar.removeAllViews();
             drawn.forget(bar);
+            FocusHold.release(bar, () -> { // the highlight was on a button: down to the row's tiles, before the bar goes
+                View to = returnTile(rowOf(bar));
+                if (to == null) {
+                    barHost.setVisibility(View.INVISIBLE); // no tiles either: the first thing on Home that isn't this bar
+                    to = firstIn(col);
+                }
+                if (to != null) to.requestFocus();
+            });
             hideBar(barHost);
             return null;
         }
-        if (selected != null && !present.contains(selected)) selected = null;
         List<Object> from = new ArrayList<>();
+        for (Tile t : others) from.addAll(t.look);
         from.add(selected == null ? "" : selected.name());
         from.add(String.valueOf(allTotal >= 0 ? allTotal : total));
         for (Service s : present) from.add(s.name() + counts.get(s));
         if (drawn.same(bar, from)) return selected;
-        View focused = getCurrentFocus();
-        boolean hadBarFocus = focused != null && Ui.isInside(focused, bar);
+        FocusHold.take(bar); // the highlight on a button waits on the bar, or it would jump to the top of Home and back
         bar.removeAllViews();
         offer(barHost);
-
-        int allCount = allTotal >= 0 ? allTotal : total;
-        Integer selCount = selected == null ? null : counts.get(selected);
-        String label = (selected == null
-                ? I18n.t("All services") + " (" + allCount + ")"
-                : selected.label + " (" + (selCount == null ? 0 : selCount) + ")") + " ▾";
-        final Service current = selected;
-        TextView pill = GroupBar.servicePill(this, selected, label, v -> Ui.serviceSheet(this, v, present, counts, allCount, current, onSelect));
-        pill.setTag("service");
-        bar.addView(pill);
-        if (hadBarFocus) pill.requestFocus();
+        if (several) addServicePill(bar, present, counts, selected, allTotal >= 0 ? allTotal : total, onSelect);
+        for (Tile t : others) bar.addView(tagged(t.make.get(), (String) t.look.get(0)));
+        FocusHold.give(bar); // the same button, drawn again
         return selected;
+    }
+
+    private void addServicePill(LinearLayout bar, List<Service> present, Map<Service, Integer> counts, Service current, int allCount,
+                                java.util.function.Consumer<Service> onSelect) {
+        Integer count = current == null ? null : counts.get(current);
+        String label = (current == null
+                ? I18n.t("All services") + " (" + allCount + ")"
+                : current.label + " (" + (count == null ? 0 : count) + ")") + " ▾";
+        TextView pill = GroupBar.servicePill(this, current, label, v -> Ui.serviceSheet(this, v, present, counts, allCount, current, onSelect));
+        pill.setTag(SERVICE_PILL);
+        bar.addView(pill);
+    }
+
+    /** Live now's order, as Settings → Home screen has it (owner, 2026-12-31): one setting, the same choices. Nothing with fewer than two streams to order. */
+    private List<Tile> liveSortPill(int streams) {
+        if (streams < 2) return Collections.emptyList();
+        List<RowOption> its = RowOption.of(store, "live");
+        if (its.isEmpty()) return Collections.emptyList(); // the row was turned off on the website this moment
+        RowOption order = its.get(0);
+        int at = Math.max(0, order.current());
+        return Collections.singletonList(new Tile(java.util.Arrays.asList("sort", order.values[at]),
+                () -> GroupBar.sortPill(this, order.names[at], at != 0, v -> Ui.choiceSheet(this, v, null, order.names, null, at, i -> {
+                    if (i == at) return;
+                    order.set.accept(order.values[i]);
+                    ((android.widget.HorizontalScrollView) liveRow.getParent()).scrollTo(0, 0);
+                    fillFollowing();
+                }, null)), 0));
     }
 
     // ---------------- Continue watching ----------------
@@ -1403,7 +1438,7 @@ public class MainActivity extends Activity implements Screens.Told {
         if (liveOnly && !showLive) return;
         List<Store.Followed> list = Ui.shownFollowed(store);
         View focused = getCurrentFocus();
-        boolean hadLiveFocus = holdFocus(focused, liveRow);
+        boolean hadLiveFocus = holdFocus(focused, liveRow), onLiveButton = focused != null && Ui.isInside(focused, liveFilterBar);
         boolean hadFollowFocus = !liveOnly && holdFocus(focused, followRow);
         if (liveOnly && list.isEmpty()) return;
         boolean showFollowing = store.homeRowShown("following");
@@ -1437,7 +1472,7 @@ public class MainActivity extends Activity implements Screens.Told {
                 followCounts.put(c.service, (followCounts.get(c.service) == null ? 0 : followCounts.get(c.service)) + 1);
                 if (c.live) {
                     live.add(c);
-                    liveCounts.put(c.service, (liveCounts.get(c.service) == null ? 0 : liveCounts.get(c.service)) + 1);
+                    if (!Store.hidden(c)) liveCounts.put(c.service, (liveCounts.get(c.service) == null ? 0 : liveCounts.get(c.service)) + 1);
                 } else {
                     off.add(c);
                 }
@@ -1447,7 +1482,7 @@ public class MainActivity extends Activity implements Screens.Told {
                 loadStarts(GroupSort.missingStarts(store, live, GroupSort.DEFAULT, requestedStarts), () -> steadyOrTop(this::fillFollowing));
                 GroupSort.sortLive(store, live);
             }
-            if (showLive) fillLive(live, liveCounts, followCounts.keySet());
+            if (showLive) fillLive(Store.dropHidden(live), liveCounts, followCounts.keySet());
             if (!liveOnly && showFollowing) {
                 // Following: all followed channels (live ones first with live ring), filterable by service.
                 Service effFollow = fillFilterBar(followFilterBar, followCounts, followFilter, s -> {
@@ -1469,7 +1504,7 @@ public class MainActivity extends Activity implements Screens.Told {
             fillGroups(list);
             fillRecent();
         }
-        if (hadLiveFocus) restoreFocus(liveRow, liveFilterBar);
+        if (hadLiveFocus || onLiveButton && !liveFilterBar.hasFocus() && !liveRow.hasFocus()) restoreFocus(liveRow, liveFilterBar); // its buttons went, and its last tile with them
         else if (hadFollowFocus) restoreFocus(followRow, followFilterBar);
         else if (!firstFocusDone) {
             if (liveRow.getChildCount() > 0) {
@@ -1483,17 +1518,17 @@ public class MainActivity extends Activity implements Screens.Told {
         }
     }
 
-    /** Live now: {@code live}, everyone followed who is live, in order; {@code followed}: every service with someone followed. */
+    /** Live now: {@code live}, everyone followed who is live and not hidden, in order; {@code followed}: every service with someone followed. */
     private void fillLive(List<Channel> live, Map<Service, Integer> liveCounts, java.util.Set<Service> followed) {
         // Pills for every service you follow, so you can see at a glance which have someone live.
-        Service effLive = fillFilterBar(liveFilterBar, liveCounts, live.isEmpty() ? Collections.emptySet() : followed, liveFilter, s -> {
+        Service effLive = fillFilterBar(liveFilterBar, liveCounts, live.isEmpty() ? Collections.emptySet() : followed, liveFilter, -1, s -> {
             liveFilter = s;
             store.setHomeFilter("live", s);
             ((android.widget.HorizontalScrollView) liveRow.getParent()).scrollTo(0, 0);
             fillFollowing();
-        });
+        }, s -> liveSortPill(s == null ? live.size() : liveCounts.getOrDefault(s, 0)));
         List<Channel> filteredLive = new ArrayList<>();
-        for (Channel c : live) if ((effLive == null || c.service == effLive) && !Store.hidden(c)) filteredLive.add(c);
+        for (Channel c : live) if (effLive == null || c.service == effLive) filteredLive.add(c);
         if (filteredLive.isEmpty()) {
             liveRow.removeAllViews();
             drawn.forget(liveRow);
@@ -1865,8 +1900,10 @@ public class MainActivity extends Activity implements Screens.Told {
                 });
                 else offer((View) bar.getParent());
                 GroupBar.add(this, bar, store, g, several, shown.together, shown.choices, () -> onGroupChange(false));
+                // This group's own, the service's too: a menu opened from one goes back to it when the row was drawn again under it, not to the first group's.
+                for (int i = 0; i < bar.getChildCount(); i++) bar.getChildAt(i).setTag(fk + "|" + bar.getChildAt(i).getTag());
                 if (groupPillFocus != null && groupPillFocus.startsWith(fk + "|")) {
-                    pillToFocus = bar.findViewWithTag("service");
+                    pillToFocus = bar.findViewWithTag(fk + "|" + SERVICE_PILL);
                 }
                 addWatchTogetherCard(strip, together, fk);
                 for (Tile t : tiles) strip.addView(t.make.get(), Ui.cardParams(this, t.widthDp));
@@ -2201,7 +2238,7 @@ public class MainActivity extends Activity implements Screens.Told {
             LinearLayout card = Ui.wideCard(this, images, null, null, 0, 0, l.name, sub);
             card.setOnClickListener(v -> MultiView.openLineup(this, l));
             card.setOnLongClickListener(v -> {
-                Sheet.show(this, l.name, rows -> {
+                Sheet.showNamed(this, l.name, "", rows -> {
                     rows.add(new Sheet.Row("▶  Open line-up", sub, () -> MultiView.openLineup(this, l), false));
                     rows.add(new Sheet.Row("🗑  Delete line-up", null, () -> {
                         store.deleteLineup(l.name);

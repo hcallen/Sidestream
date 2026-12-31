@@ -175,7 +175,7 @@ public class SettingsScreensTest {
             Provider.app = before;
         }
         String tv = Sources.method(Sources.main("SettingsActivity"), "    private View servicesLines(");
-        ScreensTest.inOrder(tv, "for (java.util.Map.Entry<String, List<Service>> e : services.entrySet()) {", "if (!e.getKey().isEmpty()) {", "Ui.text(this, e.getKey(), 13,", "for (String s : SettingGates.CHATS) widest", "for (Service s : e.getValue()) {", "lines.addView(icons);", "lines.addView(said);");
+        ScreensTest.inOrder(tv, "for (java.util.Map.Entry<String, List<Service>> e : services.entrySet()) {", "if (!e.getKey().isEmpty()) {", "Ui.text(this, e.getKey(), Sp.SMALL,", "for (String s : SettingGates.CHATS) widest", "for (Service s : e.getValue()) {", "lines.addView(icons);", "lines.addView(said);");
         for (String words : SettingGates.CHATS) assertTrue(words, Sources.i18n().contains("\n" + words + "\t"));
     }
 
@@ -205,8 +205,8 @@ public class SettingsScreensTest {
             assertTrue("page " + id, page.contains("SettingGates.offered(\"" + id + "\")"));
         }
         // The highlights (removed messages among them: only Twitch has those) ask one question of their own on both.
-        assertTrue(tv.contains("for (Highlight h : Highlight.values()) if (h.offered(Provider::shown)) {"));
-        assertTrue(page.contains("if (!h.offered(Provider::shown)) continue;"));
+        assertTrue(tv.contains("for (Highlight h : Highlight.values()) if (h.offered(store)) {"));
+        assertTrue(page.contains("if (!h.offered(s)) continue;"));
         assertTrue(Highlight.REMOVED.offered(s -> s == Service.TWITCH));
         assertFalse(Highlight.REMOVED.offered(s -> s == Service.KICK));
         assertTrue(Sources.method(tv, "    static List<Service> addServices() {").contains("if (SettingGates.offered(\"add:\" + s.name())) out.add(s);"));
@@ -361,7 +361,7 @@ public class SettingsScreensTest {
         String tv = Sources.main("StatsActivity"), bar = Sources.method(tv, "    private void bar(Stats.Block k) {");
         assertTrue(bar.contains("k.service != null ? Ui.serviceNamed(this, k.service, name) : name"));
         String chart = Sources.method(tv, "    private void columns(Stats.Stacks st, String[] labels) {");
-        assertTrue(chart.contains("s != null ? Ui.serviceLabel(this, s, 13, Ui.MUTED, false)"));
+        assertTrue(chart.contains("s != null ? Ui.serviceLabel(this, s, Sp.SMALL, Ui.MUTED, false)"));
         assertTrue("on one line when it fits", chart.contains("Flow legend = new Flow(this, ") && chart.contains("legend.addView(part);"));
     }
 
@@ -534,7 +534,7 @@ public class SettingsScreensTest {
         String sheet = Sources.main("Sheet");
         assertFalse(sheet.contains("toUpperCase(java.util.Locale.getDefault())"));
         assertTrue(sheet.contains("Ui.caps(a, r.title)")); // menu headings go through the shared label…
-        assertTrue(Sources.main("Ui").contains("TextView t = rawText(c, I18n.upper(en), 13, MUTED, true);")); // …which capitalises this way
+        assertTrue(Sources.main("Ui").contains("TextView t = rawText(c, I18n.upper(en), Sp.SMALL, MUTED, true);")); // …which capitalises this way
     }
 
     // ---------------- the menu ----------------
@@ -579,14 +579,12 @@ public class SettingsScreensTest {
         assertTrue("and every screen's side menu", Sources.main("SideBar").contains("view = panel(a, col, Ui.paneBg("));
     }
 
-    /** Laid out as WorldTV's (owner, 2026-12-29): Updates, Feedback, Sources, and Privacy, the version under Check for updates, and cards of titles with their texts. */
+    /** Laid out as WorldTV's (owner, 2026-12-29): Updates, Feedback, Privacy, and License (no Sources: owner, 2026-12-31), the version under Check for updates, and cards of titles with their texts. */
     @Test public void aboutHasItsFourGroupsOnTheTvAndTheWebsite() throws Exception {
         java.util.Map<String, String> vars = new java.util.HashMap<>();
         vars.put("VERSION", "2031.4.2");
-        vars.put("SOURCES", WebPage.notes(SettingsActivity.SOURCES) + WebPage.notes(SettingsActivity.HOSTS));
         vars.put("PRIVACY", WebPage.notes(SettingsActivity.PRIVACY));
-        assertTrue(Sources.main("WebPage").contains("vars.put(\"SOURCES\", notes(SettingsActivity.SOURCES) + notes(SettingsActivity.HOSTS));")
-                && Sources.main("WebPage").contains("vars.put(\"PRIVACY\", notes(SettingsActivity.PRIVACY));"));
+        assertTrue(Sources.main("WebPage").contains("vars.put(\"PRIVACY\", notes(SettingsActivity.PRIVACY));"));
         vars.put("K", "/key");
         vars.put("LICENSE", WebPage.notes(SettingsActivity.LICENSE));
         assertTrue(Sources.main("WebPage").contains("vars.put(\"LICENSE\", notes(SettingsActivity.LICENSE));"));
@@ -594,14 +592,15 @@ public class SettingsScreensTest {
         String tab = page.substring(page.indexOf("<section class=tab id=t_about>"));
         tab = tab.substring(0, tab.indexOf("</section>"));
         ScreensTest.inOrder(tab, "<h1>About &amp; updates</h1>\n<div class=grp>Updates</div>", "<h2>Check for updates</h2><p class=sub>Version 2031.4.2 is installed</p>",
-                "<div class=grp>Feedback</div>", "<div class=grp>Sources</div>\n<div class=card><div class=hrow><div><b>Streams</b><p class=sub>BitChute, Kick, Odysee, Rumble, Twitch, Vaughn Live, and YouTube</p>",
-                "<b>Emotes</b><p class=sub>7TV, BetterTTV, and FrankerFaceZ</p></div></div></div><div class=card>", "<b>Sidestream hosts no video</b>", "<div class=grp>Privacy</div>\n<div class=card>",
+                "<div class=grp>Feedback</div>", "<div class=grp>Privacy</div>\n<div class=card>",
                 "<b>Nothing is tracked</b><p class=sub>No ads or tracking. Sidestream has no servers. Any ads you see come straight from the streaming services.</p>",
                 "<b>Kept on this TV</b>", "<b>Over the internet</b>", "<b>On your home network</b>",
                 "<div class=grp>License</div>", "<b>Sidestream</b><p class=sub>Copyright 2026 hcallen. Free for noncommercial use", "<b>Open-source parts</b>", "<a class=rowi href='/key/licenses.txt' target=_blank rel=noopener><span><b>Read the licenses</b>");
         String about = Sources.method(Sources.main("SettingsActivity"), "private void about()");
+        assertEquals("the website's groups, no other", 4, Sources.count(tab, "<div class=grp>"));
+        assertEquals("the TV's", 4, Sources.count(about, "group(\""));
         ScreensTest.inOrder(about, "title(\"About & updates\", null);", "group(\"Updates\");", "row(name(\"Check for updates\"), updateNote, Updater.checked(), () -> Updater.checkAndOffer(this));", "toggle(\"autoUpdate\"", "group(\"Feedback\");", "link(\"Sidestream on GitHub\"",
-                "group(\"Sources\");", "notes(SOURCES);", "notes(HOSTS);", "group(\"Privacy\");", "notes(PRIVACY);", "group(\"License\");", "notes(LICENSE);", "link(\"Read the licenses\"");
+                "group(\"Privacy\");", "notes(PRIVACY);", "group(\"License\");", "notes(LICENSE);", "link(\"Read the licenses\"");
         assertTrue("after a check, only that row is written again", Sources.method(Sources.main("SettingsActivity"), "    public void savedChanged() {").contains("else if (ABOUT.equals(section)) updateNow();"));
         ScreensTest.inOrder(Sources.method(Sources.main("Updater"), "    static void checkAndOffer(Activity a) {"), "Release r = check();", "checkedNow();", "Screens.tell(App.current());");
         assertTrue(Sources.method(Sources.main("Updater"), "    static Release check() throws IOException {").contains("newest = r == null ? \"\" : r.version;"));
@@ -693,5 +692,22 @@ public class SettingsScreensTest {
         // Change and Add say what to do, not that a website opens.
         assertEquals(2, Sources.count(twitch, "\"Paste it in from your phone or computer\""));
         assertFalse(twitch.contains("Shows how to open the companion website"));
+    }
+
+    /** Seven tiles in rows of five left the second row nearly empty (owner, 2026-12-29: one even row, the best streak under the streak). */
+    @Test public void theFirstTilesAreOneEvenRow() throws Exception {
+        withStats(() -> {
+            assertEquals("without sessions", 5, Stats.blocks().get(0).tiles.size());
+            Stats.prefs().edit().putInt("sessions", 3).apply();
+            java.util.List<Stats.Block> blocks = Stats.blocks();
+            assertEquals(Stats.Block.TILES, blocks.get(0).kind);
+            assertEquals("nothing but the one row before the charts", Stats.Block.HEADING, blocks.get(1).kind);
+            java.util.List<String[]> tiles = blocks.get(0).tiles;
+            assertEquals("what fits across", 6, tiles.size());
+            assertEquals("Streak", tiles.get(5)[0]);
+            assertEquals("the best one under it", I18n.f("Best %s", I18n.days(1)), tiles.get(5)[2]);
+        });
+        assertTrue("with the sessions' it is six, what fits across", Sources.main("StatsActivity").contains("private static final int TILES_PER_ROW = 6;"));
+        assertTrue(Sources.method(Sources.main("Stats"), "    static List<Block> blocks() {").contains("st[1] > 0 ? I18n.f(\"Best %s\", I18n.days(st[1])) : null"));
     }
 }

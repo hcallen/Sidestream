@@ -162,16 +162,27 @@ public class PinnedMessagesTest {
     @Test
     public void theBoxIsDrawnAgainOnlyWhenItsLookChanges() {
         Object message = new Object(), column = new Object();
-        java.util.List<Object> key = LiveChat.pinKey(message, column, "AB", 13, false, 0xFFFFFFFF, true, true);
-        assertEquals("the same look: nothing to draw", key, LiveChat.pinKey(message, column, "AB", 13, false, 0xFFFFFFFF, true, true));
-        assertNotEquals("another message", key, LiveChat.pinKey(new Object(), column, "AB", 13, false, 0xFFFFFFFF, true, true));
-        assertNotEquals("another column (merged or not)", key, LiveChat.pinKey(message, new Object(), "AB", 13, false, 0xFFFFFFFF, true, true));
-        assertNotEquals("its stream's mark", key, LiveChat.pinKey(message, column, null, 13, false, 0xFFFFFFFF, true, true));
-        assertNotEquals("text size", key, LiveChat.pinKey(message, column, "AB", 16, false, 0xFFFFFFFF, true, true));
-        assertNotEquals("see-through chat", key, LiveChat.pinKey(message, column, "AB", 13, true, 0xFFFFFFFF, true, true));
-        assertNotEquals("its color", key, LiveChat.pinKey(message, column, "AB", 13, false, 0xFFFFD54A, true, true));
-        assertNotEquals("profile pictures", key, LiveChat.pinKey(message, column, "AB", 13, false, 0xFFFFFFFF, false, true));
-        assertNotEquals("badges", key, LiveChat.pinKey(message, column, "AB", 13, false, 0xFFFFFFFF, true, false));
+        java.util.List<Object> key = LiveChat.pinKey(message, column, "AB", 13, 0xFFFFFFFF, true, true);
+        assertEquals("the same look: nothing to draw", key, LiveChat.pinKey(message, column, "AB", 13, 0xFFFFFFFF, true, true));
+        assertNotEquals("another message", key, LiveChat.pinKey(new Object(), column, "AB", 13, 0xFFFFFFFF, true, true));
+        assertNotEquals("another column (merged or not)", key, LiveChat.pinKey(message, new Object(), "AB", 13, 0xFFFFFFFF, true, true));
+        assertNotEquals("its stream's mark", key, LiveChat.pinKey(message, column, null, 13, 0xFFFFFFFF, true, true));
+        assertNotEquals("text size", key, LiveChat.pinKey(message, column, "AB", 16, 0xFFFFFFFF, true, true));
+        assertNotEquals("its color", key, LiveChat.pinKey(message, column, "AB", 13, 0xFFFFD54A, true, true));
+        assertNotEquals("profile pictures", key, LiveChat.pinKey(message, column, "AB", 13, 0xFFFFFFFF, false, true));
+        assertNotEquals("badges", key, LiveChat.pinKey(message, column, "AB", 13, 0xFFFFFFFF, true, false));
+    }
+
+    /** On its card the stripe has the colour picked for it, and takes on the padding after the background (a view's own padding goes when one is set). */
+    @Test
+    public void thePinnedMessageHasACardWithAStripe() throws Exception {
+        String place = Sources.method(Sources.main("LiveChat"), "    private void placePin() {");
+        ScreensTest.inOrder(place, "int color = store.highlightColor(Highlight.PINNED);", "ChatLines.card(t, color);", "nativePanel.pin(t);");
+        assertFalse(place.contains("ChatLines.box("));
+        ScreensTest.inOrder(Sources.method(Sources.main("ChatLines"), "    static void card(View line, int color) {"), "stripe(line, color, Ui.CARD, 8, 0);", "pad(line, 11, 8, 11);");
+        ScreensTest.inOrder(Sources.method(Sources.main("ChatLines"), "    private static void stripe(View line, int color, int ground, int cornersDp, int gapPx) {"),
+                "ColorDrawable(color)", "ColorDrawable(ground)", "d.setLayerWidth(0, wide);", "d.setLayerInset(1, wide, gapPx, 0, gapPx);", "Ui.roundCorners(line, cornersDp);", "line.setBackground(d);");
+        ScreensTest.inOrder(Sources.method(Sources.main("ChatLines"), "    void pin(View v) {"), "lp.bottomMargin = Ui.dp(getContext(), 4);", "at.pins.addView(v, lp);"); // several (merged chats) stay apart
     }
 
     /** Chat's lines are cut off where the pinned box ends, wherever the column has slid to. */
@@ -650,9 +661,9 @@ public class PinnedMessagesTest {
         assertEquals("Hold ▲  Dismiss pinned message", StreamView.pinHint(1));
         assertEquals("a merged chat showing two streams' pinned messages", "Hold ▲  Dismiss pinned messages", StreamView.pinHint(2));
         assertEquals("Hold ▲  Dismiss pinned messages", StreamView.pinHint(4));
-        assertEquals("a keycap and what it does, like every hint", Arrays.asList("Hold ▲", "Dismiss pinned message"), Arrays.asList(KeyHints.parse(StreamView.pinHint(1)).get(0)));
+        assertEquals("a key and what it does, like every hint", Arrays.asList("Hold ▲", "Dismiss pinned message"), Arrays.asList(KeyHints.parse(StreamView.pinHint(1)).get(0)));
         assertEquals(Arrays.asList("Hold ▲", "Dismiss pinned messages"), Arrays.asList(KeyHints.parse(StreamView.pinHint(2)).get(0)));
-        for (String hint : new String[]{StreamView.pinHint(1), StreamView.pinHint(2)}) { // both in every language, ▲ still on a keycap of its own
+        for (String hint : new String[]{StreamView.pinHint(1), StreamView.pinHint(2)}) { // both in every language, ▲ still in a key of its own
             String[] row = null;
             for (String r : Sources.i18n().split("\n")) if (r.startsWith(hint + "\t")) row = r.split("\t", -1);
             assertNotNull("no translations: " + hint, row);
@@ -681,7 +692,7 @@ public class PinnedMessagesTest {
         ScreensTest.inOrder(stream, "chat.onPinSeen = () -> {", "if (liveBar != null) liveBar.setPin(chat.pinSeen());", "host.pinSeenChanged();");
         String player = Sources.main("MultiView");
         ScreensTest.inOrder(Sources.method(player, "    public void pinSeenChanged() {"), "int seen = chats(LiveChat::pinSeen);", "if (java.util.Objects.equals(StreamView.pinHint(seen), StreamView.pinHint(hintPins))) return;", "hintPins = seen;",
-                "hint.setText(KeyHints.of(HINT_LEAVE, StreamView.pinHint(seen)));");
+                "hint.setText(KeyHints.of(StreamView.OPTIONS_HINT, StreamView.pinHint(seen)));");
         assertTrue("a stream that leaves takes its pinned message along", Sources.method(player, "    private void settle() {").contains("pinSeenChanged();"));
         // seen: drawn (so wanted, pinned, not closed, its chatter not hidden) in a column that shows; told at every change, also when only the column came or went
         String live = Sources.main("LiveChat");
@@ -689,5 +700,14 @@ public class PinnedMessagesTest {
         ScreensTest.inOrder(Sources.method(live, "    private void drawPin() {"), "placePin();", "boolean seen = pinSeen();", "if (seen == pinSeenTold) return;", "pinSeenTold = seen;",
                 "if (onPinSeen != null) onPinSeen.run();");
         ScreensTest.inOrder(Sources.method(live, "    private void setVisible(boolean on) {"), "nativePanel.setVisibility(shown ? View.VISIBLE : View.GONE);", "drawPin();");
+    }
+
+    /** Over the video the whole column counts as drawn on, or the TV shows the video in place of a pinned message (in the column's overlay, which Android doesn't ask) and of a line that slid up after the layout. */
+    @Test
+    public void overTheVideoNothingInChatIsCutAway() throws Exception {
+        String lines = Sources.main("ChatLines");
+        assertTrue("they are drawn in the overlay", Sources.method(lines, "    void pin(View v) {").contains("at.getOverlay().add(at.pins);"));
+        ScreensTest.inOrder(Sources.method(lines, "    public boolean gatherTransparentRegion(android.graphics.Region region) {"), "super.gatherTransparentRegion(region);",
+                "(pinsHeight > 0 || getChildCount() > 0)) {", "getLocationInWindow(at);", "region.op(at[0], at[1], at[0] + getWidth(), at[1] + getHeight(), android.graphics.Region.Op.DIFFERENCE);");
     }
 }

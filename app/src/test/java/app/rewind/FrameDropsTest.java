@@ -142,6 +142,7 @@ public class FrameDropsTest {
     @Test
     public void heightOfAResolution() {
         assertEquals(480, StreamHealth.height("852x480"));
+        assertEquals("a phone's upright picture, as its quality is named", 1080, StreamHealth.height("1080x1920"));
         assertEquals(0, StreamHealth.height(""));
         assertEquals(0, StreamHealth.height("auto"));
     }

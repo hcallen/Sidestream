@@ -82,9 +82,9 @@ public class PlayerScreenTest {
     /** The rewind bar is told where it is before it has a width: it's drawn again once it has one. */
     @Test public void aBarThatGetsAWidthShowsWhatItWasTold() throws Exception {
         String bar = Sources.main("SeekBar");
-        ScreensTest.inOrder(Sources.method(bar, "    SeekBar(Context c, Video v, String hintText) {"), "bar.addOnLayoutChangeListener(", "if (r - l != or - ol) post(again);");
-        ScreensTest.inOrder(Sources.method(bar, "    void update(long pos, long pending, long total, String stateText, String rightText) {"),
-                "last = () -> update(pos, pending, total, stateText, rightText);", "if (w <= 0 || total <= 0) return;");
+        ScreensTest.inOrder(Sources.method(bar, "    SeekBar(Activity a, ImageLoader images, Video v, String hintText) {"), "bar.addOnLayoutChangeListener(", "if (r - l != or - ol) post(again);");
+        ScreensTest.inOrder(Sources.method(bar, "    void update(long pos, long pending, long total, String stateText, boolean live, String length) {"),
+                "last = () -> update(pos, pending, total, stateText, live, length);", "if (w <= 0 || total <= 0) return;");
     }
 
     /** One black behind the streams, not several on top of each other. */

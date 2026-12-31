@@ -121,12 +121,13 @@ public class HighlightColorsTest {
         assertEquals("Pinned", Highlight.PINNED.brief);
         assertEquals("Mentions", Highlight.MENTION.brief);
         assertEquals("Removed", Highlight.REMOVED.brief);
+        assertEquals("Paid", Highlight.SUPPORT.brief);
         assertEquals("Words", Highlight.WORD.brief);
         assertTrue(Sources.method(Sources.main("ChatMenu"), "    private Sheet.Row highlightsRow(List<StreamView> all, Runnable onBack) {")
                 .contains("if (offered(h, all)) names.add(h.brief);"));
         // Boxes around lines only where Sidestream draws them: a Twitch past stream by itself shows Twitch's own chat page.
         String menu = Sources.main("ChatMenu");
-        assertTrue(Sources.method(menu, "    private static boolean offered(Highlight h, List<StreamView> all) {").contains(": boxes(all) && (h != Highlight.WORD"));
+        assertTrue(Sources.method(menu, "    private boolean offered(Highlight h, List<StreamView> all) {").contains(": boxes(all) && (h != Highlight.SUPPORT || v.store.showSupport() && hasSupport(all)) && (h != Highlight.WORD"));
         assertTrue(Sources.method(menu, "    private static boolean boxes(List<StreamView> all) {").contains("return all.size() > 1 || all.get(0).ownChatLines();"));
         assertTrue(Sources.method(Sources.main("WebStream"), "    boolean ownChatLines() {").contains("return !pageChat();"));
         assertTrue("no row that opens an empty menu", menu.contains("if (anyOffered(all)) rows.add(highlightsRow("));
@@ -140,7 +141,7 @@ public class HighlightColorsTest {
                 assertEquals(h.brief, 13, row.length);
                 all.append(all.length() > 0 ? " · " : "").append(row[lang]);
             }
-            assertTrue("fits a line in language " + lang + ": " + all, all.length() <= 48);
+            assertTrue("fits a line in language " + lang + ": " + all, all.length() <= 51); // as long as the line above it that fits
         }
     }
 
@@ -169,7 +170,7 @@ public class HighlightColorsTest {
         assertTrue(settings.contains("row(h.title, about(h), h.state(store, ChatMetric.services()), store.highlightColor(h), () -> openSub(h.id, my));"));
         ScreensTest.inOrder(Sources.method(settings, "    private void row(String label, View note, String value, int color, Runnable run) {"), "row(name(label), note, value + \" ›\", run);", "Ui.swatch(this, color,", "r.addView(dot, 1);");
         assertTrue(Sources.main("ChatMenu").contains("h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false).swatch(v.store.highlightColor(h)));"));
-        ScreensTest.inOrder(Sources.method(sheet, "    private static LinearLayout option(Activity a, Row r) {"), "if (r.swatch == 0) row.addView(v);", "Ui.swatch(a, r.swatch,", "set.addView(v);");
+        ScreensTest.inOrder(Sources.method(sheet, "    private static LinearLayout option(Activity a, Row r) {"), "if (r.swatch != 0) {", "Ui.swatch(a, r.swatch,", "both.addView(v);");
         Sheet.Row green = new Sheet.Row("Pinned messages", "Shown", () -> { }, false).swatch(GREEN), again = new Sheet.Row("Pinned messages", "Shown", () -> { }, false).swatch(GREEN);
         assertTrue(green.sameView(again));
         assertFalse(green.sameView(again.swatch(BLUE)));
@@ -190,15 +191,46 @@ public class HighlightColorsTest {
     }
 
     /**
-     * A box given another color keeps the room around its words (seen on a TV, 2026-12-28: the words ran into the
-     * border once a color was picked). A view takes on its background's own padding whenever one is set, so the line's
-     * padding is set after the border every time, not only when a box comes or goes.
+     * A message that stands out has a stripe and a dark patch, see-through over the video (owner, 2026-12-31: option 3),
+     * and its words stay where they are: the room for it is at every line's sides, so none is broken anew when a
+     * highlight comes, goes, or gets another color.
      */
     @Test
-    public void aBoxGivenAnotherColorKeepsItsRoom() throws Exception {
-        String box = Sources.method(Sources.main("ChatLines"), "    static void box(View line, int color) {");
-        ScreensTest.inOrder(box, "if (color == (has instanceof Integer ? (Integer) has : 0)) return;", "line.setBackground(on ?", "        pad(line, on ? 8 : 0, on ? 8 : 3);");
-        assertFalse("not only when a box comes or goes", box.contains("if (on != was) pad("));
+    public void aHighlightNeverMovesTheWords() throws Exception {
+        String lines = Sources.main("ChatLines"), box = Sources.method(lines, "    static void box(View line, int color) {"), patch = Sources.method(lines, "    private static void patch(View line) {");
+        ScreensTest.inOrder(box, "if (color == (has instanceof Integer ? (Integer) has : 0)) return;", "line.setTag(R.id.chat_box,", "patch(line);");
+        ScreensTest.inOrder(patch, "seeThrough(line) ? PATCH : Ui.CARD", "line.setBackground(null);", "line.setClipToOutline(false);");
+        String stripe = Sources.method(lines, "    private static void stripe(View line, int color, int ground, int cornersDp, int gapPx) {");
+        for (String s : new String[]{box, patch, stripe}) assertFalse(s, s.contains("pad(") || s.contains("setPadding") || s.contains("Inset" + "Drawable"));
+        assertTrue("room at every line's sides", Sources.method(lines, "    static android.widget.TextView line(Context c, CharSequence text, int sizeSp, boolean seeThrough) {").contains("pad(t, LEFT_DP, 2, RIGHT_DP);"));
+        // Chat moved over the video or back beside it: the patch goes with the shadow.
+        ScreensTest.inOrder(Sources.method(lines, "    static void shadow(android.widget.TextView t, boolean seeThrough) {"), "if (seeThrough == seeThrough(t)) return;", "if (t.getTag(R.id.chat_box) != null) patch(t);");
+        // Every column leaves the same room: none sets its own.
+        for (String at : new String[]{"LiveChat", "ChatPanel"}) assertEquals(at, 0, Sources.count(Sources.main(at), "setPadding("));
+    }
+
+    /** Subs, gifts, and tips stand out (owner, 2026-12-31, from the mock-ups), after what a viewer or moderator marked, and only while support is shown. */
+    @Test
+    public void supportStandsOut() throws Exception {
+        assertTrue("until switched off", Highlight.SUPPORT.on(store));
+        assertEquals("orange until picked", 0xFFFF9E64, LiveChat.boxColor(store, false, false, false, true));
+        assertEquals("a highlighted word first", YELLOW, LiveChat.boxColor(store, false, true, false, true));
+        assertEquals("then a mention", GREEN, LiveChat.boxColor(store, false, false, true, true));
+        store.setHighlightColor(Highlight.SUPPORT, BLUE);
+        assertEquals(BLUE, LiveChat.boxColor(store, false, false, false, true));
+        store.setSupportHighlight(false);
+        assertEquals(0, LiveChat.boxColor(store, false, false, false, true));
+        assertTrue(Highlight.SUPPORT.offered(s -> s == Service.RUMBLE));
+        assertTrue(Highlight.SUPPORT.offered(store));
+        store.setShowSupport(false);
+        assertFalse("nothing to highlight while support is hidden", Highlight.SUPPORT.offered(store));
+        assertTrue("the others stay", Highlight.MENTION.offered(store));
+        assertFalse("no support in its chat", Highlight.SUPPORT.offered(s -> s == Service.VAUGHN));
+        assertTrue("lines on screen change with it", MultiView.chatFilterKey("supportHighlight"));
+        assertTrue(Backup.valid("settings", "supportHighlight", "b", false));
+        assertFalse(Backup.valid("settings", "supportHighlight", "s", "false"));
+        String tag = Sources.method(Sources.main("LiveChat"), "    private static void boxLine(TextView line, Store store, Service service) {");
+        assertTrue("words sent with support aren't marked while it isn't shown", tag.contains("store.showSupport() && Support.in(line)"));
     }
 
     /** A box is drawn only while its highlight is on, as the settings are. */

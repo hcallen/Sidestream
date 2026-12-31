@@ -107,7 +107,8 @@ public class PlayerAuditTest {
         assertFalse(checks.change(true, LiveEnd.OFF, false));
         assertTrue("the timer was set", checks.change(true, LiveEnd.OFF, true));
         assertTrue("and turned off again", checks.change(true, LiveEnd.OFF, false));
-        assertTrue(Sources.method(Sources.main("SleepTimer"), "    static void set(int i)").contains("((MultiView) on).updateEndChecks();"));
+        assertTrue(Sources.method(Sources.main("SleepTimer"), "    static void set(int i)").contains("((MultiView) on).sleepChanged();"));
+        assertTrue(Sources.method(Sources.main("MultiView"), "    void sleepChanged() {").contains("updateEndChecks();"));
         assertEquals(LiveEnd.Then.SLEEP, LiveEnd.then(true, true, LiveEnd.OFF));
     }
 
@@ -129,7 +130,7 @@ public class PlayerAuditTest {
         assertEquals("a second of a long stream is no new width", 250, SeekBar.fillWidth(1000, 901_000, 3_600_000));
         assertEquals(1000, SeekBar.fillWidth(1000, 4_000_000, 3_600_000));
         String bar = Sources.main("SeekBar"), update = Sources.method(bar, "    void update(long pos, long pending");
-        assertFalse("texts only through Ui.setText, which leaves the same words alone", update.matches("(?s).*\\b(left|right|state|countdown)\\.setText\\(.*"));
+        assertFalse("texts only through Ui.setText, which leaves the same words alone", update.matches("(?s).*\\b(left|whole|state|countdown)\\.setText\\(.*"));
         assertEquals("the times, the state and the countdown", 4, Sources.count(update, "Ui.setText("));
         assertTrue(update.contains("if (lp.width != filled) {"));
         assertTrue("whatever changed, not only the length", update.contains("\n        drawMarks(total);"));
@@ -240,13 +241,11 @@ public class PlayerAuditTest {
     /** Both bars (past and live) show the service's icon just left of the channel's name, not in a row of its own. */
     @Test
     public void theServiceIconIsLeftOfTheChannelName() throws Exception {
-        String past = Sources.main("SeekBar");
-        assertInOrder(past, "addView(title)", "sub = Ui.text(c, described(c, v),", "who.addView(sub)", "addView(who)");
-        assertTrue("whose it is first", Sources.method(past, "    private static String described(Context c, Video v) {").contains("return Ui.join(v.channelName, Ui.when(c, v.startedAt), v.category);"));
+        String card = Sources.main("StreamBar");
+        assertInOrder(card, "top.addView(title,", "info.addView(top)", "who.addView(line,", "info.addView(who)");
         // Put first in that row where the bar is sized for its window (BarSizeTest), so it's as tall as the text beside it.
-        assertInOrder(Sources.method(past, "void size(float k)"), "icon = ServiceIcons.badge(c, video.service,", "who.addView(icon, 0);");
-        assertEquals("one icon", 1, past.split("serviceIcon\\(|ServiceIcons\\.badge\\(", -1).length - 1);
-        assertInOrder(Sources.main("LiveBar"), "name.addView(ServiceIcons.badge(a, c.service", "name.addView(nm", "info.addView(name)");
+        assertInOrder(Sources.method(card, "final void size(float k)"), "who.removeViewAt(0);", "who.addView(ServiceIcons.badge(a, service,");
+        assertTrue("whose it is first", Sources.method(Sources.main("SeekBar"), "    private static String described(Context c, Video v) {").contains("Ui.dots(v.channelName, "));
     }
 
     private static void assertInOrder(String source, String... parts) {

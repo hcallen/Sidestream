@@ -209,7 +209,7 @@ final class PhoneGuard {
      * pictures. Everything else either does something (a network scan, a backup made) or tells what's on this TV.
      */
     static boolean openToLinks(String route) {
-        return route == null || route.isEmpty() || route.equals("/") || route.equals("/icon.png") || route.startsWith("/favicon/");
+        return route == null || route.isEmpty() || route.equals("/") || route.equals("/icon.png") || route.equals("/logo.png") || route.startsWith("/favicon/");
     }
 
     /** What another TV asks for ({@link TvSync}): answered with the website off or locked too, as this TV itself asks before anything is sent or replaced. */

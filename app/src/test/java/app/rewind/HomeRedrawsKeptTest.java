@@ -50,9 +50,9 @@ public class HomeRedrawsKeptTest {
 
     /** Groups: a row's line says its channel's last stream; when those came in, the rows on screen weren't told. */
     @Test public void groupRowsShowTheirStreamsWhenTheyCome() throws Exception {
-        String groups = Sources.main("GroupsActivity");
+        String groups = Sources.main("GroupActivity");
         ScreensTest.inOrder(Sources.method(groups, "    private void fetchMissingData(List<Channel> list)"), "MainActivity.fetchGroupVideos(io, list, all -> {",
-                "store.updateFrom(all);", "select(name, false);", "rebindShown();", "loadingVideos = true;");
+                "store.updateFrom(all);", "select(false);", "rebindShown();", "loadingVideos = true;");
         String rebind = Sources.method(groups, "    private void rebindShown()");
         ScreensTest.inOrder(rebind, "int first = list.getFirstVisiblePosition();", "for (int i = 0; i < list.getChildCount(); i++) {",
                 "rows.getView(first + i, list.getChildAt(i), list);");
@@ -75,17 +75,20 @@ public class HomeRedrawsKeptTest {
 
     /** Guide and Groups rows made a new avatar each time they were bound to another channel. */
     @Test public void aRowKeepsItsAvatarView() throws Exception {
-        assertFalse("the same picture: not loaded again", ChannelPage.avatarChanged("https://pic/a@96", "https://pic/a"));
-        assertTrue(ChannelPage.avatarChanged("https://pic/a@96", "https://pic/b"));
-        assertTrue("nothing loaded yet", ChannelPage.avatarChanged(null, "https://pic/b"));
-        assertFalse("no picture, none shown", ChannelPage.avatarChanged(null, ""));
-        assertFalse("no picture, none loaded", ChannelPage.avatarChanged("@96", ""));
-        assertTrue("a picture to take away", ChannelPage.avatarChanged("https://pic/a@96", ""));
+        assertFalse("the same picture: not loaded again", ImageLoader.changed("https://pic/a@96", "https://pic/a"));
+        assertTrue(ImageLoader.changed("https://pic/a@96", "https://pic/b"));
+        assertTrue("nothing loaded yet", ImageLoader.changed(null, "https://pic/b"));
+        assertFalse("no picture, none shown", ImageLoader.changed(null, ""));
+        assertFalse("no picture, none loaded", ImageLoader.changed("@96", ""));
+        assertTrue("a picture to take away", ImageLoader.changed("https://pic/a@96", ""));
         String bind = Sources.method(Sources.main("ChannelPage"), "        void bind(Channel c, String leadText, String nameText, String metaText, boolean live, int color)");
-        ScreensTest.inOrder(bind, "if (bound == null || boundLive != live) {", "Ui.avatarView(", "} else face((ViewGroup) getChildAt(1), c.name, c.avatar);");
-        assertEquals("one avatar made per row (and when its live ring changes)", 1, Sources.count(bind, "Ui.avatarView("));
+        assertTrue(bind.contains("avatar(this, 1, bound != null, boundLive, c, live);"));
+        assertTrue(Sources.main("PlanRow").contains("page.avatar(card, 0, bound != null, boundLive, i.c, i.on);"));
+        String avatar = Sources.method(Sources.main("ChannelPage"), "    void avatar(ViewGroup row, int at, boolean had, boolean wasLive, Channel c, boolean live) {");
+        ScreensTest.inOrder(avatar, "if (had && wasLive == live) {", "ImageLoader.changed(iv.getTag(), c.avatar)", "return;", "Ui.avatarView(");
         // The view it reuses is laid out as Ui makes it: the initial, then the picture.
-        ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static FrameLayout avatarView("), "f.addView(initial(", "f.addView(iv,");
+        ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static FrameLayout face("), "f.addView(initial(", "f.addView(iv,");
+        assertTrue(Sources.method(Sources.main("Ui"), "    static FrameLayout avatarView(").contains("FrameLayout f = face(c, name, sizeDp);"));
     }
 
     /** A past-stream link sent while no Sidestream screen was in front was dropped; a live one opens its channel's page. */

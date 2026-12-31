@@ -55,6 +55,8 @@ public class SearchActivity extends Activity implements Screens.Told {
         c.startActivity(i);
     }
 
+    /** The open search box: as wide as its hint needs in the longest language. The pills beside it scroll. */
+    static final int FIELD_DP = 360;
     private static final int CHANNEL_COLUMNS = 5;
     private static final int LIVE_COLUMNS = 3;
     private final ExecutorService io = Executors.newFixedThreadPool(4);
@@ -133,7 +135,7 @@ public class SearchActivity extends Activity implements Screens.Told {
         field.setHint(I18n.t("Search channels, categories, or topics"));
         field.setHintTextColor(Ui.MUTED);
         field.setTextColor(Ui.TEXT);
-        field.setTextSize(15);
+        field.setTextSize(Sp.TEXT);
         field.setSingleLine(true);
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -176,7 +178,7 @@ public class SearchActivity extends Activity implements Screens.Told {
         searchChip.setOnClickListener(v -> focusSearch());
         top.addView(searchChip);
         field.setVisibility(View.GONE);
-        top.addView(field, new LinearLayout.LayoutParams(Ui.dp(this, 240), ViewGroup.LayoutParams.WRAP_CONTENT));
+        top.addView(field, new LinearLayout.LayoutParams(Ui.dp(this, FIELD_DP), ViewGroup.LayoutParams.WRAP_CONTENT));
         field.setOnFocusChangeListener((v, focused) -> {
             if (!focused) setSearchExpanded(false);
         });
@@ -260,7 +262,7 @@ public class SearchActivity extends Activity implements Screens.Told {
         col.addView(channelGrid);
 
         liveTitle = label(col, "");
-        liveTitle.setTextSize(20);
+        liveTitle.setTextSize(Sp.HEAD);
         liveTitle.setTextColor(Ui.TEXT);
         liveGrid = new GridLayout(this);
         liveGrid.setColumnCount(LIVE_COLUMNS);
@@ -320,7 +322,7 @@ public class SearchActivity extends Activity implements Screens.Told {
     }
 
     private TextView label(LinearLayout col, String text) {
-        TextView t = Ui.text(this, text, 15, Ui.MUTED, true);
+        TextView t = Ui.text(this, text, Sp.TEXT, Ui.MUTED, true);
         t.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), 0, Ui.dp(this, 2));
         col.addView(t);
         return t;
@@ -418,8 +420,8 @@ public class SearchActivity extends Activity implements Screens.Told {
         Sheet.show(this, "Recent searches", rows -> {
             List<String> recent = store.recentSearches();
             for (String term : recent) {
-                rows.add(new Sheet.Row(term, null, () -> runTerm(term), false).hold(() ->
-                        Sheet.show(this, term, actions -> {
+                rows.add(new Sheet.Row(term, null, () -> runTerm(term), false).named().hold(() ->
+                        Sheet.showNamed(this, term, "", actions -> {
                             actions.add(new Sheet.Row(I18n.f("🔎  Search \"%s\"", term), null, () -> runTerm(term), false));
                             actions.add(new Sheet.Row("✕  Remove from recent searches", null, () -> {
                                 store.removeSearch(term);
@@ -725,9 +727,7 @@ public class SearchActivity extends Activity implements Screens.Told {
 
     /** How wide a tile is in a grid of results with this many columns, in dp. */
     private int tileWidthDp(int columns) {
-        float density = getResources().getDisplayMetrics().density;
-        int availDp = Math.round(getResources().getDisplayMetrics().widthPixels / density) - 56 - SideBar.RAIL_DP;
-        return availDp / columns - 16;
+        return Ui.gridTileDp(this, columns, 36, 8);
     }
 
     /** The tile to highlight when the one at {@code at} of {@code count} goes: the next, which takes its place, or the one before the last; -1: none. */

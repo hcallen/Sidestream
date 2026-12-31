@@ -248,6 +248,7 @@ public class PlannedTest {
             Planned.reload(); // the next launch
             assertEquals(soon, Planned.next(channel(Service.YOUTUBE, "UCa", false, -1)));
             assertEquals("not while it's live", 0, Planned.next(channel(Service.YOUTUBE, "UCa", true, -1)));
+            assertEquals("offline: the same", soon, Planned.nextAfterNow(channel(Service.YOUTUBE, "UCa", false, -1)));
             assertEquals(0, Planned.next(channel(Service.YOUTUBE, "UCb", false, -1)));
             Planned.checked(checked(channel(Service.YOUTUBE, "UCa", false, soon)), by, null);
             assertEquals("nothing new: nothing saved", writes, file.writes);
@@ -268,6 +269,7 @@ public class PlannedTest {
             Planned.checked(checked(live), by, null);
             assertEquals("on now: the Guide still lists it", Arrays.asList(first, first + DAY), times(Planned.streams(live, System.currentTimeMillis())));
             assertEquals(first, Planned.on(live));
+            assertEquals("the channel page says when it is on after this one", first + DAY, Planned.nextAfterNow(live));
             Planned.checked(checked(live), by, null);
             assertEquals("two hours on, with no end given", Arrays.asList(first, first + DAY), times(Planned.streams(live, first + 2 * H)));
             assertEquals("not half a day on", Collections.singletonList(first + DAY), times(Planned.streams(live, first + 13 * H)));
@@ -492,10 +494,12 @@ public class PlannedTest {
         }
         assertTrue("the tile's last line is the status it was given", card.contains("pictureCard(c, avatarView(c, images, ch.name, ch.avatar, 80, ch.live), ch.service, ch.name, ch.live, status)"));
         assertTrue(tile.contains("Ui.channelCard(this, images, c, status, store)") && found.contains("Ui.channelCard(this, images, c, st, store)"));
-        for (String screen : new String[]{"GroupsActivity", "ChannelActivity", "LiveBar"}) assertTrue(screen, Sources.main(screen).contains("Ui.offline(c)"));
-        assertTrue(Sources.method(Sources.main("ChannelActivity"), "    private List<Object> headerFrom()").contains("Ui.planned(c)"));
-        assertTrue(Sources.method(Sources.main("GroupsActivity"), "    private String shownFrom()").contains("Planned.changes()"));
-        String groups = Sources.main("GroupsActivity"), alone = "last == null || Planned.next(c) > 0 ? Ui.offline(c)";
+        for (String screen : new String[]{"GroupActivity", "LiveBar"}) assertTrue(screen, Sources.main(screen).contains("Ui.offline(c)"));
+        ScreensTest.inOrder(Sources.method(Sources.main("ChannelActivity"), "    void fillHeader()"), "String next = nextStream(c);", "if (!next.isEmpty()) top.addView(fact(\"Next stream\", next)");
+        assertTrue("in words, which change at midnight, not the time alone", Sources.method(Sources.main("ChannelActivity"), "    private static String nextStream(Channel c)").contains("Ui.plannedAt(at)"));
+        assertTrue(Sources.method(Sources.main("ChannelActivity"), "    private List<Object> headerFrom()").contains("nextStream(c)"));
+        assertTrue(Sources.method(Sources.main("GroupActivity"), "    private String shownFrom()").contains("Planned.changes()"));
+        String groups = Sources.main("GroupActivity"), alone = "last == null || Planned.next(c) > 0 ? Ui.offline(c)";
         assertEquals("the row and the pane: a planned time stands without the last stream's title or day", 3, groups.split(java.util.regex.Pattern.quote(alone), -1).length);
         assertTrue("1.5.7 kept one time without a title: asked for again", Planned.fromJson("{\"kick:a\":[" + NOW + "," + NOW + "]}").isEmpty());
         assertNull("a saved answer isn't the live check's", Planned.fromJson("not json").get("x"));

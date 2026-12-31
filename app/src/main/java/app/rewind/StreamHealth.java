@@ -39,7 +39,7 @@ final class StreamHealth {
     static final String[] CORNERS = {"top-left", "top-right", "bottom-left", "bottom-right"};
     static final String[] CORNER_NAMES = {"Top left", "Top right", "Bottom left", "Bottom right"};
     private final Store store;
-    private FrameLayout root; // not final: the listeners below read it once it's set
+    FrameLayout root; // not final: the listeners below read it once it's set
     private final LinearLayout panel;
     private final InfoPanel view;
     /** Chat stats' panel, if any. */
@@ -410,9 +410,14 @@ final class StreamHealth {
 
     /** Multi-view's key bar shows along the screen's bottom, over this stream's (px; 0 when it's gone): its bars sit above it. */
     void liftBars(int px) {
+        boolean other = lift != px;
         lift = px;
         placeBars();
+        if (other && moved != null) moved.run();
     }
+
+    /** Told when what covers the stream's foot is another height for a reason the bars don't know of themselves: what lifts them, the picture's edge. */
+    Runnable moved;
 
     private int lift, right, bottom;
 
@@ -421,7 +426,7 @@ final class StreamHealth {
      * (owner, 2026-12-23: only over the video, not the whole window), and above multi-view's key bar.
      */
     private void placeBars() {
-        int[] at = barInsets(small, left, right, bottom, root.getWidth(), lift, Ui.dp(root.getContext(), 2));
+        int[] at = barInsets(small, left, right, bottom, root.getWidth(), lift);
         for (View bar : bottomBars) {
             if (!(bar.getLayoutParams() instanceof android.view.ViewGroup.MarginLayoutParams)) continue;
             ChatLayout.sideInset(bar, at[0], at[1]);
@@ -429,6 +434,7 @@ final class StreamHealth {
             if (lp.bottomMargin == at[2]) continue; // laid out again only when it moves
             lp.bottomMargin = at[2];
             bar.setLayoutParams(lp);
+            if (bar.getVisibility() == View.VISIBLE && moved != null) moved.run();
         }
     }
 
@@ -436,25 +442,39 @@ final class StreamHealth {
      * {left, right, bottom} px a bottom bar keeps clear of in a view {@code width} wide: for one stream of several,
      * the black bars at the picture's {@code left}, {@code right} and {@code bottom} (the two sides together no more
      * than half the width, shared as the black bars are, so a tall picture's bar still has room for its words); and at
-     * the bottom at least {@code lift}, multi-view's key bar. A stream alone keeps its bar across the screen. The bar
-     * reaches {@code slack} into the black, where its shade doesn't show: a web player rounds its picture's size its own
-     * way, and a bar ending a pixel or two short left a bright line of picture under it (seen on a Fire TV).
+     * the bottom at least {@code lift}, multi-view's key bar. A stream alone keeps its bar across the screen.
      */
-    static int[] barInsets(boolean several, int left, int right, int bottom, int width, int lift, int slack) {
+    static int[] barInsets(boolean several, int left, int right, int bottom, int width, int lift) {
         lift = Math.max(0, lift);
         if (!several) return new int[]{0, 0, lift};
-        int l = Math.max(0, left - slack), r = Math.max(0, right - slack), most = Math.max(0, width / 2);
+        int l = Math.max(0, left), r = Math.max(0, right), most = Math.max(0, width / 2);
         if (l + r > most) {
             l = Math.round((float) most * l / (l + r));
             r = most - l;
         }
-        return new int[]{l, r, Math.max(lift, bottom - slack)};
+        return new int[]{l, r, Math.max(lift, bottom)};
     }
 
-    /** How far a bar reaches up from the bottom: its height, and what lifts it. */
+    /** How high the bars that show reach over the stream's foot (px; 0 when none does). */
+    int barsTop() {
+        int top = 0;
+        for (View bar : bottomBars) if (bar.getVisibility() == View.VISIBLE && bar.getParent() == root) top = Math.max(top, reach(bar));
+        return top;
+    }
+
+    /** What a message in this stream has to clear at its foot (px): multi-view's key bar, and a bar that shows, with {@code gap} over it. */
+    int footTaken(int gap) {
+        return footTaken(lift, barsTop(), gap);
+    }
+
+    static int footTaken(int lift, int barsTop, int gap) {
+        return Math.max(lift, barsTop > 0 ? barsTop + gap : 0);
+    }
+
+    /** How far a bar's card reaches up from the bottom: its height without the room over it for the seek picture, and what lifts it. */
     private static int reach(View bar) {
         android.view.ViewGroup.LayoutParams lp = bar.getLayoutParams();
-        return bar.getHeight() + (lp instanceof android.view.ViewGroup.MarginLayoutParams ? ((android.view.ViewGroup.MarginLayoutParams) lp).bottomMargin : 0);
+        return ((StreamBar) bar).reach() + (lp instanceof android.view.ViewGroup.MarginLayoutParams ? ((android.view.ViewGroup.MarginLayoutParams) lp).bottomMargin : 0);
     }
 
     /**
@@ -503,9 +523,7 @@ final class StreamHealth {
         int chatW = chat ? ChatLayout.widthIn(root, store) : 0;
         int chatH = Math.round(ph * ChatLayout.CORNER_HEIGHT);
         int chatTop = py + (pos.startsWith("top") ? 0 : ph - chatH);
-        int bars = 0; // the stream's bars run along the screen's bottom only when it's at the bottom
-        if (!onScreen || py + ph >= h - 2)
-            for (View bar : bottomBars) if (bar.getVisibility() == View.VISIBLE && bar.getParent() == root) bars = Math.max(bars, reach(bar));
+        int bars = !onScreen || py + ph >= h - 2 ? barsTop() : 0; // the stream's bars run along the screen's bottom only when it's at the bottom
         // in a small pane, below its name; on the screen, right at its top
         int topT = onScreen ? edge : Math.max(vt + edge, small ? Ui.dp(c, 54) : 0);
         for (int i = 0; i < columns.length; i++) {
@@ -614,10 +632,11 @@ final class StreamHealth {
                 stats.optDouble("bufferSize", -1), live ? stats.optDouble("hlsLatencyBroadcaster", -1) : -1, stats.optLong("skippedFrames", -1));
     }
 
-    /** The height in a "852x480" resolution; 0 when there's none. */
+    /** The height in a "852x480" resolution, a tall (phone) picture's by its narrow side, as its quality is named; 0 when there's none. */
     static int height(String resolution) {
         if (resolution == null || !RESOLUTION.matcher(resolution).matches()) return 0;
-        return (int) J.parseLong(resolution.substring(resolution.indexOf('x') + 1));
+        int x = resolution.indexOf('x');
+        return (int) Math.min(J.parseLong(resolution.substring(0, x)), J.parseLong(resolution.substring(x + 1)));
     }
 
     // Player counters include earlier playback. Only compare consecutive playing samples.

@@ -115,7 +115,7 @@ public class PressTest {
 
     /** Every hold in the app goes by the one rule: tiles, list rows, menu rows, the go-live card and the players' options. */
     @Test public void oneHoldEverywhere() throws Exception {
-        String[][] screens = {{"MainActivity", "tileKeys"}, {"SearchActivity", "tileKeys"}, {"ChannelActivity", "tileKeys"}, {"GroupsActivity", "rowKeys"}, {"GuideActivity", "rowKeys"}};
+        String[][] screens = {{"MainActivity", "tileKeys"}, {"SearchActivity", "tileKeys"}, {"ChannelActivity", "tileKeys"}, {"GroupActivity", "rowKeys"}, {"GroupsActivity", "tileKeys"}, {"GuideActivity", "rowKeys"}};
         for (String[] screen : screens) {
             String src = Sources.main(screen[0]), keys = Sources.method(src, "public boolean dispatchKeyEvent(");
             ScreensTest.inOrder(keys, "if (Sheet.key(this, e", "if (" + screen[1] + ".key(this, e", "super.dispatchKeyEvent(e");

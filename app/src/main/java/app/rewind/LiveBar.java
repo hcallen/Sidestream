@@ -1,72 +1,50 @@
 package app.rewind;
 
 import android.app.Activity;
-import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** Bottom bar over a live stream: who's live, and From the start · + Add stream · Past streams · Follow. */
-final class LiveBar extends LinearLayout {
-    private final Activity a;
-    private final ImageLoader images;
+/** The bar over a live stream: who's live, and with the channel offline + Add stream · Past streams · Follow. */
+final class LiveBar extends StreamBar {
     private final Store store;
-    private final Runnable fromStart, touched, multi;
-    private TextView first;
-    private TextView hint;
-    private boolean paused;
+    private final Runnable touched, multi;
+    private final TextView hint;
+    /** What can be done with a channel that's offline; null while it's live. */
+    private LinearLayout buttons;
 
-    LiveBar(Activity a, ImageLoader images, Store store, Runnable fromStart, Runnable multi, Runnable touched) {
-        super(a);
-        this.a = a;
-        this.images = images;
+    LiveBar(Activity a, ImageLoader images, Store store, Service service, Runnable multi, Runnable touched) {
+        super(a, images, service);
         this.store = store;
-        this.fromStart = fromStart;
         this.touched = touched;
         this.multi = multi;
-        setOrientation(VERTICAL);
-        setBackground(Ui.bottomShade());
-        pad();
+        hint = Ui.rawText(a, "", Sp.SMALL, Ui.MUTED, false);
+        card.addView(hint);
+        size(1);
     }
 
-    /** Its padding at this size: set when the size changes, not with each thing it shows (the room made for chat stays). */
-    private void pad() {
-        setPadding(px(36), px(32), px(36), px(24));
-        ChatLayout.ownPadding(this);
+    @Override
+    void sized() {
+        hint.setTextSize(sp(Sp.SMALL));
+        hint.setPadding(0, px(10), 0, 0);
+        fitButtons();
     }
 
-    float scale() {
-        return scale;
-    }
-
-    private float scale = 1;
-    private Channel shown;
-
-    /**
-     * Sizes the bar for a window of this share of the screen ({@link BarSize#of}; 1 is the whole screen): in a
-     * multi-view window it's drawn smaller, so the name and title fit and the bar doesn't fill the window.
-     */
-    void size(float k) {
-        if (k == scale) return;
-        scale = k;
-        pad();
-        if (shown != null) show(shown);
-    }
-
-    private int px(float dp) {
-        return Ui.dp(a, BarSize.dp(dp, scale));
-    }
-
-    private float sp(float full) {
-        return BarSize.sp(full, scale);
-    }
-
-    /** Paused: the hint says OK plays it (the big sign over the picture says it's paused). */
-    void setPaused(boolean on) {
-        if (paused == on) return;
-        paused = on;
-        showHint();
+    /** The buttons are as large as the rest of the bar, so they fit a small window too. */
+    private void fitButtons() {
+        if (buttons == null) return;
+        buttons.setPadding(0, px(14), 0, 0);
+        for (int i = 0; i < buttons.getChildCount(); i++) {
+            TextView b = (TextView) buttons.getChildAt(i);
+            b.setTextSize(sp(Sp.TEXT));
+            b.setPadding(px(14), px(8), px(18), px(8));
+            if (i > 0) ((LayoutParams) b.getLayoutParams()).leftMargin = px(12);
+            android.graphics.drawable.Drawable icon = b.getCompoundDrawablesRelative()[0];
+            int side = Math.round(b.getTextSize() * 1.2f); // beside words of 15 it is 18, and never smaller than them
+            icon.setBounds(0, 0, side, side);
+            b.setCompoundDrawablesRelative(icon, null, null, null);
+            b.setCompoundDrawablePadding(px(7));
+        }
     }
 
     /** One stream of several: the screen's own bar says what the keys do, so this one doesn't (it'd sit under it). */
@@ -87,121 +65,85 @@ final class LiveBar extends LinearLayout {
 
     private boolean pin;
 
+    /** While a stream plays, hold OK / Menu has all there is to do, so the bar says only that; offline it has buttons. */
     private void showHint() {
-        if (hint == null) return;
-        String h = hint(paused, several);
+        String h = hasButtons() ? null : StreamView.barHint(several);
         hint.setVisibility(h == null ? GONE : VISIBLE);
         if (h != null) hint.setText(KeyHints.of(h, StreamView.pinHint(pin ? 1 : 0)));
     }
 
-    /** What the keys do on a live stream's bar; null with several streams (multi-view's own bar says it). */
-    static String hint(boolean paused, boolean several) {
-        return several ? null : paused ? StreamView.PAUSED_HINT : StreamView.MULTI_SEEK_HINT; // the same words as a past stream's bar
-    }
-
     void show(Channel c) {
-        shown = c;
-        hint = null;
-        TextView title = null;
-        roll.stop(); // the title on its way is about to be taken away
-        removeAllViews();
-        LinearLayout top = new LinearLayout(a);
-        top.setOrientation(HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(Ui.avatarView(a, images, c.name, c.avatar, Math.round(BarSize.dp(60, Math.max(scale, 0.5f))), c.live)); // a face, not a dot
-        LinearLayout info = new LinearLayout(a);
-        info.setOrientation(VERTICAL);
-        info.setPadding(px(16), 0, 0, 0);
-        TextView nm = Ui.rawText(a, c.name, sp(22), Ui.TEXT, true);
-        // A long name gets cut short rather than pushing the service off a narrow pane.
-        LinearLayout name = new LinearLayout(a) {
-            @Override
-            protected void onMeasure(int widthSpec, int heightSpec) {
-                if (MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
-                    int rest = MeasureSpec.getSize(widthSpec), free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
-                    for (int i = 0; i < getChildCount(); i++) {
-                        android.view.View v = getChildAt(i);
-                        if (v == nm) continue;
-                        v.measure(free, free);
-                        LayoutParams lp = (LayoutParams) v.getLayoutParams();
-                        rest -= v.getMeasuredWidth() + lp.leftMargin + lp.rightMargin;
-                    }
-                    rest -= ((LayoutParams) nm.getLayoutParams()).leftMargin;
-                    nm.setMaxWidth(Math.max(Ui.dp(a, 40), rest));
-                }
-                super.onMeasure(widthSpec, heightSpec);
-            }
-        };
-        name.setGravity(Gravity.CENTER_VERTICAL);
-        nm.setSingleLine(true);
-        nm.setEllipsize(TextUtils.TruncateAt.END);
-        name.addView(ServiceIcons.badge(a, c.service, Math.round(sp(22)), false)); // as tall as the name
-        name.addView(nm, Ui.gap(a));
-        info.addView(name);
-        if (!c.liveTitle.isEmpty()) {
-            TextView t = Ui.rawText(a, c.liveTitle, sp(15), Ui.TEXT, false);
-            t.setMaxLines(1);
-            t.setEllipsize(TextUtils.TruncateAt.END);
-            info.addView(t);
-            title = t;
-        }
-        roll.of(title); // too long for its line: it goes by once, each time the bar comes into view
-        TextView status = Ui.rawText(a, status(c), sp(13), c.live ? Ui.LIVE : Ui.MUTED, false);
-        info.addView(status);
-        top.addView(info, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        addView(top);
-        clock.bind(c, text -> Ui.setText(status, text));
-        first = null;
-        // While a stream plays, hold OK / Menu has all of these (and more), so the bar only says what's on.
-        if (c.live) {
-            hint = Ui.rawText(a, "", sp(13), Ui.MUTED, false);
-            hint.setPadding(0, px(10), 0, 0);
-            addView(hint);
-            showHint(); // its words, as things are now
-            return;
-        }
-
-        LinearLayout buttons = new LinearLayout(a);
-        buttons.setOrientation(HORIZONTAL);
-        buttons.setGravity(Gravity.CENTER_VERTICAL);
-        buttons.setPadding(0, px(14), 0, 0);
-        first = null;
-        TextView add = Ui.button(a, "+ Add stream");
-        add.setOnClickListener(v -> multi.run());
-        buttons.addView(add);
-        first = add;
-        if (c.service.pastStreams()) {
-            TextView past = Ui.button(a, "Past streams");
-            past.setOnClickListener(v -> ChannelActivity.open(a, c));
-            buttons.addView(past, Ui.gap(a));
-        }
-        buttons.addView(Ui.followButton(a, store, c, touched), Ui.gap(a));
-        addView(buttons);
+        face(c.name, c.avatar, c.live);
+        title(c.liveTitle.isEmpty() ? c.name : c.liveTitle);
+        Ui.setText(line, status(c));
+        clock.bind(c, now -> {
+            Ui.setText(line, status(c)); // its start may be learned late: the clock says it's live then
+            counts(now);
+            chips();
+        });
+        counts(counts(c));
+        chips();
+        if (buttons != null) card.removeView(buttons);
+        buttons = c.live ? null : buttons(c);
+        fitButtons();
+        if (buttons != null) card.addView(buttons, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        showHint();
     }
 
-    /** "LIVE · Just Chatting · 1.2K watching · Live for 2:13:05", or when it's offline. */
+    private LinearLayout buttons(Channel c) {
+        LinearLayout row = new LinearLayout(a);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView add = Ui.button(a, "Add stream", Icons.ADD);
+        add.setOnClickListener(v -> multi.run());
+        row.addView(add);
+        if (c.service.pastStreams()) {
+            TextView past = Ui.button(a, "Past streams", Icons.HISTORY);
+            past.setOnClickListener(v -> ChannelActivity.open(a, c));
+            past.setSingleLine(true);
+            past.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LayoutParams gives = Ui.gap(a);
+            gives.weight = 1; // in a small window this one gives way
+            row.addView(past, gives);
+        }
+        row.addView(Ui.followButton(a, store, c, () -> {
+            fitButtons(); // its star is another one now
+            touched.run();
+        }), Ui.gap(a));
+        return row;
+    }
+
+    /**
+     * "Explore · Nature" (with no start known, or nothing else to say, "LIVE" too), or that it's offline; how many watch
+     * and for how long is {@link #counts(Channel)}. The channel's name is left out where it is the big line already, for want of a title.
+     */
     static String status(Channel c) {
-        return c.live ? Ui.liveLine(c, true) : Ui.join(Ui.offline(c), c.liveCategory);
+        String name = c.liveTitle.isEmpty() ? null : c.name;
+        if (!c.live) return Ui.dots(name, Ui.join(Ui.offline(c), c.liveCategory));
+        boolean says = Ui.liveMs(c, System.currentTimeMillis()) < 0 || (name == null && c.liveCategory.isEmpty());
+        return Ui.dots(name, Ui.join(says ? "LIVE" : null, c.liveCategory));
+    }
+
+    /** "👁  1.2K" and "🕒  2:13:05" for a live stream, each only when it's known. */
+    static java.util.List<String> counts(Channel c) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (c.live && c.viewers > 0) out.add("👁  " + Ui.count(c.viewers));
+        long ms = Ui.liveMs(c, System.currentTimeMillis());
+        if (ms >= 0) out.add("🕒  " + Ui.clock(ms, true));
+        return out;
+    }
+
+    /** Something it says is another (quality, sleep timer, viewers, a start learned late): said now while it shows, and the clock runs if there is something to count. */
+    void factsChanged() {
+        chips();
+        clock.now();
     }
 
     private final Clock clock = new Clock(this);
 
-    /** Includes the window and parents, even when the paused bar itself stays visible. */
     @Override
     public void onVisibilityAggregated(boolean isVisible) {
         super.onVisibilityAggregated(isVisible);
         clock.visible(isVisible);
-        roll.shown(isVisible);
-    }
-
-    /** The stream's title, when it is too long for its line ({@link TitleRoll}). */
-    final TitleRoll roll = new TitleRoll();
-
-    /** Android stops a moving title while something else has the window's focus and starts it over afterwards: so does its count. */
-    @Override
-    public void onWindowFocusChanged(boolean has) {
-        super.onWindowFocusChanged(has);
-        roll.focus(has);
     }
 
     @Override
@@ -213,20 +155,28 @@ final class LiveBar extends LinearLayout {
     static final class Clock implements Runnable {
         private final android.view.View bar;
         private Channel channel;
-        private java.util.function.Consumer<String> line;
+        private java.util.function.Consumer<java.util.List<String>> told;
         private boolean visible;
 
         Clock(android.view.View bar) {
             this.bar = bar;
         }
 
-        void bind(Channel c, java.util.function.Consumer<String> status) {
+        void bind(Channel c, java.util.function.Consumer<java.util.List<String>> tell) {
             channel = c;
-            line = status;
-            if (visible) {
-                bar.removeCallbacks(this);
-                schedule();
-            }
+            told = tell;
+            again();
+        }
+
+        void again() {
+            bar.removeCallbacks(this);
+            if (visible) schedule();
+        }
+
+        /** Says it now, if the bar shows, and goes on from there. */
+        void now() {
+            bar.removeCallbacks(this);
+            run();
         }
 
         void visible(boolean on) {
@@ -237,24 +187,29 @@ final class LiveBar extends LinearLayout {
         }
 
         private void schedule() {
-            long ms = Ui.liveMs(channel, System.currentTimeMillis());
-            if (ms >= 0) bar.postDelayed(this, 1000 - ms % 1000);
+            long wait = wait(Ui.liveMs(channel, System.currentTimeMillis()), SleepTimer.counting());
+            if (wait > 0) bar.postDelayed(this, wait);
+        }
+
+        /** How long until the bar says something else by itself: its next second, or the sleep timer's minutes where the stream has no time to count; 0: never. */
+        static long wait(long liveMs, boolean sleepCounts) {
+            return liveMs >= 0 ? 1000 - liveMs % 1000 : sleepCounts ? 10_000 : 0;
         }
 
         @Override
         public void run() {
-            if (!visible || line == null) return;
-            line.accept(status(channel));
+            if (!visible || told == null) return;
+            told.accept(counts(channel));
             schedule();
         }
     }
 
     /** False while live: the bar is just information then. */
     boolean hasButtons() {
-        return first != null;
+        return buttons != null;
     }
 
     void focusFirst() {
-        if (first != null) first.requestFocus();
+        if (buttons != null) buttons.getChildAt(0).requestFocus();
     }
 }

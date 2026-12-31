@@ -20,12 +20,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * The Guide: every stream the channels you follow have planned, by day and soonest first; channels with nothing planned
- * aren't listed. OK watches the one that's on, or sets a reminder for one to come. A pill above the list says whether
+ * The Guide: every stream the channels you follow have planned, on a time line, by day and soonest first; channels with
+ * nothing planned aren't listed. OK watches the one that's on, or sets a reminder for one to come. A pill above the list says whether
  * streams that are on are listed, and switches that.
  */
 public final class GuideActivity extends Activity implements Screens.Told {
-    private static final int HEADING_DP = 30, TIME_DP = 84;
+    private static final int HEADING_DP = 34;
+    private int timeWidth;
     private static final long TICK_MS = 30_000;
 
     private Store store;
@@ -55,8 +56,6 @@ public final class GuideActivity extends Activity implements Screens.Told {
         final Planned.Stream s;
         final boolean on, reminder, late;
         final int day;
-        /** What's said of it while it's on: its viewers, and for how long. */
-        final String live;
 
         Item(int day, Channel c, Planned.Stream s, boolean on, boolean reminder, boolean late) {
             this.late = late;
@@ -65,7 +64,21 @@ public final class GuideActivity extends Activity implements Screens.Told {
             this.c = c;
             this.s = s;
             this.on = on;
-            live = on ? Ui.liveLine(c) : "";
+        }
+
+        /** What it is called: as it says itself while it's on, else as it was planned; the streamer's name when nothing says. */
+        String title() {
+            return J.first(on ? c.liveTitle : s.title, s.title, c.name);
+        }
+
+        /** How it stands, at the end of its row; "" when there's nothing to say. A stream on early keeps its reminder till its time. */
+        String state() {
+            return (reminder ? Icons.BELL_HERE + " " : "") + (on ? I18n.t("LIVE") : late ? I18n.t("Late") : reminder ? I18n.t("Reminder set") : "");
+        }
+
+        /** Red while it's on, amber while it's late, else {@code otherwise}. */
+        int color(int otherwise) {
+            return on ? Ui.LIVE : late ? Ui.WAIT : otherwise;
         }
 
         /** The stream's own picture, or else the streamer's. */
@@ -79,8 +92,7 @@ public final class GuideActivity extends Activity implements Screens.Told {
 
         /** Whether this is drawn the same as the other: then its row is left alone. */
         boolean looksLike(Item o) {
-            return id().equals(o.id()) && day == o.day && on == o.on && reminder == o.reminder && late == o.late && (c == null || s.equals(o.s) && ChannelPage.sameFace(c, o.c)
-                    && live.equals(o.live) && (!on || c.liveTitle.equals(o.c.liveTitle)));
+            return id().equals(o.id()) && day == o.day && on == o.on && reminder == o.reminder && late == o.late && (c == null || s.equals(o.s) && ChannelPage.sameFace(c, o.c) && title().equals(o.title()));
         }
     }
 
@@ -93,6 +105,10 @@ public final class GuideActivity extends Activity implements Screens.Told {
         list = page.list;
         bar = page.bar;
         page.empty.setFocusable(true); // with nothing listed, ◀ and Back still work from somewhere
+        list.setDividerHeight(0); // the time line runs on from row to row: the space between the cards is the rows' own
+        timeWidth = PlanRow.timeWidth(this);
+        list.setSelector(PlanRow.selector(this, timeWidth));
+        list.setDrawSelectorOnTop(true);
         list.setAdapter(rows);
         list.setOnItemClickListener((parent, row, position, id) -> press(items.get(position)));
         list.setOnItemLongClickListener((parent, row, position, id) -> {
@@ -219,10 +235,9 @@ public final class GuideActivity extends Activity implements Screens.Told {
         for (Channel c : planned.keySet()) if (!services.contains(c.service)) services.add(c.service);
         java.util.Collections.sort(services);
         if (serviceFilter != null && !services.contains(serviceFilter)) serviceFilter = null;
-        List<Channel> shown = GroupsActivity.filterService(new ArrayList<>(planned.keySet()), serviceFilter);
+        List<Channel> shown = GroupActivity.filterService(new ArrayList<>(planned.keySet()), serviceFilter);
         List<Item> next = items(shown, planned, last, now);
-        String none = !next.isEmpty() ? null : I18n.t(!followsAny ? "Follow channels to see them here"
-                : checking ? "Loading the schedule…"
+        String none = !next.isEmpty() ? null : !followsAny ? SettingsActivity.followFirst() : I18n.t(checking ? "Loading the schedule…"
                 : schedule.hidLive ? "Every stream planned is on now" : "None of the channels you follow has a stream planned");
         if (none != null && followsAny && !checking && !reached) none = Ui.couldntReach(null);
         if (none != null) page.empty(none); // the highlight moves to the message before the list lets go of it
@@ -364,6 +379,7 @@ public final class GuideActivity extends Activity implements Screens.Told {
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             catchUp();
+            showInfo(); // the time left till it starts
             App.MAIN.postDelayed(this, untilTick());
         }
     };
@@ -406,13 +422,13 @@ public final class GuideActivity extends Activity implements Screens.Told {
         public View getView(int i, View recycled, ViewGroup parent) {
             Item item = getItem(i);
             if (item.c != null) {
-                ChannelPage.Row row = recycled == null ? page.new Row(TIME_DP) : (ChannelPage.Row) recycled;
-                bind(row, item);
+                PlanRow row = recycled == null ? new PlanRow(GuideActivity.this, page, timeWidth) : (PlanRow) recycled;
+                row.bind(item);
                 return row;
             }
             TextView day = (TextView) recycled;
             if (day == null) {
-                day = Ui.rawText(GuideActivity.this, "", 15, Ui.TEXT, true);
+                day = Ui.rawText(GuideActivity.this, "", Sp.TEXT, Ui.TEXT, true);
                 day.setGravity(Gravity.CENTER_VERTICAL);
                 day.setPadding(Ui.dp(GuideActivity.this, 10), 0, 0, 0);
                 day.setLayoutParams(new AbsListView.LayoutParams(-1, Ui.dp(GuideActivity.this, HEADING_DP)));
@@ -422,17 +438,6 @@ public final class GuideActivity extends Activity implements Screens.Told {
         }
     }
 
-    private static void bind(ChannelPage.Row row, Item i) {
-        String what = i.on ? i.live : Ui.dots(i.late ? I18n.t("Late") : "", i.s.title, I18n.t(i.s.category));
-        row.bind(i.c, Ui.time(i.s.at), i.c.name,
-                (i.reminder ? Icons.BELL_HERE + " " : "") + what, i.on, color(i)); // not after the name: a long one would push it out
-    }
-
-    /** A line about it: red while live, amber while late. */
-    private static int color(Item i) {
-        return i.on ? Ui.LIVE : i.late ? Ui.WAIT : Ui.MUTED;
-    }
-
     private void showInfo() {
         Item i = selected();
         if (i == null) {
@@ -440,13 +445,19 @@ public final class GuideActivity extends Activity implements Screens.Told {
         } else {
             String when = Icons.PLANNED_HERE + " " + Ui.plannedAt(i.s.at) + (i.s.end > 0 ? "–" + Ui.time(i.s.end) : "")
                     + (i.late ? " · " + I18n.f("%s late", Stats.time(System.currentTimeMillis() - i.s.at)) : "");
-            String title = i.on ? i.c.liveTitle : i.s.title;
+            long now = System.currentTimeMillis();
             String picture = i.on && !i.c.thumbUrl().isEmpty() ? i.c.thumbUrl() : i.picture();
-            page.info(i.c, picture, i.on ? Ui.liveLine(i.c) : when, color(i), title,
-                    i.on ? when : Ui.join(i.s.category, i.reminder ? Icons.BELL_HERE + " " + I18n.t("Reminder set") : ""));
+            page.info(i.c, picture, i.on ? Ui.liveLine(i.c) : when, i.color(Ui.MUTED), i.title().equals(i.c.name) ? "" : i.title(),
+                    i.on ? when : Ui.join(startsIn(i.s.at - now), i.s.category, i.reminder ? Icons.BELL_HERE + " " + I18n.t("Reminder set") : ""));
         }
         page.hints(hintLines(i == null ? 0 : action(i, System.currentTimeMillis()), i != null && i.reminder,
                 i != null && items.get(items.size() - 1).day != items.get(0).day));
+    }
+
+    /** "Starts in 1 h 5 m", for one within a day; "" for one that's begun or is further off. */
+    static String startsIn(long ms) {
+        long min = (ms + 59_999) / 60_000; // the minute it is in counts
+        return ms <= 0 || min >= 24 * 60 ? "" : I18n.f("Starts in %s", Stats.time(min * 60_000));
     }
 
     static final int WATCH = 1, REMIND = 2, OPEN = 3;
@@ -456,14 +467,12 @@ public final class GuideActivity extends Activity implements Screens.Told {
         return i.on ? WATCH : i.s.at > now ? REMIND : OPEN;
     }
 
+    /** The keys worth saying, one per line: that OK watches or opens isn't (owner, 2026-12-31). */
     static List<String> hintLines(int action, boolean reminder, boolean moreDays) {
         List<String> out = new ArrayList<>();
-        if (action == WATCH) out.add("OK  watch");
         if (action == REMIND) out.add(reminder ? "OK  remove the reminder" : "OK  remind me");
-        if (action == OPEN) out.add("OK  open the channel");
         if (action != 0) out.add("Hold OK  options");
         if (moreDays) out.add("Hold ▲ ▼  jump by date");
-        out.add("◀  show the menu");
         return out;
     }
 
@@ -479,7 +488,7 @@ public final class GuideActivity extends Activity implements Screens.Told {
                 Item now = new Item(i.day, i.c, i.s, i.on, on, i.late);
                 items.set(items.indexOf(i), now);
                 View row = list.getSelectedView();
-                if (row instanceof ChannelPage.Row) bind((ChannelPage.Row) row, now);
+                if (row instanceof PlanRow) ((PlanRow) row).bind(now);
                 showInfo();
                 return;
             default:

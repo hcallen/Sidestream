@@ -304,8 +304,8 @@ public class ReleaseAuditTest {
 
     /** With the main menu open, a new order put the list of a group back at its first row. */
     @Test public void aGroupsListKeepsItsRowBehindTheMenu() throws Exception {
-        String select = Sources.method(Sources.main("GroupsActivity"), "    private void select(String name, boolean focusBar)");
-        ScreensTest.inOrder(select, "group.name +", "serviceFilter.name()", "group.sort;", "boolean sameList = listNow.equalsIgnoreCase(listed);",
+        String select = Sources.method(Sources.main("GroupActivity"), "    private void select(boolean focusBar)");
+        ScreensTest.inOrder(select, "serviceFilter.name()", "group.sort;", "boolean sameList = listNow.equals(listed);",
                 "Channel highlighted = sameList &&", "if (!sameList) list.setSelection(0);", "page.selectInPlace(moved, 0);");
         assertFalse(select.contains("inList"));
     }

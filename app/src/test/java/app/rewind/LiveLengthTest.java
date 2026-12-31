@@ -59,13 +59,13 @@ public class LiveLengthTest {
     @Test public void theBuiltInPlayersBarCountsByTheClock() throws Exception {
         String bar = Sources.method(Sources.main("NativeStream"), "    private void updateSeekBar() {");
         ScreensTest.inOrder(bar, "dur = SeekBar.total(streamDur(), liveEdgeMs(), video.live);",
-                "seekBar.update(pos, pendingSeekMs, dur, state, Ui.clock(dur));");
+                "seekBar.update(pos, pendingSeekMs, dur, state, atLive, Ui.clock(dur));");
         // Asked every second while the bar shows, as the position is: no timer of its own.
         assertTrue(Sources.main("NativeStream").contains("if (seekBar.getVisibility() == View.VISIBLE) updateSeekBar();"));
         String web = Sources.method(Sources.main("WebStream"), "    private void updateOverlay() {");
-        ScreensTest.inOrder(web, "overlay.update(posMs, pendingSeekMs, SeekBar.total(durMs, liveEdgeMs(), video.live), state,",
+        ScreensTest.inOrder(web, "overlay.update(posMs, pendingSeekMs, SeekBar.total(durMs, liveEdgeMs(), video.live), state, behind,",
                 "video.live ? Ui.clock(liveEdgeMs()) : durMs > 0 ? Ui.clock(durMs) : \"\");");
-        assertTrue(Sources.main("LiveScrub").contains("I18n.f(\"%s behind live\", Ui.clock(edge - pending)), Ui.clock(edge));"));
+        assertTrue(Sources.main("LiveScrub").contains("I18n.f(\"%s behind live\", Ui.clock(edge - pending)), true, Ui.clock(edge));"));
     }
 
     @Test public void behindLiveShowsWhileItPlaysAtTheEndOfTheCopyAndWhileYouHoldItPaused() throws Exception {
@@ -82,8 +82,8 @@ public class LiveLengthTest {
         assertEquals("LIVE · 2:29 behind", SeekBar.behind(SeekBar.total(COPY, CLOCK + 1000, true) - at));
         // Both players ask the same rule, with their own word for "you paused it".
         assertTrue(Sources.method(Sources.main("NativeStream"), "    private void updateSeekBar() {")
-                .contains(": saysBehind(video.live, playing, ended, !player.getPlayWhenReady()) ? SeekBar.behind(liveEdgeMs() - pos)"));
+                .contains(": behind ? SeekBar.behind(liveEdgeMs() - pos)"));
         assertTrue(Sources.method(Sources.main("WebStream"), "    private void updateOverlay() {")
-                .contains(": pendingSeekMs < 0 && saysBehind(video.live, !paused, ended, userPaused) ? SeekBar.behind(liveEdgeMs() - posMs)"));
+                .contains(": behind ? SeekBar.behind(liveEdgeMs() - posMs)"));
     }
 }

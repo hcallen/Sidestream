@@ -1665,7 +1665,9 @@ final class Emotes {
                 if (p.standIn != null) b.removeSpan(p.standIn);
                 b.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
-            if (b != null) line.setText(b); // the same line, in its place: only its picture changes
+            if (b == null) continue;
+            line.setText(b); // the same line, in its place: only its picture changes
+            if (line.getParent() instanceof ChatLines) ((ChatLines) line.getParent()).fit(line); // a picture can be wider than the name it had
         }
     }
 
@@ -1794,7 +1796,7 @@ final class Emotes {
         if (span != null && b.length() > start) b.setSpan(span, start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
-    /** Marks an @mention of the streamer, for the box around its message ({@link LiveChat}); the name itself looks like any other's. */
+    /** Marks an @mention of the streamer, for the stripe beside its message ({@link LiveChat}); the name itself looks like any other's. */
     static final class StreamerMark {
     }
 

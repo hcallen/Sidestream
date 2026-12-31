@@ -1,27 +1,32 @@
 package app.rewind;
 
+import android.app.Activity;
 import android.content.Context;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.Space;
 import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** The bottom overlay of a video: state, title, progress bar with seek marker, bookmark ticks, times. */
-final class SeekBar extends LinearLayout {
+/** The bar over a past stream: its track with what is marked along it, the times, and how it stands; while seeking, a picture of the spot above it. */
+final class SeekBar extends StreamBar {
     private static final int PREVIEW_W = 178, PREVIEW_H = 100, PREVIEW_MIN_W = 96;
-    private final LinearLayout who;
-    private final TextView state, title, left, right, countdown;
+    /** The track is this thick, its knob this wide, a bookmark's flag this tall, and busy chat drawn this high above it (dp). */
+    private static final int LINE = 5, KNOB = 13, FLAG = 15, GRAPH = 24;
+    private final TextView state, left, whole, countdown, hint;
     private final Video video;
+    /** Room for the seek picture over the card: empty, and the first to give way in a window too low for both. */
+    private final Space room;
     private final HypeGraph graph, below;
     private final FrameLayout bar;
-    private final View fill, seek;
+    private final View track, fill, knob;
     private final MutedTrack mutedTrack;
+    private final LinearLayout times;
     private final List<View> markViews = new ArrayList<>();
     private List<Long> marks = new ArrayList<>();
     private long lastTotal;
@@ -29,89 +34,60 @@ final class SeekBar extends LinearLayout {
     private long previewAt = -1; // where the seek marker is; -1 when there is nothing to show
     private final android.graphics.Rect previewSrc = new android.graphics.Rect();
     private final android.graphics.RectF previewBox = new android.graphics.RectF();
+    private final android.graphics.Path previewEdge = new android.graphics.Path();
     private final android.graphics.Paint previewPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG | android.graphics.Paint.FILTER_BITMAP_FLAG);
-
-    /** The bar appeared or went away. */
-    Runnable onShown;
-
-    @Override
-    public void setVisibility(int v) {
-        boolean changed = v != getVisibility();
-        super.setVisibility(v);
-        if (changed && onShown != null) post(onShown); // laid out first: its height is known
-    }
-
-    private final TextView hint;
+    private final android.graphics.Paint spotPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
     private String hintShown;
 
-    /** Changes the keys shown under the bar (only when they differ). */
+    /** Changes the keys shown under the track (only when they differ); null: none. */
     void hint(String text) {
-        if (text.equals(hintShown)) return;
+        if (java.util.Objects.equals(text, hintShown)) return;
         hintShown = text;
         hint.setText(KeyHints.of(text));
     }
 
-    SeekBar(Context c, Video v, String hintText) {
-        super(c);
-        setOrientation(VERTICAL);
-        setClipToPadding(false); // the state moves up for the preview
-        setBackground(Ui.bottomShade());
-
-        // Every size here is set in size(), for the window the stream plays in.
-        state = Ui.text(c, "", STATE_SP, Ui.ACCENT, true);
-        addView(state);
-        title = Ui.text(c, v.title, TITLE_SP, Ui.TEXT, true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        addView(title);
-        roll.of(title);
-        who = new LinearLayout(c);
-        who.setGravity(Gravity.CENTER_VERTICAL);
-        sub = Ui.text(c, described(c, v), TEXT_SP, Ui.MUTED, false);
-        who.addView(sub);
+    SeekBar(Activity a, ImageLoader images, Video v, String hintText) {
+        super(a, images, v.service);
         video = v;
-        categoryKnown = false;
-        countdown = Ui.rawText(c, "", TEXT_SP, Ui.MUTED, false);
-        countdown.setVisibility(GONE);
-        who.addView(countdown);
-        addView(who);
+        title(v.title);
+        line.setText(described(a, v));
+        room = new Space(a);
+        addView(room, 0, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        setTranslationZ(1); // the seek picture goes over the panels in the corners
 
-        graph = new HypeGraph(c, false);
+        bar = new FrameLayout(a);
+        graph = new HypeGraph(a, false);
         graph.setVisibility(GONE);
-        addView(graph, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
-
-        bar = new FrameLayout(c);
-        bar.setBackground(Ui.rounded(0x55FFFFFF, Ui.dp(c, 3)));
-        fill = new View(c);
-        fill.setBackground(Ui.rounded(Ui.ACCENT, Ui.dp(c, 3)));
-        bar.addView(fill, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
-        mutedTrack = new MutedTrack(c);
-        bar.addView(mutedTrack, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        seek = new View(c);
-        seek.setBackground(Ui.rounded(0xFFFFFFFF, Ui.dp(c, 2)));
-        seek.setVisibility(GONE);
-        bar.addView(seek, new FrameLayout.LayoutParams(Ui.dp(c, 4), ViewGroup.LayoutParams.MATCH_PARENT));
-        addView(bar, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
-        // Under the bar, hanging down: where people clipped (Kick, Twitch) or YouTube's Most replayed.
-        below = new HypeGraph(c, true);
+        bar.addView(graph);
+        track = new View(a);
+        bar.addView(track);
+        fill = new View(a);
+        bar.addView(fill);
+        mutedTrack = new MutedTrack(a);
+        bar.addView(mutedTrack);
+        knob = new View(a);
+        knob.setBackground(Ui.oval(0xFFFFFFFF));
+        knob.setVisibility(INVISIBLE); // until the length is known
+        bar.addView(knob);
+        card.addView(bar, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
+        // Under the track, hanging down: where people clipped (Kick, Twitch) or YouTube's Most replayed.
+        below = new HypeGraph(a, true);
         below.setVisibility(GONE);
-        addView(below, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
+        card.addView(below, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
 
-        times = new LinearLayout(c);
+        times = new LinearLayout(a);
         // The times always fit on one line; the key hint gets what's left (cut short in a narrow multi-view tile).
-        left = Ui.text(c, "", TEXT_SP, Ui.TEXT, true);
-        left.setSingleLine(true);
-        times.addView(left, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        hint = Ui.keys(c, hintText, HINT_SP, Ui.MUTED, false);
-        hintShown = hintText;
+        left = one(Ui.TEXT, true);
+        whole = one(Ui.MUTED, false);
+        hint = Ui.rawText(a, "", Sp.SMALL, Ui.MUTED, false);
+        hint(hintText);
         hint.setSingleLine(true);
         hint.setEllipsize(android.text.TextUtils.TruncateAt.END);
         hint.setGravity(Gravity.CENTER);
         times.addView(hint, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        right = Ui.text(c, "", TEXT_SP, Ui.TEXT, true);
-        right.setSingleLine(true);
-        right.setGravity(Gravity.END);
-        times.addView(right, new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        addView(times);
+        state = one(Ui.TEXT, true);
+        countdown = one(Ui.MUTED, false);
+        card.addView(times);
         // First shown, or made wider or narrower: what it says is placed for the width it has now (the rewind bar is
         // told once per key press, the first time before it has a width).
         bar.addOnLayoutChangeListener((view, l, t, r, b, ol, ot, or, ob) -> {
@@ -121,65 +97,64 @@ final class SeekBar extends LinearLayout {
         setPreviews(Previews.of(v));
     }
 
-    private static final float STATE_SP = 14, TITLE_SP = 22, TEXT_SP = 15, HINT_SP = 13;
-    private final TextView sub;
-    private final LinearLayout times;
-    private View icon;
-    private float scale;
-
-    /**
-     * Sizes the bar for a window of this share of the screen ({@link BarSize#of}; 1 is the whole screen): in a
-     * multi-view window it's smaller, with the title on one line, so it doesn't fill the window.
-     */
-    void size(float k) {
-        if (k == scale) return;
-        scale = k;
-        roll.stop(); // its title gets another size and other lines
-        Context c = getContext();
-        setPadding(px(c, 48), px(c, 48), px(c, 48), px(c, 28));
-        ChatLayout.ownPadding(this);
-        state.setTextSize(BarSize.sp(STATE_SP, k));
-        title.setTextSize(BarSize.sp(TITLE_SP, k));
-        title.setMaxLines(BarSize.titleLines(k));
-        title.setPadding(0, px(c, 4), 0, 0);
-        who.setPadding(0, px(c, 4), 0, px(c, 14));
-        if (icon != null) who.removeView(icon);
-        icon = ServiceIcons.badge(c, video.service, Math.round(BarSize.sp(Ui.SERVICE_ICON_DP, k)), false); // as the text beside it
-        who.addView(icon, 0);
-        sub.setTextSize(BarSize.sp(TEXT_SP, k));
-        sub.setPadding(px(c, 8), 0, 0, 0);
-        countdown.setTextSize(BarSize.sp(TEXT_SP, k));
-        tall(graph, px(c, 22), 0, px(c, 4));
-        tall(bar, Math.max(Ui.dp(c, 4), px(c, 6)), 0, 0); // the line stays thick enough to see
-        tall(below, px(c, 16), px(c, 3), 0);
-        times.setPadding(0, px(c, 8), 0, 0);
-        left.setTextSize(BarSize.sp(TEXT_SP, k));
-        right.setTextSize(BarSize.sp(TEXT_SP, k));
-        hint.setTextSize(BarSize.sp(HINT_SP, k));
-        hint.setPadding(px(c, 12), 0, px(c, 12), 0);
-        if (getVisibility() == VISIBLE && onShown != null) post(onShown); // as tall as it is now
-        roll.again();
+    /** One of the words under the track, on one line. */
+    private TextView one(int color, boolean bold) {
+        TextView t = Ui.rawText(a, "", Sp.TEXT, color, bold);
+        t.setSingleLine(true);
+        times.addView(t);
+        return t;
     }
 
-    /** The stream's title, when it is too long for its lines ({@link TitleRoll}). */
-    final TitleRoll roll = new TitleRoll();
-
-    /** As on a live stream's bar ({@link LiveBar#onWindowFocusChanged}). */
     @Override
-    public void onWindowFocusChanged(boolean has) {
-        super.onWindowFocusChanged(has);
-        roll.focus(has);
+    void sized() {
+        spotPaint.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, sp(Sp.TEXT), getResources().getDisplayMetrics()));
+        spotPaint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        spotPaint.setTextAlign(android.graphics.Paint.Align.CENTER);
+        spotPaint.setColor(Ui.TEXT);
+        spotPaint.setShadowLayer(Ui.dp(a, 4), 0, 0, 0xFF000000); // read over any picture
+        tall(room, previewFull() * PREVIEW_H / PREVIEW_W + spotRoom() + edge(), 0);
+        placeTrack();
+        tall(below, px(12), 0);
+        times.setPadding(0, px(5), 0, 0);
+        for (TextView t : new TextView[]{left, whole, state, countdown}) t.setTextSize(sp(Sp.TEXT));
+        hint.setTextSize(sp(Sp.SMALL));
+        hint.setPadding(px(12), 0, px(12), 0);
     }
 
-    private int px(Context c, float dp) {
-        return Ui.dp(c, BarSize.dp(dp, scale));
-    }
-
-    private static void tall(View v, int height, int above, int below) {
+    private static void tall(View v, int height, int above) {
         LayoutParams lp = (LayoutParams) v.getLayoutParams();
+        if (lp.height == height && lp.topMargin == above) return;
         lp.height = height;
         lp.topMargin = above;
-        lp.bottomMargin = below;
+        v.setLayoutParams(lp);
+    }
+
+    private int knobPx() {
+        return Math.max(Ui.dp(a, 8), px(KNOB));
+    }
+
+    /** The track, its knob, and what stands on it: as tall as what there is to show. */
+    private void placeTrack() {
+        int k = knobPx(), thick = Math.max(Ui.dp(a, 3), px(LINE)), top = (k + thick) / 2;
+        boolean busy = graph.map != null;
+        tall(bar, k + (busy ? px(GRAPH) : marks.isEmpty() ? 0 : px(FLAG) - (k - thick) / 2), px(busy ? 4 : 10));
+        put(graph, ViewGroup.LayoutParams.MATCH_PARENT, px(GRAPH), top);
+        put(track, ViewGroup.LayoutParams.MATCH_PARENT, thick, top - thick);
+        put(fill, fill.getLayoutParams().width < 0 ? 0 : fill.getLayoutParams().width, thick, top - thick);
+        put(mutedTrack, ViewGroup.LayoutParams.MATCH_PARENT, thick, top - thick);
+        put(knob, k, k, 0);
+        for (View flag : markViews) put(flag, px(FLAG), px(FLAG), top);
+        track.setBackground(Ui.rounded(TRACK, thick / 2f));
+        fill.setBackground(Ui.rounded(Ui.ACCENT, thick / 2f));
+    }
+
+    /** Places a part of the track {@code up} px from its foot; where it is along it stays. */
+    private static void put(View v, int width, int height, int up) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
+        lp.width = width;
+        lp.height = height;
+        lp.gravity = Gravity.BOTTOM;
+        lp.bottomMargin = up;
         v.setLayoutParams(lp);
     }
 
@@ -206,7 +181,6 @@ final class SeekBar extends LinearLayout {
     @Override
     public void onVisibilityAggregated(boolean isVisible) {
         super.onVisibilityAggregated(isVisible);
-        roll.shown(isVisible);
         removeCallbacks(trimPreviews);
         if (!isVisible) postDelayed(trimPreviews, TRIM_AFTER_MS);
     }
@@ -218,35 +192,38 @@ final class SeekBar extends LinearLayout {
         freePreviews();
     }
 
-    /** The picture takes the title's place while you seek. */
+    /** How wide the seek picture is with room for it, its white edge, and the line for the time under it (px). */
+    private int previewFull() {
+        return Math.max(Ui.dp(a, PREVIEW_MIN_W), px(PREVIEW_W));
+    }
+
+    private int edge() {
+        return Ui.dp(a, 2);
+    }
+
+    private int spotRoom() {
+        return Math.round(spotPaint.getTextSize() * 1.25f) + px(10);
+    }
+
+    /** A picture of the spot over the card while you seek, above where the knob is, with the time under it. */
     private void showPreview(long at) {
         previewAt = at;
         if (previews != null && at >= 0) previews.at(at, previewSrc); // starts fetching it
         // Full size on a wide bar; smaller on a narrow one (a multi-view pane with chat beside it).
-        int gap = Ui.dp(getContext(), 8), above = graph.getVisibility() == VISIBLE ? graph.getTop() : bar.getTop();
-        int w = previewWidth(Ui.dp(getContext(), PREVIEW_W), bar.getWidth(), above - gap), h = w * PREVIEW_H / PREVIEW_W;
-        boolean on = at >= 0 && previews != null && lastTotal > 0 && w >= Ui.dp(getContext(), PREVIEW_MIN_W) && previews.covers(at);
-        if ((title.getVisibility() != VISIBLE) != on) {
-            title.setVisibility(on ? INVISIBLE : VISIBLE);
-            roll.again(); // hidden behind the preview nothing moves (and the bar doesn't wait for it); back in view it goes by, unless it has
-        }
-        who.setVisibility(on ? INVISIBLE : VISIBLE);
-        if (on) {
-            float x = bar.getLeft() + bar.getWidth() * Math.min(1f, at / (float) lastTotal) - w / 2f;
-            x = Math.max(bar.getLeft(), Math.min(bar.getRight() - w, x));
-            float y = above - gap - h;
-            previewBox.set(x, y, x + w, y + h);
-            state.setTranslationY(Math.min(0, y - gap - state.getBottom()));
-        } else {
-            previewBox.setEmpty();
-            state.setTranslationY(0);
-        }
+        int foot = room.getBottom() - spotRoom();
+        int w = previewWidth(previewFull(), bar.getWidth(), foot - edge()), h = w * PREVIEW_H / PREVIEW_W;
+        if (at >= 0 && previews != null && lastTotal > 0 && w >= Ui.dp(a, PREVIEW_MIN_W) && previews.covers(at)) {
+            int from = card.getLeft() + bar.getLeft();
+            float x = from + bar.getWidth() * Math.min(1f, at / (float) lastTotal) - w / 2f;
+            x = Math.max(from, Math.min(from + bar.getWidth() - w, x));
+            previewBox.set(x, foot - h, x + w, foot);
+        } else previewBox.setEmpty();
         invalidate();
     }
 
     /**
      * How wide the seek picture is: full size with room, less on a narrow bar, and in a small window's bar no taller
-     * than the room above the line ({@code room}), so its top isn't cut off.
+     * than the room there is above it ({@code room}), so its top isn't cut off.
      */
     static int previewWidth(int full, int barWidth, int room) {
         return Math.min(Math.min(full, barWidth * 3 / 5), Math.max(0, room) * PREVIEW_W / PREVIEW_H);
@@ -256,36 +233,47 @@ final class SeekBar extends LinearLayout {
     protected void dispatchDraw(android.graphics.Canvas cv) {
         super.dispatchDraw(cv);
         if (previewBox.isEmpty()) return;
-        int line = Ui.dp(getContext(), 2);
-        previewPaint.setColor(0xFFFFFFFF);
-        cv.drawRect(previewBox.left - line, previewBox.top - line, previewBox.right + line, previewBox.bottom + line, previewPaint);
-        previewPaint.setColor(0xFF14181B);
-        cv.drawRect(previewBox, previewPaint);
+        float round = px(9);
+        previewEdge.rewind();
+        previewEdge.addRoundRect(previewBox, round, round, android.graphics.Path.Direction.CW);
+        cv.save();
+        cv.clipPath(previewEdge);
         android.graphics.Bitmap b = previews.at(previewAt, previewSrc);
         if (b != null) cv.drawBitmap(b, previewSrc, previewBox, previewPaint);
+        else cv.drawColor(0xFF14181B);
+        cv.restore();
+        previewPaint.setColor(0xFFFFFFFF);
+        previewPaint.setStyle(android.graphics.Paint.Style.STROKE);
+        previewPaint.setStrokeWidth(edge());
+        cv.drawRoundRect(previewBox, round, round, previewPaint);
+        cv.drawText(Ui.clock(previewAt), previewBox.centerX(), previewBox.bottom + spotRoom() - px(10), spotPaint);
     }
 
-    /** How busy chat was along the stream, drawn just above the bar (hype moments in orange). */
+    /** How busy chat was along the stream, standing on the track (hype moments brighter). */
     void setHype(Hype.Map m) {
+        boolean had = graph.map != null;
         graph.map = m;
         graph.setVisibility(m == null ? GONE : VISIBLE);
+        if (had != (m != null)) placeTrack();
         graph.invalidate();
     }
 
-    /** Clips (Kick, Twitch) or YouTube's Most replayed, drawn under the bar (in blue, its moments brighter). */
+    /** Clips (Kick, Twitch) or YouTube's Most replayed, drawn under the track (its moments brighter). */
     void setBelow(Hype.Map m) {
         below.map = m;
         below.setVisibility(m == null ? GONE : VISIBLE);
         below.invalidate();
     }
 
-    /** Saved bookmark timestamps in ms, drawn as gold ticks along the seek bar. */
+    /** Saved bookmark timestamps in ms, drawn as flags along the track. */
     void setBookmarks(List<Long> times) {
+        boolean had = !marks.isEmpty();
         marks = times == null ? new ArrayList<>() : new ArrayList<>(times);
+        if (had == marks.isEmpty()) placeTrack();
         drawMarks(lastTotal);
     }
 
-    /** Where the bookmarks' ticks start along a bar {@code w} wide, kept inside it; none before the bar or the length is known. */
+    /** Where the bookmarks' flags start along a bar {@code w} wide, kept inside it; none before the bar or the length is known. */
     static int[] tickLefts(List<Long> marks, long total, int w, int tickW) {
         int[] out = new int[w <= 0 || total <= 0 ? 0 : marks.size()];
         for (int i = 0; i < out.length; i++)
@@ -298,18 +286,19 @@ final class SeekBar extends LinearLayout {
         return (int) (w * Math.min(1f, Math.max(0, pos) / (float) total));
     }
 
-    /** Puts the ticks where they belong for the bar's width and the length now; those already there aren't touched. */
+    /** Puts the flags where they belong for the bar's width and the length now; those already there aren't touched. */
     private void drawMarks(long total) {
-        int tickW = Ui.dp(getContext(), 4);
-        int[] at = tickLefts(marks, total, bar.getWidth(), tickW);
+        int flagW = px(FLAG);
+        int[] at = tickLefts(marks, total, bar.getWidth(), flagW);
         while (markViews.size() > at.length) bar.removeView(markViews.remove(markViews.size() - 1));
         for (int i = 0; i < at.length; i++) {
             if (i == markViews.size()) {
-                View tick = new View(getContext());
-                tick.setBackground(Ui.rounded(0xFFFFD166, Ui.dp(getContext(), 2)));
-                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(tickW, ViewGroup.LayoutParams.MATCH_PARENT);
+                View tick = new View(a);
+                tick.setBackground(Icons.drawable(Icons.BOOKMARK, flagW));
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(flagW, flagW, Gravity.BOTTOM);
                 lp.leftMargin = at[i];
-                bar.addView(tick, lp);
+                lp.bottomMargin = ((FrameLayout.LayoutParams) graph.getLayoutParams()).bottomMargin; // on the track, as busy chat is
+                bar.addView(tick, bar.indexOfChild(knob), lp);
                 markViews.add(tick);
                 continue;
             }
@@ -361,7 +350,7 @@ final class SeekBar extends LinearLayout {
         }
     }
 
-    /** Chat activity as thin columns: faint white, hype moments orange; hanging down: faint blue, moments bright blue. */
+    /** Something along the stream as thin columns, standing or hanging: grey, its moments nearly white. */
     private static final class HypeGraph extends View {
         Hype.Map map;
         private final android.graphics.Paint paint = new android.graphics.Paint();
@@ -380,16 +369,16 @@ final class SeekBar extends LinearLayout {
             float colW = w / (float) n, gap = colW > 4 ? 1 : 0;
             for (int i = 0; i < n; i++) {
                 float bh = Math.max(2, h * m.levels[i]);
-                paint.setColor(down ? (m.peak[i] ? 0xFF4FC3F7 : 0x664FC3F7) : m.peak[i] ? 0xFFFF7A45 : 0x47FFFFFF);
+                paint.setColor(m.peak[i] ? 0xFFC9D0D4 : 0xFF454C52);
                 if (down) cv.drawRect(i * colW, 0, (i + 1) * colW - gap, bh, paint);
                 else cv.drawRect(i * colW, h - bh, (i + 1) * colW - gap, h, paint);
             }
         }
     }
 
-    /** " · 5:12:03 left", after who and when: counts down as a past stream plays (none while it's still live and growing). */
+    /** "5:12:03 left", at the end of the track: counts down as a past stream plays (none while it's still live and growing). */
     static String countdown(long pos, long total, boolean live) {
-        return live || total <= 0 ? "" : " · " + I18n.f("%s left", Ui.clock(Math.max(0, total - pos), true));
+        return live || total <= 0 ? "" : I18n.f("%s left", Ui.clock(Math.max(0, total - pos), true));
     }
 
     /**
@@ -412,7 +401,7 @@ final class SeekBar extends LinearLayout {
 
     /** Whose stream it is, when it was and what it was in. */
     private static String described(Context c, Video v) {
-        return Ui.join(v.channelName, Ui.when(c, v.startedAt), v.category);
+        return Ui.dots(v.channelName, Ui.join(Ui.when(c, v.startedAt), v.category));
     }
 
     /** A category learned since the stream opened (YouTube's comes with its page): kept on the stream, and shown. */
@@ -423,7 +412,7 @@ final class SeekBar extends LinearLayout {
         if (c == null || c.isEmpty()) return;
         categoryKnown = true;
         video.category = c;
-        Ui.setText(sub, described(getContext(), video));
+        Ui.setText(line, described(getContext(), video));
     }
 
     /** Nothing more to learn about the stream's category ({@link #learnCategory}). */
@@ -435,17 +424,22 @@ final class SeekBar extends LinearLayout {
         if (last != null) last.run();
     };
 
-    /** pending < 0: no seek in progress. */
-    void update(long pos, long pending, long total, String stateText, String rightText) {
-        last = () -> update(pos, pending, total, stateText, rightText);
+    /**
+     * pending < 0: no seek in progress. {@code stateText}: how it stands, "" for nothing out of the ordinary (what is
+     * left is said there then); {@code live}: that says where live is, in red. {@code length}: "" while it isn't known.
+     */
+    void update(long pos, long pending, long total, String stateText, boolean live, String length) {
+        last = () -> update(pos, pending, total, stateText, live, length);
         learnCategory();
+        chips();
+        face(video.channelName, video.avatar, video.live);
         // Asked every second, also while paused: only what changed is set (a set lays the bar out again).
-        Ui.setText(left, Ui.clock(pending >= 0 ? pending : pos));
-        Ui.setText(right, rightText);
+        long at = pending >= 0 ? pending : pos;
+        Ui.setText(left, Ui.clock(at));
+        Ui.setText(whole, length.isEmpty() ? "" : " / " + length);
+        if (state.getCurrentTextColor() != (live ? Ui.LIVE : Ui.TEXT)) state.setTextColor(live ? Ui.LIVE : Ui.TEXT);
         Ui.setText(state, stateText);
-        String togo = countdown(pending >= 0 ? pending : pos, total, video.live);
-        Ui.setText(countdown, togo);
-        if (togo.isEmpty() != (countdown.getVisibility() == GONE)) countdown.setVisibility(togo.isEmpty() ? GONE : VISIBLE);
+        Ui.setText(countdown, stateText.isEmpty() ? countdown(at, total, video.live) : "");
         int w = bar.getWidth();
         if (w <= 0 || total <= 0) return;
         lastTotal = total;
@@ -460,12 +454,14 @@ final class SeekBar extends LinearLayout {
             lp.width = filled;
             fill.setLayoutParams(lp);
         }
-        if (pending >= 0) {
-            seek.setVisibility(VISIBLE);
-            seek.setTranslationX(w * Math.min(1f, pending / (float) total) - seek.getWidth() / 2f);
-        } else {
-            seek.setVisibility(GONE);
-        }
+        // Where it plays, or while seeking the spot it would go to.
+        knob.setTranslationX(knobLeft(w, knobPx(), at, total));
+        if (knob.getVisibility() != VISIBLE) knob.setVisibility(VISIBLE);
         if (pending >= 0 || previewAt >= 0) showPreview(pending);
+    }
+
+    /** Where the knob starts along a track {@code w} wide with {@code at} in its middle, kept inside it. */
+    static int knobLeft(int w, int knob, long at, long total) {
+        return Math.max(0, Math.min(w - knob, fillWidth(w, at, total) - knob / 2));
     }
 }

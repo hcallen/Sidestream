@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import java.util.ArrayList;
@@ -108,13 +109,14 @@ public class GuideTest {
         assertEquals("[0] late+0 ann+0* ann+3", read(l));
         List<List<String>> first = new ArrayList<>();
         for (int i = 1; i <= 3; i++) first.add(GuideActivity.hintLines(GuideActivity.action(l.get(i), NOW), false, false));
-        assertEquals("OK  open the channel", first.get(0).get(0));
-        assertEquals("OK  watch", first.get(1).get(0));
-        assertEquals("OK  remind me", first.get(2).get(0));
+        // That OK opens or watches is what anyone expects; that it sets a reminder isn't (owner, 2026-12-31).
+        assertEquals(Collections.singletonList("Hold OK  options"), first.get(0));
+        assertEquals(Collections.singletonList("Hold OK  options"), first.get(1));
+        assertEquals(Arrays.asList("OK  remind me", "Hold OK  options"), first.get(2));
         int remind = GuideActivity.action(l.get(3), NOW);
-        assertEquals(Arrays.asList("OK  remove the reminder", "Hold OK  options", "Hold ▲ ▼  jump by date", "◀  show the menu"),
+        assertEquals(Arrays.asList("OK  remove the reminder", "Hold OK  options", "Hold ▲ ▼  jump by date"),
                 GuideActivity.hintLines(remind, true, true));
-        assertEquals("nothing listed", Collections.singletonList("◀  show the menu"), GuideActivity.hintLines(0, false, false));
+        assertEquals("nothing listed", Collections.emptyList(), GuideActivity.hintLines(0, false, false));
     }
 
     @Test
@@ -122,11 +124,10 @@ public class GuideTest {
         Channel ann = channel("ann", true, NOW), again = channel("ann", true, NOW);
         assertTrue("the same, read again", GuideActivity.look(items(ann), items(again)));
         again.viewers = 5;
-        assertFalse("its viewers show while it's on", GuideActivity.look(items(ann), items(again)));
-        again.viewers = 0;
-        ann.liveStartedAt = System.currentTimeMillis() - H;
-        again.liveStartedAt = ann.liveStartedAt - H;
-        assertFalse("how long it's been live", GuideActivity.look(items(ann), items(again)));
+        again.liveStartedAt = System.currentTimeMillis() - H;
+        assertTrue("its viewers and how long are said beside the picture, not in its row", GuideActivity.look(items(ann), items(again)));
+        again.liveTitle = "Now playing";
+        assertFalse("its title is", GuideActivity.look(items(ann), items(again)));
         Channel off = channel("ann", false, NOW), more = channel("ann", false, NOW);
         more.viewers = 5;
         assertTrue("but not otherwise", GuideActivity.look(items(off), items(more)));
@@ -309,7 +310,8 @@ public class GuideTest {
         } finally {
             I18n.use(Collections.emptyMap(), "en");
         }
-        assertTrue(Sources.main("GuideActivity").contains("Ui.dots(i.late ? I18n.t(\"Late\") : \"\", i.s.title, I18n.t(i.s.category))"));
+        assertTrue(Sources.main("GuideActivity").contains("i.title().equals(i.c.name) ? \"\" : i.title(),"));
+        assertTrue(Sources.main("PlanRow").contains("Ui.setText(title, i.title());") && Sources.main("PlanRow").contains("Ui.setText(name, Ui.dots(i.c.name, I18n.t(i.s.category)));"));
         assertTrue(Sources.main("Alerts").contains("Ui.dots(Ui.plannedAt(s.at), s.title)"));
     }
 
@@ -338,12 +340,12 @@ public class GuideTest {
     /** The service is its logo, left of the streamer's name, in the rows and beside the picture: not spelled out. */
     @Test
     public void theServiceIsALogoBeforeTheName() throws Exception {
-        String page = Sources.main("ChannelPage"), beside = Sources.method(page, "private LinearLayout beside(");
+        String page = Sources.main("ChannelPage"), beside = Sources.method(page, "LinearLayout beside(");
         assertTrue(beside.indexOf("l.addView(logo);") > 0 && beside.indexOf("l.addView(logo);") < beside.indexOf("l.addView(name);"));
         assertTrue(page.contains("beside(infoLogo, infoName)") && page.contains("beside(logo, name)"));
         assertTrue("drawn again only for another service", Sources.method(page, "void info(").contains("if (infoShown == null || infoShown.service != c.service) logo("));
         assertTrue(Sources.method(page, "void bind(").contains("if (bound == null || bound.service != c.service) logo("));
-        for (String screen : new String[]{"GuideActivity", "GroupsActivity"}) assertFalse(screen, Sources.main(screen).contains("service.label"));
+        for (String screen : new String[]{"GuideActivity", "GroupActivity"}) assertFalse(screen, Sources.main(screen).contains("service.label"));
     }
 
     /** Held ▼: each next day's first stream, then the very last one. Held ▲: the start of this day, then of the days before. */
@@ -378,7 +380,7 @@ public class GuideTest {
         assertTrue("not left up on another screen", Sources.method(guide, "protected void onPause()").contains("page.unsay();"));
         assertTrue("over the list, not the whole screen", page.contains("over.addView(said, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));"));
         assertTrue("stands out from the dark list (owner, 2026-12-20)", page.contains("said.setBackground(Ui.rounded(Ui.ACCENT, "));
-        assertTrue("dark on the green", page.contains("said = Ui.rawText(a, \"\", 24, Ui.INK, true);"));
+        assertTrue("dark on the green", page.contains("said = Ui.rawText(a, \"\", Sp.HEAD, Ui.INK, true);"));
         String say = Sources.method(page, "void say(");
         assertTrue("each jump starts its time again", say.indexOf("removeCallbacks(unsay)") > 0 && say.indexOf("removeCallbacks(unsay)") < say.indexOf("postDelayed(unsay, SAID_MS)"));
     }
@@ -517,9 +519,9 @@ public class GuideTest {
         String guide = Sources.main("GuideActivity"), alerts = Sources.main("Alerts"), ui = Sources.main("Ui");
         for (String s : new String[]{guide, alerts, ui}) assertFalse(s.contains("🔔") || s.contains("🗓"));
         assertEquals("the row, and beside the picture", 2, Sources.count(guide, "Icons.BELL_HERE"));
-        assertTrue("where a long name can't push it out", guide.contains("(i.reminder ? Icons.BELL_HERE + \" \" : \"\") + what, i.on, color(i));"));
+        assertTrue("where a long name can't push it out", Sources.main("PlanRow").contains("ChannelPage.textOrGone(state, i.state());"));
         assertEquals("the pop-up", 1, Sources.count(alerts, "Icons.BELL_HERE"));
-        assertTrue(Sources.method(Sources.main("TriText"), "static CharSequence centred(").contains("out.setSpan(new Icons.InText(icon), i, i + 1,"));
+        assertTrue(Sources.method(Sources.main("TriText"), "static CharSequence centred(").contains("out.setSpan(icon != null ? new Icons.InText(icon) : new Centre(ch), i, i + 1,"));
         assertTrue(Sources.method(ui, "static TextView rawText(").contains("new TriText(c)"));
     }
 
@@ -563,5 +565,47 @@ public class GuideTest {
         String reload = Sources.method(Sources.main("GuideActivity"), "private void reload()");
         int message = reload.indexOf("if (none != null) page.empty(none);"), rows = reload.indexOf("show(next);"), list = reload.indexOf("if (none == null) page.empty(null);");
         assertTrue("an emptied list lets go of the highlight; a filled one can take it", message > 0 && rows > message && list > rows);
+    }
+
+    /** The owner's mock-up: what it is first, whose it is under it, and how it stands at the end of the row. */
+    @Test
+    public void aRowSaysHowItsStreamStands() {
+        Channel c = new Channel();
+        c.name = "Lofi Girl";
+        Planned.Stream s = new Planned.Stream(NOW, 0, "Winter mix", "Music", "");
+        assertEquals("Winter mix", new GuideActivity.Item(0, c, s, false, false, false).title());
+        assertEquals("", new GuideActivity.Item(0, c, s, false, false, false).state());
+        assertEquals(Icons.BELL_HERE + " Reminder set", new GuideActivity.Item(0, c, s, false, true, false).state());
+        assertEquals("Late", new GuideActivity.Item(0, c, s, false, false, true).state());
+        c.liveTitle = "Winter mix, day 2";
+        assertEquals("its own words while it's on", "Winter mix, day 2", new GuideActivity.Item(0, c, s, true, false, false).title());
+        assertEquals("on early: the reminder stays", Icons.BELL_HERE + " LIVE", new GuideActivity.Item(0, c, s, true, true, false).state());
+        assertEquals("no title: whose it is", "Lofi Girl", new GuideActivity.Item(0, c, new Planned.Stream(NOW, 0, "", "", ""), false, false, false).title());
+    }
+
+    @Test
+    public void thePanelSaysHowLongTillItStarts() {
+        assertEquals("Starts in 1 h 5 m", GuideActivity.startsIn(65 * MIN));
+        assertEquals("the minute it is in counts", "Starts in 1 m", GuideActivity.startsIn(1_000));
+        assertEquals("begun", "", GuideActivity.startsIn(0));
+        assertEquals("a day away: the date says it", "", GuideActivity.startsIn(24 * 60 * MIN));
+        assertEquals("nor \"24 h 0 m\"", "", GuideActivity.startsIn(24 * 60 * MIN - 1_000));
+    }
+
+    /** A Thai "10:58 หลังเที่ยง" was cut: the column is as wide as the TV writes its times, for the rows and the highlight alike. */
+    @Test
+    public void theTimesHaveTheRoomTheyNeed() throws Exception {
+        String row = Sources.main("PlanRow"), guide = Sources.main("GuideActivity");
+        assertTrue(Sources.method(row, "    static int timeWidth(").contains("measureText(Ui.time("));
+        assertTrue(row.contains("addView(time, new LayoutParams(timeWidth, -2));") && row.contains("over.setLayerInset(0, timeWidth + "));
+        assertTrue(guide.contains("PlanRow.selector(this, timeWidth)") && guide.contains("new PlanRow(GuideActivity.this, page, timeWidth)"));
+    }
+
+    /** The pills are the filters alone: one for each day made it unclear where ▲ ▼ go (owner, 2026-12-31). The days are headings in the list, and held ▲ ▼ go from day to day. */
+    @Test
+    public void theDaysHaveNoPills() throws Exception {
+        String pills = Sources.method(Sources.main("GuideActivity"), "    private void pills(");
+        assertEquals("the service, and live streams", 2, Sources.count(pills, "bar.addView("));
+        assertTrue(GuideActivity.hintLines(GuideActivity.REMIND, false, true).contains("Hold ▲ ▼  jump by date"));
     }
 }

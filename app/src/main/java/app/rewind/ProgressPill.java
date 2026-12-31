@@ -9,6 +9,9 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * The little pop-up at the bottom that says something is on its way ("Checking who's live…", "Going back to 1:02:03…"):
  * one look everywhere something loads in the background.
@@ -18,6 +21,12 @@ final class ProgressPill {
     private final TextView text, detail;
     private final ProgressBar spin;
     private boolean shown;
+    private static final int BOTTOM_DP = 24;
+    /** How much higher it sits for a key bar along the bottom ({@link #over}). */
+    private int raised;
+    /** Which came up later: that one sits above the others in its place. */
+    private int turn;
+    private static int turns;
 
     /** Made at the bottom of {@code root}, hidden. */
     ProgressPill(Context c, FrameLayout root) {
@@ -25,16 +34,17 @@ final class ProgressPill {
         view.setGravity(Gravity.CENTER_VERTICAL);
         view.setPadding(Ui.dp(c, 14), Ui.dp(c, 8), Ui.dp(c, 16), Ui.dp(c, 8));
         view.setBackground(Ui.rounded(Ui.CARD_FOCUS, Ui.dp(c, 18)));
-        spin = new ProgressBar(c);
-        spin.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        spin = Ui.spinner(c);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(Ui.dp(c, 16), Ui.dp(c, 16));
         slp.rightMargin = Ui.dp(c, 10);
         view.addView(spin, slp);
         LinearLayout words = new LinearLayout(c);
         words.setOrientation(LinearLayout.VERTICAL);
-        text = Ui.rawText(c, "", 14, Ui.TEXT, true);
-        words.addView(text);
-        detail = Ui.rawText(c, "", 12, Ui.MUTED, false);
+        words.setGravity(Gravity.CENTER_HORIZONTAL);
+        text = Ui.rawText(c, "", Sp.TEXT, Ui.TEXT, true);
+        // Its own width: a shorter message of the same height would keep the width of the one before.
+        words.addView(text, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        detail = Ui.rawText(c, "", Sp.SMALL, Ui.MUTED, false);
         // The count sits centred under the message (owner, 2026-12-22). Each line is as wide as the wider of the two,
         // so it is the text inside that is centred; a message alone is as wide as itself and stays where it was.
         text.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -45,8 +55,11 @@ final class ProgressPill {
         view.setVisibility(View.GONE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        lp.bottomMargin = Ui.dp(c, 24);
+        lp.bottomMargin = Ui.dp(c, BOTTOM_DP);
         root.addView(view, lp);
+        view.addOnLayoutChangeListener((v, l, t, right, b, wasL, wasT, wasR, wasB) -> {
+            if (b - t != wasB - wasT) placeAll(); // a line came under its message, or went: the ones above it make room
+        });
         all.add(this);
     }
 
@@ -69,7 +82,9 @@ final class ProgressPill {
         showDetail();
         if (shown) return;
         shown = true;
-        view.setTranslationY(-lift());
+        turn = ++turns;
+        measured(view); // its words may be new
+        placeAll();
         view.animate().cancel();
         view.setAlpha(0f);
         view.setVisibility(View.VISIBLE);
@@ -151,26 +166,69 @@ final class ProgressPill {
         if (!shown) return;
         shown = false;
         view.animate().cancel();
-        view.animate().alpha(0f).setDuration(250).withEndAction(() -> view.setVisibility(View.GONE)).start();
+        view.animate().alpha(0f).setDuration(250).withEndAction(() -> {
+            view.setVisibility(View.GONE);
+            placeAll(); // the ones that sat above it come down
+        }).start();
     }
 
-    /** How far up to sit: above any other pill showing in the same place. */
-    private float lift() {
-        View root = (View) view.getParent();
-        if (root == null || !root.isAttachedToWindow()) return 0;
-        int[] me = bounds(root);
-        measured(view);
-        int gap = Ui.dp(view.getContext(), 8);
-        float up = 0;
-        for (ProgressPill o : all) {
-            if (o == this || !o.shown) continue;
-            View r = (View) o.view.getParent();
-            if (r == null || !r.isAttachedToWindow() || r.getWindowToken() != root.getWindowToken()) continue;
-            // The other one may have come up this very moment (a notice carried to a screen as it opens): not laid out yet.
-            int w = size(o.view.getWidth(), () -> measured(o.view).getMeasuredWidth()), h = size(o.view.getHeight(), () -> measured(o.view).getMeasuredHeight());
-            if (sameSpot(me, bounds(r), gap, (view.getMeasuredWidth() + w) / 2)) up = Math.max(up, -o.view.getTranslationY() + h + gap);
+    /**
+     * The screen's key bar is {@code barHeight} pixels tall now (0: hidden). The pill sits above it, not on its words, and
+     * one that is up goes along when the bar comes or goes (seen in multi-view, 2026-12-31).
+     */
+    void over(int barHeight) {
+        int now = above(barHeight, Ui.dp(view.getContext(), BOTTOM_DP));
+        if (now == raised) return;
+        raised = now;
+        if (shown) placeAll();
+    }
+
+    /** How much higher than its own {@code margin} from the bottom a pill has to be to clear a bar this tall. */
+    static int above(int barHeight, int margin) {
+        return Math.max(0, barHeight - margin);
+    }
+
+    /** Puts every pill that is up where it belongs: above its bar, and above the ones that came up before it in the same place. The same place again draws nothing. */
+    private static void placeAll() {
+        List<ProgressPill> up = new ArrayList<>();
+        for (ProgressPill p : all) if (p.shown) up.add(p);
+        up.sort((a, b) -> Integer.compare(a.turn, b.turn));
+        int n = up.size();
+        int[] raised = new int[n], heights = new int[n];
+        boolean[][] meets = new boolean[n][n];
+        for (int i = 0; i < n; i++) {
+            ProgressPill p = up.get(i);
+            raised[i] = p.raised;
+            // It may have come up this very moment (a notice carried to a screen as it opens): not laid out yet.
+            heights[i] = size(p.view.getHeight(), () -> measured(p.view).getMeasuredHeight());
+            for (int k = 0; k < i; k++) meets[i][k] = p.meets(up.get(k));
         }
-        return up;
+        int[] at = places(raised, heights, meets, n == 0 ? 0 : Ui.dp(up.get(0).view.getContext(), 8));
+        for (int i = 0; i < n; i++) up.get(i).view.setTranslationY(-at[i]);
+    }
+
+    /**
+     * How far up each pill sits, the first to come up first: at least what its bar needs ({@code raised}), and clear of
+     * the earlier ones it would cover ({@code meets[i][k]}: number i and the earlier k are in the same place).
+     */
+    static int[] places(int[] raised, int[] heights, boolean[][] meets, int gap) {
+        int[] at = new int[raised.length];
+        for (int i = 0; i < at.length; i++) {
+            at[i] = raised[i];
+            for (int k = 0; k < i; k++) if (meets[i][k]) at[i] = Math.max(at[i], at[k] + heights[k] + gap);
+        }
+        return at;
+    }
+
+    /** Both are on screen in the same window, at the same place. */
+    private boolean meets(ProgressPill o) {
+        View root = (View) view.getParent(), r = (View) o.view.getParent();
+        if (root == null || r == null || !root.isAttachedToWindow() || !r.isAttachedToWindow() || r.getWindowToken() != root.getWindowToken()) return false;
+        return sameSpot(bounds(root), bounds(r), Ui.dp(view.getContext(), 8), (width() + o.width()) / 2);
+    }
+
+    private int width() {
+        return size(view.getMeasuredWidth(), () -> measured(view).getMeasuredWidth());
     }
 
     /** A pill's width or height: as laid out, or, before its first layout (0), as it measures. */

@@ -24,21 +24,22 @@ class TriText extends TextView {
 
     static boolean isTri(char ch) { return ch == '▶' || ch == '◀' || ch == '▲' || ch == '▼'; }
 
-    /** The text with every triangle centred and every icon drawn; the same text when there's none. */
+    /** The text with every triangle centred and every icon drawn; the same text when there's nothing (more) to do. Part of it may be done already. */
     static CharSequence centred(CharSequence s) {
         if (s == null) return null;
-        int n = s.length(), first = -1;
-        if (s instanceof Spanned && ((Spanned) s).getSpans(0, n, Centre.class).length + ((Spanned) s).getSpans(0, n, Icons.InText.class).length > 0) return s; // already done
-        for (int i = 0; i < n && first < 0; i++) if (isTri(s.charAt(i)) && !emoji(s, i) || Icons.inText(s.charAt(i)) != null) first = i;
-        if (first < 0) return s;
-        SpannableString out = new SpannableString(s);
-        for (int i = first; i < n; i++) {
-            String icon = Icons.inText(s.charAt(i));
-            if (icon != null) out.setSpan(new Icons.InText(icon), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            else if (isTri(s.charAt(i)) && !emoji(s, i) && out.getSpans(i, i + 1, KeyHints.Keycap.class).length == 0) // a keycap centres its own
-                out.setSpan(new Centre(s.charAt(i)), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        SpannableString out = null;
+        for (int i = 0, n = s.length(); i < n; i++) {
+            char ch = s.charAt(i);
+            String icon = Icons.inText(ch);
+            if (icon == null && !(isTri(ch) && !emoji(s, i)) || done(s, i)) continue;
+            if (out == null) out = new SpannableString(s);
+            out.setSpan(icon != null ? new Icons.InText(icon) : new Centre(ch), i, i + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-        return out;
+        return out == null ? s : out;
+    }
+
+    private static boolean done(CharSequence s, int i) {
+        return s instanceof Spanned && (((Spanned) s).getSpans(i, i + 1, Centre.class).length > 0 || ((Spanned) s).getSpans(i, i + 1, Icons.InText.class).length > 0);
     }
 
     /** "▶️" (with the emoji selector) is a picture, drawn as it is. */

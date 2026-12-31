@@ -194,17 +194,30 @@ public class ChatReplyTest {
         assertFalse(Sources.main("ChatReply").contains("ChatLines.box("));
     }
 
+    /** The quote takes one line however long it is (owner, 2026-12-31: a compact chat): cut where its column ends, when it comes, and when the column, its text, or a picture in it is another size. */
+    @Test
+    public void theQuoteTakesOneLine() throws Exception {
+        String lines = Sources.main("ChatLines");
+        ScreensTest.inOrder(Sources.method(Sources.main("ChatReply"), "    static void fit(TextView line, int room) {"), "if (all.length == 0) return;", "getSpanEnd(all[0]) - 1;", "text.subSequence(0, end);", "TextUtils.ellipsize(quote, line.getPaint(), room,", "if (cut == quote || cut.length() == 0) return;", "b.getSpanStart(o) >= keep) b.removeSpan(o);", "b.replace(keep, end, \"…\");", "Support.shift(line, cut.length() - end);", "line.setText(b);");
+        ScreensTest.inOrder(Sources.method(lines, "    void addLine(android.widget.TextView t) {"), "into.addLine(t);", "fit(t);", "addView(t);"); // merged: cut for the column it goes to, after its mark
+        ScreensTest.inOrder(Sources.method(lines, "    private void addLines(java.util.List<? extends View> lines) {"), "fit((android.widget.TextView) t);", "addView(t);");
+        ScreensTest.inOrder(Sources.method(lines, "    protected void onMeasure(int widthSpec, int heightSpec) {"), "if (w != fittedTo) {", "fittedTo = w;", "fitAll();", "c.measure("); // never drawn whole first
+        ScreensTest.inOrder(Sources.method(Sources.main("LiveChat"), "    private void applyNativeStyle() {"), "tv.setTextSize(sz);", "at.fitAll();");
+        ScreensTest.inOrder(Sources.method(Sources.main("ChatPanel"), "    void applyTextSize() {"), "setTextSize(store.chatSize());", "at.fitAll();");
+        ScreensTest.inOrder(Sources.method(Sources.main("Emotes"), "    private static void arrived(String url, Pic pic) {"), "line.setText(b);", "((ChatLines) line.getParent()).fit(line);");
+    }
+
     /** A message that @mentions the streamer has a green box around it, new or already shown, while the setting is on. */
     @Test
     public void aMentionOfTheStreamerIsBoxed() throws Exception {
         String live = Sources.main("LiveChat"), box = Sources.method(live, "private static void boxLine(");
         Store store = FakePrefs.store(new FakePrefs.App());
         assertTrue("told by the mark on the name, which a quote never has", box.contains("Emotes.StreamerMark.class).length > 0;"));
-        assertTrue(box.contains("ChatLines.box(line, boxColor(store, removed, word, mentions));"));
-        assertEquals("green while the setting is on", Ui.ACCENT, LiveChat.boxColor(store, false, false, true));
-        assertEquals("none without a mention", 0, LiveChat.boxColor(store, false, false, false));
+        assertTrue(box.contains("ChatLines.box(line, boxColor(store, removed, word, mentions, store.showSupport() && Support.in(line)));"));
+        assertEquals("green while the setting is on", Ui.ACCENT, LiveChat.boxColor(store, false, false, true, false));
+        assertEquals("none without a mention", 0, LiveChat.boxColor(store, false, false, false, false));
         store.setStreamerMentions(false);
-        assertEquals("none while it's off", 0, LiveChat.boxColor(store, false, false, true));
+        assertEquals("none while it's off", 0, LiveChat.boxColor(store, false, false, true, false));
         assertTrue("a new line", Sources.method(live, "static void tag(View line, String user, boolean emoteOnly, boolean bot, int support, Store store, Service service, String answers, String said) {").contains("boxLine((TextView) line, store, service);"));
         assertTrue("switched while it's shown", Sources.method(live, "static void applyFilters(").contains("boxLine((TextView) v, store, service);"));
         assertTrue("a line that's already so isn't laid out again", Sources.method(Sources.main("ChatLines"), "static void box(").contains("if (color == (has instanceof Integer ? (Integer) has : 0)) return;"));
@@ -217,11 +230,11 @@ public class ChatReplyTest {
     @Test
     public void removedMessagesCanBeBoxedInRed() throws Exception {
         Store store = FakePrefs.store(new FakePrefs.App());
-        assertEquals("not highlighted: a mention in it keeps its green", Ui.ACCENT, LiveChat.boxColor(store, true, false, true));
-        assertEquals(0, LiveChat.boxColor(store, true, false, false));
+        assertEquals("not highlighted: a mention in it keeps its green", Ui.ACCENT, LiveChat.boxColor(store, true, false, true, false));
+        assertEquals(0, LiveChat.boxColor(store, true, false, false, false));
         store.setRemovedMessages(Options.REMOVED_HIGHLIGHTED);
-        assertEquals(LiveChat.REMOVED_BOX, LiveChat.boxColor(store, true, false, false));
-        assertEquals("red wins over a mention's green", LiveChat.REMOVED_BOX, LiveChat.boxColor(store, true, false, true));
+        assertEquals(LiveChat.REMOVED_BOX, LiveChat.boxColor(store, true, false, false, false));
+        assertEquals("red wins over a mention's green", LiveChat.REMOVED_BOX, LiveChat.boxColor(store, true, false, true, false));
         assertEquals("a red, not the mentions' green", 0xFFE57373, LiveChat.REMOVED_BOX);
         assertTrue(LiveChat.REMOVED_BOX != Ui.ACCENT);
         String live = Sources.main("LiveChat");
@@ -305,7 +318,7 @@ public class ChatReplyTest {
 
     /** The box around a line a moderator removed (no mention in it), with the settings as saved. */
     private static int removedLineBox(Store store) {
-        return LiveChat.boxColor(store, true, false, false);
+        return LiveChat.boxColor(store, true, false, false, false);
     }
 
     /** The streamer's @name looks like any other @name, in every chat: only the box tells, and only it follows the switch (owner, 2026-12-20). */

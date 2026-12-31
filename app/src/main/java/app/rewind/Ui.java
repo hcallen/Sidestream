@@ -69,8 +69,8 @@ final class Ui {
     static final int INK = 0xFF0B0D0E;
     /** Behind a label on a picture ("In progress", a planned time): dark, whatever the picture. */
     static final int LABEL = 0xCC000000;
-    /** A focused row's fill, under its accent ring. */
-    static final int FOCUS_FILL = 0xFF1E3224;
+    /** What floats over a playing picture (a stream's bar, a menu): it lets just enough through to belong to it, and little enough to read on. */
+    static final int FLOAT = 0xF8101316;
 
     static final int WIDE_W = 216; // dp, 16:9 cards
     static final int CHANNEL_W = 136; // dp, round avatar cards
@@ -168,7 +168,7 @@ final class Ui {
         for (int i = 0; i < parts.length; i++) each.accept(parts[i], all || i % 2 == 1);
     }
 
-    /** What the remote's keys do here, each key as a keycap ({@link KeyHints}). */
+    /** What the remote's keys do here, each key in bold white ({@link KeyHints}). */
     static TextView keys(Context c, String hint, float sp, int color, boolean bold) {
         TextView t = rawText(c, "", sp, color, bold);
         t.setText(KeyHints.of(hint));
@@ -190,6 +190,13 @@ final class Ui {
     /** Card background that shows an accent ring when focused. */
     static StateListDrawable cardBg(Context c) {
         return ringBg(c, CARD, CARD_FOCUS, 3, 10);
+    }
+
+    /** A tile that adds something: a dashed outline, a tile's own look while focused. */
+    static StateListDrawable dashedBg(Context c) {
+        GradientDrawable off = rounded(0, dp(c, 10));
+        off.setStroke(dp(c, 1.5f), 0xFF3A4147, dp(c, 6), dp(c, 5));
+        return focusBg(focusRing(c, CARD_FOCUS, 3, 10), off);
     }
 
     private static final int[] FOCUSED = {android.R.attr.state_focused}, SELECTED = {android.R.attr.state_selected}, ANY = {};
@@ -218,24 +225,37 @@ final class Ui {
         return s;
     }
 
-    /** A row's background (Settings rows, menu sheets): a card, tinted with an accent ring while focused. */
+    /** A row's background (Settings rows): a card, lighter with an accent ring while focused. */
     static StateListDrawable rowBg(Context c) {
-        return ringBg(c, CARD, FOCUS_FILL, 3, 12);
+        return ringBg(c, CARD, CARD_FOCUS, 3, 12);
+    }
+
+    /** A menu row's background: nothing, and that same highlight while focused. */
+    static StateListDrawable optionBg(Context c) {
+        return ringBg(c, 0, CARD_FOCUS, 3, 12);
     }
 
     /** Text boxes, cards and rows: {@code fill}, turning {@code focusFill} with an accent ring (strokeDp wide) while focused. */
     private static StateListDrawable ringBg(Context c, int fill, int focusFill, int strokeDp, int radiusDp) {
-        GradientDrawable on = rounded(focusFill, dp(c, radiusDp));
+        return focusBg(focusRing(c, focusFill, strokeDp, radiusDp), rounded(fill, dp(c, radiusDp)));
+    }
+
+    static GradientDrawable focusRing(Context c, int fill, int strokeDp, int radiusDp) {
+        GradientDrawable on = rounded(fill, dp(c, radiusDp));
         on.setStroke(dp(c, strokeDp), ACCENT);
+        return on;
+    }
+
+    static StateListDrawable focusBg(android.graphics.drawable.Drawable focused, android.graphics.drawable.Drawable otherwise) {
         StateListDrawable s = new StateListDrawable();
-        s.addState(FOCUSED, on);
-        s.addState(ANY, rounded(fill, dp(c, radiusDp)));
+        s.addState(FOCUSED, focused);
+        s.addState(ANY, otherwise);
         return s;
     }
 
     /** A screen's title: the same size and colour on every screen (Settings' sections, Stats, Phone & computer, sign-in). */
     static TextView title(Context c, String en) {
-        return text(c, en, 26, TEXT, true);
+        return text(c, en, Sp.TITLE, TEXT, true);
     }
 
     /**
@@ -254,6 +274,48 @@ final class Ui {
         return t;
     }
 
+    /** A setting's switch, the website's too ({@code input.sw}): green with its knob at the end while on, else grey. */
+    static View onOff(Context c, boolean on) {
+        int w = dp(c, 40), h = dp(c, 23), gap = dp(c, 3), knob = h - 2 * gap;
+        android.graphics.drawable.LayerDrawable d = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                rounded(on ? ACCENT : SWITCH_OFF, h / 2), oval(on ? INK : KNOB_OFF)});
+        d.setLayerInset(1, on ? w - gap - knob : gap, gap, on ? gap : w - gap - knob, gap);
+        View v = new View(c);
+        v.setBackground(d);
+        v.setContentDescription(I18n.t(on ? "On" : "Off"));
+        v.setLayoutParams(new LinearLayout.LayoutParams(w, h));
+        return v;
+    }
+
+    private static final int SWITCH_OFF = 0xFF3A4145, KNOB_OFF = 0xFFC4CBD0;
+    /** The most room (dp) a setting's choices may take beside its name. */
+    private static final int SEGMENTS_W = 250;
+
+    /**
+     * Two or three short choices side by side, the current one on green; null where there are more, or where their
+     * words are too long in the TV's language (their row then says the current one, and opens a list).
+     */
+    static View segments(Context c, String[] names, int current) {
+        if (names.length < 2 || names.length > 3) return null;
+        LinearLayout track = new LinearLayout(c);
+        int pad = dp(c, 3);
+        track.setPadding(pad, pad, pad, pad);
+        track.setBackground(rounded(BG, dp(c, 10)));
+        for (int i = 0; i < names.length; i++) {
+            TextView t = text(c, names[i], Sp.SMALL, i == current ? INK : MUTED, true);
+            t.setSingleLine(true);
+            t.setPadding(dp(c, 11), dp(c, 5), dp(c, 11), dp(c, 5));
+            if (i == current) t.setBackground(rounded(ACCENT, dp(c, 8)));
+            track.addView(t);
+        }
+        int free = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+        track.measure(free, free);
+        if (track.getMeasuredWidth() > dp(c, SEGMENTS_W)) return null;
+        track.setContentDescription(I18n.t(names[current])); // a screen reader says what is set, not all there is
+        for (int i = 0; i < names.length; i++) track.getChildAt(i).setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return track;
+    }
+
     /** {@link #value}'s colour, for a value in English or already in the TV's language; "On · 1.5× until …" is on too. */
     static int valueColor(String en) {
         String word = en.endsWith(" ›") ? en.substring(0, en.length() - 2) : en;
@@ -264,7 +326,7 @@ final class Ui {
 
     /** The small upper-case label over a group of rows (Settings, menu sheets). */
     static TextView caps(Context c, String en) {
-        TextView t = rawText(c, I18n.upper(en), 13, MUTED, true);
+        TextView t = rawText(c, I18n.upper(en), Sp.SMALL, MUTED, true);
         t.setLetterSpacing(0.1f);
         return t;
     }
@@ -303,17 +365,33 @@ final class Ui {
         v.setFocusable(true);
         v.setFocusableInTouchMode(false);
         v.setClickable(true);
+        View.OnFocusChangeListener lines = scrollsLines(v);
+        v.setOnFocusChangeListener((view, has) -> {
+            view.animate().scaleX(has ? FOCUS_SCALE : 1f).scaleY(has ? FOCUS_SCALE : 1f).setDuration(120).start();
+            lines.onFocusChange(view, has);
+        });
+    }
+
+    /** While {@code v} is focused its cut-short lines ({@link #scrollWhenFocused}) scroll by. */
+    static View.OnFocusChangeListener scrollsLines(View v) {
         // Focus often moves several times during layout or a held arrow. Only start the
         // marquee after it settles, and avoid measuring short lines a second time.
         Runnable marquee = () -> {
             if (v.isFocused() && v.isShown()) scrollLines(v, true);
         };
-        v.setOnFocusChangeListener((view, has) -> {
-            view.animate().scaleX(has ? FOCUS_SCALE : 1f).scaleY(has ? FOCUS_SCALE : 1f).setDuration(120).start();
+        return (view, has) -> {
             view.removeCallbacks(marquee);
             if (has) view.postDelayed(marquee, 500);
             else scrollLines(view, false);
-        });
+        };
+    }
+
+    /** A line that never has the focus itself (a menu's title) scrolls by once it is up, if it is cut short. */
+    static void scrollOnceShown(TextView t) {
+        scrollWhenFocused(t);
+        t.postDelayed(() -> {
+            if (t.isShown()) scrollLines(t, true);
+        }, 1000);
     }
 
     private static final Object SCROLLS = "scrolls";
@@ -356,7 +434,7 @@ final class Ui {
     }
 
     static TextView button(Context c, String label) {
-        TextView b = text(c, label, 14, TEXT, true);
+        TextView b = text(c, label, Sp.TEXT, TEXT, true);
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(c, 18), dp(c, 8), dp(c, 18), dp(c, 8));
         b.setBackground(pillBg(c, ACCENT, rounded(CARD_FOCUS, dp(c, 22))));
@@ -378,7 +456,7 @@ final class Ui {
 
     /** A titled horizontal row. Cards go into the returned LinearLayout; the title's line has room at its right for the row's buttons (Home). */
     static LinearLayout row(Context c, LinearLayout parent, String title) {
-        TextView t = text(c, title, 18, TEXT, true);
+        TextView t = text(c, title, Sp.NAME, TEXT, true);
         t.setPadding(dp(c, 22), dp(c, 12), 0, dp(c, 8));
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
@@ -510,6 +588,22 @@ final class Ui {
                 videoSubtitle(c, v, p), v.live, v.durationMs, tileProgress(v, p), tileStarted(v, p));
     }
 
+    /** A past stream on its channel's own page: whose it is goes without saying, and its bar and the time left say it was started. */
+    static LinearLayout ownVideoCard(Context c, int width, ImageLoader images, Video v, Store.Progress p) {
+        return streamCard(c, width, images, v.service, v.thumb, J.first(v.title == null ? "" : v.title.trim(), v.channelName, v.channelLogin), "",
+                videoSubtitle(c, v, p), v.live, v.durationMs, tileProgress(v, p), false);
+    }
+
+    /** How wide a tile is, in dp, in a grid with this many columns beside the menu: {@code sideDp} is left free at its sides, {@code gapDp} around each tile. */
+    static int gridTileDp(Context c, int columns, int sideDp, int gapDp) {
+        android.util.DisplayMetrics m = c.getResources().getDisplayMetrics();
+        return gridTileDp(Math.round(m.widthPixels / m.density), columns, sideDp, gapDp);
+    }
+
+    static int gridTileDp(int screenDp, int columns, int sideDp, int gapDp) {
+        return (screenDp - SideBar.RAIL_DP - 2 * (sideDp - gapDp)) / columns - 2 * gapDp;
+    }
+
     /** A Continue watching tile; {@code picture}: what the stream showed where it was left ({@link LeftAt#address}), null for its own. */
     static LinearLayout resumeCard(Context c, ImageLoader images, Store.Progress p, String details, String picture) {
         Video v = p.video;
@@ -571,14 +665,14 @@ final class Ui {
         card.addView(pic);
         }
 
-        TextView t = imageUrl == null ? text(c, title, 13, TEXT, true) : rawText(c, title, 13, TEXT, true);
+        TextView t = imageUrl == null ? text(c, title, Sp.SMALL, TEXT, true) : rawText(c, title, Sp.SMALL, TEXT, true);
         // One line each, and always both on picture tiles, so every tile is the same size; long ones scroll.
         scrollWhenFocused(t);
         evenLines(t);
         t.setPadding(dp(c, 4), dp(c, 8), dp(c, 4), 0);
         card.addView(t, new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT));
         if (imageUrl != null || (subtitle != null && !subtitle.isEmpty())) {
-            TextView s = imageUrl == null ? text(c, subtitle, 11, MUTED, false) : rawText(c, subtitle, 11, MUTED, false);
+            TextView s = imageUrl == null ? text(c, subtitle, Sp.LABEL, MUTED, false) : rawText(c, subtitle, Sp.LABEL, MUTED, false);
             scrollWhenFocused(s);
             evenLines(s);
             s.setPadding(dp(c, 4), dp(c, 2), dp(c, 4), 0);
@@ -588,7 +682,7 @@ final class Ui {
     }
 
     private static TextView badgeView(Context c, String badge, int badgeColor) {
-        TextView b = text(c, badge, 10, Color.WHITE, true);
+        TextView b = text(c, badge, Sp.LABEL, Color.WHITE, true);
         b.setSingleLine(true);
         b.setEllipsize(TextUtils.TruncateAt.END);
         evenLines(b);
@@ -607,7 +701,7 @@ final class Ui {
     }
 
     /** A picture tile's shell (a stream's, a category's): the card, its padding, and the highlight when it's chosen. */
-    private static LinearLayout tile(Context c) {
+    static LinearLayout tile(Context c) {
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(cardBg(c));
@@ -616,8 +710,27 @@ final class Ui {
         return card;
     }
 
+    /** The circle that turns while something loads, in the app's green everywhere. */
+    static android.widget.ProgressBar spinner(Context c) {
+        android.widget.ProgressBar p = new android.widget.ProgressBar(c);
+        p.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        return p;
+    }
+
+    /** Cuts what a view draws to rounded corners, whatever its background is made of. */
+    static void roundCorners(View v, int dp) {
+        float r = dp(v.getContext(), dp);
+        v.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), r);
+            }
+        });
+        v.setClipToOutline(true);
+    }
+
     /** The frame a tile's picture sits in: dark until it's loaded, its corners rounded. */
-    private static FrameLayout tileFrame(Context c) {
+    static FrameLayout tileFrame(Context c) {
         FrameLayout pic = new FrameLayout(c);
         pic.setBackground(rounded(0xFF101315, dp(c, 6)));
         pic.setClipToOutline(true);
@@ -625,7 +738,7 @@ final class Ui {
     }
 
     /** A tile's picture: it fills its frame, cut to fit. */
-    private static ImageView tilePicture(Context c) {
+    static ImageView tilePicture(Context c) {
         ImageView iv = new ImageView(c);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         return iv;
@@ -697,7 +810,7 @@ final class Ui {
         card.setPadding(dp(c, 8), dp(c, 14), dp(c, 8), dp(c, 12));
         makeFocusable(card);
         card.addView(picture);
-        TextView n = rawText(c, name, 13, TEXT, true);
+        TextView n = rawText(c, name, Sp.SMALL, TEXT, true);
         n.setSingleLine(true);
         n.setEllipsize(TextUtils.TruncateAt.END);
         evenLines(n);
@@ -710,7 +823,7 @@ final class Ui {
             n.setPadding(0, dp(c, 10), 0, 0);
             card.addView(n, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        TextView s = text(c, status, 11, live ? LIVE : MUTED, live);
+        TextView s = text(c, status, Sp.LABEL, live ? LIVE : MUTED, live);
         s.setGravity(Gravity.CENTER);
         s.setMaxLines(2);
         s.setEllipsize(TextUtils.TruncateAt.END);
@@ -719,18 +832,33 @@ final class Ui {
         return card;
     }
 
+    /** Behind a profile picture, until it is there. */
+    static final int FACE = 0xFF2D3439;
+
     static FrameLayout avatarView(Context c, ImageLoader images, String name, String avatar, int sizeDp, boolean liveRing) {
-        int size = dp(c, sizeDp);
-        FrameLayout f = new FrameLayout(c);
-        GradientDrawable ring = new GradientDrawable();
-        ring.setShape(GradientDrawable.OVAL);
-        ring.setColor(0xFF2D3439);
+        FrameLayout f = face(c, name, sizeDp);
+        GradientDrawable ring = oval(FACE);
         if (liveRing) ring.setStroke(dp(c, 3), LIVE);
         f.setBackground(ring);
         int pad = liveRing ? dp(c, 5) : 0;
         f.setPadding(pad, pad, pad, pad);
+        if (avatar != null && !avatar.isEmpty()) images.load(avatar, (ImageView) f.getChildAt(1), dp(c, sizeDp));
+        return f;
+    }
+
+    static GradientDrawable oval(int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(color);
+        return g;
+    }
+
+    /** A profile picture's place: the name's first letter, and over it the round picture, still empty. */
+    static FrameLayout face(Context c, String name, int sizeDp) {
+        FrameLayout f = new FrameLayout(c);
+        f.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS); // the name is beside it: a screen reader doesn't say its first letter too
         f.addView(initial(c, name, sizeDp / 2.6f), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        ImageView iv = new ImageView(c);
+        ImageView iv = new FixedPicture(c);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         iv.setOutlineProvider(new ViewOutlineProvider() {
             @Override
@@ -740,9 +868,27 @@ final class Ui {
         });
         iv.setClipToOutline(true);
         f.addView(iv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        if (avatar != null && !avatar.isEmpty()) images.load(avatar, iv, size);
-        f.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
         return f;
+    }
+
+    /** A picture whose place has a size of its own: when another one comes into it only that is drawn, nothing is laid out again. */
+    static final class FixedPicture extends ImageView {
+        private boolean swapping;
+
+        FixedPicture(Context c) {
+            super(c);
+        }
+
+        @Override public void setImageDrawable(android.graphics.drawable.Drawable d) {
+            swapping = isLaidOut() && !isLayoutRequested();
+            super.setImageDrawable(d);
+            swapping = false;
+        }
+
+        @Override public void requestLayout() {
+            if (!swapping) super.requestLayout();
+        }
     }
 
     /** A name's first letter, centred: what shows until (or instead of) a channel's picture. */
@@ -759,7 +905,7 @@ final class Ui {
     }
 
     static TextView message(Context c, String s) {
-        TextView t = text(c, s, 14, MUTED, false);
+        TextView t = text(c, s, Sp.TEXT, MUTED, false);
         t.setPadding(dp(c, 48), dp(c, 8), dp(c, 48), dp(c, 8));
         return t;
     }
@@ -800,7 +946,7 @@ final class Ui {
         return (int) Math.round((midnight(to) - midnight(from)) / 86_400_000.0); // a day may have 23 or 25 hours
     }
 
-    private static long midnight(long at) {
+    static long midnight(long at) {
         java.util.Calendar c = java.util.Calendar.getInstance();
         c.setTimeInMillis(at);
         c.set(java.util.Calendar.HOUR_OF_DAY, 0);
@@ -910,6 +1056,13 @@ final class Ui {
         return dots(t);
     }
 
+    /** What an empty page says, each sentence on a line of its own, in the TV's language. */
+    static String lines(String... sentences) {
+        String[] t = new String[sentences.length];
+        for (int i = 0; i < t.length; i++) t[i] = I18n.t(sentences[i]);
+        return String.join("\n", t);
+    }
+
     /** The parts as they are (a streamer's title may be a word the app translates), with dots between; empty ones left out. */
     static String dots(String... parts) {
         StringBuilder b = new StringBuilder();
@@ -954,10 +1107,15 @@ final class Ui {
 
     /** A service's favicon in front of a name (a channel's in a list, a bar's in Stats), on one line. */
     static LinearLayout serviceNamed(Context c, Service s, TextView name) {
+        return serviceNamed(c, s, name, SERVICE_ICON_DP, 8);
+    }
+
+    /** The same in front of a name of another size (a followed channel's, the channel page's), with an icon and a gap to fit it. */
+    static LinearLayout serviceNamed(Context c, Service s, TextView name, int iconDp, int gapDp) {
         LinearLayout row = new LinearLayout(c);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(serviceIcon(c, s));
-        name.setPadding(dp(c, 8), 0, 0, 0);
+        row.addView(ServiceIcons.badge(c, s, iconDp, false));
+        name.setPaddingRelative(dp(c, gapDp), 0, 0, 0);
         row.addView(name);
         return row;
     }
@@ -1141,7 +1299,7 @@ final class Ui {
     static void openFromStart(Activity a, Video v, Store store, java.util.function.ObjLongConsumer<Video> start) {
         Store.Progress p = store.get(v);
         if (p != null && p.resumable()) {
-            Sheet.show(a, v.title.isEmpty() ? "Video" : v.title, rows -> {
+            Sheet.showNamed(a, v.title, "Video", rows -> {
                 rows.add(resumeRow(a, v, p, start));
                 rows.add(startOverRow(a, v, start));
             });
@@ -1184,24 +1342,19 @@ final class Ui {
 
     /** "LIVE · Just Chatting · 1.2K watching · Live for 2 h": a live channel's line. */
     static String liveLine(Channel c) {
-        return liveLine(c, false);
+        return join("LIVE", liveFacts(c));
     }
 
-    /** {@code clock}: "Live for 2:13:05", for the bar over the stream, where it ticks. */
-    static String liveLine(Channel c, boolean clock) {
-        return join("LIVE", c.liveCategory, c.viewers > 0 ? I18n.f("%s watching", count(c.viewers)) : null, liveFor(c, clock));
+    /** "Just Chatting · 1.2K watching · Live for 2 h 13 min": what is known of a stream that's live. */
+    static String liveFacts(Channel c) {
+        return join(c.liveCategory, c.viewers > 0 ? I18n.f("%s watching", count(c.viewers)) : null, liveFor(c));
     }
 
     /** "Live for 2 h 13 min", or null when the start isn't known. */
     static String liveFor(Channel c) {
-        return liveFor(c, false);
-    }
-
-    /** {@code clock}: "Live for 2:13:05" rather than "Live for 2 h 13 min". */
-    static String liveFor(Channel c, boolean clock) {
         long ms = liveMs(c, System.currentTimeMillis());
         if (ms < 0) return null;
-        return I18n.f("Live for %s", clock ? clock(ms, true) : I18n.span(Math.max(1, ms / 60_000)));
+        return I18n.f("Live for %s", I18n.span(Math.max(1, ms / 60_000)));
     }
 
     /** How long it's been live; -1 when the start isn't known, or so long ago that it says nothing (a 24/7 channel). */
@@ -1306,7 +1459,7 @@ final class Ui {
         }
         Found[] now = {new Found(v, saved)};
         boolean[] checking = {ask != null};
-        Sheet s = Sheet.show(a, title.isEmpty() ? "Live stream" : title,
+        Sheet s = Sheet.showNamed(a, title, "Live stream",
                 rows -> replayRows(rows, a, now[0].v, p, now[0].saved, System.currentTimeMillis(), live, checking[0]));
         if (resume) s.focusRow(firstChoice(s.rows(), true, checking[0]));
         if (ask == null) return;
@@ -1381,20 +1534,20 @@ final class Ui {
             return card;
         }
         Context c = card.getContext();
-        TextView t = text(c, "In progress", 9, TEXT, true);
+        TextView t = text(c, "In progress", Sp.LABEL, TEXT, true);
         t.setTag(IN_PROGRESS);
         t.setBackground(rounded(LABEL, dp(c, 4)));
         t.setPadding(dp(c, 6), dp(c, 1), dp(c, 6), dp(c, 1));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        lp.topMargin = dp(c, 4);
-        lp.setMarginEnd(dp(c, 4));
         ViewGroup.LayoutParams size = first.getLayoutParams();
         if (size.width > 0 && size.width == size.height) { // a channel's round picture has no corner: on its top edge, clear of the face
             lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            lp.setMargins(0, -first.getPaddingTop(), 0, 0);
-            lp.setMarginEnd(0);
+            // On one line, over the room its ring has at the sides too.
+            t.setSingleLine(true);
+            t.setPadding(dp(c, 4), dp(c, 1), dp(c, 4), dp(c, 1));
+            lp.setMargins(-first.getPaddingLeft(), -first.getPaddingTop(), -first.getPaddingRight(), 0);
             ((FrameLayout) first).setClipToPadding(false);
-        }
+        } else lp.setMargins(0, dp(c, 4), dp(c, 4), 0);
         ((FrameLayout) first).addView(t, lp);
         return card;
     }
@@ -1474,12 +1627,13 @@ final class Ui {
      * past streams are. {@code c} is asked on the press, since a playing stream's channel is filled in after it opens.
      */
     static Sheet.Row channelRow(Activity a, String name, java.util.function.Supplier<Channel> c) {
-        return new Sheet.Row("👤  " + name, "Open the channel", () -> ChannelActivity.open(a, c.get()), false);
+        Sheet.Row row = new Sheet.Row("👤  " + name, "Open the channel", () -> ChannelActivity.open(a, c.get()), false);
+        return row.named();
     }
 
     /** Hold OK on a video: watch later, mark watched, forget position, its channel (OK itself offers Resume and the start). */
     static void videoOptions(Activity a, Video v, Store store, Runnable changed) {
-        Sheet.show(a, v.title.isEmpty() ? "Video" : v.title, rows -> {
+        Sheet.showNamed(a, v.title, "Video", rows -> {
             Store.Progress p = store.get(v);
             boolean queued = store.inWatchLater(v);
             if (!v.live) rows.add(new Sheet.Row(queued ? "✓  Remove from Watch later" : "🕒  Add to Watch later",
@@ -1518,7 +1672,7 @@ final class Ui {
 
     /** {@code groups} false: without the row for its groups (the Following screen: the Groups screen is where those are kept). */
     static void channelSheet(Activity a, Store store, Channel c, Runnable changed, Sheet.Row first, Sheet.Row[] extra, boolean groups) {
-        Sheet.show(a, c.name, rows -> {
+        Sheet.showNamed(a, c.name, "", rows -> {
             if (first != null) rows.add(first);
             rows.add(new Sheet.Row("👤  Open channel", "Past streams and info", () -> ChannelActivity.open(a, c), false));
             if (groups) addGroupsRow(rows, a, store, c);
@@ -1566,13 +1720,13 @@ final class Ui {
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView title = label == null || label.isEmpty() ? text(c, "Audio playing", 18, 0xFF555E66, true)
-                : rawText(c, label, 18, 0xFF555E66, true);
+        TextView title = label == null || label.isEmpty() ? text(c, "Audio playing", Sp.NAME, 0xFF555E66, true)
+                : rawText(c, label, Sp.NAME, 0xFF555E66, true);
         title.setGravity(Gravity.CENTER);
         title.setMaxLines(2);
         title.setEllipsize(TextUtils.TruncateAt.END);
         box.addView(title);
-        TextView hint = text(c, "Audio only. Lowest picture quality. Press any key for the picture", 13, 0xFF3E464D, false);
+        TextView hint = text(c, "Audio only. Lowest picture quality. Press any key for the picture", Sp.SMALL, 0xFF3E464D, false);
         hint.setPadding(0, dp(c, 8), 0, 0);
         box.addView(hint);
         f.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
@@ -1597,27 +1751,21 @@ final class Ui {
             java.util.List<Long> bms = store.bookmarks(v);
             for (Long ms : bms) {
                 rows.add(new Sheet.Row(I18n.f("📍  Jump to %s", clock(ms)), null, () -> onJump.accept(ms), false)
-                        .hold(() -> Sheet.show(a, I18n.f("Bookmark at %s", clock(ms)), del -> {
-                            del.add(new Sheet.Row("🗑  Delete", null, () -> {
-                                store.removeBookmark(v, ms);
-                                if (onChanged != null) onChanged.run();
-                                reopen.run();
-                            }, false));
-                            del.add(new Sheet.Row("Cancel", null, reopen, false));
+                        .hold(() -> confirm(a, I18n.f("Bookmark at %s", clock(ms)), "🗑  Delete", () -> {
+                            store.removeBookmark(v, ms);
+                            if (onChanged != null) onChanged.run();
+                            reopen.run();
                         }).onBack(reopen)));
             }
             if (!bms.isEmpty()) {
                 rows.add(new Sheet.Row("🗑  Delete all bookmarks", I18n.bookmarks(bms.size()), () ->
-                        Sheet.show(a, "Delete all bookmarks?", del -> {
-                            del.add(new Sheet.Row("🗑  Delete all", I18n.bookmarks(store.bookmarks(v).size()), () -> {
-                                store.clearBookmarks(v);
-                                if (onChanged != null) onChanged.run();
-                                reopen.run();
-                            }, false));
-                            del.add(new Sheet.Row("Cancel", null, reopen, false));
+                        confirm(a, "Delete all bookmarks?", "🗑  Delete all", () -> {
+                            store.clearBookmarks(v);
+                            if (onChanged != null) onChanged.run();
+                            reopen.run();
                         }).onBack(reopen), false));
             }
-        }).hint("OK  choose  ·  Hold OK  delete  ·  BACK  options").onBack(back);
+        }).hint("Hold OK  delete").onBack(back);
     }
 
     /**
@@ -1634,7 +1782,7 @@ final class Ui {
     }
 
     /**
-     * The colours a highlight's box can have ({@link Highlight#COLORS}), a swatch of each before its name, the one it
+     * The colours a highlight's stripe can have ({@link Highlight#COLORS}), a swatch of each before its name, the one it
      * has now ({@code now}) ticked; {@code pick} is given the place of the one chosen.
      */
     static void colorSheet(Activity a, Highlight h, int now, java.util.function.IntConsumer pick, Runnable back) {
@@ -1649,7 +1797,7 @@ final class Ui {
     }
 
     /** {@code swatches}: a colour for each choice, drawn as a dot before its name (then no {@code icons}); null: none. */
-    private static void choiceSheet(Activity a, View anchor, String title, String[] labels, String[] icons, int[] swatches, int current,
+    private static Sheet choiceSheet(Activity a, View anchor, String title, String[] labels, String[] icons, int[] swatches, int current,
                                     java.util.function.IntConsumer pick, Runnable back) {
         Sheet.Rows options = rows -> {
             for (int i = 0; i < labels.length; i++) {
@@ -1661,8 +1809,13 @@ final class Ui {
                 rows.add(swatches != null ? r.iconFirst(Icons.DOT).tint(swatches[i]) : icons == null ? r : r.iconFirst(icons[i]));
             }
         };
-        if (anchor == null) Sheet.show(a, title, options).onBack(back).focusRow("✓");
-        else Sheet.dropdown(a, anchor, options);
+        if (anchor != null) {
+            Sheet.dropdown(a, anchor, options);
+            return null;
+        }
+        Sheet s = Sheet.show(a, title, options).onBack(back);
+        s.focusRow("✓");
+        return s;
     }
 
     /** Asks before something is removed or cleared: {@code yes} does it; Keep it leaves it, and goes where Back goes. */
@@ -1677,8 +1830,12 @@ final class Ui {
 
     /** Follow / Following button. */
     static TextView followButton(Activity a, Store store, Channel c, Runnable onChange) {
-        TextView b = button(a, "");
-        Runnable label = () -> b.setText(I18n.t(store.isFollowed(c) ? "Following ✓" : "Follow"));
+        TextView b = button(a, "", Icons.STAR);
+        Runnable label = () -> {
+            boolean on = store.isFollowed(c);
+            b.setText(on ? I18n.t("Following ✓").replace(" ✓", "") : I18n.t("Follow")); // the star says it; "Following" alone is the menu's list, another word in some languages
+            b.setCompoundDrawablesRelative(Icons.drawable(a, on ? Icons.STAR : Icons.STAR_EMPTY, 18), null, null, null);
+        };
         label.run();
         b.setOnClickListener(v -> {
             if (store.isFollowed(c)) store.unfollow(c);
@@ -1716,22 +1873,34 @@ final class Ui {
         };
     }
 
-    static Sheet.Row membershipRow(Store store, Channel c, Store.Group g, Integer count, Runnable onChange) {
+    static Sheet.Row membershipRow(Store store, Channel c, Store.Group g, String holds, Runnable onChange) {
         boolean in = g.keys.contains(LiveState.key(c));
-        return new Sheet.Row(Sheet.box(in) + (count == null ? c.name : g.name),
-                count == null ? null : I18n.channels(count), () -> {
+        return new Sheet.Row(Sheet.box(in) + (holds == null ? c.name : g.name),
+                holds, () -> {
             if (store.setInGroup(g.name, c, !in) && onChange != null) onChange.run();
-        }, true);
+        }, true).named();
     }
 
-    /** Pick an existing group or open a newly created one. */
-    static void pickGroup(Activity a, View anchor, Store store, Store.Group current, java.util.function.Consumer<String> chosen) {
-        Runnable create = () -> groupSheet(a, store, null, null, chosen);
-        if (current == null) create.run();
-        else Sheet.dropdown(a, anchor, rows -> {
-            groupChoices(rows, store.groups(), shownFollowed(store), store.categories(), current, g -> chosen.accept(g.name));
-            rows.add(new Sheet.Row("＋  " + I18n.t("New group"), null, create, false));
-        });
+    /** Makes a new group, then does {@code made} with its name. */
+    static void newGroup(Activity a, Store store, java.util.function.Consumer<String> made) {
+        String[] typed = {""};
+        Sheet[] ref = {null};
+        ref[0] = Sheet.show(a, "New group", rows -> {
+            String q = typed[0].trim();
+            if (q.isEmpty()) return;
+            rows.add(store.group(q) != null ? new Sheet.Row("A group with this name already exists", null, () -> {}, true) : createGroupRow(q, null, () -> {
+                store.addGroup(q);
+                made.accept(q);
+            }));
+        }).entry(WebAccess.words("New group name (or type from phone)", "New group name"), text -> {
+            typed[0] = text;
+            if (ref[0] != null) ref[0].refresh();
+        }, null);
+        ref[0].focusSearch();
+    }
+
+    private static Sheet.Row createGroupRow(String name, String note, Runnable create) {
+        return new Sheet.Row(I18n.f("➕  Create \"%s\"", name), note, create, false);
     }
 
     static void groupChoices(java.util.List<Sheet.Row> rows, java.util.List<Store.Group> groups,
@@ -1742,45 +1911,34 @@ final class Ui {
             rows.add(new Sheet.Row(Sheet.tick(active) + g.name,
                     Store.holds(g, followed, categories), () -> {
                         if (!active) choose.accept(g);
-                    }, false));
+                    }, false).named());
         }
     }
 
     /** Assign a channel to follow groups, create new groups, or delete empty/old ones. */
     static void groupSheet(Activity a, Store store, Channel c, Runnable onChange) {
-        groupSheet(a, store, c, onChange, null);
-    }
-
-    private static void groupSheet(Activity a, Store store, Channel c, Runnable onChange,
-                                   java.util.function.Consumer<String> chosen) {
         final String[] typed = {""};
         final Sheet[] ref = {null};
-        ref[0] = Sheet.show(a, c == null ? "Groups" : I18n.f("Groups · %s", c.name), rows -> {
+        ref[0] = Sheet.show(a, I18n.f("Groups · %s", c.name), rows -> {
             String q = typed[0].trim();
             java.util.List<Store.Group> all = store.groups();
             java.util.List<Store.Followed> followed = shownFollowed(store);
+            java.util.List<String> categories = store.categories();
             boolean exists = false;
             for (Store.Group g : all) if (g.name.equalsIgnoreCase(q)) exists = true;
             if (!q.isEmpty() && !exists) {
-                rows.add(new Sheet.Row(I18n.f("➕  Create \"%s\"", q), c == null ? null : I18n.f("Adds %s to a new home row", c.name), () -> {
+                rows.add(createGroupRow(q, I18n.f("Adds %s to a new home row", c.name), () -> {
                     store.addGroup(q);
-                    if (c != null) store.setInGroup(q, c, true);
-                    else if (chosen != null) chosen.accept(q);
+                    store.setInGroup(q, c, true);
                     typed[0] = "";
                     if (onChange != null) onChange.run();
-                }, false));
+                }));
             }
-            for (Store.Group g : all) {
-                int count = Store.countIn(g, followed);
-                if (c != null) rows.add(membershipRow(store, c, g, count, onChange));
-                else rows.add(new Sheet.Row(g.name, I18n.channels(count), () -> {
-                    if (chosen != null) chosen.accept(g.name);
-                }, false));
-            }
+            for (Store.Group g : all) rows.add(membershipRow(store, c, g, Store.holds(g, followed, categories), onChange));
             if (all.isEmpty() && q.isEmpty()) {
                 rows.add(new Sheet.Row("📁  No groups yet", WebAccess.words("Type a name above or from your phone to create one", "Type a name above to create one"), () -> {}, true));
             }
-            if (c != null && !all.isEmpty()) {
+            if (!all.isEmpty()) {
                 rows.add(new Sheet.Row("Sort a group", null, () -> sortGroupSheet(a, store, onChange), false));
                 rows.add(new Sheet.Row("🗑  Delete a group", null, () -> deleteGroupSheet(a, store, onChange), false));
             }
@@ -1793,7 +1951,7 @@ final class Ui {
     private static void sortGroupSheet(Activity a, Store store, Runnable onChange) {
         Sheet.show(a, "Sort a group", rows -> {
             for (Store.Group g : store.groups()) {
-                rows.add(new Sheet.Row(g.name, GroupSort.label(g.sort), () -> sortGroup(a, store, g, onChange), false));
+                rows.add(new Sheet.Row(g.name, GroupSort.label(g.sort), () -> sortGroup(a, store, g, onChange), false).named());
             }
         });
     }
@@ -1864,10 +2022,11 @@ final class Ui {
     }
 
     static void sortGroup(Activity a, View anchor, Store store, Store.Group g, Runnable onChange) {
-        choiceSheet(a, anchor, g.name, labels(GroupSort.ALL, GroupSort::label), null, GroupSort.ALL.indexOf(g.sort), i -> {
+        Sheet s = choiceSheet(a, anchor, "", labels(GroupSort.ALL, GroupSort::label), null, null, GroupSort.ALL.indexOf(g.sort), i -> {
             String sort = GroupSort.ALL.get(i);
             if (store.setGroupSort(g.name, sort) && onChange != null) onChange.run();
         }, null);
+        if (anchor == null) s.named(g.name);
     }
 
     static java.util.List<Store.Followed> shownFollowed(Store store) {
@@ -1954,7 +2113,7 @@ final class Ui {
         boolean in = Store.nameAt(Store.shownCats(g, followed), category) >= 0;
         return new Sheet.Row(Sheet.box(in) + title, null, () -> {
             if (store.setCategoryInGroup(g.name, category, !in) && onChange != null) onChange.run();
-        }, true);
+        }, true).named();
     }
 
     /** A search waits this long after the last letter typed before it asks the services. */
@@ -2025,7 +2184,7 @@ final class Ui {
         // The action strip can be reused across membership changes.
         Store.Group g = store.group(selected.name);
         if (g == null) return;
-        Sheet.show(a, g.name, rows -> {
+        Sheet.showNamed(a, g.name, "", rows -> {
             java.util.List<Store.Followed> follows = shownFollowed(store);
             int count = Store.countIn(g, follows);
             if (!follows.isEmpty()) rows.add(new Sheet.Row("Add stream", I18n.channels(count),
@@ -2033,8 +2192,8 @@ final class Ui {
             Store.Group now = store.group(g.name); // its categories as they are now: the list of them stays open over this one
             rows.add(new Sheet.Row("Add category", Categories.count(now == null ? 0 : Store.shownCats(now, store.categories()).size()),
                     () -> groupCategories(a, store, g.name, onChange), false));
-            if (a instanceof MainActivity) {
-                rows.add(new Sheet.Row("Sort a group", GroupSort.label(g.sort), () -> sortGroup(a, store, g, onChange), false));
+            if (!(a instanceof GroupActivity)) { // there it has a pill
+                rows.add(new Sheet.Row("Sort", GroupSort.label(g.sort), () -> sortGroup(a, store, g, onChange), false));
             }
             rows.add(new Sheet.Row("Rename", null, () -> {
                 String[] name = {g.name};
@@ -2049,6 +2208,10 @@ final class Ui {
                 sheet.focusSearch();
             }, false));
             rows.add(deleteGroupRow(a, store, g, "Delete", null, onChange));
+        }).options(row -> { // Back from one of its lists comes here, not out of both
+            editGroup(a, store, selected, onChange);
+            Sheet again = Sheet.current(a);
+            if (again != null) again.focusRow(row);
         });
     }
 
@@ -2060,11 +2223,8 @@ final class Ui {
     }
 
     private static Sheet.Row deleteGroupRow(Activity a, Store store, Store.Group g, String title, String note, Runnable onChange) {
-        return new Sheet.Row(title, note, () -> Sheet.show(a, I18n.f("Delete the group “%s”?", g.name), choices -> {
-            choices.add(new Sheet.Row("Cancel", null, () -> {}, false));
-            choices.add(new Sheet.Row("🗑  Delete", null, () -> {
-                if (store.deleteGroup(g.name) && onChange != null) onChange.run();
-            }, false));
+        return new Sheet.Row(title, note, () -> confirm(a, I18n.f("Delete the group “%s”?", g.name), "🗑  Delete", () -> {
+            if (store.deleteGroup(g.name) && onChange != null) onChange.run();
         }), false);
     }
 
@@ -2073,7 +2233,7 @@ final class Ui {
             java.util.List<Store.Followed> followed = store.allFollowed();
             java.util.List<String> categories = store.categories();
             for (Store.Group g : store.groups()) {
-                rows.add(deleteGroupRow(a, store, g, "🗑  " + g.name, Store.holds(g, followed, categories), onChange));
+                rows.add(deleteGroupRow(a, store, g, "🗑  " + g.name, Store.holds(g, followed, categories), onChange).named());
             }
         });
     }

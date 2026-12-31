@@ -129,6 +129,70 @@ public class SheetRowTest {
         assertTrue("tick, icon, name", tick >= 0 && tick < icon && icon < name);
     }
 
+    /** What a row is set to sits at its right; a sentence about the row, or one that wouldn't fit beside a long name, goes under it. */
+    @Test public void aShortValueGoesBesideTheRowsName() throws Exception {
+        assertTrue(Sheet.beside(100, 60, 12, 300));
+        assertTrue("just fits", Sheet.beside(180, 108, 12, 300));
+        assertFalse("one too many", Sheet.beside(181, 108, 12, 300));
+        assertFalse("a sentence, however short the name", Sheet.beside(20, 200, 12, 300));
+        ScreensTest.inOrder(Sources.method(Sources.main("Sheet"), "        protected void onMeasure(int widthSpec, int heightSpec) {"),
+                "beside = oneLine && beside(words.getMeasuredWidth(), value.getMeasuredWidth(),", "if (!beside) {");
+    }
+
+    /** Owner, 2026-12-31: a name too long for the pop-up menu scrolls by while its row is highlighted; so does the menu's title, a few times, not for good. */
+    @Test public void aLongNameScrollsWhileItsRowIsHighlighted() throws Exception {
+        String sheet = Sources.main("Sheet"), ui = Sources.main("Ui");
+        ScreensTest.inOrder(Sources.method(sheet, "    private static LinearLayout option(Activity a, Row r)"), "Ui.scrollWhenFocused(t);", "row.setOnFocusChangeListener(Ui.scrollsLines(row));");
+        assertEquals("nothing takes its place", 1, Sources.count(sheet, "row.setOnFocusChangeListener("));
+        assertTrue(sheet.contains("Ui.scrollOnceShown(t);"));
+        ScreensTest.inOrder(Sources.method(ui, "    static View.OnFocusChangeListener scrollsLines(View v) {"), "scrollLines(v, true);", "view.removeCallbacks(marquee);", "else scrollLines(view, false);");
+        assertTrue(Sources.method(ui, "    static void scrollWhenFocused(TextView t) {").contains("t.setMarqueeRepeatLimit(SCROLL_TIMES);"));
+    }
+
+    /** File by file, so that a name called "title" somewhere else isn't taken for one of these. */
+    private static final java.util.List<String> OWN_TITLES = java.util.Arrays.asList("CleanUp title", "MultiView title", "SeekMaps title", "SettingsActivity title", "TvSync title", "Ui title", "Ui question", "Next heading", "StreamHealth name",
+            "ChatMenu h.title", "ChatMenu list.title", "StreamView f.name", // the app's own, given by its callers
+            "ChatMenu live ? \"Live chat\" : \"Chat replay\"", "ChatMenu several ? \"Merged chat options\" : \"Chat options\"",
+            "SettingsActivity ChatStatsHistory.heading(e)", "Ui Categories.label(name)", "TvSync p.device + \" (\" + p.ip + \")\""); // a name and its service, or its address
+
+    /** A menu named after a channel, a stream or a group shows that name: "Music" was translated in other languages (review, 2026-12-31). */
+    @Test public void namesInMenusAreNotTranslated() throws Exception {
+        ScreensTest.inOrder(Sources.method(Sources.main("Sheet"), "    static Sheet showNamed("), "return show(a, otherwise, rows).named(name);");
+        for (java.io.File f : Sources.mainFiles()) {
+            // Each title that isn't written out there: one of the app's own texts, or put together with more than a name.
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("Sheet\\.show\\([\\w.]+, (?!\")(.*?), \\w*(?: ->|::|\\);)").matcher(Sources.text(f));
+            while (m.find()) assertTrue(f.getName() + ": " + m.group(1), OWN_TITLES.contains(f.getName().replace(".java", " ") + m.group(1)) || m.group(1).startsWith("I18n.f("));
+        }
+        assertTrue(Sources.method(Sources.main("StreamView"), "    final void openMenu(").contains("Sheet.showNamed(a, title, \"\","));
+        assertTrue(Ui.channelRow(null, "Music", () -> null).raw);
+        // What you searched for is yours too (independent review, 2026-12-31).
+        ScreensTest.inOrder(Sources.method(Sources.main("SearchActivity"), "    private void recentSheet() {"), "new Sheet.Row(term, null, () -> runTerm(term), false).named().hold(", "Sheet.showNamed(this, term, \"\",");
+    }
+
+    /** Put together from two texts, so neither the row nor the menu translates it: "Best available" stayed English (seen in German, 2026-12-31). */
+    @Test public void whatAutoQualityComesToIsTranslated() throws Exception {
+        try {
+            java.util.Map<String, String> de = new java.util.HashMap<>();
+            de.put("Auto", "Automatisch");
+            de.put("Best available", "Beste verfügbare");
+            I18n.use(de, "de");
+            assertEquals("Automatisch · Beste verfügbare", Options.autoName(0));
+            assertEquals("Automatisch · 720p", Options.autoName(720));
+        } finally {
+            I18n.use(java.util.Collections.emptyMap(), "en");
+        }
+        assertEquals("the row and its list", 2, Sources.count(Sources.main("StreamView"), "Options.autoName("));
+    }
+
+    /** What goes under a row's words starts where they do, whatever is in front of them. */
+    @Test public void aRowsWordsStartAfterItsIcon() {
+        assertEquals("💬  ".length(), Sheet.wordsFrom("💬  Chat"));
+        assertEquals("✓  ".length(), Sheet.wordsFrom(Sheet.tick(true) + "Auto"));
+        assertEquals("     ".length(), Sheet.wordsFrom(Sheet.tick(false) + "720p"));
+        assertEquals(0, Sheet.wordsFrom("Position & size"));
+        assertEquals("a name with two spaces in it", 0, Sheet.wordsFrom("River  Cam"));
+    }
+
     @Test public void aRowIsDrawnAgainWhenItsIconMoves() {
         Sheet.Row after = new Sheet.Row("Kick", null, null, false).badge(Service.KICK, false);
         assertFalse(after.sameView(new Sheet.Row("Kick", null, null, false).iconFirst(Service.KICK)));

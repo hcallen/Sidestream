@@ -269,7 +269,7 @@ public class SettingsLayoutTest {
         assertEquals("no other groups", 1, Sources.count(tv("home"), "group("));
         // OK on a row turns it on or off; the icons beside it open its settings under it, set in a little, and move it (owner, 2026-12-29).
         String row = Sources.method(Sources.main("SettingsActivity"), "    private void homeRow(String id, int pos, int count) {");
-        ScreensTest.inOrder(row, "if (options.isEmpty() && id.equals(homeOpen)) homeOpen = null;", "state(shown) + \" ›\", () -> {", "store.setHomeRowShown(id, !shown);", "rebuild(at);",
+        ScreensTest.inOrder(row, "if (options.isEmpty() && id.equals(homeOpen)) homeOpen = null;", "View row = switched(row(", "store.setHomeRowShown(id, !shown);", "rebuild(at);",
                 "Icons.SETTINGS, \"Settings\", at + GEAR, !options.isEmpty(), () -> {", "homeOpen = open ? null : id;", "Icons.UP, \"Move up\", at + UP, pos > 0, () -> moveHome(id, -1)",
                 "Icons.DOWN, \"Move down\", at + DOWN, pos < count - 1, () -> moveHome(id, 1)", "if (!open) return;", "for (RowOption o : options) choose(o.label, o.note,", "o.set.accept(o.values[i])", ".setMarginStart(Ui.dp(this, 24));");
         assertFalse(row.contains("Sheet.show("));
@@ -503,8 +503,6 @@ public class SettingsLayoutTest {
     /** Every switch says On or Off, in Settings and in the player's menus (owner, 2026-12-29); Shown and Hidden are left where there are three choices. */
     @Test
     public void everySwitchSaysOnOrOff() throws Exception {
-        assertEquals("On", SettingsActivity.state(true));
-        assertEquals("Off", SettingsActivity.state(false));
         java.util.Map<String, Integer> three = new java.util.TreeMap<>();
         for (java.io.File f : Sources.mainFiles()) {
             String src = Sources.text(f);
@@ -524,12 +522,28 @@ public class SettingsLayoutTest {
         assertTrue(stats.contains("store.chatStatsShown() ? \"On\" : \"Off\"") && stats.contains("on() ? \"On\" : \"Off\"") && stats.contains("enabled ? \"On\" : \"Off\""));
         assertEquals("a panel's row and its switch", 2, Sources.count(Sources.main("StreamHealth"), "shown.getAsBoolean() ? \"On\" : \"Off\""));
         assertTrue(Sources.main("WebStream").contains("store.captions() ? \"On\" : \"Off\""));
-        // A highlight's row says what its own switch says.
-        assertEquals(SettingsActivity.state(store.pinnedMessages()), Highlight.PINNED.state(store, ChatMetric.services()));
-        assertEquals(SettingsActivity.state(store.streamerMentions()), Highlight.MENTION.state(store, ChatMetric.services()));
+        // A highlight's row says what its own switch is set to.
+        for (boolean on : new boolean[]{false, true}) {
+            store.setPinnedMessages(on);
+            assertEquals(on ? "On" : "Off", Highlight.PINNED.state(store, ChatMetric.services()));
+            store.setStreamerMentions(on);
+            assertEquals(on ? "On" : "Off", Highlight.MENTION.state(store, ChatMetric.services()));
+        }
         String tv = Sources.main("SettingsActivity");
-        assertTrue(tv.contains("about(id), state(value), value, setter);") && tv.contains("store.chatMetricShown(metric) ? \"On\" : \"Off\", store.chatMetricShown(metric),"));
-        assertTrue("a service too, said once", tv.contains("toggle(name(s.label), small(note), shown ? \"On\" : \"Off\", shown,"));
+        // In Settings it is a switch, the same one for every setting, service, and row of Home; a screen reader says On or Off.
+        ScreensTest.inOrder(Sources.method(tv, "    private View toggle(View label, View note, boolean value, Setter setter) {"), "return switched(row(label, note, null, () -> {", "setter.set(!value);", "}), value);");
+        assertTrue(Sources.method(tv, "    private View switched(View row, boolean on) {").contains("Ui.onOff(this, on)"));
+        assertTrue(Sources.method(Sources.main("Ui"), "    static View onOff(Context c, boolean on) {").contains("v.setContentDescription(I18n.t(on ? \"On\" : \"Off\"));"));
+        assertTrue("a service too, said once", tv.contains("toggle(name(s.label), small(note), shown,"));
+    }
+
+    /** Two or three short choices stand in the row and OK moves on to the next; more, or long ones, stay a list. */
+    @Test
+    public void aFewShortChoicesStandInTheRow() throws Exception {
+        ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private void choose(String label, View note, String value, String[] names, String[] icons, int current, java.util.function.IntConsumer pick) {"),
+                "Ui.segments(this, names, current) : null;", "pick.accept((current + 1) % names.length);", "rebuild(my);", "return;", "Ui.choiceSheet(this,");
+        ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static View segments(Context c, String[] names, int current) {"), "if (names.length < 2 || names.length > 3) return null;",
+                "if (track.getMeasuredWidth() > dp(c, SEGMENTS_W)) return null;", "I18n.t(names[current])");
     }
 
     /** Showing or hiding a service brings or takes the sections that are only for some, in the menu of the TV and the website, without opening either anew. */

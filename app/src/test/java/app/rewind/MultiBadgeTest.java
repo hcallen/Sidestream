@@ -56,6 +56,6 @@ public class MultiBadgeTest {
         assertTrue(mv.contains("hint.setVisibility(View.VISIBLE);\n        liftBars();")); // shown
         assertTrue(mv.contains("p.badge.setVisibility(View.GONE);\n        liftBars();")); // gone
         assertTrue(mv.contains("liftBars(); // the panes' sizes are known now\n        placePanels(r);")); // and at every layout
-        assertTrue(DriftTest.src("StreamHealth.java").contains("bars = Math.max(bars, reach(bar));")); // panels clear the lifted bar
+        assertTrue(DriftTest.src("StreamHealth.java").contains("top = Math.max(top, reach(bar));")); // panels clear the lifted bar
     }
 }

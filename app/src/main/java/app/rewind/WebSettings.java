@@ -307,10 +307,10 @@ final class WebSettings {
                     .choice("chatWidth", SettingsActivity.label("chatWidth"), SettingsActivity.note("chatWidth"), sizeOpts, () -> String.valueOf(s.chatArea()), v -> s.setChatArea(Integer.parseInt(v)))
                     .ints("chatSize", SettingsActivity.label("chatSize"), SettingsActivity.note("chatSize"), Options.CHAT_SIZES, Options::chatSizeName, s::chatSize, s::setChatSize);
             // Like the TV's Highlights page: a part for each highlight (there a menu of its own), with its switch and, while
-            // it's on, the colour of its box; for the words, the colour and each service's list.
+            // it's on, the colour of its stripe; for the words, the colour and each service's list.
             if (SettingsActivity.chatPageOffered("highlights", s)) chat.heading("Highlights");
             for (Highlight h : Highlight.values()) {
-                if (!h.offered(Provider::shown)) continue;
+                if (!h.offered(s)) continue;
                 chat.sub(h.title, h == Highlight.WORD ? NameList.WORDS.note : null); // as above its boxes on the TV
                 if (h == Highlight.WORD) chat.about("highlightWords"); // the others' switches have their own
                 switch (h) {
@@ -319,6 +319,9 @@ final class WebSettings {
                         break;
                     case MENTION:
                         chat.bool("streamerMentions", SettingsActivity.label("streamerMentions"), SettingsActivity.note("streamerMentions"), s::streamerMentions, s::setStreamerMentions);
+                        break;
+                    case SUPPORT:
+                        chat.bool("supportHighlight", SettingsActivity.label("supportHighlight"), SettingsActivity.note("supportHighlight"), s::supportHighlight, s::setSupportHighlight);
                         break;
                     case REMOVED: // only Twitch says when a moderator removes a message
                         chat.ints("removedMessages", SettingsActivity.label("removedMessages"), SettingsActivity.note("removedMessages"),
@@ -480,7 +483,7 @@ final class WebSettings {
     static boolean redrawn(Class<? extends Activity> screen, boolean lists, boolean words) {
         if (screen == SettingsActivity.class) return true;
         if (screen == MainActivity.class || screen == SearchActivity.class) return lists;
-        return words && (screen == FollowingActivity.class || screen == PhoneActivity.class || screen == StatsActivity.class || screen == GroupsActivity.class || screen == GuideActivity.class || screen == ChannelActivity.class);
+        return words && (screen == FollowingActivity.class || screen == PhoneActivity.class || screen == StatsActivity.class || screen == GroupsActivity.class || screen == GroupActivity.class || screen == GuideActivity.class || screen == ChannelActivity.class);
     }
 
     /** The choices of a list setting as the website takes them: {value, name}. */

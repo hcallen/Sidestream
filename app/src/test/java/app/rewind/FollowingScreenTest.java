@@ -59,11 +59,12 @@ public class FollowingScreenTest {
         String settings = Sources.main("SettingsActivity");
         String list = Sources.method(settings, "private void followed()");
         assertTrue("by service, then by name whatever its case, unless another order is picked (FollowFilterTest.theOrders)", settings.contains("FollowFilter.order(shown, sort);"));
-        assertTrue("a channel's name is shown as it is, not put into the TV's language", list.contains("Ui.rawText(this, e.name, 17, Ui.TEXT, true)"));
-        // Its service's icon in front of the name, on the TV and on the page's Following tab alike.
-        assertTrue(list.contains("row(Ui.serviceNamed(this, e.service, Ui.rawText(this, e.name, 17, Ui.TEXT, true)), line, \"›\","));
-        ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static LinearLayout serviceNamed(Context c, Service s, TextView name) {"),
-                "row.addView(serviceIcon(c, s));", "row.addView(name);", "return row;");
+        assertTrue("a channel's name is shown as it is, not put into the TV's language", list.contains("Ui.rawText(this, e.name, Sp.NAME, Ui.TEXT, true)"));
+        // Its service's icon starts the line under the name, where its picture stands in front; on the page it is in front of the name.
+        assertTrue(list.contains("Ui.serviceNamed(this, e.service, line, 14, 6)"));
+        assertTrue(list.contains("row(Ui.rawText(this, e.name, Sp.NAME, Ui.TEXT, true), under, \"›\", () -> followMenu(c, e.key));"));
+        ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static LinearLayout serviceNamed(Context c, Service s, TextView name, int iconDp, int gapDp) {"),
+                "row.addView(ServiceIcons.badge(c, s, iconDp, false));", "row.addView(name);", "return row;");
         String page = Sources.main("WebPage"), rowF = page.substring(page.indexOf("function rowF(f){"));
         ScreensTest.inOrder(rowF.substring(0, rowF.indexOf("\n}") < 0 ? rowF.length() : rowF.indexOf("\n}")), "<div class=fm><img class=sv-ic src='\"+K+\"/favicon/\"+esc(f.service)+\"'", "<b>\"+esc(f.name)+\"</b>", "Live now");
         assertTrue("the menu every channel has, without its groups row", list.contains("() -> followMenu(c, e.key));"));
@@ -76,7 +77,6 @@ public class FollowingScreenTest {
         assertTrue(page.contains(".fr>.fa{justify-content:flex-end;max-width:calc(100% - 256px)}@media(max-width:1200px){.fr>.fa{flex:0 0 100%;max-width:none;justify-content:flex-start}}"));
         ScreensTest.inOrder(Sources.method(Sources.main("WebFollows"), "    private static String apply(JSONObject o, Store s) {"), "case \"watch\":", "LiveState.liveNow().get(LiveState.key(c0.service, c0.id))",
                 "if (live != null) Links.openLive(live);", "ChannelActivity.open(Provider.app, c0)");
-        assertTrue(list.contains("link(\"Add channels\", \"By name or from another app or site\", () -> open(this, CHANNELS));"));
         String sheet = Sources.method(Sources.main("Ui"), "static void channelSheet(Activity a, Store store, Channel c, Runnable changed, Sheet.Row first, Sheet.Row[] extra, boolean groups)");
         assertTrue(sheet.contains("if (groups) addGroupsRow(rows, a, store, c);"));
         assertEquals("one Follow or Unfollow row", 1, Sources.count(sheet, "followRow("));
@@ -86,6 +86,25 @@ public class FollowingScreenTest {
         ScreensTest.inOrder(Sources.method(settings, "private void cleanUp()"), "title(\"Clean up\",", "days(\"inactiveDays\",", "toggle(\"inactiveVideos\",",
                 "row(name(label(\"findInactive\")), about(\"findInactive\"), \"›\", this::findInactive);");
         assertEquals(0, Sources.count(Sources.method(settings, "private void channels()"), "findInactive"));
+    }
+
+    /**
+     * Owner, 2026-12-31: no buttons for adding here, a line that says where in Settings it is done. With nothing
+     * followed there is nothing to choose, and the highlight stays on the section.
+     */
+    @Test public void aLineSaysWhereToAddMore() throws Exception {
+        assertEquals("3 channels. Add more in Settings ▶ Add channels", SettingsActivity.followSaid(3, 3));
+        assertEquals("You don't follow any channels yet. Add some in Settings ▶ Add channels", SettingsActivity.followSaid(0, 0));
+        assertEquals("Add more in Settings ▶ Add categories", SettingsActivity.whereToAdd(false, "Add categories"));
+        // The name it gives is the section's own.
+        assertEquals("Add channels", SettingsActivity.SECTIONS[0][2]);
+        assertEquals("Add categories", SettingsActivity.SECTIONS[1][2]);
+        String settings = Sources.main("SettingsActivity"), list = Sources.method(settings, "private void followed()"), categories = Sources.method(settings, "private void categories()");
+        assertFalse(list.contains("link(") || categories.contains("link("));
+        assertTrue("only where categories can be added", categories.contains("sectionOffered(ADD_CATEGORIES, false) ? whereToAdd(all.isEmpty(), \"Add categories\") : \"\""));
+        ScreensTest.inOrder(Sources.method(settings, "private void focusPane()"), "if (v == null) {", "focusNav();", "return;", "v.requestFocus();");
+        ScreensTest.inOrder(Sources.method(settings, "private void followPills(List<String> shows, String sort)"), "pane.addView(followBar);", "firstRow = idx;");
+        assertTrue(Sources.method(settings, "private void focusPane()").contains("lastPaneIdx >= 0 ? lastPaneIdx : firstRow;"));
     }
 
     /** One channel gone takes only its own row away; the list is drawn again only when it must be. */
@@ -115,8 +134,9 @@ public class FollowingScreenTest {
                 "|| (!gone.isEmpty() && (keys.isEmpty() || (FollowFilter.BY_SERVICE.equals(now.sort) && FollowList.emptied(gone, keys))))) {",
                 "build(false);", "boolean mine = row.hasFocus() || Integer.valueOf(lastPaneIdx).equals(row.getTag());", "pane.removeView(row);",
                 "lastPaneIdx = (Integer) next.getTag();", "if (held && !Sheet.isOpen(this)) next.requestFocus();",
-                "Ui.setText(followCount, KeyHints.inText(followSaid(followRows.size(), followTotal)));",
-                "for (FollowFilter.Entry e : now.shown) followLine(followLines.get(e.key), now.live.get(e.key), e);");
+                "Ui.setText(followCount, followSaid(followRows.size(), followTotal));",
+                "for (FollowFilter.Entry e : now.shown) followShown(e, now.live.get(e.key));", "faces.look();");
+        assertTrue("its picture goes with its row", changed.contains("faces.remove(key);"));
         assertEquals("nowhere else is the whole list drawn again for it", 1, Sources.count(changed, "build(false);"));
         assertTrue("the phone & computer page's changes reach the list too", Sources.method(settings, "public void savedChanged()").contains("else followsNow();"));
         // One look at the stores for it all: follows, who's live, last-live times, groups, hidden, the saved order.
@@ -138,6 +158,6 @@ public class FollowingScreenTest {
 
     /** ▶ on History & storage before its rows had come left the highlight on the section list. */
     @Test public void theHighlightGoesToHistorysRowsWhenTheyCome() throws Exception {
-        ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private void readHistory("), "build(false);", "if (!inNav && Ui.isInside(getCurrentFocus(), nav)) focusPane();");
+        ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private void readHistory("), "build(false);", "if (entering && Ui.isInside(getCurrentFocus(), nav)) focusPane();");
     }
 }
