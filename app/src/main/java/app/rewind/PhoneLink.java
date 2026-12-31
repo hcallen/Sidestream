@@ -316,7 +316,11 @@ final class PhoneLink {
                 return;
             case "/follows/edit":
                 if (!post) break;
-                send(out, "200 OK", "text/plain; charset=utf-8", WebFollows.edit(text));
+                try {
+                    send(out, "200 OK", "text/plain; charset=utf-8", WebFollows.edit(text));
+                } catch (WebFollows.Refused e) {
+                    send(out, "409 Conflict", "text/plain; charset=utf-8", e.getMessage());
+                }
                 return;
             case "/follows/inactive":
                 if (!post) break;
@@ -398,7 +402,6 @@ final class PhoneLink {
                 for (String part : query.split("&")) {
                     if (part.startsWith("service=")) svc = URLDecoder.decode(part.substring(8), "UTF-8");
                 }
-                final String source = svc;
                 Service addedTo = Categories.sourced(svc) ? Categories.service(svc) : Service.tryOf(svc.toUpperCase(java.util.Locale.ROOT));
                 if (addedTo != null) new Store(Provider.app).setAddService(addedTo); // picked again next time, here and on the TV
                 Outcome imported = Importer.run(text, svc);
@@ -406,10 +409,7 @@ final class PhoneLink {
                 final String toastMsg = imported.text;
                 main.post(() -> {
                     toast(toastMsg);
-                    Activity a = App.current();
-                    // Categories: the screen in front shows what's saved now. Channels: Home starts over, to check who's live.
-                    if (Categories.sourced(source)) Screens.tell(a);
-                    else if (a instanceof MainActivity) a.recreate();
+                    Screens.tell(App.current()); // Home checks whether the new ones are live
                 });
                 break;
             }

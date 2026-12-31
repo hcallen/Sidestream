@@ -40,12 +40,18 @@ final class BitChuteProvider extends Provider {
     /** How many streams the live rows and Search get: each is checked to be sending video, a request apiece. */
     static final int SHOWN = 40;
     /** The list, kept for a minute. One fetch at a time: the home screen and Search asking together share it. */
-    private final Cached<Live> checkedNow = new Cached<>(60_000);
+    private final Cached<Live> checkedNow = new Cached<>(LIVE_KEPT_MS);
+    private static final long LIVE_KEPT_MS = 60_000;
     /**
      * The same list with no stream looked at yet (one request), for a check of who's live among followed channels:
      * it looks at just theirs, not at the {@link #SHOWN} most watched (two requests apiece) every few minutes.
      */
-    private final Cached<Live> bareNow = new Cached<>(60_000);
+    private final Cached<Live> bareNow = new Cached<>(LIVE_KEPT_MS);
+
+    @Override
+    long answerKeptMs() {
+        return LIVE_KEPT_MS;
+    }
 
     /** BitChute's list of every stream on now: BitChute, unless a test stands in for it. */
     Cached.Fetch<JSONArray> onNow = () -> Http.postJson(LIVE, new JSONObject()).optJSONArray("videos");
@@ -386,30 +392,39 @@ final class BitChuteProvider extends Provider {
     /** The channel's videos, newest first. Each one's file is looked up when it's played ({@link #mediaUrl}). */
     @Override
     List<Video> videos(Channel ch) throws IOException {
-        List<Video> out = new ArrayList<>();
-        JSONArray vs;
         try {
-            vs = post("/channel/videos", new JSONObject().put("channel_id", ch.id).put("offset", 0).put("limit", 40))
-                    .optJSONArray("videos");
+            return videosIn(post("/channel/videos", new JSONObject().put("channel_id", ch.id).put("offset", 0).put("limit", 40)).optJSONArray("videos"), ch);
         } catch (JSONException e) {
             throw new IOException(e);
         }
-        for (int i = 0; vs != null && i < vs.length(); i++) {
+    }
+
+    /** The published videos in a channel's list that are for everyone. An answer without its list (null) throws: it doesn't say there are none. */
+    static List<Video> videosIn(JSONArray vs, Channel ch) throws IOException {
+        if (vs == null) throw new IOException("BitChute didn't list that channel's videos");
+        List<Video> out = new ArrayList<>();
+        for (int i = 0; i < vs.length(); i++) {
             JSONObject o = vs.optJSONObject(i);
             if (o == null || !forEveryone(o) || !"published".equals(J.str(o, "state_id"))) continue;
-            Video v = new Video();
-            v.service = Service.BITCHUTE;
-            v.id = J.str(o, "video_id");
+            Video v = videoOf(o);
             if (!ID.matcher(v.id).matches()) continue;
-            v.title = J.html(J.str(o, "video_name")).trim();
-            v.startedAt = J.utc(J.str(o, "date_published"));
-            v.durationMs = J.clock(J.str(o, "duration"));
-            v.thumb = J.str(o, "thumbnail_url");
             v.category = category(J.str(o, "category_name"));
             v.by(ch).channelLogin = J.first(ch.login, ch.id);
             out.add(v);
         }
         return out;
+    }
+
+    /** A past video as BitChute describes it, in a list or by itself; whose it is comes from elsewhere. */
+    static Video videoOf(JSONObject o) {
+        Video v = new Video();
+        v.service = Service.BITCHUTE;
+        v.id = J.str(o, "video_id");
+        v.title = J.html(J.str(o, "video_name")).trim();
+        v.startedAt = J.utc(J.str(o, "date_published"));
+        v.durationMs = J.clock(J.str(o, "duration"));
+        v.thumb = J.str(o, "thumbnail_url");
+        return v;
     }
 
     /** A past video's file. */
@@ -441,13 +456,7 @@ final class BitChuteProvider extends Provider {
             String channel = J.str(ch, "channel_id");
             return found(() -> channel(channel)); // the player asks again whether it's sending
         }
-        Video v = new Video();
-        v.service = Service.BITCHUTE;
-        v.id = J.str(o, "video_id");
-        v.title = J.html(J.str(o, "video_name")).trim();
-        v.startedAt = J.utc(J.str(o, "date_published"));
-        v.durationMs = J.clock(J.str(o, "duration"));
-        v.thumb = J.str(o, "thumbnail_url");
+        Video v = videoOf(o);
         v.channelId = J.str(ch, "channel_id");
         v.channelLogin = v.channelId;
         v.channelName = J.first(J.str(ch, "channel_name"), v.channelId);

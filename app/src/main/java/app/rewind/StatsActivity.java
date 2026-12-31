@@ -9,7 +9,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /** How much you've watched: totals, streaks, the last two weeks, services, channels, categories, hours. */
-public class StatsActivity extends Activity {
+public class StatsActivity extends Activity implements Screens.Told {
     private LinearLayout col;
     private SideBar side;
     private String shownDay;
@@ -36,6 +36,12 @@ public class StatsActivity extends Activity {
     @Override
     protected void onRestart() {
         super.onRestart();
+        build();
+    }
+
+    /** Reset on the website while this is in front: the numbers go here too. */
+    @Override
+    public void savedChanged() {
         build();
     }
 
@@ -118,7 +124,7 @@ public class StatsActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(Ui.dp(this, 8), Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4));
-        TextView name = Ui.text(this, k.text, Sp.TEXT, Ui.TEXT, false);
+        TextView name = Ui.rawText(this, k.said(), Sp.TEXT, Ui.TEXT, false);
         name.setSingleLine(true);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         row.addView(k.service != null ? Ui.serviceNamed(this, k.service, name) : name, new LinearLayout.LayoutParams(Ui.dp(this, 220), ViewGroup.LayoutParams.WRAP_CONTENT));

@@ -65,17 +65,29 @@ final class Embed {
             + "if(!r||+r[1]>60)return false;return o(s.replace(/;\\s*framerate=[^;]*/ig,''));};f.__rw=1;M.isTypeSupported=f;}"
             + "if(window.parent===window)return;var H=" + VIDEO_HEALTH + ";"
             // Quality: YouTube's embed API ignores setPlaybackQuality, its player in here takes a range. Wq: the most
-            // asked for (0: best there is); pinned there, back to YouTube's own choice if it stalls on that.
-            + "var Wq=-1,gave=false,wt=0,HT={hd2160:2160,hd1440:1440,hd1080:1080,hd720:720,large:480,medium:360,small:240,tiny:144};"
-            + "function pin(){var p=document.getElementById('movie_player');if(Wq<0||gave||!p||!p.getAvailableQualityLevels||!p.setPlaybackQualityRange)return;"
+            // asked for (0: best there is). A change makes the player load anew, so it's asked for before the first
+            // picture where it can be, and then watched until pictures come: a second at a time, up to 12 s of loading
+            // or 6 s of sound without a picture (a live stream with a second loaded ahead did that: the player says it
+            // plays), or 6 s of a stall later on; the time counts from the last picture. Sound alone: a step lower
+            // (at: what it's pinned to), as only another format makes it load again. Any other way of being stuck, or
+            // stuck there too: YouTube's own choice. Nothing counts while paused or out of sight.
+            + "var Wq=-1,at=null,low=false,gave=false,wt=0,left=0,full=0,good=0,seen=0,HT={hd2160:2160,hd1440:1440,hd1080:1080,hd720:720,large:480,medium:360,small:240,tiny:144};"
+            + "function mp(){return document.getElementById('movie_player');}"
+            + "function shown(v){var q=v&&v.getVideoPlaybackQuality&&v.getVideoPlaybackQuality();return q?q.totalVideoFrames:0;}"
+            + "function own(silent){var p=mp(),k=null;left=0;if(p&&p.setPlaybackQualityRange){var L=p.getAvailableQualityLevels(),i=L.indexOf(at);"
+            + "if(silent&&!low&&i>=0&&HT[L[i+1]])k=L[i+1];if(k){low=true;at=k;p.setPlaybackQualityRange(k,k);watch(12);return;}p.setPlaybackQualityRange('auto','auto');}gave=true;}"
+            + "function look(){wt=0;var v=document.querySelector('video');if(v&&v.paused||document.hidden)return;var n=shown(v),up=n>seen,on=!!v&&v.readyState>2;seen=n;"
+            + "good=up&&on?good+1:0;if(good>1){left=0;return;}if(up)left=full;else{left-=on?2:1;if(left<=0){own(on);return;}}wt=setTimeout(look,1000);}"
+            + "function watch(s){if(left<=0){left=full=s;good=0;}if(!wt){seen=shown(document.querySelector('video'));wt=setTimeout(look,1000);}}"
+            + "function pin(){var p=mp();if(Wq<0||gave||low||!p||!p.getAvailableQualityLevels||!p.setPlaybackQualityRange)return;"
             + "var L=p.getAvailableQualityLevels(),k=null;for(var i=0;i<L.length;i++){var x=HT[L[i]];if(x&&(!Wq||x<=Wq)){k=L[i];break;}}"
-            + "if(k&&p.getPlaybackQuality()!==k)p.setPlaybackQualityRange(k,k);}"
-            + "document.addEventListener('playing',function(){clearTimeout(wt);pin();},true);"
-            + "document.addEventListener('waiting',function(){if(Wq<0||gave)return;clearTimeout(wt);wt=setTimeout(function(){gave=true;"
-            + "var p=document.getElementById('movie_player');if(p&&p.setPlaybackQualityRange)p.setPlaybackQualityRange('auto','auto');},6000);},true);"
+            + "if(k){at=k;if(p.getPlaybackQuality()!==k){p.setPlaybackQualityRange(k,k);watch(12);}}}"
+            + "document.addEventListener('loadedmetadata',pin,true);"
+            + "document.addEventListener('playing',function(){pin();if(left>0)watch(left);},true);"
+            + "document.addEventListener('waiting',function(){if(Wq>=0&&!gave)watch(6);},true);"
             + "window.addEventListener('message',function(e){if(e.source!==window.parent||!e.data)return;"
             // The embed page says it again each time playback starts: only a new choice undoes giving up on a stall.
-            + "if(typeof e.data.rwQuality==='number'){if(e.data.rwQuality!==Wq){Wq=e.data.rwQuality;gave=false;}pin();return;}if(e.data.rwHealth!==1)return;"
+            + "if(typeof e.data.rwQuality==='number'){if(e.data.rwQuality!==Wq){Wq=e.data.rwQuality;gave=low=false;left=0;clearTimeout(wt);wt=0;}pin();return;}if(e.data.rwHealth!==1)return;"
             + "var v=document.querySelector('video');e.source.postMessage({rwYt:H(v)},'*');});"
             + addStyle("':focus-visible{outline:none!important;box-shadow:none!important}" + YOUTUBE_HIDDEN + "{display:none!important}'") + "})();";
 

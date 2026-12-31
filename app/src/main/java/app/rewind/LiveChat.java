@@ -115,7 +115,7 @@ final class LiveChat {
         nativePanel.setVisibility(View.GONE);
         nativePanel.onMoved(this::drawPin); // its lines go to the merged chat, or come back: its pinned message with them
         nativeEmpty = ChatLines.hint(a, "Live chat");
-        nativePanel.addView(nativeEmpty);
+        nativePanel.note(nativeEmpty);
         outer.addView(nativePanel, new FrameLayout.LayoutParams(Ui.dp(a, WIDTH_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
     }
 
@@ -225,7 +225,7 @@ final class LiveChat {
             startKick(c, g);
             return;
         }
-        if (c.service != Service.VAUGHN && c.liveVideoId.isEmpty()) {
+        if (c.service != Service.VAUGHN && (c.liveVideoId.isEmpty() || c.liveVideoId.equals(noChat))) {
             off();
             return;
         }
@@ -457,7 +457,7 @@ final class LiveChat {
 
     /**
      * The pinned message at the top of where this chat's lines are, as the settings say now: a little pin in its top
-     * left corner, on a card with a stripe in its colour ({@link Highlight#PINNED}), its stream's mark first in the merged chat. One
+     * left corner, on a card with an outline in its colour ({@link Highlight#PINNED}), its stream's mark first in the merged chat. One
      * that's drawn so already is left alone. Whoever shows how to dismiss it is told when it comes into view or leaves.
      */
     private void drawPin() {
@@ -550,13 +550,13 @@ final class LiveChat {
         return b.toString();
     }
 
-    /** The red of a removed message: its "Deleted" label, and the stripe beside it while those are highlighted. */
-    static final int REMOVED_BOX = 0xFFE57373;
-    /** A removed message is dimmed; highlighted, it's as bright as the rest so the stripe stands out. */
+    /** The red of a removed message's "Deleted" label: softer than its outline's, to stay readable small and dimmed. */
+    static final int DELETED = 0xFFE57373;
+    /** A removed message is dimmed; highlighted, it's as bright as the rest so the outline stands out. */
     static final float REMOVED_DIM = 0.55f;
 
     /**
-     * The colour of a line's stripe (0: none), each while its highlight is on, the first that applies: one a moderator
+     * The colour of a line's outline (0: none), each while its highlight is on, the first that applies: one a moderator
      * removed, one with a highlighted word, one that @mentions the streamer, one with support (while that is shown).
      */
     static int boxColor(Store store, boolean removed, boolean word, boolean mentions, boolean support) {
@@ -690,6 +690,11 @@ final class LiveChat {
     /** What each column of lines was last styled with (the merged one is shared by its streams). */
     private static final RowKeys<ChatLines> styled = new RowKeys<>();
 
+    /** Lines styled for another column came to this one: it is gone over again. */
+    static void unstyled(ChatLines column) {
+        styled.forget(column);
+    }
+
     /** Every setting {@link #applyFilters} goes by, live and in replays: lines already on screen are gone over again only when one changes. */
     static java.util.List<Object> filterKey(Store store) {
         java.util.List<Object> key = new java.util.ArrayList<>(java.util.Arrays.asList(store.hideEmoteOnly(), store.hideBots(), store.showSupport(),
@@ -716,16 +721,8 @@ final class LiveChat {
         if (styled.same(at, styleKey(store, clear))) return;
         filterLines();
         if (!nativePanel.merged()) ChatLayout.background(nativePanel, clear);
-        int sz = store.chatSize();
-        for (int i = 0; i < at.getChildCount(); i++) {
-            View v = at.getChildAt(i);
-            if (v instanceof TextView) {
-                TextView tv = (TextView) v;
-                if (tv != nativeEmpty) tv.setTextSize(sz);
-                ChatLines.shadow(tv, clear);
-            }
-        }
-        at.fitAll();
+        for (int i = 0; i < at.getChildCount(); i++) if (at.getChildAt(i) instanceof TextView) ChatLines.shadow((TextView) at.getChildAt(i), clear);
+        at.textSize(store.chatSize());
     }
 
     private void startIrc(String login, int myGen) {
@@ -1127,6 +1124,7 @@ final class LiveChat {
             cursor = next;
         }
         java.util.List<org.json.JSONObject> list = new java.util.ArrayList<>(lines.values());
+        java.util.Collections.reverse(list); // Kick lists the newest first, and its times are whole seconds: the sort leaves those of one second as they are
         java.util.Collections.sort(list, (x, y) -> J.str(x, "created_at").compareTo(J.str(y, "created_at")));
         return list;
     }
@@ -1647,6 +1645,9 @@ final class LiveChat {
     /** Rumble: its chat page's feed, one line for each batch of messages. It says something at least every 25 s. */
     private static final int RUMBLE_SILENCE_MS = 60_000;
 
+    /** The Rumble stream whose page has no chat: its page isn't asked again each time the screen is laid out. */
+    private String noChat;
+
     private void runRumble(Channel c0, int myGen) {
         Workers.Backoff backoff = new Workers.Backoff(2000, 30_000);
         String chatId = null;
@@ -1657,7 +1658,9 @@ final class LiveChat {
                 if (chatId == null) chatId = RumbleProvider.chatId(c0.liveVideoId);
                 if (chatId.isEmpty()) { // no chat on this stream
                     main.post(() -> {
-                        if (myGen == gen) setVisible(false);
+                        if (myGen != gen) return;
+                        noChat = c0.liveVideoId;
+                        off();
                     });
                     return;
                 }
@@ -2479,8 +2482,8 @@ final class LiveChat {
     }
 
     /**
-     * Dims the line and adds why (once): it stays readable rather than vanishing; or, with "Messages
-     * moderators remove" on Hidden, it goes, as on Twitch.
+     * Dims the line and adds why (once): it stays readable rather than vanishing; or, with "Show
+     * removed messages" off, it goes, as on Twitch.
      */
     private void markRemoved(TextView t, String label) {
         String[] m = (String[]) t.getTag(R.id.chat_msg);
@@ -2489,7 +2492,7 @@ final class LiveChat {
         SpannableStringBuilder b = new SpannableStringBuilder(t.getText());
         int start = b.length();
         b.append("  ").append(I18n.t(label));
-        b.setSpan(new ForegroundColorSpan(REMOVED_BOX), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        b.setSpan(new ForegroundColorSpan(DELETED), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         b.setSpan(new StyleSpan(Typeface.ITALIC), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         b.setSpan(new android.text.style.RelativeSizeSpan(0.8f), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         t.setText(b);
@@ -2518,7 +2521,6 @@ final class LiveChat {
 
     /** A line's view, tagged for the filters and moderator removals. */
     private TextView lineView(Held line, Emotes.Rendered r) {
-        if (nativeEmpty.getParent() != null) nativePanel.removeView(nativeEmpty);
         r.streamer = streamer;
         SpannableStringBuilder b = Emotes.spannable(a, shownName(line.user, currentChannel == null ? null : currentChannel.service), ChatLines.readable(line.color), r, store);
         TextView t = ChatLines.line(a, b, store.chatSize(), ChatLayout.seeThrough(store));

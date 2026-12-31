@@ -67,10 +67,10 @@ final class Next {
                 Sheet.show(a, heading, rows -> {
                     rows.add(new Sheet.Row("▶  " + primary.title,
                             I18n.sentences(primaryFromWl ? primary.channelName : "", I18n.t("Starts in 10 seconds")),
-                            () -> open.accept(primary), false));
+                            () -> open.accept(primary), false).named());
                     if (secondary != null) {
                         rows.add(new Sheet.Row(I18n.f("🕒  Watch later: %s", secondary.title), secondary.channelName,
-                                () -> open.accept(secondary), false));
+                                () -> open.accept(secondary), false).namedValue());
                     }
                     rows.add(new Sheet.Row("✕  Don't play it", null, () -> cancelled[0] = true, false));
                 }).onClose(() -> cancelled[0] = true);

@@ -3,6 +3,7 @@ package app.rewind;
 import android.app.Activity;
 import android.content.Intent;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -201,12 +202,13 @@ final class Links {
         try {
             Video v = resolveVideo(u);
             if (v == null || v.id.isEmpty()) return WebWords.t("Paste a BitChute, Kick, Odysee, Rumble, Twitch, or YouTube video link to save to Watch later.");
+            String dropped = new Store(Provider.app).addWatchLater(v); // here, not on the main thread: the page's answer says it too
+            String said = I18n.sentences(I18n.f("Saved to Watch later: %s", J.first(v.title, v.channelName)), dropped);
             App.MAIN.post(() -> {
-                new Store(Provider.app).addWatchLater(v);
-                Ui.notice(Provider.app, I18n.f("Saved to Watch later: %s", J.first(v.title, v.channelName)));
+                Ui.notice(Provider.app, said);
                 Screens.tell(activity());
             });
-            return I18n.f("Saved to Watch later: %s", J.first(v.title, v.channelName));
+            return said;
         } catch (Exception e) {
             return WebWords.f("Couldn't save that link (%s)", e.getMessage());
         }
@@ -215,9 +217,13 @@ final class Links {
     private static Video resolveVideo(String u) throws Exception {
         Matcher m;
         if ((m = YT_VIDEO.matcher(u)).find()) {
-            Video v = YouTubeWeb.video(m.group(1));
-            v.live = false;
-            return v;
+            try {
+                Video v = YouTubeWeb.video(m.group(1));
+                v.live = false;
+                return v;
+            } catch (IOException e) { // its page didn't come: its name and picture are enough to save it
+                return YouTubeWeb.videoOembed(m.group(1));
+            }
         }
         if ((m = KICK_VIDEO.matcher(u)).find()) {
             Channel c = Provider.of(Service.KICK).channel(m.group(1));

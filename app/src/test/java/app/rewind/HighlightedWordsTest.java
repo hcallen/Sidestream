@@ -23,7 +23,7 @@ import static org.junit.Assert.assertTrue;
  * color. A list kept, listed and changed as the hidden chatters are ({@link NameList}).
  */
 public class HighlightedWordsTest {
-    private static final int YELLOW = 0xFFFFD54A, GREEN = 0xFF5EE37A, RED = 0xFFE57373, BLUE = 0xFF5EA8E3;
+    private static final int YELLOW = 0xFFFFE600, GREEN = 0xFF00D936, RED = 0xFFFF2020, BLUE = 0xFF2B7BFF;
 
     private final FakePrefs.App app = new FakePrefs.App(new java.io.File(System.getProperty("java.io.tmpdir"), "highlighted-words-test"));
     private final Store store = FakePrefs.store(app);
@@ -157,7 +157,7 @@ public class HighlightedWordsTest {
         assertEquals("yellow until picked", YELLOW, LiveChat.boxColor(store, false, true, false, false));
         assertEquals(YELLOW, LiveChat.boxColor(store, false, true, true, false));
         assertEquals("removed, not highlighted: the word's", YELLOW, LiveChat.boxColor(store, true, true, true, false));
-        store.setRemovedMessages(Options.REMOVED_HIGHLIGHTED);
+        store.setHighlightRemoved(true);
         assertEquals(RED, LiveChat.boxColor(store, true, true, true, false));
         assertEquals("another message", YELLOW, LiveChat.boxColor(store, false, true, true, false));
         store.setHighlightColor(Highlight.WORD, BLUE);
@@ -229,7 +229,7 @@ public class HighlightedWordsTest {
                 () -> store.setHighlightColor(Highlight.WORD, BLUE),
                 () -> store.setHighlightColor(Highlight.MENTION, BLUE),
                 () -> store.setHighlightColor(Highlight.REMOVED, BLUE),
-                () -> store.setHighlightColor(Highlight.SUPPORT, BLUE),
+                () -> store.setHighlightColor(Highlight.SUPPORT, GREEN),
                 () -> store.setSupportHighlight(false),
                 () -> store.setChatterHidden(Service.KICK, "troll", true));
         for (int i = 0; i < changes.size(); i++) {
@@ -241,7 +241,7 @@ public class HighlightedWordsTest {
         store.setPinnedMessages(false);
         assertEquals("no line is gone over for the pinned message", replay, LiveChat.filterKey(store));
         String panel = Sources.main("ChatPanel");
-        assertEquals("looked at each second, with each batch of lines and as it leaves the merged chat", 3, Sources.count(panel, "applyEmoteOnly();"));
+        assertEquals("as it goes to or leaves the merged chat; a changed setting reaches it at once (AuditChatTest)", 1, Sources.count(panel, "applyEmoteOnly();"));
         // Both chats go over their lines only when that key is another: a change to the pinned message alone passes them by.
         // What it was gone over with is kept for each column, so a replay's own lines, back from the merged chat, are looked at anew.
         assertTrue(Sources.method(panel, "    void applyEmoteOnly() {").contains("LiveChat.filterLines(lines(), store, emoteService);"));

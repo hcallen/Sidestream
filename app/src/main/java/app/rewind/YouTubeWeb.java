@@ -7,7 +7,6 @@ import org.json.JSONTokener;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -67,16 +66,17 @@ final class YouTubeWeb {
     /** The page is 1.5 MB: read once for the chat replay, the seek previews and the seek bar's maps (the last few videos). */
     private static final long PAGE_KEPT_MS = 10 * 60_000L;
     private static final Recent<Replay> PAGES = new Recent<>(6, PAGE_KEPT_MS);
-    private static final Map<String, Object[]> LIVE_INFO = pageCache(128);
+    /** Each live stream's DVR flag (null: not said) and start (0: not said), from its page: only those are kept of it. */
+    private static final Recent<Object[]> LIVE_INFO = new Recent<>(128, PAGE_KEPT_MS);
 
-    private static Map<String, Object[]> pageCache(int limit) {
-        return java.util.Collections.synchronizedMap(new LinkedHashMap<String, Object[]>(8, 0.75f, true) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<String, Object[]> e) {
-                return size() > limit;
-            }
-        });
+    /** Where a video's page comes from: YouTube, unless a test stands in for it. */
+    interface Watch {
+        String page(String videoId) throws IOException;
     }
+
+    /** The desktop page: the mobile one sends apps on to a list of supported browsers instead. */
+    static final Watch YOUTUBE = videoId -> Http.getString("https://www.youtube.com/watch?v=" + Http.enc(videoId) + "&app=desktop&persist_app=0", headers());
+    static Watch watch = YOUTUBE;
 
     private static final Pattern CLIENT_VERSION = Pattern.compile("\"INNERTUBE_CLIENT_VERSION\":\"([0-9.]{6,40})\"");
     private static final Pattern HEAT = Pattern.compile("\"intensityScoreNormalized\":([0-9.eE+-]{1,30})");
@@ -103,22 +103,17 @@ final class YouTubeWeb {
         return c == null ? "" : c;
     }
 
-    /** One read at a time: the chat replay, seek previews and seek bar maps all ask as a video opens. */
-    static synchronized Replay replay(String videoId) throws IOException {
-        Replay kept = PAGES.get(videoId, System.currentTimeMillis());
-        if (kept != null) return kept;
-        Replay r = readReplay(watchPage(videoId));
-        PAGES.put(videoId, r, System.currentTimeMillis());
-        return r;
+    /** One read of a video at a time: the chat replay, seek previews and seek bar maps all ask as it opens. Another video's doesn't wait for it. */
+    static Replay replay(String videoId) throws IOException {
+        return PAGES.fetch(videoId, System::currentTimeMillis, () -> readReplay(watchPage(videoId)));
     }
 
-    /** A video's desktop page: the mobile one sends apps on to a list of supported browsers instead. */
     private static String watchPage(String videoId) throws IOException {
-        String html = Http.getString("https://www.youtube.com/watch?v=" + Http.enc(videoId) + "&app=desktop&persist_app=0", headers());
+        String html = watch.page(videoId);
         Boolean dvr = dvrIn(html);
         Matcher started = STARTED.matcher(html);
         long time = started.find() ? J.utc(started.group(1)) : 0;
-        if (dvr != null || time > 0) LIVE_INFO.put(videoId, new Object[]{System.currentTimeMillis(), dvr, time});
+        if (dvr != null || time > 0) LIVE_INFO.put(videoId, new Object[]{dvr, time}, System.currentTimeMillis());
         String category = categoryIn(html);
         if (!category.isEmpty()) CATEGORIES.put(videoId, category, 0);
         return html;
@@ -443,6 +438,18 @@ final class YouTubeWeb {
         return og.startsWith("http") && !og.contains("youtube_social_icon") ? og : "";
     }
 
+    /** Fills in the channel's name and picture from its page. Gives what the page says of the channel; null when it says nothing. */
+    private static JSONObject named(Channel c, String h, JSONObject d) {
+        JSONObject all = d.optJSONObject("metadata"), md = all == null ? null : all.optJSONObject("channelMetadataRenderer");
+        if (md != null) {
+            c.name = J.str(md, "title");
+            c.avatar = lastThumb(md.optJSONObject("avatar"));
+        }
+        if (c.name.isEmpty()) c.name = pageTitle(h, d);
+        if (c.avatar.isEmpty()) c.avatar = pageAvatar(h);
+        return md;
+    }
+
     static Page channel(String id, String tab) throws IOException {
         return channelPage(id, html("channel/" + id + "/" + tab));
     }
@@ -456,17 +463,13 @@ final class YouTubeWeb {
         c.id = id;
         c.login = id;
         c.planned = new ArrayList<>();
-        JSONObject md = d.optJSONObject("metadata") == null ? null : d.optJSONObject("metadata").optJSONObject("channelMetadataRenderer");
+        JSONObject md = named(c, h, d);
         if (md != null) {
-            c.name = J.str(md, "title");
             c.bio = J.str(md, "description");
-            c.avatar = lastThumb(md.optJSONObject("avatar"));
             String vanity = J.str(md, "vanityChannelUrl");
             int at = vanity.lastIndexOf("/@");
             if (at >= 0) c.login = vanity.substring(at + 1);
         }
-        if (c.name.isEmpty()) c.name = pageTitle(h, d);
-        if (c.avatar.isEmpty()) c.avatar = pageAvatar(h);
         Object header = d.opt("header");
         Matcher subs = SUBSCRIBERS.matcher(header == null ? "" : header.toString());
         if (subs.find()) c.followers = J.count(subs.group(1));
@@ -496,13 +499,12 @@ final class YouTubeWeb {
         return p;
     }
 
-    /** One video, from its watch page (falling back to YouTube's public oEmbed endpoint). */
+    /**
+     * One video, from its watch page (falling back to YouTube's public oEmbed endpoint when that lacks the details).
+     * Without the page nobody can tell whether it's live: that throws, or a stream still on would open as a past one.
+     */
     static Video video(String id) throws IOException {
-        String h = "";
-        try {
-            h = watchPage(id);
-        } catch (IOException ignored) {
-        }
+        String h = watchPage(id);
         Video v = videoOn(h, id, System.currentTimeMillis());
         if (v == null) {
             v = videoOembed(id);
@@ -514,6 +516,29 @@ final class YouTubeWeb {
         return v;
     }
 
+    /** Whether this video is a stream that is on now, by its own page as it is now. Throws when the page didn't come, or says nothing of it. */
+    static boolean stillLive(String id) throws IOException {
+        String h = watchPage(id);
+        Video v = videoOn(h, id, System.currentTimeMillis());
+        if (v != null) return v.live;
+        // One taken down or made private has only the reason it won't play; a page of another kind (a robot check) has none of these.
+        if (!h.contains(VIEW_COUNT) && !h.contains("\"isLiveNow\":") && !gone(h)) throw new IOException("YouTube didn't say whether that stream is on");
+        return liveOnPage(h);
+    }
+
+    /**
+     * Whether a page without the video's details says why it's gone (private, removed). "Sign in to confirm you're not a
+     * bot", or your age, or "try again later" is about this TV, not the video: the pages are asked for in English.
+     */
+    private static boolean gone(String h) {
+        Matcher why = UNPLAYABLE.matcher(h);
+        if (!why.find() || why.group(1).endsWith("_CHECK_REQUIRED")) return false;
+        String reason = why.group(2).toLowerCase(Locale.ROOT);
+        return "LOGIN_REQUIRED".equals(why.group(1)) ? reason.contains("private") : !reason.contains("try again");
+    }
+
+    private static final String VIEW_COUNT = "\"videoViewCountRenderer\":{";
+
     /** Why the page won't play it: a status other than OK, with YouTube's own words for it. */
     private static final Pattern UNPLAYABLE = Pattern.compile("\"playabilityStatus\":\\{\"status\":\"(UNPLAYABLE|ERROR|LOGIN_REQUIRED|CONTENT_CHECK_REQUIRED|AGE_CHECK_REQUIRED)\",\"reason\":\"((?:[^\"\\\\]|\\\\.)*)\"");
     private static final Pattern STARTED = Pattern.compile("\"startTimestamp\":\"([^\"]+)\"");
@@ -524,10 +549,10 @@ final class YouTubeWeb {
 
     /** Whether a watch page shows its video as live now, from its view count ("8,803 watching now"): for a page without the player's details. */
     static boolean liveOnPage(String h) {
-        int i = h.indexOf("\"videoViewCountRenderer\":{");
+        int i = h.indexOf(VIEW_COUNT);
         if (i < 0) return h.contains("\"isLiveNow\":true");
         try {
-            return ((JSONObject) new JSONTokener(h.substring(i + 25)).nextValue()).optBoolean("isLive");
+            return ((JSONObject) new JSONTokener(h.substring(i + VIEW_COUNT.length() - 1)).nextValue()).optBoolean("isLive");
         } catch (Exception e) {
             return false;
         }
@@ -579,7 +604,8 @@ final class YouTubeWeb {
         return v;
     }
 
-    private static Video videoOembed(String id) throws IOException {
+    /** Its name, picture and channel only: this can't say whether it's live. */
+    static Video videoOembed(String id) throws IOException {
         JSONObject o = Http.getJsonObject("https://www.youtube.com/oembed?url=" + Http.enc("https://www.youtube.com/watch?v=" + id) + "&format=json", null);
         Video v = new Video();
         v.service = Service.YOUTUBE;
@@ -608,38 +634,37 @@ final class YouTubeWeb {
     static long liveStartedAt(String videoId) {
         try {
             Object[] info = liveInfo(videoId);
-            return info == null ? 0 : (Long) info[2];
+            return info == null ? 0 : (Long) info[1];
         } catch (IOException e) {
             return 0;
         }
     }
 
-    /** A live stream's start and DVR flag come from the same page. Keep only those fields. */
     private static Object[] cachedLiveInfo(String videoId) {
-        Object[] kept = LIVE_INFO.get(videoId);
-        return kept != null && System.currentTimeMillis() - (Long) kept[0] < PAGE_KEPT_MS ? kept : null;
+        return LIVE_INFO.get(videoId, System.currentTimeMillis());
     }
 
+    /** A live stream's start and DVR flag come from the same page: read once for those asking together. */
     private static Object[] liveInfo(String videoId) throws IOException {
-        Object[] kept = cachedLiveInfo(videoId);
-        if (kept != null) return kept;
-        watchPage(videoId);
-        return LIVE_INFO.get(videoId);
+        return LIVE_INFO.fetch(videoId, System::currentTimeMillis, () -> {
+            watchPage(videoId);
+            return cachedLiveInfo(videoId);
+        });
     }
 
     static Boolean liveDvr(String videoId) throws IOException {
         Object[] info = liveInfo(videoId);
-        return info == null ? null : (Boolean) info[1];
+        return info == null ? null : (Boolean) info[0];
     }
 
     static Boolean knownDvr(String videoId) {
         Object[] info = cachedLiveInfo(videoId);
-        return info == null ? null : (Boolean) info[1];
+        return info == null ? null : (Boolean) info[0];
     }
 
     static long knownStartedAt(String videoId) {
         Object[] info = cachedLiveInfo(videoId);
-        return info == null ? 0 : (Long) info[2];
+        return info == null ? 0 : (Long) info[1];
     }
 
     static Boolean dvrIn(String html) {
@@ -775,21 +800,17 @@ final class YouTubeWeb {
     static Channel resolveChannel(String handle) throws IOException {
         String h = html(handle);
         JSONObject d = data(h);
-        JSONObject md = d.optJSONObject("metadata") == null ? null : d.optJSONObject("metadata").optJSONObject("channelMetadataRenderer");
+        Channel c = new Channel();
+        JSONObject md = named(c, h, d);
         String id = md == null ? "" : J.str(md, "externalId");
         if (id.isEmpty()) {
             Matcher m = BROWSE_ID.matcher(h);
             if (m.find()) id = m.group(1);
         }
         if (id.isEmpty()) throw new IOException("No YouTube channel called " + handle);
-        Channel c = new Channel();
         c.service = Service.YOUTUBE;
         c.id = id;
         c.login = handle.startsWith("@") ? handle : id; // an old-style link names the page, not the channel's handle
-        c.name = md == null ? "" : J.str(md, "title");
-        c.avatar = md == null ? "" : lastThumb(md.optJSONObject("avatar"));
-        if (c.name.isEmpty()) c.name = pageTitle(h, d);
-        if (c.avatar.isEmpty()) c.avatar = pageAvatar(h);
         return c;
     }
 }

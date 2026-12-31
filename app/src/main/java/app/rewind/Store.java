@@ -90,7 +90,7 @@ final class Store {
         for (String k : follows.getAll().keySet()) if (k.startsWith("acct_") || k.startsWith("imp_")) old = true;
         if (!old) return;
         List<Followed> all = allFollowed();
-        SharedPreferences.Editor e = follows.edit().putString("local", toJson(all));
+        SharedPreferences.Editor e = putFollowed(all);
         for (String k : follows.getAll().keySet()) if (k.startsWith("acct") || k.startsWith("imp")) e.remove(k);
         e.apply();
     }
@@ -216,7 +216,7 @@ final class Store {
             boolean had = list.removeIf(f -> these.contains(f.key().toLowerCase(java.util.Locale.ROOT)));
             if (!hide && !had) return; // none of them was hidden
             if (hide) for (Channel c : channels) list.add(Followed.of(c));
-            settings.edit().putString("hidden", toJson(list)).apply();
+            settings.edit().putString("hidden", toJson(list, settings.getString("hidden", "[]"))).apply();
             hiddenGen.incrementAndGet();
             hiddenCache = null;
         }
@@ -273,7 +273,7 @@ final class Store {
     Service categoryService() {
         String raw = settings.getString("catService", "");
         if (raw == null || raw.isEmpty()) return null;
-        Service s = Service.of(raw);
+        Service s = Service.tryOf(raw);
         return s != null && Provider.usable(s) ? s : null;
     }
 
@@ -756,20 +756,17 @@ final class Store {
         return settings.getBoolean("showRemoved", true);
     }
 
-    /** Twitch chat: a red stripe beside the messages a moderator removes, which then aren't dimmed (only while they're shown). */
+    /** Twitch chat: a red outline around the messages a moderator removes, which then aren't dimmed (only while they're shown). */
     boolean highlightRemoved() {
         return settings.getBoolean("highlightRemoved", false);
     }
 
-    /** The one setting those two make ({@link Options#REMOVED}): hidden, shown, or shown and highlighted. */
-    int removedMessages() {
-        return !showRemoved() ? Options.REMOVED_HIDDEN : highlightRemoved() ? Options.REMOVED_HIGHLIGHTED : Options.REMOVED_SHOWN;
+    void setShowRemoved(boolean on) {
+        settings.edit().putBoolean("showRemoved", on).apply();
     }
 
-    /** Saved under the two names it always had, in one write, so backups and other TVs read it as before. */
-    void setRemovedMessages(int choice) {
-        if (choice == removedMessages()) return; // the choice it already is, picked again: nothing to save
-        settings.edit().putBoolean("showRemoved", choice != Options.REMOVED_HIDDEN).putBoolean("highlightRemoved", choice == Options.REMOVED_HIGHLIGHTED).apply();
+    void setHighlightRemoved(boolean on) {
+        settings.edit().putBoolean("highlightRemoved", on).apply();
     }
 
     /** Count chat in the background while it runs, for Chat stats (off: no counting, and no Chat stats options). */
@@ -975,14 +972,14 @@ final class Store {
 
     static final String PINNED_MESSAGES = "pinnedMessages";
 
-    /** The colour of a highlight's stripe: the one picked, or its own. */
+    /** The colour of a highlight's outline: the one picked, or its own. */
     int highlightColor(Highlight h) {
         return h.valid(settings.getInt(h.key, h.byDefault));
     }
 
     void setHighlightColor(Highlight h, int color) {
         // One that isn't offered (a made-up request to the phone page) changes nothing; nor does picking the one it has.
-        if (Highlight.offered(color) && highlightColor(h) != color) settings.edit().putInt(h.key, color).apply();
+        if (Highlight.offered(color) && highlightColor(h) != color) settings.edit().putInt(h.key, Highlight.saved(color)).apply();
     }
 
     /** Chatters' profile pictures before their names, where the chat has them (YouTube, Rumble): shown, like badges. */
@@ -1437,10 +1434,11 @@ final class Store {
         for (Map.Entry<String, ?> e : saved.entrySet()) {
             if (!(e.getValue() instanceof String)) continue;
             int colon = e.getKey().indexOf(':');
-            if (colon < 0) continue;
+            Service s = colon < 0 ? null : Service.tryOf(e.getKey().substring(0, colon));
+            if (s == null) continue; // a service only a newer version has: the place stays saved under its key
             try {
                 Progress p = parse(new JSONObject((String) e.getValue()));
-                p.video.service = Service.of(e.getKey().substring(0, colon));
+                p.video.service = s;
                 p.video.id = e.getKey().substring(colon + 1);
                 if (p.resumable()) out.add(p);
             } catch (JSONException ignored) {
@@ -1531,6 +1529,11 @@ final class Store {
         return readList(follows.getString("local", "[]"));
     }
 
+    /** For saving the list in place of the one there (caller holds the lock). */
+    private SharedPreferences.Editor putFollowed(List<Followed> list) {
+        return follows.edit().putString("local", toJson(list, follows.getString("local", "[]")));
+    }
+
     boolean isFollowed(Channel c) {
         for (Followed f : followed()) if (f.key().equalsIgnoreCase(c.key())) return true;
         return false;
@@ -1566,7 +1569,7 @@ final class Store {
             for (Followed f : list) have.add(f.key().toLowerCase(java.util.Locale.ROOT));
             int before = list.size();
             for (Channel c : channels) if (have.add(c.key().toLowerCase(java.util.Locale.ROOT))) list.add(Followed.of(c));
-            if (list.size() > before) follows.edit().putString("local", toJson(list)).apply();
+            if (list.size() > before) putFollowed(list).apply();
             return list.size() > before;
         }
     }
@@ -1581,7 +1584,7 @@ final class Store {
         java.util.Set<String> going = lowerKeys(channels);
         synchronized (WRITE_LOCK) {
             List<Followed> list = followed();
-            if (list.removeIf(f -> going.contains(f.key().toLowerCase(java.util.Locale.ROOT)))) follows.edit().putString("local", toJson(list)).apply();
+            if (list.removeIf(f -> going.contains(f.key().toLowerCase(java.util.Locale.ROOT)))) putFollowed(list).apply();
         }
     }
 
@@ -1719,9 +1722,9 @@ final class Store {
         return !c.name.isEmpty() && (!c.name.equals(c.id) || c.name.equalsIgnoreCase(kept));
     }
 
-    /** Home already indexes its results by lower-case channel key. Read and write each list at most once. */
-    void refreshFollowedBatch(Map<String, Channel> fresh) {
-        if (fresh.isEmpty()) return;
+    /** Home already indexes its results by lower-case channel key. Read and write each list at most once. Says whether either changed. */
+    boolean refreshFollowedBatch(Map<String, Channel> fresh) {
+        if (fresh.isEmpty()) return false;
         synchronized (WRITE_LOCK) {
             List<Followed> list = followed();
             boolean changed = false;
@@ -1738,7 +1741,7 @@ final class Store {
                     }
                 }
             }
-            if (changed) follows.edit().putString("local", toJson(list)).apply();
+            if (changed) putFollowed(list).apply();
             // Also repair a matching entry in Recently watched if it still shows an ID or lacks a picture.
             List<Channel> rec = recentChannels();
             boolean recChanged = false;
@@ -1756,6 +1759,30 @@ final class Store {
                 }
             }
             if (recChanged) writeRecentChannels(rec);
+            return changed || recChanged;
+        }
+    }
+
+    /**
+     * The service a saved entry is of; null for one this version doesn't have (saved by a newer one, whose backup or
+     * settings this TV was given). Such an entry is never shown, and {@link #keepUnknown} keeps it for when it's known.
+     */
+    private static Service serviceOf(JSONObject entry) {
+        return Service.tryOf(entry.optString("service", Service.KICK.name()));
+    }
+
+    /** Adds to {@code to}, about to be saved over {@code saved}, the entries there whose service isn't known here, as they are. */
+    private static void keepUnknown(JSONArray saved, JSONArray to) {
+        for (int i = 0; saved != null && i < saved.length(); i++) {
+            JSONObject o = saved.optJSONObject(i);
+            if (o != null && serviceOf(o) == null) to.put(o);
+        }
+    }
+
+    private static void keepUnknown(String saved, JSONArray to) {
+        try {
+            keepUnknown(new JSONArray(saved), to);
+        } catch (JSONException ignored) { // unreadable: nothing in it to keep
         }
     }
 
@@ -1767,18 +1794,19 @@ final class Store {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 Followed f = new Followed();
-                f.service = Service.of(o.optString("service", "KICK"));
+                f.service = serviceOf(o);
                 f.id = o.optString("id", "");
                 f.name = o.optString("name", f.id);
                 f.avatar = o.optString("avatar", "");
-                if (!f.id.isEmpty()) out.add(f);
+                if (f.service != null && !f.id.isEmpty()) out.add(f);
             }
         } catch (JSONException ignored) {
         }
         return out;
     }
 
-    private static String toJson(List<Followed> list) {
+    /** The list as saved in place of {@code saved}. */
+    private static String toJson(List<Followed> list, String saved) {
         JSONArray a = new JSONArray();
         try {
             for (Followed f : list) {
@@ -1791,6 +1819,7 @@ final class Store {
             }
         } catch (JSONException ignored) {
         }
+        keepUnknown(saved, a);
         return a.toString();
     }
 
@@ -1804,15 +1833,24 @@ final class Store {
         /** Two streams side by side (else stacked); null: saved without it (they keep the current choice). */
         Boolean sideBySide;
         List<Channel> channels = new ArrayList<>();
+        /** Its channels of services this version doesn't have, as saved ({@link #serviceOf}). */
+        final JSONArray unknown = new JSONArray();
     }
 
     List<Lineup> lineups() {
+        List<Lineup> out = savedLineups();
+        out.removeIf(l -> l.channels.isEmpty());
+        return out;
+    }
+
+    /** Also those with nothing in them this version can show: for saving them again. */
+    private List<Lineup> savedLineups() {
         List<Lineup> out = new ArrayList<>();
         try {
             JSONArray a = new JSONArray(settings.getString("lineups", "[]"));
             for (int i = 0; i < a.length(); i++) {
                 Lineup l = lineupOf(a.getJSONObject(i));
-                if (!l.name.isEmpty() && !l.channels.isEmpty()) out.add(l);
+                if (!l.name.isEmpty() && l.channels.size() + l.unknown.length() > 0) out.add(l);
             }
         } catch (JSONException ignored) {
         }
@@ -1822,7 +1860,7 @@ final class Store {
     void saveLineup(Lineup l) {
         if (l == null || l.name.isEmpty() || l.channels.isEmpty()) return;
         synchronized (WRITE_LOCK) {
-            List<Lineup> all = lineups();
+            List<Lineup> all = savedLineups();
             all.removeIf(x -> x.name.equalsIgnoreCase(l.name));
             all.add(0, l);
             writeLineups(all);
@@ -1831,7 +1869,7 @@ final class Store {
 
     void deleteLineup(String name) {
         synchronized (WRITE_LOCK) {
-            List<Lineup> all = lineups();
+            List<Lineup> all = savedLineups();
             all.removeIf(x -> x.name.equalsIgnoreCase(name));
             writeLineups(all);
         }
@@ -1853,7 +1891,9 @@ final class Store {
         o.put("focus", l.focus);
         if (l.chatSide != null) o.put("chatSide", l.chatSide);
         if (l.sideBySide != null) o.put("sideBySide", l.sideBySide.booleanValue());
-        o.put("channels", channelsJson(l.channels));
+        JSONArray channels = channelsJson(l.channels);
+        keepUnknown(l.unknown, channels);
+        o.put("channels", channels);
         return o;
     }
 
@@ -1868,15 +1908,15 @@ final class Store {
         return o;
     }
 
-    /** And read back; null when it doesn't say which channel. */
+    /** And read back; null when it doesn't say which channel, or it's of a service this version doesn't have. */
     static Channel channelOf(JSONObject o) {
         Channel c = new Channel();
-        c.service = Service.of(o.optString("service", "KICK"));
+        c.service = serviceOf(o);
         c.id = o.optString("id", "");
         c.login = o.optString("login", c.id);
         c.name = o.optString("name", c.id);
         c.avatar = o.optString("avatar", "");
-        return c.id.isEmpty() ? null : c;
+        return c.id.isEmpty() || c.service == null ? null : c;
     }
 
     private static JSONArray channelsJson(List<Channel> list) throws JSONException {
@@ -1900,6 +1940,7 @@ final class Store {
         if (o.has("chatSide")) l.chatSide = "left".equals(o.optString("chatSide")) ? "left" : "right";
         if (o.has("sideBySide")) l.sideBySide = o.optBoolean("sideBySide");
         channelsOf(o.optJSONArray("channels"), l.channels);
+        keepUnknown(o.optJSONArray("channels"), l.unknown);
         return l;
     }
 
@@ -2514,6 +2555,7 @@ final class Store {
             a = channelsJson(list);
         } catch (JSONException ignored) {
         }
+        keepUnknown(settings.getString("recentChannels", "[]"), a);
         settings.edit().putString("recentChannels", a.toString()).apply();
     }
 
@@ -2526,9 +2568,9 @@ final class Store {
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.getJSONObject(i);
                 Video v = videoOf(o);
-                v.service = Service.of(o.optString("service", "KICK"));
+                v.service = serviceOf(o);
                 v.id = o.optString("id", "");
-                if (!v.id.isEmpty()) out.add(v);
+                if (v.service != null && !v.id.isEmpty()) out.add(v);
             }
         } catch (JSONException ignored) {
         }
@@ -2541,14 +2583,20 @@ final class Store {
         return false;
     }
 
-    void addWatchLater(Video v) {
-        if (v == null || v.id.isEmpty()) return;
+    /** Watch later keeps this many streams. */
+    static final int WATCH_LATER_MAX = 40;
+
+    /** Puts it first in Watch later. Says what happened to make room, in the TV's language: "" unless the list was full. */
+    String addWatchLater(Video v) {
+        if (v == null || v.id.isEmpty()) return "";
         synchronized (WRITE_LOCK) {
             List<Video> all = watchLater();
             all.removeIf(x -> x.key().equalsIgnoreCase(v.key()));
             all.add(0, v);
-            while (all.size() > 40) all.remove(all.size() - 1);
+            boolean full = all.size() > WATCH_LATER_MAX;
+            while (all.size() > WATCH_LATER_MAX) all.remove(all.size() - 1);
             writeWatchLater(all);
+            return full ? I18n.f("Watch later keeps %d streams. The oldest one was removed", WATCH_LATER_MAX) : "";
         }
     }
 
@@ -2573,6 +2621,7 @@ final class Store {
             }
         } catch (JSONException ignored) {
         }
+        keepUnknown(settings.getString("watchLater", "[]"), a);
         settings.edit().putString("watchLater", a.toString()).apply();
     }
 

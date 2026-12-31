@@ -212,7 +212,7 @@ public class InactiveTest {
         assertTrue("nothing found says so", find.contains("if (busy || found.quiet.isEmpty()) Ui.notice(this, Outcome.done(Inactive.said(days, found.quiet.size())).text);"));
         // Many unfollowed at once: one save, and none when none of them was followed.
         String all = Sources.method(Sources.main("Store"), "void unfollowAll(java.util.Collection<Channel> channels)");
-        assertTrue(all.contains("if (list.removeIf(f -> going.contains(f.key().toLowerCase(java.util.Locale.ROOT)))) follows.edit().putString(\"local\", toJson(list)).apply();"));
+        assertTrue(all.contains("if (list.removeIf(f -> going.contains(f.key().toLowerCase(java.util.Locale.ROOT)))) putFollowed(list).apply();"));
         assertTrue(Sources.method(Sources.main("WebFollows"), "private static String apply(JSONObject o, Store s)").contains("s.unfollowAll(chosen);"));
     }
 

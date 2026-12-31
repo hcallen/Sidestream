@@ -51,6 +51,14 @@ final class Sheet extends FrameLayout {
             return this;
         }
 
+        /** What it is set to is a name (or in the TV's language already): shown as it is, like {@link #raw}. */
+        boolean rawValue;
+
+        Row namedValue() {
+            rawValue = true;
+            return this;
+        }
+
         Row(String title, String value, Runnable action, boolean keepOpen) {
             this.title = title;
             this.value = value;
@@ -878,10 +886,21 @@ final class Sheet extends FrameLayout {
         dropdownOn = new java.lang.ref.WeakReference<>(a);
     }
 
+    /** The screen is going (built again after a change on the website, say): its open list goes first, or Android finds a window left behind. */
+    static void closeDropdown(Activity a) {
+        android.widget.PopupWindow list = openList(a);
+        if (list != null) list.dismiss();
+    }
+
     /** The list open under a pill on this screen, or null. It's a window of its own: keys sent to the screen go behind it. */
     static View openDropdown(Activity a) {
+        android.widget.PopupWindow list = openList(a);
+        return list == null ? null : list.getContentView();
+    }
+
+    private static android.widget.PopupWindow openList(Activity a) {
         android.widget.PopupWindow p = dropdown.get();
-        return p != null && dropdownOn.get() == a && p.isShowing() ? p.getContentView() : null;
+        return p != null && dropdownOn.get() == a && p.isShowing() ? p : null;
     }
 
     private void selectChip(int idx) {
@@ -1070,6 +1089,12 @@ final class Sheet extends FrameLayout {
         s.from.note(again != null ? again : otherwise);
     }
 
+    /** The same where the caller knows the new view (its tag is only its place in a list, another one's by now). */
+    static void returnTo(Activity a, View again) {
+        Sheet s = current(a);
+        if (s != null && !FocusHold.onScreen(s.from.view)) s.from.note(again);
+    }
+
     void dismiss() {
         if (getParent() == null) return;
         if (hasFocus()) {
@@ -1234,7 +1259,7 @@ final class Sheet extends FrameLayout {
         boolean about = r.about != null && !r.about.isEmpty();
         if (about) row.addView(Ui.text(a, r.about, Sp.SMALL, Ui.MUTED, false));
         if (r.value != null && !r.value.isEmpty()) {
-            TextView v = Ui.value(a, r.value, Sp.SMALL);
+            TextView v = r.rawValue ? Ui.rawText(a, r.value, Sp.SMALL, Ui.MUTED, true) : Ui.value(a, r.value, Sp.SMALL);
             v.setMaxLines(linesFor(r.value));
             v.setEllipsize(TextUtils.TruncateAt.END);
             View set = v;

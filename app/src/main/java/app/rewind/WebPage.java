@@ -782,15 +782,17 @@ function kOf(el){return el.closest('[data-k]').dataset.k}
 // Its look-again waits while the page is hidden, and goes on when it's back.
 document.addEventListener('visibilitychange',function(){if(!document.hidden&&waitF)loadF(true)});
 var againF,rawF,waitF;function loadF(again){clearTimeout(againF);if(again===true&&document.hidden){waitF=1;return}waitF=0;fetch(K+'/follows',{cache:'no-store'}).then(function(r){return r.text()}).then(function(t){var o=JSON.parse(t),e=document.activeElement,typing=again===true&&e&&e.type=='text'&&e.closest('#flist');
- if(!typing&&!(again===true&&t===rawF)){rawF=t;F=o;F.groups=F.groups||[];renderF()}
+ if(!typing&&!(again===true&&t===rawF)){rawF=t;gotF(o)}
  if(o.checking&&location.hash=='#following')againF=setTimeout(function(){loadF(true)},4000)}).catch(lost)}
 // One change, or a list of them sent one after another; the list is loaded again once, after the last. One that's refused
 // ends it, and what the TV said is shown; done isn't called then (what was ticked or typed stays).
-function editF(body,done){var all=[].concat(body),ok=true;
+function editF(body,done){var all=[].concat(body),ok=true;rawF=null; // what loadF last read isn't what's shown from here on
  function send(i){return fetch(K+'/follows/edit',{method:'POST',body:JSON.stringify(all[i])}).then(function(r){ok=r.ok;return r.text()}).then(function(t){return ok&&i+1<all.length?send(i+1):t})}
  return send(0).then(function(t){if(!ok)done=null;
- return fetch(K+'/follows',{cache:'no-store'}).then(function(r){return r.json()}).then(function(o){F=o;F.groups=F.groups||[];
-  Object.keys(fsel).forEach(function(k){if(!F.follows.some(function(f){return f.key==k&&(fgrp!=NOGRP||inGrp(f))}))delete fsel[k]});renderF();if(done)done(t);else say(t)})}).catch(lost)}
+ return fetch(K+'/follows',{cache:'no-store'}).then(function(r){return r.json()}).then(function(o){gotF(o);if(done)done(t);else say(t)})}).catch(lost)}
+// The list as the TV has it now. Ticks stay only on channels still in it.
+function gotF(o){F=o;F.groups=F.groups||[];
+ Object.keys(fsel).forEach(function(k){if(!F.follows.some(function(f){return f.key==k&&(fgrp!=NOGRP||inGrp(f))}))delete fsel[k]});renderF()}
 // Something for the TV to show, which changes no list: that is loaded again only when the TV doesn't have it any more.
 function onTv(b){go('follows/edit',JSON.stringify(b)).then(function(t){if(t=='{{j:That channel isn't followed any more}}'||t=='{{j:That category isn't followed any more}}')loadF()})}
 function setGrp(g){fgrp=g||'';renderF()}
@@ -799,13 +801,15 @@ function keyNewG(ev,inp){if(ev.key=='Enter'){ev.preventDefault();addNewG(kOf(inp
 /* A bulk action is done: nothing stays selected (else it would count, and be acted on again, out of sight). */
 function bulkDone(t){fsel={};renderF();say(t)}
 function saveBulkNewG(){var inp=$('fbnewIn'),g=(inp.value||'').trim();if(!g){say('{{j:Type a group name first}}');return}
- inp.value='';$('fbnew').hidden=true;editF({action:'group_add',keys:Object.keys(fsel),group:g},bulkDone)}
+ inp.value='';$('fbnew').hidden=true;editF({action:'group_create',keys:Object.keys(fsel),group:g},bulkDone)}
 // A choice list filled from what the TV offers; its options are written again only when they changed, keeping what was picked (at first: the one named).
 function pickF(id,opts,first){var e=$(id),m=opts.map(function(x){return "<option value='"+esc(x.id)+"'>"+esc(x.label)+"</option>"}).join('');
  if(e._m!==m){var v=e._m==null?first:e.value;e.innerHTML=m;e._m=m;e.value=v;if(e.value!==v)e.value=first}return e.value}
 function renderF(){var q=($('fq').value||'').trim().toLowerCase(),n=Object.create(null);
  F.follows.forEach(function(f){if(!n[f.service])n[f.service]=[f.service,f.label,0];n[f.service][2]++});
  (F.categories||[]).forEach(function(c){if(!n[c.service])n[c.service]=[c.service,c.label,0]}); // a service only categories are followed on has its chip too
+ // A service or group filtered to that is gone now (its last channel unfollowed, deleted on the TV): everyone again.
+ if(!n[fsvc])fsvc='';if(fgrp!=NOGRP&&!F.groups.some(function(g){return g.name==fgrp}))fgrp='';
  var ch=[['','{{j:All}}',F.follows.length]];Object.keys(n).sort().forEach(function(s){ch.push(n[s])});
  var chips=ch.map(function(c){return "<button class='chip"+(fsvc==c[0]?" on":"")+"' data-s='"+esc(c[0])+"' onclick='fsvc=this.dataset.s;renderF()'>"+svIcon(c[0])+esc(c[1])+" <small>"+c[2]+"</small></button>"}).join('');
  put($('fchips'),chips);
@@ -827,8 +831,7 @@ function renderF(){var q=($('fq').value||'').trim().toLowerCase(),n=Object.creat
   :fgrp==NOGRP&&!q&&!fsvc?"{{q:Everyone you follow is in a group.}}"
   :fgrp&&fgrp!=NOGRP&&!q&&!fsvc?fmt("{{q:No channels in “%s” yet.}}",esc(fgrp))+" <button class=ghost style='margin:0 0 0 8px;padding:6px 12px;font-size:14px' onclick='setGrp(this.dataset.g)' data-g=''>{{q:Show all channels}}</button>"
   :"{{q:No channels match.}}";
- $('flist').innerHTML=list.map(rowF).join('')||"<div class=card><p class=sub style='margin:0'>"+emptyMsg+"</p></div>";
- var sel=Object.keys(fsel).length;$('fbulk').hidden=!sel;$('fbn').textContent=fmt('{{j:%d selected}}',sel);
+ rowsF(list,"<div class=card><p class=sub style='margin:0'>"+emptyMsg+"</p></div>");bulkF();
  put($('fbgrp'),"<option value=''>{{q:Add to group…}}</option>"+F.groups.map(function(g){return "<option value=\\""+esc(g.name)+"\\">"+esc(g.name)+"</option>"}).join('')+"<option value='__new__'>＋ {{q:New group…}}</option>");
  put($('fglist'),F.groups.length?F.groups.map(function(g){return "<div class=gl><span><b>{{I_FOLDER}} "+esc(g.name)+"</b> <small>"+esc(g.holds)+"</small></span><button class=ghost data-g=\\""+esc(g.name)+"\\" onclick='delGrp(this.dataset.g)'>{{q:Delete}}</button></div>"}).join(''):"<p class=muted>{{q:No groups yet. Create one above to add a custom row to the TV home screen.}}</p>");
  // The categories followed, the ones the filters leave: opening it on the TV, a chip for each group (lit: it's in it), and Unfollow.
@@ -839,12 +842,31 @@ function renderF(){var q=($('fq').value||'').trim().toLowerCase(),n=Object.creat
   +"<button class=ghost data-c=\\""+esc(c.ref)+"\\" onclick=\\"editF({action:'category_unfollow',category:this.dataset.c})\\">{{q:Unfollow}}</button></div>"}).join('')
   :C.length?"<p class=muted>{{q:No categories match.}}</p>":"<p class=muted>{{q:You don't follow any categories yet}} <a href='#addcategories'>{{q:Add categories}}</a></p>"}
 }
+// The bar for the ticked ones.
+function bulkF(){var sel=Object.keys(fsel).length;$('fbulk').hidden=!sel;$('fbn').textContent=fmt('{{j:%d selected}}',sel)}
 function avErr(img){var d=document.createElement('div');d.className=img.className;d.textContent=img.dataset.ch||'?';img.replaceWith(d)}
-function rowF(f){var on=!!fsel[f.key],open=fopen==f.key,gs=f.groups||[],ch=(f.name||'?').charAt(0).toUpperCase();
+// The channels' rows (or `none`, said when there are none): each is made again only when it says something else, so the others keep
+// their picture and the keyboard. Who is ticked and a group name half typed aren't part of what a row says: they are put in it after.
+var newG={}; // by channel
+function rowsF(list,none){var h=$('flist'),back=h.contains(document.activeElement)?hold(h):null,was={},d=document.createElement('div'),
+  all=function(x,q){return Array.prototype.slice.call(q?x.querySelectorAll(q):x.children)},
+  rows=list.length?list.map(function(f){return{k:f.key,m:rowF(f)}}):[{k:'',m:none}];
+ all(h).forEach(function(e){was[e.dataset.k||'']=e});
+ rows.forEach(function(r){var e=was[r.k];if(e&&e._m===r.m){r.e=e;delete was[r.k]}});
+ Object.keys(was).forEach(function(k){h.removeChild(was[k])});
+ d.innerHTML=rows.map(function(r){return r.e?'':r.m}).join('');
+ var made=all(d),at=h.firstChild;
+ rows.forEach(function(r){var e=r.e;
+  if(!e){e=made.shift();e._m=r.m;if(r.k)all(e,'button,input').forEach(function(b){b.dataset.k=r.k;if(b.type=='text')b.value=newG[r.k]||''})} // whose it is, for hold()
+  if(e===at)at=at.nextSibling;else h.insertBefore(e,at);
+  if(r.k)tickF(e)});
+ if(back)back()}
+function tickF(e){var on=!!fsel[e.dataset.k],b=e.querySelector('input');if(b.checked!=on)b.checked=on;if(e.classList.contains('sel')!=on)e.classList.toggle('sel')}
+function rowF(f){var open=fopen==f.key,gs=f.groups||[],ch=(f.name||'?').charAt(0).toUpperCase();
  var gp=open?"<div class=gp><div class=chips>"+(F.groups.length?F.groups.map(function(g){var has=gs.indexOf(g.name)>=0;
-  return "<button class='chip"+(has?" on":"")+"' data-g=\\""+esc(g.name)+"\\" onclick='togG(kOf(this),this.dataset.g,"+(has?"false":"true")+")'>"+(has?"✓ ":"＋ ")+esc(g.name)+"</button>"}).join(''):"<span class=muted>{{q:No groups yet — create one below}}</span>")
-  +"</div><div class=row><input type=text placeholder='{{q:New group name…}}' onkeydown='keyNewG(event,this)'><button onclick='addNewG(kOf(this),this.previousElementSibling)'>{{q:Add}}</button></div></div>":"";
- return "<div class='fr"+(on?" sel":"")+"' data-k=\\""+esc(f.key)+"\\"><label class=fc><input type=checkbox"+(on?" checked":"")+" onchange='selF(kOf(this),this.checked)'></label>"
+  return "<button class='chip"+(has?" on":"")+"' data-id=in data-n=\\""+esc(g.name)+"\\" onclick='togG(kOf(this),this.dataset.n,"+(has?"false":"true")+")'>"+(has?"✓ ":"＋ ")+esc(g.name)+"</button>"}).join(''):"<span class=muted>{{q:No groups yet — create one below}}</span>")
+  +"</div><div class=row><input type=text data-id=new placeholder='{{q:New group name…}}' oninput='newG[kOf(this)]=this.value' onkeydown='keyNewG(event,this)'><button onclick='addNewG(kOf(this),this.previousElementSibling)'>{{q:Add}}</button></div></div>":"";
+ return "<div class=fr data-k=\\""+esc(f.key)+"\\"><label class=fc><input type=checkbox data-id=tick onchange='selF(kOf(this),this.checked,this)'></label>"
  +(f.avatar?"<img class='av"+(f.live?" on-air":"")+"' src=\\""+esc(f.avatar)+"\\" alt='' referrerpolicy=no-referrer loading=lazy data-ch=\\""+esc(ch)+"\\" onerror='avErr(this)'>":"<div class='av"+(f.live?" on-air":"")+"'>"+esc(ch)+"</div>")
  +"<div class=fm><img class=sv-ic src='"+K+"/favicon/"+esc(f.service)+"' alt='"+esc(f.label)+"' title='"+esc(f.label)+"' data-l='"+esc(f.label)+"' data-c='"+esc(f.color)+"' data-t='"+esc(f.text)+"' onerror='svErr(this)'><b>"+esc(f.name)+"</b>"+(f.live?"<span class='tag on-air'>{{q:Live now}}</span>":"")+(f.hidden?"<span class=tag>{{q:Hidden}}</span>":"")
  +gs.map(function(g){return "<span class=tag>{{I_FOLDER}} "+esc(g)+"</span>"}).join('')+(!f.live&&f.last?"<p class=fl>"+esc(f.last)+"</p>":"")+"</div>"
@@ -853,13 +875,14 @@ function rowF(f){var on=!!fsel[f.key],open=fopen==f.key,gs=f.groups||[],ch=(f.na
  +"<button class=ghost onclick=\\"editF({action:(F.follows.filter(function(f){return f.key==kOf(this)},this)[0]||{}).hidden?'unhide':'hide',keys:[kOf(this)]})\\">"+(f.hidden?"{{q:Unhide}}":"{{q:Hide}}")+"</button>"
  +"<button class=ghost onclick='unF([kOf(this)])'>{{q:Unfollow}}</button></div>"+gp+"</div>"}
 function togG(k,g,add){editF({action:add?'group_add':'group_remove',keys:[k],group:g})}
-function addNewG(k,inp){var g=(inp.value||'').trim();if(!g){say('{{j:Type a group name first}}');return}inp.value='';editF({action:'group_create',keys:[k],group:g})}
+function addNewG(k,inp){var g=(inp.value||'').trim();if(!g){say('{{j:Type a group name first}}');return}inp.value='';delete newG[k];editF({action:'group_create',keys:[k],group:g})}
 function createGrp(){var e=$('newGrp'),g=(e.value||'').trim();if(!g){say('{{j:Type a group name first}}');return}e.value='';editF({action:'group_create',keys:[],group:g})}
 function delGrp(g){ask(fmt('{{j:Delete group "%s"? Channels stay followed.}}',g),'{{j:Delete}}',function(){if(fgrp==g)fgrp='';editF({action:'group_delete',group:g})})}
 function addSelToGroup(sel){var g=sel.value;sel.value='';if(!g)return;
  if(g=='__new__'){$('fbnew').hidden=false;$('fbnewIn').focus();return}
  $('fbnew').hidden=true;editF({action:'group_add',keys:Object.keys(fsel),group:g},bulkDone)}
-function selF(k,on){if(on)fsel[k]=1;else delete fsel[k];renderF()}
+// One ticked: only its row and the bar under the list.
+function selF(k,on,b){if(on)fsel[k]=1;else delete fsel[k];tickF(b.closest('.fr'));bulkF()}
 function selAll(){(F.shown||[]).forEach(function(f){fsel[f.key]=1});renderF()}
 // Ticks the followed channels that haven't streamed for the time chosen (the TV asks their services): Unfollow, or untick the ones to keep.
 // The channels the clean-up couldn't tell for (untoldF): the list shows only them (onlyF) until the button is pressed again, none of them ticked.

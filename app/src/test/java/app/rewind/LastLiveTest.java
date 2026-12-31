@@ -184,7 +184,7 @@ public class LastLiveTest {
         assertTrue("it looks again while the services are asked, on its Following tab only", page.contains("if(o.checking&&location.hash=='#following')againF=setTimeout(function(){loadF(true)},4000)"));
         // Looking again draws the list only when something changed, and never under a group name being typed.
         assertTrue(page.contains("typing=again===true&&e&&e.type=='text'&&e.closest('#flist');"));
-        assertTrue(page.contains("if(!typing&&!(again===true&&t===rawF)){rawF=t;F=o;F.groups=F.groups||[];renderF()}"));
+        assertTrue(page.contains("if(!typing&&!(again===true&&t===rawF)){rawF=t;gotF(o)}"));
         // A hidden page doesn't keep asking: the look-again waits, and goes on when the page is back.
         assertTrue(page.contains("function loadF(again){clearTimeout(againF);if(again===true&&document.hidden){waitF=1;return}waitF=0;fetch("));
         assertTrue(page.contains("document.addEventListener('visibilitychange',function(){if(!document.hidden&&waitF)loadF(true)});"));

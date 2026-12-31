@@ -11,8 +11,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 /**
@@ -65,14 +67,16 @@ final class Hype {
     private Hype() {
     }
 
-    private static synchronized ExecutorService pool() {
+    static synchronized ExecutorService pool() {
         if (pool == null) {
-            pool = Executors.newFixedThreadPool(4, r -> {
+            ThreadPoolExecutor p = new ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
                 Thread t = new Thread(r, "hype");
                 t.setDaemon(true);
                 t.setPriority(Thread.MIN_PRIORITY);
                 return t;
             });
+            p.allowCoreThreadTimeOut(true); // one map now and then: its threads go when idle
+            pool = p;
         }
         return pool;
     }

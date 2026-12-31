@@ -301,18 +301,25 @@ final class Stats {
     static final int MONTH = 30;
     /** Days split by service only colour the two-week charts. */
     private static final int CHART_DAYS = 15;
+    /** No watching for longer than this may be a clock that's wrong, until there are this many days watched since (see {@link #tidy}). */
+    private static final int AWAY_DAYS = 60, SURE_DAYS = 7;
 
     /**
      * Drops what no screen can show any more: the old recap's totals, days split by service before the two-week charts,
      * data used by day before the last 30 days, and watch time by day before the best streak's reach. Totals per
      * channel, category and service, and the all-time ones, are all shown (top lists of all time), so they stay. Runs
      * without the stats' lock: it only removes keys that nothing adds to any more, so a save meanwhile loses nothing.
+     * Nothing goes while there was a long time without watching just before today or the last few days watched: the
+     * clock may be wrong (a TV without its network can start years ahead), and all of it would look old. After a real
+     * break it's done once there are enough days again.
      */
     static void tidy(SharedPreferences p, long now) {
         String charts = day(now - CHART_DAYS * 86_400_000L), data = day(now - (MONTH + 1) * 86_400_000L),
                 streaks = day(now - (STREAK_DAYS + 1) * 86_400_000L);
+        java.util.Set<String> keys = p.getAll().keySet();
+        if (longAway(keys, day(now))) return;
         SharedPreferences.Editor e = null;
-        for (String k : p.getAll().keySet()) {
+        for (String k : keys) {
             if (retired(k) || before(k, "dsvc:", charts) || before(k, "net:dsvc:", charts)
                     || before(k, "net:day:", data) || before(k, "day:", streaks)) {
                 if (e == null) e = p.edit();
@@ -320,6 +327,19 @@ final class Stats {
             }
         }
         if (e != null) e.apply(); // saved only when something went
+    }
+
+    /** A long time without watching, before today or one of the last few days watched. */
+    private static boolean longAway(java.util.Set<String> keys, String today) {
+        java.util.TreeSet<String> watched = new java.util.TreeSet<>();
+        for (String k : keys) if (before(k, "day:", today)) watched.add(k.substring(4));
+        String later = today;
+        for (int i = 0; i < SURE_DAYS && !watched.isEmpty(); i++) {
+            String d = watched.pollLast();
+            if (J.utc(later + "T00:00:00Z") - J.utc(d + "T00:00:00Z") > AWAY_DAYS * 86_400_000L) return true;
+            later = d;
+        }
+        return false;
     }
 
     /** A key made of {@code prefix} and a day (then maybe "|" and a service) whose day comes before {@code oldest}. */
@@ -362,8 +382,9 @@ final class Stats {
     /** Days in a row with some watching, ending today (or yesterday); and the longest run. */
     static int[] streaks() {
         SharedPreferences p = prefs();
-        long since = p.getLong("since", System.currentTimeMillis());
-        int days = (int) Math.min(STREAK_DAYS, (System.currentTimeMillis() - since) / 86_400_000L + 2);
+        long now = System.currentTimeMillis(), since = p.getLong("since", now);
+        // Begun "later" than now: the clock was ahead that day, so it doesn't say how far back there is anything.
+        int days = since > now ? STREAK_DAYS : (int) Math.min(STREAK_DAYS, (now - since) / 86_400_000L + 2);
         int current = 0, longest = 0, run = 0;
         boolean counting = true;
         long[] back = Days.last(days);
@@ -761,6 +782,12 @@ final class Stats {
         final int kind;
         /** A heading, a note or a bar's name, in English: translated where it's drawn. */
         final String text;
+
+        /** The text as it is drawn. */
+        String said() {
+            return named ? text : I18n.t(text);
+        }
+
         /** Tiles: {label, value, second line or null}. */
         final List<String[]> tiles = new ArrayList<>();
         /** Columns: their parts, what's under each, whether they count data (else time) and hours (else days). */
@@ -771,6 +798,8 @@ final class Stats {
         long value, max;
         int color;
         String shown = "";
+        /** Its text is a channel's name: shown as it is. */
+        boolean named;
         /** A bar's service, its site icon before the name; or null. */
         Service service;
         /** A note that is all its section has to show. */
@@ -880,7 +909,9 @@ final class Stats {
                 int colon = e.getKey().indexOf(':');
                 if (colon < 0) continue;
                 Service s = Service.tryOf(e.getKey().substring(0, colon));
-                out.add(Block.bar(channelName(e.getKey()), e.getValue(), max, s == null ? Ui.ACCENT : s.color, time(e.getValue()) + pct(e.getValue(), total)).on(s));
+                Block bar = Block.bar(channelName(e.getKey()), e.getValue(), max, s == null ? Ui.ACCENT : s.color, time(e.getValue()) + pct(e.getValue(), total)).on(s);
+                bar.named = true;
+                out.add(bar);
             }
         }
 
@@ -946,7 +977,7 @@ final class Stats {
         double pct = k.max > 0 && k.value > 0 ? Math.max(1, 100.0 * k.value / k.max) : 0;
         boolean own = k.service != null && k.text.equals(k.service.label); // the service's own bar, not a channel's on it
         b.append("<div class=st-bar><span class=n>").append(own ? WebPage.serviceName(k.service)
-                : (k.service == null ? "" : WebPage.serviceIcon(k.service)) + J.escHtml(I18n.t(k.text))).append("</span><span class=t><i style='width:")
+                : (k.service == null ? "" : WebPage.serviceIcon(k.service)) + J.escHtml(k.said())).append("</span><span class=t><i style='width:")
                 .append(String.format(Locale.ROOT, "%.1f", pct)).append("%;background:").append(J.color(k.color))
                 .append("'></i></span><span class=v>").append(J.escHtml(k.shown)).append("</span></div>");
     }

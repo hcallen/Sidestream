@@ -77,6 +77,13 @@ final class WebFollows {
         return new JSONObject().put("keys", keys).put("said", Inactive.said(days, keys.length())).put("untold", Inactive.untold(found.unknown.size())).put("unknown", unknown);
     }
 
+    /** A change that can't be made, and why: the page keeps what was ticked or typed for it. */
+    static final class Refused extends RuntimeException {
+        Refused(String why) {
+            super(why);
+        }
+    }
+
     /**
      * One change: {action, keys, group, items}. Actions: unfollow, follow (items: to undo an unfollow),
      * hide, unhide, open (the channel's page on the TV), group_add, group_remove, group_create, group_delete.
@@ -154,21 +161,21 @@ final class WebFollows {
                 reply = WebWords.t(action.equals("hide") ? "Hidden from live lists and suggestions" : "Shown again");
                 break;
             case "group_create":
-                if (group.isEmpty()) return WebWords.t("Type a group name first");
+                if (group.isEmpty()) throw new Refused(WebWords.t("Type a group name first"));
                 s.addGroup(group);
                 s.setAllInGroup(group, chosen, true);
                 reply = chosen.isEmpty() ? WebWords.f("Created group \"%s\"", group) : inGroup(true, group);
                 break;
             case "group_delete":
-                if (group.isEmpty()) return WebWords.t("Pick a group first");
+                if (group.isEmpty()) throw new Refused(WebWords.t("Pick a group first"));
                 s.deleteGroup(group);
                 reply = WebWords.f("Deleted group \"%s\"", group);
                 break;
             case "group_add":
             case "group_remove":
-                if (group.isEmpty()) return WebWords.t("Pick a group first");
+                if (group.isEmpty()) throw new Refused(WebWords.t("Pick a group first"));
                 boolean add = action.equals("group_add");
-                if (add) s.addGroup(group);
+                if (add && s.group(group) == null) throw new Refused(WebWords.t("That group isn't there any more")); // deleted meanwhile: not made again
                 s.setAllInGroup(group, chosen, add);
                 reply = inGroup(add, group);
                 break;
@@ -187,9 +194,9 @@ final class WebFollows {
             }
             case "category_group": {
                 String category = o.optString("category", "").trim();
-                if (category.isEmpty()) return WebWords.t("Pick a category first");
-                if (group.isEmpty()) return WebWords.t("Pick a group first");
-                if (s.group(group) == null) return WebWords.t("That group isn't there any more");
+                if (category.isEmpty()) throw new Refused(WebWords.t("Pick a category first"));
+                if (group.isEmpty()) throw new Refused(WebWords.t("Pick a group first"));
+                if (s.group(group) == null) throw new Refused(WebWords.t("That group isn't there any more"));
                 boolean in = o.optBoolean("in");
                 s.setCategoryInGroup(group, category, in);
                 reply = inGroup(in, group);
@@ -203,7 +210,7 @@ final class WebFollows {
                 else App.MAIN.post(() -> ChannelActivity.open(Provider.app, c0)); // ended meanwhile: its page
                 return WebWords.f("Opening %s on the TV", c0.name);
             default:
-                return "Unknown change";
+                throw new Refused("Unknown change");
         }
         return reply;
     }

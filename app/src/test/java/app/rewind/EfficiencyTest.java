@@ -428,11 +428,18 @@ public class EfficiencyTest {
     }
 
     /** A web player's start spot counts only once it plays there: a page still loading there can move itself on to live. */
-    @Test public void startSpotCountsOnceItPlays() {
+    @Test public void startSpotCountsOnceItPlays() throws Exception {
         assertTrue(WebStream.startTrusted(60_000, 60_000, 3));
         assertTrue(WebStream.startTrusted(74_900, 60_000, 4));
         assertFalse(WebStream.startTrusted(75_000, 60_000, 4)); // moved on 15 s: the page went somewhere else (live)
         assertFalse(WebStream.startTrusted(60_000, 60_000, 2)); // there, but not enough loaded to play yet
+        // Loading right at the spot is no miss (owner's report, 2026-12-31: "can't be rewound that far" on a stream that could be).
+        assertFalse(WebStream.startMissed(60_000, 60_000, 2));
+        assertTrue(WebStream.startMissed(500_000, 60_000, 2)); // at live instead: sent there again
+        assertFalse(WebStream.startMissed(0, 60_000, 1)); // the page has nothing yet
+        assertFalse(WebStream.startMissed(500_000, 0, 4)); // no spot asked for
+        ScreensTest.inOrder(DriftTest.src("WebStream.java"), "if (startTrusted(now, startMs, readyState)) positionTrusted = true;", "else if (startMissed(now, startMs, readyState) && seekRetries < 5) {",
+                "} else if (seekRetries >= 5 && startMissed(now, startMs, readyState) && now >= Store.MIN_RESUME_MS) {");
     }
 
     /**

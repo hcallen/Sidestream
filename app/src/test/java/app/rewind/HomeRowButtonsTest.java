@@ -27,7 +27,7 @@ public class HomeRowButtonsTest {
     }
 
     @Test public void theButtonsAreRightBesideTheTitle() throws Exception {
-        ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static LinearLayout row(Context c, LinearLayout parent, String title) {"),
+        ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static LinearLayout namedRow(Context c, LinearLayout parent, String title) {"),
                 "line.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1));",
                 "parent.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));", "parent.addView((View) items.getParent());");
         String addBar = home("private LinearLayout addFilterBar(LinearLayout sec, String hintText) {");

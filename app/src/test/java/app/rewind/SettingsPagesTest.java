@@ -56,7 +56,7 @@ public class SettingsPagesTest {
         String chat = Sources.method(Sources.main("SettingsActivity"), "    private void chat() {");
         ScreensTest.inOrder(chat, "boolean statRows = \"stats\".equals(page) && STAT_ROWS[0].equals(sub) && statRowsOffered(stats, chatServices);", "if (menu == null && !statRows && !chatters) sub = null;",
                 "I18n.t(statRows ? STAT_ROWS[1] : chatters ? HIDDEN_CHATTERS[1] : menu.title)", "default: // \"stats\"", "if (statRows) {", "ChatMetric.grouped(", "break;", "(\"chatStatsShown\",",
-                "if (statRowsOffered(stats, chatServices)) {", "final int my = idx;", "link(STAT_ROWS[1], STAT_ROWS[2], () -> openSub(STAT_ROWS[0], my));");
+                "if (statRowsOffered(stats, chatServices)) {", "final int my = opener(STAT_ROWS[0]);", "link(STAT_ROWS[1], STAT_ROWS[2], () -> openSub(STAT_ROWS[0], my));");
         String web = Sources.main("WebSettings");
         String part = web.substring(web.indexOf("chat.heading(\"Chat stats\")"), web.indexOf("out.add(chat);"));
         assertEquals("one box", 1, Sources.count(part, "chat.heading("));
@@ -72,22 +72,22 @@ public class SettingsPagesTest {
                 "for (String[] p : CHAT_PAGES) if (chatPageOffered(p[0], store)) {", "link(p[1], p[2], () -> openPage(p[0], my));", "return;");
         ScreensTest.inOrder(chat, "return;", "case \"place\":", "label(\"chatPosition\")", "label(\"chatWidth\")", "(\"chatSize\",",
                 "case \"highlights\":", "if (menu != null) highlight(menu);", "else for (Highlight h : Highlight.values()) if (h.offered(store)) {",
-                "row(h.title, about(h), h.state(store, ChatMetric.services()), store.highlightColor(h), () -> openSub(h.id, my));",
+                "row(h.title, about(h), h.state(store, ChatMetric.services()), h.swatch(store, ChatMetric.services()), () -> openSub(h.id, my));",
                 "case \"messages\":", "if (chatters) {", "listNote(NameList.HIDDEN);", "nameList(NameList.HIDDEN);", "(\"hiddenReplies\",", "break;",
                 "(\"emoteOnly\",", "(\"bots\",", "(\"showSupport\",", "if (chatServices) {", "link(HIDDEN_CHATTERS[1], HIDDEN_CHATTERS[2], () -> openSub(HIDDEN_CHATTERS[0], my));",
                 "case \"look\":", "(\"chatBackground\",", "toggle(\"chatBadges\",", "toggle(\"chatAvatars\",",
                 "default: // \"stats\"", "about(metric.shownIn(), metric.settingNote()),", "(\"chatStats\",", "(\"chatStatsShown\",", "cornerRow(\"chatStatsPosition\"");
-        for (String id : new String[]{"liveChat", "chatPosition", "chatWidth", "chatSize", "chatBackground", "emoteOnly", "bots", "showSupport", "chatStats", "chatStatsShown"})
+        for (String id : new String[]{"liveChat", "chatPosition", "chatWidth", "chatSize", "chatBackground", "emoteOnly", "bots", "showSupport", "showRemoved", "chatStats", "chatStatsShown"})
             assertEquals(id + " once, with its icons", 1, Sources.count(chat, "toggle(\"" + id + "\", ") + Sources.count(chat, "choose(\"" + id + "\", ") + Sources.count(chat, "about(\"" + id + "\")"));
         for (String id : new String[]{"chatReplay", "chatBadges", "chatAvatars"}) assertEquals(id + " once", 1, Sources.count(chat, "toggle(\"" + id + "\", "));
         assertFalse("in History & storage", chat.contains("chatStatsKeep"));
         // The highlights' own settings are in the menu each of them opens, once, and nowhere on Chat's pages.
         String menu = Sources.method(Sources.main("SettingsActivity"), "    private void highlight(Highlight h) {");
         assertEquals(1, Sources.count(menu, "toggle(\"streamerMentions\", "));
-        assertEquals(1, Sources.count(menu, "choose(\"removedMessages\", "));
-        for (String id : new String[]{"streamerMentions", "supportHighlight", "removedMessages"}) assertFalse(id, chat.contains("\"" + id + "\""));
+        assertEquals(1, Sources.count(menu, "toggle(\"highlightRemoved\", "));
+        for (String id : new String[]{"streamerMentions", "supportHighlight", "highlightRemoved"}) assertFalse(id, chat.contains("\"" + id + "\""));
         ScreensTest.inOrder(menu, "case PINNED:", "toggle(Store.PINNED_MESSAGES, store.pinnedMessages(), store::setPinnedMessages);",
-                "case MENTION:", "store.streamerMentions(), store::setStreamerMentions);", "case SUPPORT:", "store.supportHighlight(), store::setSupportHighlight);", "case REMOVED:", "i -> store.setRemovedMessages(Options.REMOVED[i]));",
+                "case MENTION:", "store.streamerMentions(), store::setStreamerMentions);", "case SUPPORT:", "store.supportHighlight(), store::setSupportHighlight);", "case REMOVED:", "store.highlightRemoved(), store::setHighlightRemoved);",
                 "default:", "listNote(NameList.WORDS);", "colorRow(h);");
         assertFalse("no group headings left on one long page", chat.contains("group(\""));
         for (String[] p : SettingsActivity.CHAT_PAGES)
@@ -99,7 +99,15 @@ public class SettingsPagesTest {
     public void backLeavesAPageBeforeTheSection() throws Exception {
         String src = Sources.main("SettingsActivity");
         ScreensTest.inOrder(Sources.method(src, "    private void openPage(String id, int from) {"), "page = id;", "pageRow = from;", "focusAfter = 0;", "build(true);", "focusPane();");
-        ScreensTest.inOrder(Sources.method(src, "    private void closePage() {"), "page = null;", "focusAfter = pageRow;", "build(true);", "focusPane();");
+        // Back finds the row by the menu it opens: one above it can come or go meanwhile, from the phone page.
+        ScreensTest.inOrder(Sources.method(src, "    private int opener(String id) {"), "if (id.equals(leaving)) backRow = idx;", "return idx;");
+        ScreensTest.inOrder(Sources.method(src, "    private void closePage() {"), "leaving = menu ? sub : page;", "backRow = menu ? subRow : pageRow;", "if (menu) sub = null;", "else page = null;", "build(true);", "focusAfter = backRow;", "leaving = null;", "focusPane();");
+        // The phone page changes a setting: the screen is drawn anew, with the highlight where it was, not in the left list.
+        ScreensTest.inOrder(Sources.method(src, "    protected void onSaveInstanceState(Bundle out) {"), "notePlace();", "if (!inNav) out.putInt(EXTRA_IN_PANE, Math.max(0, lastPaneIdx));");
+        ScreensTest.inOrder(Sources.method(src, "    protected void onResume() {"), "} else if (!started && cameBackTo >= 0) {", "focusAfter = cameBackTo;", "focusPane();", "} else if (!started) {", "inNav = true;");
+        assertTrue(src.contains("cameBackTo = b.getInt(EXTRA_IN_PANE, -1);"));
+        assertEquals("every row that opens a menu", Sources.count(src, "() -> openSub("), Sources.count(src, "final int my = opener(") - 1);
+        assertTrue("and every row that opens a page", src.contains("final int my = opener(p[0]);\n                link(p[1], p[2], () -> openPage(p[0], my));"));
         ScreensTest.inOrder(Sources.method(src, "    private void leavePane() {"), "if (page != null) closePage();", "else focusNav();");
         String keys = Sources.method(src, "    public boolean dispatchKeyEvent(KeyEvent e) {");
         ScreensTest.inOrder(keys, "if (k == KeyEvent.KEYCODE_DPAD_LEFT && atStart) {", "if (down && e.getRepeatCount() == 0) leavePane();",
@@ -118,7 +126,6 @@ public class SettingsPagesTest {
     public void eachHighlightOpensAMenuOfItsOwn() throws Exception {
         String src = Sources.main("SettingsActivity");
         ScreensTest.inOrder(Sources.method(src, "    private void openSub(String id, int from) {"), "sub = id;", "subRow = from;", "focusAfter = 0;", "build(true);", "focusPane();");
-        ScreensTest.inOrder(Sources.method(src, "    private void closePage() {"), "if (sub != null) {", "sub = null;", "focusAfter = subRow;", "} else {", "page = null;", "focusAfter = pageRow;");
         ScreensTest.inOrder(Sources.method(src, "    private void openPage(String id, int from) {"), "page = id;", "sub = null;");
         String chat = Sources.method(src, "    private void chat() {");
         ScreensTest.inOrder(chat, "Highlight menu = \"highlights\".equals(page) ? Highlight.of(sub) : null;", "if (menu != null && !menu.offered(store)) menu = null;",
@@ -135,7 +142,7 @@ public class SettingsPagesTest {
         // The player's menu does the same: a row each, which opens that highlight's menu.
         String menu = Sources.main("ChatMenu");
         ScreensTest.inOrder(Sources.method(menu, "    private void highlights(List<StreamView> all, Runnable onBack) {"), "for (Highlight h : Highlight.values())",
-                "if (offered(h, all)) rows.add(new Sheet.Row(h.row(), h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false).swatch(v.store.highlightColor(h)));");
+                "if (offered(h, all)) rows.add(new Sheet.Row(h.row(), h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false).swatch(h.swatch(v.store, chatServices(all))));");
         ScreensTest.inOrder(Sources.method(menu, "    private void highlight(Highlight h, List<StreamView> all, Runnable onBack) {"), "Sheet.show(v.a, h.title, rows -> {",
                 "case PINNED:", "switchRow(\"📌  Pinned messages\"", "case MENTION:", "case SUPPORT:", "case REMOVED:", "default:", "colorRow(rows, h, again);", "}).onBack(onBack);");
         // Every text of it is in the TV's languages.
@@ -322,7 +329,6 @@ public class SettingsPagesTest {
         // The screen made again with a page open (a sync, a restore): Back still lands on the page's row.
         assertTrue(Sources.method(src, "    protected void onSaveInstanceState(Bundle out) {").contains("out.putInt(EXTRA_PAGE_ROW, pageRow);"));
         assertTrue(src.contains("            pageRow = b.getInt(EXTRA_PAGE_ROW);"));
-        ScreensTest.inOrder(Sources.method(src, "    private void closePage() {"), "page = null;", "focusAfter = pageRow;", "build(true);");
         // ◀ held (to reach the start of a name) leaves one level, not the page and then the section.
         ScreensTest.inOrder(Sources.method(src, "    public boolean dispatchKeyEvent(KeyEvent e) {"), "if (next == null || !Ui.isInside(next, pane) || inOpenRow(f)) {",
                 "if (down && e.getRepeatCount() == 0) leavePane();", "return true;");

@@ -63,6 +63,12 @@ final class LiveScrub {
         this.pill = pill;
     }
 
+    /** The start is the one YouTube's page gave: the player's own place, once it plays, is what seeking lines up with. */
+    boolean startFromPage;
+
+    /** Whether the stream is still opening (null: its player knows when it started before that). */
+    java.util.function.BooleanSupplier opening;
+
     boolean active() {
         return pending >= 0;
     }
@@ -75,7 +81,9 @@ final class LiveScrub {
         boolean fwd = k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD;
         if (!active()) {
             if (!back || !down || !Replays.canRewind(c)) return false;
+            if (Replays.fillStartedAt(c)) startFromPage = true;
             if (c.liveStartedAt <= 0) {
+                if (opening != null && opening.getAsBoolean()) return true; // it is known once the stream plays
                 Ui.notice(a, I18n.t("This stream's start time isn't known, so it can't be rewound."));
                 return true;
             }
@@ -97,7 +105,18 @@ final class LiveScrub {
             if (!down) commit();
             return true;
         }
-        return k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN;
+        if (k == KeyEvent.KEYCODE_MENU && down) { // the options open, and going back is called off: its timer would change the stream under them
+            cancel();
+            barAgain();
+            return false;
+        }
+        return doesNothing(k);
+    }
+
+    /** Keys with nothing to do while a place is chosen: a pause would be of the live stream, which is about to go. */
+    static boolean doesNothing(int k) {
+        return k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                || k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PAUSE;
     }
 
     /** The furthest back the stream's recording reaches. */

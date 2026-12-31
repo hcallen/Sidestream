@@ -111,6 +111,6 @@ public class MultiChatSideTest {
         assertTrue(set.contains("{\"chatStatsPosition\", \"Chat stats position\", \"Which corner it appears in\"}"));
         // chat turned on or off (on the TV or the phone page) brings or takes away the column
         assertTrue(mv.contains("if (columnWidth() != laidColumn) {"));
-        assertTrue(mv.contains("if (\"liveChat\".equals(key) || \"chat\".equals(key)) main.post(this::settle);"));
+        assertTrue(mv.contains("if (\"liveChat\".equals(key) || \"chat\".equals(key)) main.post(this::settleWhenSeen);"));
     }
 }

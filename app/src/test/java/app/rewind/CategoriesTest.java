@@ -305,7 +305,7 @@ public class CategoriesTest {
         String search = Sources.main("SearchActivity");
         assertTrue(search.contains("public class SearchActivity extends Activity implements Screens.Told {"));
         ScreensTest.inOrder(Sources.method(search, "    public void savedChanged() {"), "if (now.equals(cats.mine)) return;", "cats.mine = now;", "categoryLabel();", "findCategories();");
-        ScreensTest.inOrder(Sources.main("PhoneLink"), "if (Categories.sourced(source)) Screens.tell(a);", "else if (a instanceof MainActivity) a.recreate();");
+        ScreensTest.inOrder(Sources.main("PhoneLink"), "Outcome imported = Importer.run(text, svc);", "Screens.tell(App.current());", "break;");
     }
 
     /** The page: its Following tab lists the categories with their groups, and can unfollow one or put it in a group. */
@@ -485,7 +485,7 @@ public class CategoriesTest {
         assertTrue(ui.contains("return categoryTick(store, followed, category, g, Category.name(category), onChange).badge(Category.service(category), false);"));
         assertTrue(ui.contains("Sheet.show(a, Categories.label(name), rows -> {"));
         String settings = Sources.main("SettingsActivity");
-        assertTrue(settings.contains("badged(row(Ui.rawText(this, Category.name(ref), Sp.NAME, Ui.TEXT, true), null, \"›\", () -> Ui.categorySheet(this, store, ref, this::categoriesNow)), Category.service(ref));"));
+        assertTrue(settings.contains("badged(row(Ui.rawText(this, Category.name(ref), Sp.NAME, Ui.TEXT, true), null, \"›\", () -> Ui.categorySheet(this, store, ref, this::categoriesNow)), Category.service(ref))"));
         assertEquals("the badge in front of a row is built once", 1, Sources.count(settings, "ServiceIcons.badge(this, s, 22, false)"));
         // Add categories and Add channels: one row, with a dropdown of the services (owner, 2026-12-29), on the TV and on the page.
         assertTrue(Sources.method(settings, "    private void addCategories() {").contains("addByName(Categories.services(), true);"));
@@ -1019,9 +1019,9 @@ public class CategoriesTest {
         JSONObject group = WebFollows.list().getJSONArray("groups").getJSONObject(0);
         assertEquals("1 category", group.getString("holds"));
         // What the page hears back.
-        assertEquals("Pick a category first", WebFollows.edit(new JSONObject().put("action", "category_group").put("category", "").put("group", "Evening").put("in", true).toString(), () -> { }));
-        assertEquals("Pick a group first", WebFollows.edit(new JSONObject().put("action", "category_group").put("category", t("Chess")).put("group", "").put("in", true).toString(), () -> { }));
-        assertEquals("That group isn't there any more", WebFollows.edit(new JSONObject().put("action", "category_group").put("category", t("Chess")).put("group", "Deleted On The TV").put("in", true).toString(), () -> { }));
+        assertEquals("Pick a category first", org.junit.Assert.assertThrows(WebFollows.Refused.class, () -> WebFollows.edit(new JSONObject().put("action", "category_group").put("category", "").put("group", "Evening").put("in", true).toString(), () -> { })).getMessage());
+        assertEquals("Pick a group first", org.junit.Assert.assertThrows(WebFollows.Refused.class, () -> WebFollows.edit(new JSONObject().put("action", "category_group").put("category", t("Chess")).put("group", "").put("in", true).toString(), () -> { })).getMessage());
+        assertEquals("That group isn't there any more", org.junit.Assert.assertThrows(WebFollows.Refused.class, () -> WebFollows.edit(new JSONObject().put("action", "category_group").put("category", t("Chess")).put("group", "Deleted On The TV").put("in", true).toString(), () -> { })).getMessage());
         assertEquals("Removed from \"Evening\"", WebFollows.edit(new JSONObject().put("action", "category_group").put("category", t("Chess")).put("group", "Evening").put("in", false).toString(), () -> { }));
     }
 
@@ -1060,7 +1060,7 @@ public class CategoriesTest {
         assertEquals("none: the line alone", "3 channels", Categories.and("3 channels", 0));
         assertEquals(Categories.and(I18n.channels(3), 2), Store.holds(3, 2));
         assertEquals(0, Sources.count(Sources.main("Ui"), "currentGroup("));
-        assertEquals("the red of a removed message is written once", 1, Sources.count(Sources.main("LiveChat"), "0xFFE57373"));
+        assertEquals("the red of a Deleted label is written once", 1, Sources.count(Sources.main("LiveChat"), "0xFFE57373"));
         // A group's picked category keeps the picture it was found with.
         ScreensTest.inOrder(Sources.method(Sources.main("Ui"), "    static void groupCategories(Activity a, Store store, String name, Runnable onChange) {"),
                 "store.keepCategoryArt(pictured[0]);", "pictured[0] = cats;", "rows.add(categoryRow(store, followed, c, group, changed));");
@@ -1382,7 +1382,7 @@ public class CategoriesTest {
         // Neither the strip nor the row of tiles cuts a tile at its own edges, and the strip's padding isn't cut either.
         ScreensTest.inOrder(strip, "hs.setClipToPadding(false);", "hs.setClipChildren(false);", "hs.setPadding(pad, dp(c, 6), dp(c, 36), dp(c, 6));",
                 "items.setClipChildren(false);", "hs.addView(items);", "return items;");
-        ScreensTest.inOrder(Sources.method(ui, "    static LinearLayout row(Context c, LinearLayout parent, String title) {"),
+        ScreensTest.inOrder(Sources.method(ui, "    static LinearLayout namedRow(Context c, LinearLayout parent, String title) {"),
                 "LinearLayout items = tileStrip(c, 16);", "parent.addView((View) items.getParent());", "items.setTag(t);");
         assertEquals("one strip for every row of tiles", 1, Sources.count(ui, "hs.setClipChildren(false);"));
         ScreensTest.inOrder(Sources.method(search, "    protected void onCreate(Bundle b) {"), "catRow = Ui.tileStrip(this, 8);", "catRow.setTag(catTitle);",

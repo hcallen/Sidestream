@@ -136,7 +136,7 @@ public class MainActivity extends Activity implements Screens.Told {
         if (catTiles.show(own, this::focusTopLeft)) Ui.setRowVisible(catsRow, !own.isEmpty());
         if (hadFocus) restoreFocus(catsRow, null);
         CategoryRow.pictures(store, own, io, main, () -> {
-            if (!gone()) fillCategories();
+            if (!gone()) whenShown(this::fillCategories); // else onResume does, on coming back
         });
     }
 
@@ -157,7 +157,7 @@ public class MainActivity extends Activity implements Screens.Told {
             catsChecking = false;
             showLiveClock();
             // A refresh asked for counts the ones that weren't due too: no tile was waiting for those, so they're told.
-            catTiles.count();
+            if (!stopped) catTiles.count(); // else onStop let go of them: onResume counts them
             drawGroupsAgain.run();
         }) > 0;
     }
@@ -1181,6 +1181,16 @@ public class MainActivity extends Activity implements Screens.Told {
         return selected;
     }
 
+    /** What picking a service on a row's pill does: the row keeps it ({@code keep}, and saved as {@code id}'s), and shows it from its start. */
+    private java.util.function.Consumer<Service> picks(String id, LinearLayout row, java.util.function.Consumer<Service> keep, Runnable refill) {
+        return s -> {
+            keep.accept(s);
+            store.setHomeFilter(id, s);
+            ((android.widget.HorizontalScrollView) row.getParent()).scrollTo(0, 0);
+            refill.run();
+        };
+    }
+
     private void addServicePill(LinearLayout bar, List<Service> present, Map<Service, Integer> counts, Service current, int allCount,
                                 java.util.function.Consumer<Service> onSelect) {
         Integer count = current == null ? null : counts.get(current);
@@ -1307,12 +1317,7 @@ public class MainActivity extends Activity implements Screens.Told {
         List<Store.Progress> list = store.continueWatching();
         Map<Service, Integer> counts = new EnumMap<>(Service.class);
         for (Store.Progress p : list) counts.put(p.video.service, (counts.get(p.video.service) == null ? 0 : counts.get(p.video.service)) + 1);
-        Service effContinue = fillFilterBar(continueFilterBar, counts, continueFilter, s -> {
-            continueFilter = s;
-            store.setHomeFilter("continue", s);
-            ((android.widget.HorizontalScrollView) continueRow.getParent()).scrollTo(0, 0);
-            fillContinue();
-        });
+        Service effContinue = fillFilterBar(continueFilterBar, counts, continueFilter, picks("continue", continueRow, s -> continueFilter = s, this::fillContinue));
         Ui.setRowVisible(continueRow, !list.isEmpty());
         List<Tile> tiles = new ArrayList<>();
         for (Store.Progress p : list) {
@@ -1407,12 +1412,7 @@ public class MainActivity extends Activity implements Screens.Told {
         list.removeIf(v -> !Provider.shown(v.service));
         Map<Service, Integer> wlCounts = new EnumMap<>(Service.class);
         for (Video v : list) wlCounts.merge(v.service, 1, Integer::sum);
-        Service effWatchLater = fillFilterBar(watchLaterFilterBar, wlCounts, watchLaterFilter, s -> {
-            watchLaterFilter = s;
-            store.setHomeFilter("watchlater", s);
-            ((android.widget.HorizontalScrollView) watchLaterRow.getParent()).scrollTo(0, 0);
-            fillWatchLater();
-        });
+        Service effWatchLater = fillFilterBar(watchLaterFilterBar, wlCounts, watchLaterFilter, picks("watchlater", watchLaterRow, s -> watchLaterFilter = s, this::fillWatchLater));
         Ui.setRowVisible(watchLaterRow, !list.isEmpty());
         if (effWatchLater != null) list.removeIf(v -> v.service != effWatchLater);
         List<Tile> tiles = new ArrayList<>();
@@ -1457,8 +1457,8 @@ public class MainActivity extends Activity implements Screens.Told {
             fillFilterBar(followFilterBar, Collections.emptyMap(), followFilter, s -> {});
             liveStatus.setVisibility(View.GONE);
             drawTiles(followRow, Collections.emptyList(), Collections.singletonList(new Tile(Collections.singletonList("hint"), () -> {
-                LinearLayout hint = Ui.wideCard(this, images, null, null, 0, 0, "Follow channels to see them here",
-                        "Search for a channel and choose Follow");
+                LinearLayout hint = Ui.wideCard(this, images, null, null, 0, 0, I18n.t("Follow channels to see them here"),
+                        I18n.t("Search for a channel and choose Follow"));
                 hint.setOnClickListener(v -> startActivity(new Intent(this, SearchActivity.class)));
                 return tagged(hint, "hint");
             }, Ui.WIDE_W)), null);
@@ -1485,12 +1485,7 @@ public class MainActivity extends Activity implements Screens.Told {
             if (showLive) fillLive(Store.dropHidden(live), liveCounts, followCounts.keySet());
             if (!liveOnly && showFollowing) {
                 // Following: all followed channels (live ones first with live ring), filterable by service.
-                Service effFollow = fillFilterBar(followFilterBar, followCounts, followFilter, s -> {
-                    followFilter = s;
-                    store.setHomeFilter("following", s);
-                    ((android.widget.HorizontalScrollView) followRow.getParent()).scrollTo(0, 0);
-                    fillFollowing();
-                });
+                Service effFollow = fillFilterBar(followFilterBar, followCounts, followFilter, picks("following", followRow, s -> followFilter = s, this::fillFollowing));
                 List<Channel> cards = new ArrayList<>();
                 for (Channel c : live) if (effFollow == null || c.service == effFollow) cards.add(c);
                 for (Channel c : off) if (effFollow == null || c.service == effFollow) cards.add(c);
@@ -1521,12 +1516,7 @@ public class MainActivity extends Activity implements Screens.Told {
     /** Live now: {@code live}, everyone followed who is live and not hidden, in order; {@code followed}: every service with someone followed. */
     private void fillLive(List<Channel> live, Map<Service, Integer> liveCounts, java.util.Set<Service> followed) {
         // Pills for every service you follow, so you can see at a glance which have someone live.
-        Service effLive = fillFilterBar(liveFilterBar, liveCounts, live.isEmpty() ? Collections.emptySet() : followed, liveFilter, -1, s -> {
-            liveFilter = s;
-            store.setHomeFilter("live", s);
-            ((android.widget.HorizontalScrollView) liveRow.getParent()).scrollTo(0, 0);
-            fillFollowing();
-        }, s -> liveSortPill(s == null ? live.size() : liveCounts.getOrDefault(s, 0)));
+        Service effLive = fillFilterBar(liveFilterBar, liveCounts, live.isEmpty() ? Collections.emptySet() : followed, liveFilter, -1, picks("live", liveRow, s -> liveFilter = s, this::fillFollowing), s -> liveSortPill(s == null ? live.size() : liveCounts.getOrDefault(s, 0)));
         List<Channel> filteredLive = new ArrayList<>();
         for (Channel c : live) if (effLive == null || c.service == effLive) filteredLive.add(c);
         if (filteredLive.isEmpty()) {
@@ -1541,19 +1531,23 @@ public class MainActivity extends Activity implements Screens.Told {
             drawTiles(liveRow, Collections.singletonList(togetherLook(filteredLive)), tiles,
                     () -> addWatchTogetherCard(liveRow, filteredLive, "live"));
         } else if (!live.isEmpty() && effLive != null) {
-            Ui.setRowVisible(liveRow, false);
-            if (liveRow.getTag() instanceof View) ((View) liveRow.getTag()).setVisibility(View.VISIBLE); // keep the title and pills
+            onlyLiveTitle();
             liveStatus.setVisibility(View.VISIBLE);
             Ui.setText(liveStatus, I18n.f("None of the %s channels you follow are live right now.", effLive.label));
         } else {
-            Ui.setRowVisible(liveRow, false);
-            if (liveRow.getTag() instanceof View) ((View) liveRow.getTag()).setVisibility(View.VISIBLE);
+            onlyLiveTitle();
             boolean checking = followLoading && fresh == null;
             // While it checks, the pop-up says so (one indicator); this line only when that's turned off.
             liveStatus.setVisibility(checking && Store.liveRefreshInfo() ? View.GONE : View.VISIBLE);
             Ui.setText(liveStatus, !checking && unreached ? Ui.couldntReach(null)
                     : I18n.t(checking ? "Checking who's live…" : "None of your followed channels are live right now."));
         }
+    }
+
+    /** Live now without tiles: its title and pills stay. The title is never hidden on the way, which would lay Home out again after every check. */
+    private void onlyLiveTitle() {
+        ((View) liveRow.getParent()).setVisibility(View.GONE);
+        ((View) liveRow.getTag()).setVisibility(View.VISIBLE);
     }
 
     /** What the rows were drawn from (building their tiles is most of the work of coming back to home). */
@@ -1890,7 +1884,7 @@ public class MainActivity extends Activity implements Screens.Told {
             }
             keepGrown(section, () -> {
                 section.removeAllViews();
-                LinearLayout strip = shown.strip = Ui.row(this, section, g.name);
+                LinearLayout strip = shown.strip = Ui.namedRow(this, section, g.name);
                 LinearLayout bar = addFilterBar(section, "Hold ▲  Row options");
                 if (counts.size() > 1) fillFilterBar(bar, counts, sel, x -> {
                     if (sel == x) return;
@@ -2119,12 +2113,7 @@ public class MainActivity extends Activity implements Screens.Told {
         guideChangesAt = GuideActivity.changesAt(next, now, Ui.nextDay(now));
         Map<Service, Integer> counts = new EnumMap<>(Service.class);
         for (GuideActivity.Item i : next) counts.merge(i.c.service, 1, Integer::sum);
-        Service only = fillFilterBar(guideFilterBar, counts, guideFilter, s -> {
-            guideFilter = s;
-            store.setHomeFilter("guide", s);
-            ((android.widget.HorizontalScrollView) guideRow.getParent()).scrollTo(0, 0);
-            fillGuide(Ui.shownFollowed(store));
-        });
+        Service only = fillFilterBar(guideFilterBar, counts, guideFilter, picks("guide", guideRow, s -> guideFilter = s, () -> fillGuide(Ui.shownFollowed(store))));
         if (only != null) next.removeIf(i -> i.c.service != only);
         if (next.size() > GUIDE_TILES) next = new ArrayList<>(next.subList(0, GUIDE_TILES));
         Ui.setRowVisible(guideRow, !next.isEmpty());
@@ -2178,12 +2167,7 @@ public class MainActivity extends Activity implements Screens.Told {
         if (list.size() > limit) list = new ArrayList<>(list.subList(0, limit));
         Map<Service, Integer> recCounts = new EnumMap<>(Service.class);
         for (Channel rc : list) recCounts.merge(rc.service, 1, Integer::sum);
-        Service effRecent = fillFilterBar(recentFilterBar, recCounts, recentFilter, s -> {
-            recentFilter = s;
-            store.setHomeFilter("recent", s);
-            ((android.widget.HorizontalScrollView) recentRow.getParent()).scrollTo(0, 0);
-            fillRecent();
-        });
+        Service effRecent = fillFilterBar(recentFilterBar, recCounts, recentFilter, picks("recent", recentRow, s -> recentFilter = s, this::fillRecent));
         Ui.setRowVisible(recentRow, !list.isEmpty());
         List<Tile> tiles = new ArrayList<>();
         for (Channel rc : list) {
@@ -2198,8 +2182,8 @@ public class MainActivity extends Activity implements Screens.Told {
     /** Hold OK on a recently watched channel: its menu, with removing it from the row. */
     private void recentOptions(Channel c) {
         Ui.channelSheet(this, store, c, () -> {
-            loadFollowing();
-            refreshAfterHide();
+            fillFollowing(); // no check: the ones in this row are part of each
+            loadPast(false); // asks only when the follows changed
         }, new Sheet.Row("✕  Remove from recently watched", null, () -> {
             store.removeRecentChannel(c);
             fillRecent();
@@ -2364,12 +2348,7 @@ public class MainActivity extends Activity implements Screens.Told {
             int c = pastToShow(shown, s).size();
             if (c > 0) counts.put(s, c);
         }
-        Service effPast = fillFilterBar(pastFilterBar, counts, pastFilter, s -> {
-            pastFilter = s;
-            store.setHomeFilter("past", s);
-            ((android.widget.HorizontalScrollView) row.getParent()).scrollTo(0, 0);
-            fillPast(st);
-        });
+        Service effPast = fillFilterBar(pastFilterBar, counts, pastFilter, picks("past", row, s -> pastFilter = s, () -> fillPast(st)));
         Ui.setRowVisible(row, !shown.isEmpty());
         List<Tile> tiles = new ArrayList<>();
         for (Video v : pastToShow(shown, effPast)) tiles.add(videoTileOf(v, store.getFor(v), true));

@@ -91,6 +91,8 @@ public class SearchActivity extends Activity implements Screens.Told {
 
     private Service filter; // null = all services
     private boolean followingOnly;
+    /** Who was followed when the lists were last looked at for it ({@link #savedChanged}). */
+    private Set<String> followed = java.util.Collections.emptySet();
     /** The categories offered and the one picked: the same as the stream picker's ({@link Browse.Cats}). */
     private final Browse.Cats cats = new Browse.Cats();
     private volatile int searchGen, liveGen;
@@ -98,7 +100,7 @@ public class SearchActivity extends Activity implements Screens.Told {
     private final Runnable runSearch = this::refreshAll;
 
     /** Followed channels with live status, reused for a minute so moving between categories stays quick. */
-    private List<Channel> followedLive;
+    private LiveState.Result followedLive;
     private long followedAt;
     private String followedFor = "";
 
@@ -111,6 +113,7 @@ public class SearchActivity extends Activity implements Screens.Told {
         images = new ImageLoader();
         filter = store.categoryService();
         followingOnly = store.categoryFollowingOnly();
+        followed = store.followedKeys();
         String cat = getIntent().getStringExtra(EXTRA_CATEGORY);
         // null = no category: what's popular live right now.
         if (cat != null && !cat.trim().isEmpty()) toService(Category.service(cat));
@@ -753,9 +756,22 @@ public class SearchActivity extends Activity implements Screens.Told {
         super.onStop();
     }
 
-    /** A category followed or unfollowed elsewhere (Following, the page): the star and the row of yours say so. */
+    /**
+     * A category followed or unfollowed elsewhere (Following, the page): the star and the row of yours say so. A channel
+     * followed elsewhere may belong in "Following only"; one unfollowed stays till the next list, so no place is lost.
+     */
     @Override
     public void savedChanged() {
+        Set<String> follows = store.followedKeys();
+        boolean more = !followed.containsAll(follows);
+        followed = follows;
+        if (more) {
+            liveSeen.clear();
+            if (followingOnly) {
+                searchChannels();
+                loadLive();
+            }
+        }
         List<String> now = store.categories();
         if (now.equals(cats.mine)) return;
         cats.mine = now;
@@ -817,23 +833,25 @@ public class SearchActivity extends Activity implements Screens.Told {
         liveLoading(true);
         liveJob = io.submit(() -> {
             if (gen != liveGen) return;
-            final List<Channel> followed = mine ? followedLive(only) : null;
+            final LiveState.Result check = mine ? followedLive(only) : null;
+            final List<Channel> followed = check == null ? null : check.liveToShow();
+            final boolean known = check == null || check.failed.isEmpty();
             // Each service's streams show as soon as it answers (a service that didn't answer: the others still show).
             Workers.asTheyFinish(Browse.asks(providers, topic), (sofar, failures, last) -> {
                 if (gen != liveGen) return false;
-                liveAnswered(gen, q, topic, mine, followed, Browse.answered(sofar), failures, last, providers.size(), seenKey);
+                liveAnswered(gen, q, topic, mine, followed, known, Browse.answered(sofar), failures, last, providers.size(), seenKey);
                 return true;
             });
         });
     }
 
-    private void liveAnswered(int gen, String q, String topic, boolean mine, List<Channel> followed, List<List<Channel>> lists,
+    private void liveAnswered(int gen, String q, String topic, boolean mine, List<Channel> followed, boolean known, List<List<Channel>> lists,
                               int failures, boolean last, int asked, String seenKey) {
         Browse.LiveList got = Browse.listed(q, topic, mine, followed, lists, mine ? store.followedKeys() : null);
         List<Channel> res = got.channels;
         Set<String> theirCats = got.cats;
         final boolean allFailed = last && asked > 0 && failures == asked;
-        final boolean whole = last && failures == 0;
+        final boolean whole = known && last && failures == 0;
         main.post(() -> {
             if (gen != liveGen || isFinishing()) return;
             if (whole) liveSeen.put(seenKey, got, System.currentTimeMillis()); // a list missing a service isn't kept
@@ -868,8 +886,8 @@ public class SearchActivity extends Activity implements Screens.Told {
         });
     }
 
-    /** Followed channels (for the chosen service) that are live; cached for a minute. */
-    private List<Channel> followedLive(Service only) {
+    /** Who's live among followed channels (for the chosen service); cached for a minute. */
+    private LiveState.Result followedLive(Service only) {
         List<Store.Followed> all = store.allFollowed();
         StringBuilder kb = new StringBuilder(only == null ? "all" : only.name()).append('|');
         for (Store.Followed f : all) {
@@ -882,14 +900,13 @@ public class SearchActivity extends Activity implements Screens.Told {
             if (followedLive != null && key.equals(followedFor) && System.currentTimeMillis() - followedAt < 60_000) return followedLive;
         }
         LiveState.Result r = LiveState.check(all, only, LiveState.freshMs(), 0, null);
-        List<Channel> out = r.live();
-        if (r.interrupted) return out; // a newer search started: not kept
+        if (r.interrupted) return r; // a newer search started: not kept
         synchronized (this) {
-            followedLive = out;
+            followedLive = r;
             followedAt = System.currentTimeMillis();
             followedFor = key;
         }
-        return out;
+        return r;
     }
 
     // ---------------- keys ----------------

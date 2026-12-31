@@ -20,7 +20,7 @@ enum NameList {
             "Hide \"%s\"", "Their messages never show in %s chat",
             "No hidden chatters", "Type a username above to hide their messages",
             "%s is hidden", "%s is shown again"),
-    /** Words and phrases that put a stripe beside the messages they are in ({@link ChatWords}, {@link Highlight#WORD}). */
+    /** Words and phrases that put an outline around the messages they are in ({@link ChatWords}, {@link Highlight#WORD}). */
     WORDS("highlightWords", "Highlighted words",
             "Messages with these words or phrases stand out in chat. Type a word and choose Highlight. Choose Remove to take it off.",
             "Word or phrase", "Highlight", "Remove", "❝", "🗑",

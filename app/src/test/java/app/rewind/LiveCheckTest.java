@@ -421,6 +421,7 @@ public class LiveCheckTest {
             // The first one fails: the one waiting asks itself rather than going without.
             CountDownLatch failing = new CountDownLatch(1), go = new CountDownLatch(1);
             asked.set(0);
+            Thread.sleep(5); // the answer saved above is older than this check's start: in the same millisecond it would count as found by it
             Thread broken = new Thread(() -> LiveState.check(follows, null, 0, 0, null, (svc, l) -> {
                 failing.countDown();
                 go.await();

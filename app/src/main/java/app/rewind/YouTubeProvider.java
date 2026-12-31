@@ -48,7 +48,7 @@ final class YouTubeProvider extends Provider {
 
         /** Whether this video is a stream that is on now. */
         default boolean stillLive(String videoId) throws IOException {
-            return YouTubeWeb.video(videoId).live;
+            return YouTubeWeb.stillLive(videoId);
         }
 
         /** The channel's feed of live streams; null when it has none ({@link YouTubeWeb#streams}). */
@@ -86,7 +86,13 @@ final class YouTubeProvider extends Provider {
      * Each channel's page read in the last minute, the least recently used going first. One read of a page at a time:
      * a check asking while another reads it waits and takes that read.
      */
-    private final Recent<YouTubeWeb.Page> pages = new Recent<>(80, 60_000);
+    private final Recent<YouTubeWeb.Page> pages = new Recent<>(80, PAGE_KEPT_MS);
+    private static final long PAGE_KEPT_MS = 60_000;
+
+    @Override
+    long answerKeptMs() {
+        return PAGE_KEPT_MS;
+    }
 
     private YouTubeWeb.Page page(String id) throws IOException {
         return pages.fetch(id, clock, () -> readPage(id));
@@ -95,7 +101,8 @@ final class YouTubeProvider extends Provider {
     /** Reads the channel's page (over 1 MB), to be kept a minute ({@link #pages}). */
     private YouTubeWeb.Page readPage(String id) throws IOException {
         YouTubeWeb.Page p = web.channel(id, "streams");
-        if (p.videos.isEmpty() && !p.channel.live) {
+        if (p.videos.isEmpty() && p.channel.live) p.uploadsMissing = true; // no past streams kept: videos() asks for its uploads, the live check has no use for them
+        else if (p.videos.isEmpty()) {
             // A channel that hasn't streamed: its uploads instead.
             try {
                 addUploads(id, p);
@@ -111,7 +118,7 @@ final class YouTubeProvider extends Provider {
     private void addUploads(String id, YouTubeWeb.Page p) throws IOException {
         YouTubeWeb.Page v = web.channel(id, "videos");
         p.videos.addAll(v.videos);
-        if (p.channel.name.isEmpty()) p.channel = v.channel;
+        if (p.channel.name.isEmpty() && !p.channel.live) p.channel = v.channel;
         p.uploadsMissing = false;
     }
 
@@ -141,21 +148,28 @@ final class YouTubeProvider extends Provider {
     /**
      * The channel for a player that opened one of its streams. A channel can have several on at once, and its page puts
      * any of them first: the opened one stays the one playing while it's on (an unlisted one isn't on the channel's page,
-     * so it's asked about itself). Ended, or none opened: the channel's first stream.
+     * so it's asked about itself, also when the page has none on). Ended, or none opened: the channel's first stream.
      */
     @Override
     Channel playbackChannel(Channel c) throws IOException {
         YouTubeWeb.Page p = page(c.id);
         Channel first = p.channel.copy();
-        if (c.liveVideoId.isEmpty() || !first.live || first.liveVideoId.equals(c.liveVideoId)) return first;
+        if (c.liveVideoId.isEmpty() || first.liveVideoId.equals(c.liveVideoId)) return first;
         for (Channel l : p.alsoLive) if (l.liveVideoId.equals(c.liveVideoId)) return l.copy();
         if (!web.stillLive(c.liveVideoId)) return first;
+        first.live = true;
         first.liveVideoId = c.liveVideoId;
         first.liveTitle = c.liveTitle;
         first.liveThumb = c.liveThumb;
         first.liveStartedAt = c.liveStartedAt;
         first.viewers = c.viewers;
         return first;
+    }
+
+    /** An unlisted stream isn't on its channel's page: that says it's over only when the stream's own page does too. */
+    @Override
+    boolean stillOn(Channel c) throws IOException {
+        return super.stillOn(c) || !c.liveVideoId.isEmpty() && web.stillLive(c.liveVideoId);
     }
 
     @Override

@@ -191,17 +191,11 @@ final class Inactive {
      * but they share the pill and what the page reads of it: the newest speaks, and it goes with the last one.
      */
     static Found aloud(Collection<Channel> channels, Function<Service, Teller> tellers, Progress say) throws java.io.InterruptedIOException {
-        Object mine = VOICES.begin();
+        Progress mine = VOICES.begin(say);
         try {
-            return among(channels, tellers, new Tally((done, total) -> {
-                synchronized (VOICES) { // the older one's words can't come after the newer one's
-                    if (VOICES.speaks(mine)) say.at(done, total);
-                }
-            }, System::currentTimeMillis));
+            return among(channels, tellers, new Tally(mine, System::currentTimeMillis));
         } finally {
-            synchronized (VOICES) {
-                if (VOICES.end(mine)) say.at(0, 0);
-            }
+            mine.at(0, 0);
         }
     }
 

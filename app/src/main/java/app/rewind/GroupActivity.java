@@ -422,7 +422,7 @@ public final class GroupActivity extends Activity implements Screens.Told {
     static String rowLine(Channel c, Map<String, List<Video>> videos) {
         if (c.live) return Ui.liveLine(c);
         Video last = GroupSort.latest(c, videos);
-        return last == null || Planned.next(c) > 0 ? Ui.offline(c) : Ui.join("Offline", last.title); // beside a plan it would read as that stream's
+        return last == null || Planned.next(c) > 0 ? Ui.offline(c) : Ui.dots(I18n.t("Offline"), last.title); // beside a plan it would read as that stream's
     }
 
     // ---------------- the panel beside the list ----------------

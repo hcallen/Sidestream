@@ -251,8 +251,8 @@ class KickProvider extends Provider { // not final: a test answers its searches 
         JSONObject o = json("https://web.kick.com/api/v1/channels/" + numeric + "/videos");
         List<Video> out = new ArrayList<>();
         JSONArray a = o.optJSONArray("data");
-        if (a == null) return out;
-        for (int i = 0; i < a.length(); i++) {
+        if (a == null && !o.has("data")) throw new IOException("Kick didn't list that channel's past streams"); // not "it has none"
+        for (int i = 0; a != null && i < a.length(); i++) {
             JSONObject s = a.optJSONObject(i);
             if (s == null) continue;
             String status = J.str(s, "status");
@@ -266,7 +266,7 @@ class KickProvider extends Provider { // not final: a test answers its searches 
             x.startedAt = J.utc(J.str(s, "start_time"));
             x.live = s.optBoolean("is_live");
             x.views = s.optLong("viewer_count", s.optLong("views"));
-            if (x.live) x.durationMs = Math.max(0, System.currentTimeMillis() - x.startedAt);
+            if (x.live) x.durationMs = StreamView.liveEdge(x.startedAt, System.currentTimeMillis(), x.durationMs);
             JSONObject cat = s.optJSONObject("category");
             if (cat != null) x.category = J.str(cat, "name");
             JSONObject th = s.optJSONObject("thumbnail");

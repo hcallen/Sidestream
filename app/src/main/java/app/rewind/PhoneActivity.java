@@ -3,6 +3,10 @@ package app.rewind;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkRequest;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -74,7 +78,42 @@ public class PhoneActivity extends Activity {
     @Override
     protected void onRestart() {
         super.onRestart();
+        lookAgain();
+    }
+
+    private void lookAgain() {
         if (!shown.equals(nowBeside(shown, shown()))) recreate();
+    }
+
+    /** The network came up (a TV just woken), went, or gave the TV another address: looked at once for what is told together. */
+    private final Runnable look = this::lookAgain;
+    private final ConnectivityManager.NetworkCallback network = new ConnectivityManager.NetworkCallback() {
+        @Override public void onLinkPropertiesChanged(Network n, LinkProperties p) { changed(); }
+        @Override public void onLost(Network n) { changed(); }
+
+        private void changed() {
+            App.MAIN.removeCallbacks(look);
+            App.MAIN.post(look);
+        }
+    };
+    private boolean listening;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        try {
+            getSystemService(ConnectivityManager.class).registerNetworkCallback(new NetworkRequest.Builder().build(), network);
+            listening = true;
+        } catch (RuntimeException ignored) { // Android won't say: Refresh still looks
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (listening) getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network);
+        listening = false;
+        App.MAIN.removeCallbacks(look);
+        super.onPause();
     }
 
     /** What to show now beside what is {@code drawn}: with no network for the moment (a TV just woken up) the address drawn stays, QR code and all. */

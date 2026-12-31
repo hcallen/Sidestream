@@ -160,7 +160,7 @@ final class LiveEnd {
             for (Channel c : mine) {
                 String about = Ui.join(c.liveCategory, c.viewers > 0 ? I18n.f("%s watching", Ui.count(c.viewers)) : null);
                 String note = c == auto ? I18n.sentences(about, countdown) : (about.isEmpty() ? null : about);
-                rows.add(new Sheet.Row("▶  " + c.name, note, () -> go.accept(c), true).badge(c.service, true));
+                rows.add(new Sheet.Row("▶  " + c.name, note, () -> go.accept(c), true).named().badge(c.service, true));
             }
             rows.add(new Sheet.Row("✕  " + I18n.t("Stay here"), null, () -> done[0] = true, false));
         }).onClose(() -> {

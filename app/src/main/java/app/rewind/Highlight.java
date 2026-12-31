@@ -1,26 +1,26 @@
 package app.rewind;
 
 /**
- * The messages that stand out in chat, each with a stripe in a colour of its own (Settings → Chat → Highlights,
+ * The messages that stand out in chat, each with an outline in a colour of its own (Settings → Chat → Highlights,
  * the player's Chat menu and the phone page all list them from here).
  */
 enum Highlight {
     /** The message pinned at the top of chat. */
-    PINNED("pinned", "pinnedColor", Ui.TEXT, "Pinned messages", "Pinned", "📌"),
+    PINNED("pinned", "pinnedColor", Colors.WHITE, "Pinned messages", "Pinned", "📌"),
     /** A message that @mentions the streamer. */
-    MENTION("mentions", "mentionColor", Ui.ACCENT, "Streamer mentions", "Mentions", "📣"),
+    MENTION("mentions", "mentionColor", Colors.GREEN, "Streamer mentions", "Mentions", "📣"),
     /** Support: subs, gifts, tips, and the like ({@link Support}). */
-    SUPPORT("support", "supportColor", 0xFFFF9E64, "Support messages", "Paid", "💰"),
+    SUPPORT("support", "supportColor", Colors.BLUE, "Support messages", "Paid", "💰"),
     /** A Twitch message a moderator removed, while those are highlighted. */
-    REMOVED("removed", "removedColor", LiveChat.REMOVED_BOX, "Removed messages", "Removed", "🛡"),
+    REMOVED("removed", "removedColor", Colors.RED, "Removed messages", "Removed", "🛡"),
     /** A message with one of the words the viewer highlights ({@link NameList#WORDS}). */
-    WORD("words", "wordColor", 0xFFFFD54A, NameList.WORDS.title, "Words", NameList.WORDS.symbol);
+    WORD("words", "wordColor", Colors.YELLOW, NameList.WORDS.title, "Words", NameList.WORDS.symbol);
 
     /** Its own menu's id: Highlights lists the highlights, and each opens a menu with its switch and its colour (owner, 2026-12-28). */
     final String id;
     /** Where its colour is saved, also its setting's id ({@link SettingsActivity#TEXT}). */
     final String key;
-    /** Its colour until another is picked: the one it always had. */
+    /** Its colour until another is picked: the five are as far apart as they get (owner, 2026-12-31). */
     final int byDefault;
     /**
      * Its name, as its row and its menu are headed; the one word for it where the highlights are listed on a row's one
@@ -48,9 +48,14 @@ enum Highlight {
         return symbol + "  " + title;
     }
 
-    /** The same with the services shown in Settings, and not for support that is itself switched off ({@link Store#showSupport}). */
+    /** Whether its messages are in chat at all, as the settings are: support and removed messages can be left out. */
+    boolean shown(Store store) {
+        return this == SUPPORT ? store.showSupport() : this != REMOVED || store.showRemoved();
+    }
+
+    /** The same with the services shown in Settings, and not for messages that are switched off themselves ({@link Store#showSupport}, {@link Store#showRemoved}). */
     boolean offered(Store store) {
-        return (this != SUPPORT || store.showSupport()) && offered(Provider::shown);
+        return shown(store) && offered(Provider::shown);
     }
 
     /**
@@ -61,28 +66,32 @@ enum Highlight {
         switch (this) {
             case PINNED: return SettingGates.offered(Store.PINNED_MESSAGES, shown);
             case SUPPORT: return SettingGates.offered("supportHighlight", shown);
-            case REMOVED: return SettingGates.offered("removedMessages", shown);
+            case REMOVED: return SettingGates.offered("highlightRemoved", shown);
             default: return SettingGates.offered(key, shown);
         }
     }
 
     /**
-     * How it is set now, in the TV's language, for its row: what its switch says. A swatch of the colour picked for its
-     * stripe goes in front of it, not the colour's name (owner, 2026-12-29), also while it is off or hidden (owner, 2026-12-28):
-     * the colour can be picked either way. {@code services}: whose lists of words count.
+     * How it is set now, in the TV's language, for its row: what its switch says ({@link #swatch} goes in front of it, not
+     * the colour's name; owner, 2026-12-29). {@code services}: whose lists of words count.
      */
     String state(Store store, java.util.Collection<Service> services) {
         switch (this) {
             case PINNED: return I18n.t(store.pinnedMessages() ? "On" : "Off");
             case MENTION: return I18n.t(store.streamerMentions() ? "On" : "Off");
             case SUPPORT: return I18n.t(store.supportHighlight() ? "On" : "Off");
-            case REMOVED: return I18n.t(Options.removedName(store.removedMessages()));
+            case REMOVED: return I18n.t(store.highlightRemoved() ? "On" : "Off");
             default:
                 return NameList.WORDS.howMany(store, services);
         }
     }
 
-    /** Whether its stripe is drawn at all, as the settings are. (Its colour can be picked either way.) */
+    /** The colour of the swatch in front of its row's value; 0, none, while nothing is highlighted: it is off, or no words are on the list (owner, 2026-12-31). */
+    int swatch(Store store, java.util.Collection<Service> services) {
+        return on(store) && (this != WORD || NameList.WORDS.count(store, services) > 0) ? store.highlightColor(this) : 0;
+    }
+
+    /** Whether its outline is drawn at all, as the settings are. (Its colour can be picked either way.) */
     boolean on(Store store) {
         switch (this) {
             case PINNED: return store.pinnedMessages();
@@ -93,8 +102,16 @@ enum Highlight {
         }
     }
 
-    /** The colours a stripe can have. */
-    static final int[] COLORS = {Ui.ACCENT, LiveChat.REMOVED_BOX, Ui.TEXT, 0xFFFFD54A, 0xFFFF9E64, 0xFF5EA8E3, 0xFFC792EA, 0xFFFF8AC4, 0xFF4DD0E1};
+    /** The colours by name, strong enough to tell apart across a room (owner, 2026-12-31: "some of them are too pastel"). */
+    static final class Colors {
+        static final int GREEN = 0xFF00D936, RED = 0xFFFF2020, WHITE = Ui.TEXT, YELLOW = 0xFFFFE600, BLUE = 0xFF2B7BFF;
+        private static final int ORANGE = 0xFFFF8C00, PURPLE = 0xFF9D3DFF, PINK = 0xFFFF40C8, TURQUOISE = 0xFF00E5FF;
+    }
+
+    /** The colours an outline can have. */
+    static final int[] COLORS = {Colors.GREEN, Colors.RED, Colors.WHITE, Colors.YELLOW, Colors.ORANGE, Colors.BLUE, Colors.PURPLE, Colors.PINK, Colors.TURQUOISE};
+    /** The same up to 2026.12.23, in that order: still how they are saved ({@link #saved}). */
+    private static final int[] BEFORE = {0xFF5EE37A, 0xFFE57373, Ui.TEXT, 0xFFFFD54A, 0xFFFF9E64, 0xFF5EA8E3, 0xFFC792EA, 0xFFFF8AC4, 0xFF4DD0E1};
     private static final String[] NAMES = {"Green", "Red", "White", "Yellow", "Orange", "Blue", "Purple", "Pink", "Turquoise"};
 
     static String colorName(int color) {
@@ -102,9 +119,16 @@ enum Highlight {
         return NAMES[0];
     }
 
-    /** {@code saved} if it's one of {@link #COLORS}; anything else (a colour a newer version saved, say) is this highlight's own. */
+    /** {@code saved} if it's one of {@link #COLORS}, or was; anything else (a colour a newer version saved, say) is this highlight's own. */
     int valid(int saved) {
+        for (int i = 0; i < BEFORE.length; i++) if (BEFORE[i] == saved) return COLORS[i];
         return offered(saved) ? saved : byDefault;
+    }
+
+    /** How {@code color}, one of {@link #COLORS}, is saved: as versions before knew it, so a TV that still has one of those shows it too ({@link #valid} reads it back). */
+    static int saved(int color) {
+        for (int i = 0; i < COLORS.length; i++) if (COLORS[i] == color) return BEFORE[i];
+        return color;
     }
 
     /** Whether {@code color} is one of {@link #COLORS}. */

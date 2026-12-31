@@ -71,7 +71,7 @@ public class LessGreenTest {
                 "CompactChip", "GroupBar", "Sheet", // the highlighted or chosen pill
                 "MultiView", // the picked stream
                 "SeekBar", // how far it has played
-                "Emotes", "Highlight", // chat's own colours
+                "Emotes", // chat's own colours
                 "Stats", "StreamHealth", "Diagnostics", // a bar in a chart, "all is well"
                 "PlanRow", // a reminder that is on
                 "ChannelPage"); // a jump's date over the list, green by the owner's order of 2026-12-20
@@ -83,7 +83,6 @@ public class LessGreenTest {
         assertEquals("its own value, a menu entry's text, three highlights, On, a switch that is on, the chosen one of a few, ink on it, a progress bar, and the loading circle", 11, ui.split("\\bACCENT\\b", -1).length - 1);
         for (String once : new String[]{"CompactChip", "GroupBar", "Stats", "StreamHealth", "Diagnostics", "ChannelPage", "Emotes", "SeekBar", "PlanRow"})
             assertEquals(once, 1, Sources.count(Sources.main(once), "Ui.ACCENT"));
-        assertEquals(2, Sources.count(Sources.main("Highlight"), "Ui.ACCENT"));
         assertEquals("only the pills", 4, Sources.count(Sources.main("Sheet"), "Ui.ACCENT"));
         assertEquals("the ring and the picked stream's tag", 2, Sources.count(Sources.main("MultiView"), "Ui.ACCENT"));
     }

@@ -389,6 +389,27 @@ final class ChatStats implements Support.Counter {
         service = s;
         replay = isReplay;
         began = SystemClock.uptimeMillis();
+        leastLag = Long.MAX_VALUE;
+        countAfresh();
+        readMetrics();
+        if (active) main.post(this::sync);
+    }
+
+    /** The history's {@link ChatStatsHistory#clearGeneration} when what's counted now began. */
+    private long generation;
+
+    /**
+     * Saved chat stats were cleared while this chat was being counted: what was counted before goes as well, or the next
+     * save would bring it back, earlier sessions too. From here it counts afresh, into a session of its own (caller
+     * holds the lock). Not while lines wait for the history's answer: nothing is counted yet, and they come here after it.
+     */
+    private void sinceClear() {
+        if (sessionStart != 0 && waiting == null && generation != ChatStatsHistory.clearGeneration) countAfresh();
+    }
+
+    /** Nothing counted, in a session that begins now. */
+    private void countAfresh() {
+        generation = ChatStatsHistory.clearGeneration;
         messages = subs = gifts = bits = kicks = raids = raidViewers = paidCents = resubs = unsplitSubs = 0;
         timeouts = bans = deleted = cleared = 0;
         support.clear();
@@ -406,7 +427,6 @@ final class ChatStats implements Support.Counter {
         spanFrom = spanTo = 0;
         reading = new Clock();
         clock(); // still being read: another broadcast in the same chat
-        leastLag = Long.MAX_VALUE;
         Arrays.fill(subTier, 0);
         Arrays.fill(giftTier, 0);
         chatters.clear();
@@ -419,8 +439,6 @@ final class ChatStats implements Support.Counter {
         peak = 0;
         streamTime = false;
         covered = lastAt = 0;
-        readMetrics();
-        if (active) main.post(this::sync);
     }
 
     /**
@@ -519,13 +537,16 @@ final class ChatStats implements Support.Counter {
         }
     }
 
+    /** Something is about to be counted: it's saved a while from now. */
     private void scheduleCheckpoint() {
+        sinceClear();
         if (!checkpointPending && sessionStart != 0 && store.chatStatsKeep() > 0)
             checkpointPending = main.postDelayed(checkpoint, CHECKPOINT_MS);
     }
 
     @Override
     public synchronized void bits(int n) {
+        if (!on()) return;
         if (notNow(() -> bits(n))) return;
         if (n > 0) scheduleCheckpoint();
         if (n > 0) bits += n;
@@ -584,6 +605,7 @@ final class ChatStats implements Support.Counter {
             askedAt = at;
             return true;
         }
+        sinceClear(); // what was watched before counts again
         return !replay || at <= 0 || watched.first(at);
     }
 
@@ -812,6 +834,7 @@ final class ChatStats implements Support.Counter {
     /** A Twitch USERNOTICE: sub, resub, subgift, raid … ; {@code plan}: the sub's tier. */
     @Override
     public synchronized void notice(String kind, int viewers, String plan) {
+        if (!on()) return;
         if (notNow(() -> notice(kind, viewers, plan))) return;
         scheduleCheckpoint();
         if ("sub".equals(kind) || "resub".equals(kind)) {
@@ -830,6 +853,7 @@ final class ChatStats implements Support.Counter {
 
     /** A moderator's action, by its label ("Timed out", "Banned", "Deleted by a moderator", "Chat cleared …"). */
     synchronized void removal(String label) {
+        sinceClear();
         if ("Timed out".equals(label)) timeouts++;
         else if ("Banned".equals(label)) bans++;
         else if ("Deleted by a moderator".equals(label)) deleted++;
@@ -1524,7 +1548,7 @@ final class ChatStats implements Support.Counter {
                         .put("streamLength", c.liveStartedAt > 0 ? now - c.liveStartedAt : 0).put("url", SiteLinks.link(c));
                 if (c.viewers > 0) e.put("viewers", c.viewers);
             } else return;
-            long generation = ChatStatsHistory.clearGeneration;
+            long generation = this.generation; // cleared since: not saved
             long up = SystemClock.uptimeMillis();
             final boolean detail = withDetail || detailDue(ending, detailAt, up);
             if (detail) detailAt = up;
@@ -1945,7 +1969,7 @@ final class ChatStats implements Support.Counter {
     static Runnable crunch(Activity c, Video v, ChatSource src, Consumer<Whole> done) {
         File dir = new File(c.getCacheDir(), "chatstats");
         // "_3": the top emote's picture is kept, and each use of it counted (older files are worked out again).
-        File f = new File(dir, (v.service.name() + "_" + v.id).replaceAll("[^A-Za-z0-9_-]", "_") + "_3.json");
+        File f = new File(dir, CacheLimit.nameOf(v) + "_3.json");
         final long dur = v.durationMs, start = v.startedAt;
         final String emoteChannel = J.first(v.channelLogin, v.channelId);
         final Service svc = v.service;

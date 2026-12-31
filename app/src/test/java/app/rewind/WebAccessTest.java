@@ -389,7 +389,8 @@ public class WebAccessTest {
         ScreensTest.inOrder(off, "\"The companion website is turned off\"", "quoted(\"Settings\")", "quoted(\"Companion website\")", "quoted(\"Use the companion website\")");
         assertFalse(off.contains("PhoneLink"));
         assertTrue("Refresh and coming back to it show a new code", Sources.method(src, "    private static String shown() {").contains("(web.codeOn() ? web.code : \"\")")
-                && Sources.method(src, "    protected void onRestart() {").contains("if (!shown.equals(nowBeside(shown, shown()))) recreate();"));
+                && Sources.method(src, "    protected void onRestart() {").contains("lookAgain();")
+                && Sources.method(src, "    private void lookAgain() {").contains("if (!shown.equals(nowBeside(shown, shown()))) recreate();"));
         String drawn = "http://192.0.2.7:13390/rewind 123456";
         assertEquals("a TV just woken up, not on its network yet: the QR code stays", drawn, PhoneActivity.nowBeside(drawn, "null 123456"));
         assertNotEquals("another code meanwhile", drawn, PhoneActivity.nowBeside(drawn, "null 654321"));

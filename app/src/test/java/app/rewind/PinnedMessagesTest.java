@@ -173,15 +173,13 @@ public class PinnedMessagesTest {
         assertNotEquals("badges", key, LiveChat.pinKey(message, column, "AB", 13, 0xFFFFFFFF, true, false));
     }
 
-    /** On its card the stripe has the colour picked for it, and takes on the padding after the background (a view's own padding goes when one is set). */
+    /** On its card the outline has the colour picked for it, and takes on the padding after the background (a view's own padding goes when one is set). */
     @Test
-    public void thePinnedMessageHasACardWithAStripe() throws Exception {
+    public void thePinnedMessageHasACardWithAnOutline() throws Exception {
         String place = Sources.method(Sources.main("LiveChat"), "    private void placePin() {");
         ScreensTest.inOrder(place, "int color = store.highlightColor(Highlight.PINNED);", "ChatLines.card(t, color);", "nativePanel.pin(t);");
         assertFalse(place.contains("ChatLines.box("));
-        ScreensTest.inOrder(Sources.method(Sources.main("ChatLines"), "    static void card(View line, int color) {"), "stripe(line, color, Ui.CARD, 8, 0);", "pad(line, 11, 8, 11);");
-        ScreensTest.inOrder(Sources.method(Sources.main("ChatLines"), "    private static void stripe(View line, int color, int ground, int cornersDp, int gapPx) {"),
-                "ColorDrawable(color)", "ColorDrawable(ground)", "d.setLayerWidth(0, wide);", "d.setLayerInset(1, wide, gapPx, 0, gapPx);", "Ui.roundCorners(line, cornersDp);", "line.setBackground(d);");
+        ScreensTest.inOrder(Sources.method(Sources.main("ChatLines"), "    static void card(View line, int color) {"), "line.setBackground(outline(line.getContext(), color, Ui.CARD, 8, 0));", "pad(line, 11, 8, 11);");
         ScreensTest.inOrder(Sources.method(Sources.main("ChatLines"), "    void pin(View v) {"), "lp.bottomMargin = Ui.dp(getContext(), 4);", "at.pins.addView(v, lp);"); // several (merged chats) stay apart
     }
 

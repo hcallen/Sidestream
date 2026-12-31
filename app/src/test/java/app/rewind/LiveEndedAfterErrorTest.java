@@ -46,8 +46,9 @@ public class LiveEndedAfterErrorTest {
     @Test
     public void oneWayOfAsking() throws Exception {
         String sv = Sources.main("StreamView");
-        assertEquals(1, Sources.count(sv, "Provider.of(c.service).channel(c.id)"));
+        assertEquals(1, Sources.count(sv, "Provider.of(c.service).stillOn(c)"));
         assertTrue(Sources.method(sv, "    private void checkLiveEnd() {").contains("final boolean stillLive = stillLive(c);"));
-        assertEquals(0, Sources.count(Sources.main("NativeStream"), "Provider.of(c.service).channel(c.id)"));
+        assertEquals(0, Sources.count(Sources.main("NativeStream"), "Provider.of(c.service).stillOn(c)"));
+        assertEquals(0, Sources.count(sv + Sources.main("NativeStream"), "Provider.of(c.service).channel(c.id)"));
     }
 }

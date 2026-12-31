@@ -159,6 +159,7 @@ public class StorageGrowthTest {
                 .putLong("ch:KICK:chess", 5L).putString("chn:KICK:chess", "Chess").putLong("visits:KICK:chess", 2L)
                 .putLong("cats:KICK|Chess", 5L).putLong("cat:Old", 5L).putLong("svc:KICK", 5L).putLong("total", 5L)
                 .putLong("since", now - 900 * DAY).putInt("remindHours", 2).putString("remindedOn", "2026-12-19").apply();
+        watchedAllWeek(stats, now);
 
         Stats.tidy(stats, now);
 
@@ -175,6 +176,13 @@ public class StorageGrowthTest {
         assertEquals("nothing left to drop: not saved again", saves, stats.writes);
     }
 
+    /** Watched on each of the last seven days: only then is the clock trusted after a long time without. */
+    private static void watchedAllWeek(FakePrefs stats, long now) {
+        FakePrefs.Editor e = stats.edit();
+        for (int d = 1; d <= 7; d++) e.putLong("day:" + Stats.day(now - d * DAY), 60_000L);
+        e.apply();
+    }
+
     /** The streak still reaches back as far as the days kept: the oldest day it reads is never one dropped. */
     @Test
     public void theStreakReadsNoDayThatsDropped() throws Exception {
@@ -182,6 +190,7 @@ public class StorageGrowthTest {
         long[] read = Stats.Days.last(Stats.STREAK_DAYS, now, java.util.TimeZone.getDefault());
         FakePrefs stats = app.file("stats");
         stats.edit().putLong("day:" + Stats.day(read[0]), 60_000L).apply();
+        watchedAllWeek(stats, now);
         Stats.tidy(stats, now);
         assertTrue(stats.contains("day:" + Stats.day(read[0])));
         String streaks = Sources.method(Sources.main("Stats"), "    static int[] streaks() {");
@@ -197,6 +206,7 @@ public class StorageGrowthTest {
         FakePrefs stats = app.file("stats");
         String old = "day:" + Stats.day(System.currentTimeMillis() - 900 * DAY);
         stats.edit().putLong(old, 60_000L).apply();
+        watchedAllWeek(stats, System.currentTimeMillis());
         Stats.WatchClock clock = new Stats.WatchClock(new Stats.Session());
         Channel c = kick("chess", "Chess");
 

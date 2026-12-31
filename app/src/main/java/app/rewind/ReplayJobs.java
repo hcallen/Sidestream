@@ -25,7 +25,7 @@ final class ReplayJobs<T> {
                 T value;
                 try {
                     value = calculate.call();
-                } catch (Exception unavailable) {
+                } catch (Exception | OutOfMemoryError unavailable) {
                     value = null;
                 }
                 T result = value;

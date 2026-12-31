@@ -69,7 +69,7 @@ public class HiddenChatterNoWayAroundTest {
         /** As a moderator's removal leaves it ({@code LiveChat.markRemoved}): the mark beside the flags it had, its red box drawn. */
         void removed() {
             flags = (flags == null ? 0 : (Integer) flags) | LiveChat.REMOVED;
-            tags.put(R.id.chat_box, LiveChat.REMOVED_BOX);
+            tags.put(R.id.chat_box, Highlight.Colors.RED);
         }
     }
 
@@ -104,7 +104,7 @@ public class HiddenChatterNoWayAroundTest {
         Store store = FakePrefs.store(new FakePrefs.App());
         store.setStreamerMentions(true);
         store.setShowSupport(true);
-        store.setRemovedMessages(Options.REMOVED_HIGHLIGHTED);
+        store.setHighlightRemoved(true);
         for (Service s : ChatMetric.services()) {
             store.setChatterHidden(s, TROLL, true);
             for (int kind : new int[]{LiveChat.NO_SUPPORT, LiveChat.WITH_SUPPORT, LiveChat.SUPPORT_ONLY}) {
@@ -181,7 +181,7 @@ public class HiddenChatterNoWayAroundTest {
         Line removed = line(store, Service.TWITCH, TROLL, "@Demo bad words", LiveChat.NO_SUPPORT);
         removed.removed();
         ViewGroup chat = column(plain, paid, removed);
-        store.setRemovedMessages(Options.REMOVED_HIGHLIGHTED);
+        store.setHighlightRemoved(true);
         LiveChat.applyFilters(chat, store, Service.TWITCH);
         assertTrue("before: all show", plain.shows() && paid.shows() && removed.shows());
 
@@ -195,15 +195,14 @@ public class HiddenChatterNoWayAroundTest {
             assertFalse("mix " + mix, plain.shows() || paid.shows() || removed.shows());
         }
 
-        // Shown again, each comes back as what it was: the paid one follows Show support, the removed one its own setting.
+        // Shown again, each comes back as what it was: the paid one follows Show support, the removed one Show removed messages.
         store.setChatterHidden(Service.TWITCH, TROLL, false);
         store.setShowSupport(false);
         LiveChat.applyFilters(chat, store, Service.TWITCH);
         assertTrue(plain.shows());
         assertFalse(paid.shows());
         assertTrue(removed.shows());
-        store.setRemovedMessages(Options.REMOVED_HIDDEN);
-        removed.tags.remove(R.id.chat_box); // the box itself takes a real view to draw or clear
+        store.setShowRemoved(false);
         LiveChat.applyFilters(chat, store, Service.TWITCH);
         assertFalse(removed.shows());
         assertTrue(plain.shows());
@@ -469,7 +468,7 @@ public class HiddenChatterNoWayAroundTest {
         List<Object> watched = LiveChat.filterKey(store);
         store.setHideHiddenReplies(!store.hideHiddenReplies());
         assertNotEquals(watched, LiveChat.filterKey(store));
-        assertEquals("on each update, on each batch of lines and as it leaves the merged chat", 3, Sources.count(Sources.main("ChatPanel"), "applyEmoteOnly();"));
+        assertEquals("as it goes to or leaves the merged chat; a changed setting reaches it at once (AuditChatTest)", 1, Sources.count(Sources.main("ChatPanel"), "applyEmoteOnly();"));
         assertTrue(Sources.method(Sources.main("ChatPanel"), "    void applyEmoteOnly() {").contains("LiveChat.filterLines(lines(), store, emoteService);"));
     }
 
@@ -554,6 +553,7 @@ public class HiddenChatterNoWayAroundTest {
         set(cs, "service", service);
         set(cs, "replay", replay);
         set(cs, "sessionStart", 1L);
+        set(cs, "generation", ChatStatsHistory.clearGeneration);
         return cs;
     }
 

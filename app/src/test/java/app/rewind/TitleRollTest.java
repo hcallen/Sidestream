@@ -94,7 +94,7 @@ public class TitleRollTest {
     public void aSitesBarIsTimedLikeTheOther() throws Exception {
         String web = Sources.main("WebStream");
         ScreensTest.inOrder(Sources.method(web, "    private void timeLiveBar() {"), "main.removeCallbacks(hideOverlay);", "if (barTimed(channel)) main.postDelayed(hideOverlay, LIVE_OVERLAY_MS);");
-        ScreensTest.inOrder(Sources.method(web, "    private void refreshChannel() {"), "channel = fresh;", "liveBar.show(fresh);", "timeLiveBar();");
+        ScreensTest.inOrder(Sources.method(web, "    private void refreshChannel(int attempt) {"), "channel = fresh;", "liveBar.show(fresh);", "timeLiveBar();");
         assertTrue("one that comes up", Sources.method(web, "    void showOverlay() {").contains("timeLiveBar();"));
         assertTrue("one that starts playing late", web.contains("if (wasPaused && !paused && liveBar != null && liveBar.getVisibility() == View.VISIBLE) timeLiveBar();"));
         assertEquals("the live bar's time is set there alone", 1, Sources.count(web, "LIVE_OVERLAY_MS"));

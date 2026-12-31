@@ -207,12 +207,21 @@ final class NativeStream extends StreamView {
     /** A stream that couldn't be loaded says so: OK tries again. */
     @Override
     boolean retryOnOk() {
-        if (message.getVisibility() != View.VISIBLE) return false;
+        if (!okRetries(message.getVisibility() == View.VISIBLE, saysOffline, liveBar.buttonsUp())) return false;
         recovery.reset();
         tryStalledAgain();
         loadLive();
         return true;
     }
+
+    /** The message says the channel is offline: nothing failed, and its bar has buttons. */
+    private boolean saysOffline;
+
+    /** Whether OK tries again: under any message, but an offline channel's bar has buttons, and while they are up OK presses those. (Live, only without an address to play: there are none.) */
+    static boolean okRetries(boolean message, boolean saysOffline, boolean buttonsUp) {
+        return message && !(saysOffline && buttonsUp);
+    }
+
     /** Kick: the bar was put all the way forward in a recording of a stream still going; Kick is being asked whether it still is. */
     private boolean goingLive;
 
@@ -296,7 +305,7 @@ final class NativeStream extends StreamView {
         if (video == null) {
             liveChat = newLiveChat(this::syncLiveBarMargin);
             liveChat.attach(outer, root);
-            liveBar = newBar(new LiveBar(a, images, store, channel.service, () -> host.addStream(this), this::showOverlay));
+            liveBar = newBar(new LiveBar(a, images, store, channel.service, this::leads, () -> host.addStream(this), this::showOverlay));
             scrub = new LiveScrub(a, images, root, store, io, main, this::playInPlace, this::ownPill);
             scrub.behind = this::behindFromPause;
             scrub.channelBar = liveBar;
@@ -446,9 +455,9 @@ final class NativeStream extends StreamView {
                         showMessage(I18n.t("The stream has ended."));
                         liveEnded();
                     }
-                    else if (snapshot && video.live && refreshSnapshot()) save();
-                    else if (snapshot && video.live) caughtUpOrEnded();
-                    else finished();
+                    else if (snapshot && video.live) {
+                        if (!refreshSnapshot()) caughtUpOrEnded();
+                    } else finished();
                 }
             }
 
@@ -710,7 +719,7 @@ final class NativeStream extends StreamView {
 
     @Override
     boolean usesArrow(int keyCode) {
-        if (video == null) return (liveBar != null && liveBar.getVisibility() == View.VISIBLE && liveBar.hasButtons())
+        if (video == null) return (liveBar != null && liveBar.usesArrow(keyCode))
                 || (scrub != null && scrub.active() && sideways(keyCode));
         boolean barUp = pendingSeekMs >= 0 || seekBar.getVisibility() == View.VISIBLE;
         return barUp && sideways(keyCode);
@@ -786,6 +795,7 @@ final class NativeStream extends StreamView {
                 if (liveChat != null) liveChat.show(ch, chatHere());
                 if (!ch.live || ch.playUrl.isEmpty()) {
                     showMessage(I18n.f("%s is offline.", ch.name));
+                    saysOffline = true;
                     showOverlay();
                     if (c0.live && !ch.live) liveEnded(); // it was live a moment ago
                     return;
@@ -1057,6 +1067,7 @@ final class NativeStream extends StreamView {
             return false;
         }
         snapshotDur = d;
+        save(); // before the new copy is loaded: until it plays there is no place to save
         startMs = Math.max(0, d - 2000);
         startApplied = false;
         exactStart = true; // carry on where it was
@@ -1367,9 +1378,8 @@ final class NativeStream extends StreamView {
         if (audioOnlyShows()) return; // no bar comes up now (raise): nothing to time or to draw
         if (liveBar != null) {
             if (channel == null) return;
-            boolean wasHidden = liveBar.getVisibility() != View.VISIBLE;
             raise(liveBar);
-            if (wasHidden) liveBar.focusFirst();
+            liveBar.focusFirst();
             main.removeCallbacks(hideOverlay);
             if (barTimed(channel) && !livePaused) main.postDelayed(hideOverlay, LIVE_OVERLAY_MS);
             return;
@@ -1421,6 +1431,7 @@ final class NativeStream extends StreamView {
         spinner.setVisibility(View.GONE);
         startText.setVisibility(View.GONE);
         message.setText(s);
+        saysOffline = false;
         message.setVisibility(View.VISIBLE);
         syncPaused();
     }
@@ -1461,7 +1472,7 @@ final class NativeStream extends StreamView {
     boolean key(KeyEvent e) {
         if (dimKey(e)) return true;
         // ◀ on a live stream rewinds through it (while the channel bar is up, ◀ moves between its buttons).
-        if (video == null && scrub != null && (scrub.active() || liveBar.getVisibility() != View.VISIBLE || !liveBar.hasButtons()) && scrub.key(e, channel)) return true;
+        if (video == null && scrub != null && (scrub.active() || !liveBar.buttonsUp()) && scrub.key(e, channel)) return true;
         if (video != null) return videoKey(e);
         return liveKey(e);
     }
@@ -1585,10 +1596,13 @@ final class NativeStream extends StreamView {
             player.play();
         }
         if (player != null && video == null && channel != null && channel.live) {
-            liveLagMs = 0;
-            player.seekToDefaultPosition();
+            boolean ended = player.getPlaybackState() == Player.STATE_ENDED; // it says so: going to live would only play its last seconds again
+            if (!ended) {
+                liveLagMs = 0;
+                player.seekToDefaultPosition();
+            }
             if (back) decode();
-            player.play();
+            if (!ended) player.play();
         }
     }
 

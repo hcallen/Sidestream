@@ -49,6 +49,8 @@ public final class GuideActivity extends Activity implements Screens.Told {
     private String readFrom = "";
     private int readChanges;
     private long readAt, changesAt;
+    /** Who was followed at the last check. */
+    private java.util.Set<String> asked = java.util.Collections.emptySet();
 
     /** A day's heading ({@code c} null), or one planned stream; {@code on}: it's live now; {@code late}: it should be. */
     static final class Item {
@@ -346,6 +348,7 @@ public final class GuideActivity extends Activity implements Screens.Told {
     /** Who's live, and the schedules that are due; the list follows as answers come in. A check still fresh is used as it is. */
     private void check() {
         checking = true;
+        asked = store.followedKeys();
         io.execute(() -> {
             LiveState.Result r = LiveState.check(store.allFollowed(), null, LiveState.freshMs(), 0, null);
             if (!r.interrupted) App.MAIN.post(() -> checked(r));
@@ -392,7 +395,7 @@ public final class GuideActivity extends Activity implements Screens.Told {
     /** Also back from a stream: who's live is asked again when the last check is old. */
     @Override protected void onResume() {
         super.onResume();
-        savedChanged();
+        readAgain();
         check();
         App.MAIN.postDelayed(tick, untilTick());
     }
@@ -404,6 +407,16 @@ public final class GuideActivity extends Activity implements Screens.Told {
     }
 
     @Override public void savedChanged() {
+        readAgain();
+        checkNew();
+    }
+
+    /** Someone followed since the last check: their schedule isn't known yet. */
+    void checkNew() {
+        if (!asked.containsAll(store.followedKeys())) check();
+    }
+
+    private void readAgain() {
         if (!readFrom.equals(readFrom())) reload();
         else catchUp();
     }

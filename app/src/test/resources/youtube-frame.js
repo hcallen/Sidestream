@@ -91,15 +91,40 @@ assert.equal(yp.ranges.length, 3);
 q.listeners[0]({source: {}, data: {rwQuality: 1080}}); // from anyone but the embed page: ignored
 assert.equal(yp.ranges.length, 3);
 // Stalled on the pinned quality for 6 s: back to YouTube's own choice, and left there for this video.
+// Each second the frame looks once: tick() lets one go by, and says whether it still watches.
+function tick(fr, times = 1) {
+    let ran = 0;
+    for (; ran < times; ran++) {
+        const t = fr.timers.filter(x => x.fn).at(-1);
+        if (!t) break;
+        assert.equal(t.ms, 1000);
+        const fn = t.fn; t.fn = null; fn();
+    }
+    return ran;
+}
+const running = fr => fr.timers.filter(t => t.fn).length;
+/** A video whose pictures come only while {@code moving}. */
+function clip(readyState) {
+    const c = {readyState, paused: false, moving: false, frames: 0, getVideoPlaybackQuality() { if (this.moving) this.frames += 30; return {totalVideoFrames: this.frames}; }};
+    return c;
+}
+Object.keys(video).forEach(k => delete video[k]);
+Object.assign(video, clip(4), {moving: true});
 q.listeners[0]({source: parent, data: {rwQuality: 0}});
 assert.deepEqual(yp.ranges.at(-1), ['hd1080', 'hd1080']);
+tick(q, 2); // pictures come: watched no longer
+assert.equal(running(q), 0);
 q.docListeners.waiting();
-q.docListeners.playing(); // it got going again in time
-assert.equal(q.timers.at(-1).fn, null);
+video.moving = false; video.readyState = 2;
+tick(q, 3);
+video.moving = true; video.readyState = 4; // it got going again in time
+tick(q, 2);
+assert.equal(running(q), 0);
+assert.deepEqual(yp.ranges.at(-1), ['hd1080', 'hd1080']);
+video.moving = false; video.readyState = 2;
 q.docListeners.waiting();
-const t = q.timers.at(-1);
-assert.equal(t.ms, 6000);
-t.fn();
+q.docListeners.waiting(); // said again: no longer for it
+assert.equal(tick(q, 20), 6);
 assert.deepEqual(yp.ranges.at(-1), ['auto', 'auto']);
 const n = yp.ranges.length;
 q.docListeners.playing();
@@ -111,6 +136,90 @@ assert.equal(yp.ranges.length, n, 'the same choice again keeps it given up');
 // …but a new choice in the menu is tried again.
 q.listeners[0]({source: parent, data: {rwQuality: 720}});
 assert.deepEqual(yp.ranges.at(-1), ['hd720', 'hd720']);
+// Asked for as soon as the sizes are known, before the first picture: the change makes the player load anew, which
+// showed as a picture and then black.
+const early = ytPlayer([]), ev = {readyState: 0, paused: false};
+const eq = frame('www.youtube.com', {parent, video: ev, player: early});
+eq.listeners[0]({source: parent, data: {rwQuality: 0}}); // the sizes aren't known yet
+assert.equal(early.ranges.length, 0);
+early.levels = ['hd1080', 'hd720', 'auto'];
+eq.docListeners.loadedmetadata();
+assert.deepEqual(early.ranges, [['hd1080', 'hd1080']]);
+/** A player that has just been pinned at 1080p, with {@code v} as its video. */
+function pinned(v) {
+    const p = ytPlayer(['hd1080', 'hd720', 'large', 'auto']), fr = frame('www.youtube.com', {parent, video: v, player: p});
+    fr.listeners[0]({source: parent, data: {rwQuality: 0}});
+    assert.deepEqual(p.ranges, [['hd1080', 'hd1080']]);
+    return [p, fr];
+}
+// Loading anew got stuck: YouTube's own choice is back, after 12 s (a slow start is no reason to give up).
+const [stuckP, stuckF] = pinned(clip(0));
+assert.equal(tick(stuckF, 11), 11);
+assert.equal(stuckP.ranges.length, 1);
+assert.equal(tick(stuckF, 20), 1);
+assert.deepEqual(stuckP.ranges.at(-1), ['auto', 'auto']);
+// Black with the sound going on (owner's report, 2026-12-31): the player says it plays, but no picture comes. Within
+// 6 s it gets another format, which makes it load again: the step under the one it was pinned to, whatever it says it has.
+for (const says of ['hd1080', 'unknown', 'large']) {
+    const [blackP, blackF] = pinned(clip(4));
+    blackP.now = says;
+    blackF.docListeners.playing();
+    blackP.ranges.length = 0;
+    assert.equal(tick(blackF, 6), 6);
+    assert.deepEqual(blackP.ranges, [['hd720', 'hd720']], says);
+    // Not pinned higher again meanwhile, and black there too: YouTube's own choice.
+    blackF.docListeners.playing();
+    blackF.listeners[0]({source: parent, data: {rwQuality: 0}});
+    assert.equal(blackP.ranges.length, 1);
+    assert.equal(tick(blackF, 20), 6);
+    assert.deepEqual(blackP.ranges.at(-1), ['auto', 'auto']);
+    assert.equal(running(blackF), 0);
+}
+// Lower and playing, then a stall there: YouTube's own choice as well.
+const lv = clip(4), [stepP, stepF] = pinned(lv);
+tick(stepF, 6);
+lv.moving = true;
+tick(stepF, 3);
+assert.equal(running(stepF), 0);
+lv.moving = false; lv.readyState = 2;
+stepF.docListeners.waiting();
+tick(stepF, 20);
+assert.deepEqual(stepP.ranges, [['hd1080', 'hd1080'], ['hd720', 'hd720'], ['auto', 'auto']]);
+// Seeking over and over, two seconds of loading and one of playing each time, isn't being stuck.
+const sv = clip(4), [seekP, seekF] = pinned(sv);
+sv.moving = true;
+tick(seekF, 3);
+for (let n = 0; n < 8; n++) {
+    sv.moving = false; sv.readyState = 1;
+    seekF.docListeners.waiting();
+    tick(seekF, 2);
+    sv.moving = true; sv.readyState = 4;
+    seekF.docListeners.playing();
+    tick(seekF, 1);
+}
+assert.deepEqual(seekP.ranges, [['hd1080', 'hd1080']]);
+// The lowest there is, black: YouTube's own choice.
+const lowP = ytPlayer(['tiny', 'auto']), lowF = frame('www.youtube.com', {parent, video: clip(4), player: lowP});
+lowF.listeners[0]({source: parent, data: {rwQuality: 0}});
+tick(lowF, 20);
+assert.deepEqual(lowP.ranges.at(-1), ['auto', 'auto']);
+// Paused before the picture came: not watched until it plays, and the quality stays.
+const pv = clip(1), [pauseP, pauseF] = pinned(pv);
+pv.paused = true;
+assert.equal(tick(pauseF, 40), 1);
+assert.equal(running(pauseF), 0);
+pv.paused = false; pv.readyState = 4; pv.moving = true;
+pauseF.docListeners.playing();
+tick(pauseF, 2);
+assert.equal(running(pauseF), 0);
+assert.equal(pauseP.ranges.length, 1);
+// A new choice is watched from the start: the time an earlier one took doesn't count.
+const [newP, newF] = pinned(clip(0));
+tick(newF, 11);
+newF.listeners[0]({source: parent, data: {rwQuality: 720}});
+assert.equal(running(newF), 1);
+tick(newF, 11);
+assert.deepEqual(newP.ranges.at(-1), ['hd720', 'hd720']);
 // Nothing asked yet (the embed page hasn't sent one): YouTube's own choice is left alone.
 const yp2 = ytPlayer(['hd720', 'auto']);
 frame('www.youtube.com', {parent, video, player: yp2}).docListeners.playing();

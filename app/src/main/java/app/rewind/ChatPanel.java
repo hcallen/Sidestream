@@ -9,7 +9,6 @@ import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -126,7 +125,7 @@ final class ChatPanel extends ChatLines {
         setGravity(Gravity.BOTTOM);
         ChatLayout.background(this, false);
         empty = hint(c, "Chat replay");
-        addView(empty);
+        note(empty);
     }
 
     /** What the streamer may be called in this chat. */
@@ -213,7 +212,6 @@ final class ChatPanel extends ChatLines {
         if (nowMs <= 0) return;
         if (read.startsOver(nowMs)) reset(nowMs - CONTEXT_MS);
         read.now = nowMs;
-        applyEmoteOnly();
         showAll(read.due(), UPDATE_MS);
         if (read.until >= nowMs) joining = false; // read up to here: from now on, lines come as they're said
         if (!fetching && read.wantsMore() && android.os.SystemClock.uptimeMillis() >= retryAt) fetch();
@@ -369,7 +367,9 @@ final class ChatPanel extends ChatLines {
 
     @Override
     void mergeInto(ChatLines target, CharSequence mark) {
+        boolean was = merged();
         super.mergeInto(target, mark);
+        if (was && !merged()) applyTextSize(); // the size may have changed while only the merged lines took it
         applyEmoteOnly(); // its own lines, back in view, may be from before a setting changed
         checkShown();
     }
@@ -414,7 +414,6 @@ final class ChatPanel extends ChatLines {
 
     /** A line's view, tagged for the filters. */
     private TextView lineView(ChatSource.Message m) {
-        if (empty.getParent() != null) removeView(empty);
         SpannableStringBuilder b;
         if (m.rendered != null) {
             m.rendered.streamer = streamer;
@@ -461,7 +460,6 @@ final class ChatPanel extends ChatLines {
                 }
                 main.post(() -> {
                     if (gen != generation) return;
-                    applyEmoteOnly();
                     showAll(list, everyMs);
                     joining = false;
                 });
@@ -517,12 +515,7 @@ final class ChatPanel extends ChatLines {
 
     /** After the text size changes: resize the lines already shown. */
     void applyTextSize() {
-        ChatLines at = lines();
-        for (int i = 0; i < at.getChildCount(); i++) {
-            View v = at.getChildAt(i);
-            if (v instanceof TextView && v != empty) ((TextView) v).setTextSize(store.chatSize());
-        }
-        at.fitAll();
+        lines().textSize(store.chatSize());
     }
 
     private boolean clear;

@@ -451,12 +451,38 @@ final class Importer {
         enrichLater(store, list);
     }
 
-    /** Fills in pictures (and names) of followed channels in the background; there may be hundreds. */
-    private static long repairedAt;
+    /** When channels named by their ID are asked about: every minute at the soonest, and ever less often while the answers name none of them. */
+    static final class Repairs {
+        private static final long SOONEST_MS = 60_000, NAMELESS_MS = 600_000;
+        private long at, wait = SOONEST_MS;
+        /** The channels the last answers left without a name (one YouTube no longer knows never gets one). */
+        private java.util.Set<String> nameless = Collections.emptySet();
+
+        /** The soonest it runs again: no use looking for who needs a name before that. */
+        synchronized boolean soon(long now) {
+            return now >= at && now - at < SOONEST_MS; // (at is later when the clock was ahead)
+        }
+
+        /** Whether to ask about {@code ids} now; if so, it counts as asked (as when nobody needs a name). */
+        synchronized boolean due(java.util.Set<String> ids, long now) {
+            if (soon(now) || (!ids.isEmpty() && now >= at && now - at < wait && nameless.containsAll(ids))) return false;
+            at = now;
+            return !ids.isEmpty();
+        }
+
+        /** What came of it: the ones there was an answer for (no network, no answer: asked again soon), and {@code named}, at least one got its name or picture. */
+        synchronized void answered(java.util.Set<String> ids, boolean named) {
+            if (ids.isEmpty()) return;
+            wait = named ? SOONEST_MS : Math.max(NAMELESS_MS, nameless.containsAll(ids) ? wait * 2 : 0);
+            nameless = named ? Collections.emptySet() : ids;
+        }
+    }
+
+    private static final Repairs repairs = new Repairs();
 
     /** Followed or recent YouTube channels still named by their ID: fills in real names, retrying sooner if any remain. */
     static synchronized void repairNames() {
-        if (System.currentTimeMillis() - repairedAt < 60_000) return; // the soonest it runs again: skip the scan
+        if (repairs.soon(System.currentTimeMillis())) return;
         Store store = new Store(Provider.app);
         Map<String, Channel> need = new LinkedHashMap<>();
         for (Store.Followed f : store.followed()) {
@@ -469,10 +495,7 @@ final class Importer {
                 need.putIfAbsent(rc.id, youtube(rc.id, "", rc.avatar));
             }
         }
-        long wait = need.isEmpty() ? 600_000 : 60_000;
-        if (System.currentTimeMillis() - repairedAt < wait) return;
-        repairedAt = System.currentTimeMillis();
-        enrichLater(store, new ArrayList<>(need.values()));
+        if (repairs.due(need.keySet(), System.currentTimeMillis())) enrichLater(store, new ArrayList<>(need.values()), repairs::answered);
     }
 
     static final class FollowBatch {
@@ -492,20 +515,33 @@ final class Importer {
     }
 
     private static void enrichLater(Store store, List<Channel> list) {
+        enrichLater(store, list, (answered, changed) -> { });
+    }
+
+    /**
+     * Fills in pictures (and names) of followed channels in the background; there may be hundreds. {@code done} hears,
+     * on the main thread, whose service answered and whether anything saved changed: only then are the channel cards drawn again.
+     */
+    private static void enrichLater(Store store, List<Channel> list, java.util.function.BiConsumer<java.util.Set<String>, Boolean> done) {
         if (list.isEmpty()) return;
         android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         new Thread(() -> {
             java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
             FollowBatch batch = new FollowBatch();
+            boolean[] changed = {false}; // main thread
+            java.util.Set<String> answered = java.util.concurrent.ConcurrentHashMap.newKeySet();
             Runnable flush = () -> {
                 Map<String, Channel> updates = batch.drain();
-                if (!updates.isEmpty()) store.refreshFollowedBatch(updates);
+                if (!updates.isEmpty() && store.refreshFollowedBatch(updates)) changed[0] = true;
             };
             for (Channel c : list) pool.execute(() -> {
                 try {
                     Channel full = Provider.found(() -> Provider.of(c.service).channel(c.id));
+                    answered.add(c.id);
                     // Saved on the main thread, like every other change to follows, so none is lost.
                     if (full != null && !full.name.isEmpty() && batch.add(full)) main.postDelayed(flush, 500);
+                } catch (java.io.IOException e) {
+                    if (Provider.missing(e)) answered.add(c.id); // it is gone: an answer too
                 } catch (Exception ignored) {
                 }
             });
@@ -517,6 +553,8 @@ final class Importer {
             main.post(() -> {
                 main.removeCallbacks(flush);
                 flush.run();
+                done.accept(answered, changed[0]);
+                if (!changed[0]) return;
                 android.app.Activity a = App.current();
                 if (a instanceof MainActivity) ((MainActivity) a).picturesUpdated();
             });

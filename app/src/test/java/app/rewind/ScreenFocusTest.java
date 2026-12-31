@@ -141,7 +141,7 @@ public class ScreenFocusTest {
     @Test public void comingBackLeavesTheHighlightInAnOpenMenu() throws Exception {
         String resume = Sources.method(Sources.main("SettingsActivity"), "    protected void onResume() {");
         ScreensTest.inOrder(resume, "Sheet open = Sheet.current(this);", "} else if ((inPane || !inNav) && open == null) focusPane();", "if (open != null) open.refresh();");
-        assertEquals("the other one is for a language just changed", 2, Sources.count(resume, "focusPane();"));
+        assertEquals("the others are for a language just changed and a screen drawn anew", 3, Sources.count(resume, "focusPane();"));
     }
 
     /** An icon beside a row of Home that has nothing to do any more (turned off from the website meanwhile) can't take the highlight: its row does. */

@@ -140,7 +140,7 @@ public class SettingsScreensTest {
         ScreensTest.inOrder(Sources.method(tv, "    private View about(String id) {"), "return about(SettingGates.iconRows(id), note(id));");
         for (String id : new String[]{"captions", "chatReplay", "hypeMap", "clipsShown", "replaysShown", "skipMuted", "chatBadges", "chatAvatars", "streamersOnly", "inactiveVideos"})
             assertTrue(id, tv.contains("toggle(\"" + id + "\", "));
-        assertTrue(tv.contains("choose(\"liveRaid\", ") && tv.contains("choose(\"removedMessages\", ") && tv.contains("toggle(Store.PINNED_MESSAGES, ") && tv.contains("about(\"findInactive\")"));
+        assertTrue(tv.contains("choose(\"liveRaid\", ") && tv.contains("toggle(\"showRemoved\", ") && tv.contains("toggle(Store.PINNED_MESSAGES, ") && tv.contains("about(\"findInactive\")"));
         assertTrue(Sources.main("WebSettings").contains("services = SettingGates.iconRows(id);"));
     }
 
@@ -158,7 +158,7 @@ public class SettingsScreensTest {
             for (String id : new String[]{"streamerMentions", "highlightWords"}) assertEquals(id, "{Live chat=" + every + ", Chat replay=[KICK]}", SettingGates.iconRows(id).toString());
             assertEquals("YouTube's own chat replay has them, its live chat here doesn't", "{Live chat=[KICK, RUMBLE, TWITCH], Chat replay=[KICK, TWITCH, YOUTUBE]}", SettingGates.iconRows("chatBadges").toString());
             assertEquals("Rumble has no chat replay here", "{Live chat=[RUMBLE, YOUTUBE], Chat replay=[YOUTUBE]}", SettingGates.iconRows("chatAvatars").toString());
-            assertEquals("told of live only", "{Live chat=[TWITCH]}", SettingGates.iconRows("removedMessages").toString());
+            assertEquals("told of live only", "{Live chat=[TWITCH]}", SettingGates.iconRows("highlightRemoved").toString());
             assertEquals("{Live chat=[KICK, ODYSEE, RUMBLE, YOUTUBE]}", SettingGates.iconRows(Store.PINNED_MESSAGES).toString());
             for (String id : new String[]{"liveChat", "chatPosition", "chatWidth", "chatBackground", "hiddenReplies", "chatStats"}) assertEquals(id, "{=" + every + "}", SettingGates.iconRows(id).toString());
             assertEquals("{=[KICK, TWITCH, YOUTUBE]}", SettingGates.iconRows("chatReplay").toString());

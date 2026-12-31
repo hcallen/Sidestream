@@ -625,7 +625,7 @@ public class StoragePhonePageTest {
         assertTrue(Sources.main("PhoneLink").contains("WebPage.rows(Diagnostics.rows(about), about)"));
         String option = Sources.method(Sources.main("Sheet"), "private static LinearLayout option(Activity a, Row r)");
         ScreensTest.inOrder(option, "row.addView(said);", "if (about) row.addView(Ui.text(a, r.about, Sp.SMALL, Ui.MUTED, false));",
-                "TextView v = Ui.value(a, r.value, Sp.SMALL);");
+                "Ui.value(a, r.value, Sp.SMALL);");
     }
 
     /** On the TV the switch comes first, as on the page, and the rows for typing names have their own title (owner, 2026-12-22). */

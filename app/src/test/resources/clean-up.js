@@ -10,11 +10,11 @@ const said = [], page = {$, svIcon: () => '', say: t => said.push(t), cleanSaid:
     answer: null, fetch: () => Promise.resolve({json: () => page.answer})};
 vm.createContext(page);
 vm.runInContext([cut('var F={follows', '\n'), cut('function fmt(', "document.addEventListener('visibilitychange'"), cut('function put(', '\n'), cut('function pickF(', 'function avErr('), cut('function selF(', '\n'), cut('function setGrp(', '\n'), cut('var untoldF=', 'function unF('),
-    "function rowF(f){return '<'+f.key+(fsel[f.key]?'+':'')+'>'}"].join('\n'), page);
+    "var drawnF=[];function rowsF(l){drawnF=l}function tickF(){}"].join('\n'), page);
 const follow = key => ({key, id: key, name: key, service: 'KICK', label: 'Kick', in: key == 'live' ? ['live'] : [], groups: []});
 page.F = {follows: ['live', 'quiet', 'untold1', 'untold2'].map(follow), groups: [], shows: [{id: 'all', label: 'Everyone'}, {id: 'live', label: 'Live now'}], sorts: [{id: 'az', label: 'A-Z'}],
     categories: [{ref: 'c', name: 'Chess', service: 'KICK', label: 'Kick', groups: []}]};
-const list = () => $('flist').innerHTML, button = $('cleanMore'), press = () => page.onlyUntold();
+const list = () => page.drawnF.map(f => '<' + f.key + (page.fsel[f.key] ? '+' : '') + '>').join(''), button = $('cleanMore'), press = () => page.onlyUntold();
 const find = async answer => { page.answer = answer; page.findInactive({}); await new Promise(r => setTimeout(r, 5)); };
 (async () => {
     page.renderF();
@@ -61,7 +61,7 @@ const find = async answer => { page.answer = answer; page.findInactive({}); awai
     assert.ok(['fgchips', 'fbgrp', 'fglist'].every(id => $(id).innerHTML.includes('Evening')));
     $('fq').value = 'qui';
     page.renderF();
-    page.selF('quiet', true);
+    page.selF('quiet', true, {closest() {}});
     assert.equal(list(), '<quiet+>');
     assert.deepEqual(drawn, {fchips: 1, fgchips: 1, fbgrp: 1, fglist: 1});
     page.F.groups = [{name: 'Evening', count: 2, holds: '2 channels'}];

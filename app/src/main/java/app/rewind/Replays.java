@@ -108,6 +108,13 @@ final class Replays {
         }
     }
 
+    /** The same for a live channel: "Continue where I stopped" read the page, before the player could say. */
+    static boolean fillStartedAt(Channel c) {
+        if (!c.live || c.service != Service.YOUTUBE || c.liveStartedAt > 0 || c.liveVideoId.isEmpty()) return false;
+        c.liveStartedAt = YouTubeWeb.knownStartedAt(c.liveVideoId);
+        return c.liveStartedAt > 0;
+    }
+
     static Boolean saved(Video v) {
         Boolean saved = saved(v.service, J.first(v.channelLogin, v.channelId), v.id);
         fillStartedAt(v);

@@ -55,6 +55,10 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     private boolean focusLayout;
     private boolean allMuted;
     private boolean started;
+    /** Behind another screen, which may be a player too (opened from this one's channel page). */
+    private boolean stopped;
+    /** Something changed meanwhile: laid out again as this screen comes back ({@link #settleWhenSeen}). */
+    private boolean settleDue;
 
     @Override public boolean started() { return started; }
     /** Device status: one panel for the screen, with the highlighted stream's panels. */
@@ -175,7 +179,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 when = pr != null && pr.resumable() ? I18n.f("%s left", Ui.clock(pr.durationMs - pr.positionMs))
                         : Ui.join(v.durationMs > 0 ? Ui.clock(v.durationMs) : null, Ui.when(a, v.startedAt));
             }
-            rows.add(new Sheet.Row(rowTitle, Ui.join("Past", when, v.title), () -> onPickVideo.accept(v), false).named().badge(v.service, false).key(v.key()));
+            rows.add(new Sheet.Row(rowTitle, Ui.dots(I18n.t("Past"), when, v.title), () -> onPickVideo.accept(v), false).named().badge(v.service, false).key(v.key()));
         }
         return shown;
     }
@@ -299,7 +303,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
 
     /** What a live channel's row says beside its name: how many watch (or that it's live), and its title. */
     private static String liveValue(Channel c) {
-        return Ui.join(c.viewers > 0 ? I18n.f("%s watching", Ui.count(c.viewers)) : "Live", c.liveTitle);
+        return Ui.dots(c.viewers > 0 ? I18n.f("%s watching", Ui.count(c.viewers)) : I18n.t("Live"), c.liveTitle);
     }
 
     /** A live (or searched-for) channel of any streamer as a row of the picker. */
@@ -621,7 +625,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             Runnable[] load = new Runnable[1];
             load[0] = () -> {
                 LiveState.Result r = checkFollowedLive(store);
-                List<Channel> fresh = followedOrder(r.live());
+                List<Channel> fresh = followedOrder(r.liveToShow());
                 main.post(() -> {
                     // Out of time while another screen's check is on its way: what the last check said (if anything)
                     // stays shown, still "checking", and that check's answer is taken when it ends (not a second check).
@@ -962,7 +966,8 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         for (Pane pane : panes) if (pane.s != null && !pane.s.released) on.add(pane.s);
         if (chatSizeChanged) for (StreamView s : on) s.chatTextSizeChanged();
         chatSizeChanged = false;
-        ChatMenu.apply(on);
+        if (stopped) settleDue = true;
+        else ChatMenu.apply(on);
     };
 
     private final Runnable refreshFilters = () -> {
@@ -974,10 +979,10 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         if (key == null || "evenVolume".equals(key)) store.evenVolume();
         if ("liveEnd".equals(key) || "liveRaid".equals(key) || key == null) updateEndChecks();
         if (chatFilterKey(key)) {
-            main.removeCallbacks(refreshFilters); // one choice can be saved in two parts (messages moderators remove): gone through once for both
+            main.removeCallbacks(refreshFilters); // several can change at once (a restored backup): gone through once for all
             main.post(refreshFilters);
         }
-        if (("mvChatSide".equals(key) || "chatArea".equals(key)) && columnShown()) main.post(this::settle);
+        if (("mvChatSide".equals(key) || "chatArea".equals(key)) && columnShown()) main.post(this::settleWhenSeen);
         // chat moved, resized or on another background, from its options, Settings or the phone page: what's playing follows
         if (chatPlaceKey(key, columnShown())) {
             if ("chatSize".equals(key)) chatSizeChanged = true;
@@ -985,7 +990,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             main.post(placeChat);
         }
         // chat shown or hidden on the phone page: the column comes or goes
-        if ("liveChat".equals(key) || "chat".equals(key)) main.post(this::settle); // each stream's chat starts or stops too
+        if ("liveChat".equals(key) || "chat".equals(key)) main.post(this::settleWhenSeen); // each stream's chat starts or stops too
         // panels moved, shown or hidden: the corners size themselves afresh
         if (key != null && key.matches("(health|chatStats|device)(Position|Shown)|chatStats(Panel)?")) main.post(() -> {
             resizeCorners();
@@ -1004,10 +1009,10 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         }
     }
 
-    /** Settings that change what chat lines already shown look like (changed on the phone page, say): hidden chatters, highlighted words, the stripes' colours,
+    /** Settings that change what chat lines already shown look like (changed on the phone page, say): hidden chatters, highlighted words, the outlines' colours,
      *  badges, profile pictures, mentions and the filters. */
     static boolean chatFilterKey(String key) {
-        if (key == null) return false;
+        if (key == null) return true; // all of them at once: a backup restored (Android 11 on says so)
         switch (key) {
             case "chatBadges": case "chatAvatars": case "streamerMentions": case "supportHighlight": case "hideEmoteOnly": case "hideBots": case "showSupport": case "showRemoved": case "highlightRemoved": case Store.HIDE_HIDDEN_REPLIES: case Store.PINNED_MESSAGES:
                 return true;
@@ -1289,6 +1294,17 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         return i < 0 ? null : panes.get(i);
     }
 
+    /** The same after a setting changed; behind another player it waits, or its chat would lose its place and take that one's. */
+    private void settleWhenSeen() {
+        if (stopped) settleDue = true;
+        else settle();
+    }
+
+    /** What plays here, for "When Sidestream starts: last live channel". */
+    private void rememberStreams() {
+        store.setLastMulti(panes.size() > 1 ? lineupNow("") : null);
+    }
+
     /** After streams come or go: sizes, sound, quality, chat and badges. */
     private void settle() {
         if (active >= panes.size()) active = Math.max(0, panes.size() - 1);
@@ -1306,7 +1322,9 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         pinSeenChanged(); // once for all of them; a stream that left took its pinned message with it
         Pane a = activePane();
         if (a != null && started) a.s.reportNow();
-        store.setLastMulti(panes.size() > 1 ? lineupNow("") : null); // for "When Sidestream starts: last live channel"
+        if (stopped) settleDue = true; // a stream ended or changed behind another screen: its chat gets its column as this one comes back
+        else rememberStreams();
+        if (a != null) a.s.takeHighlight(false); // the one before it may have closed
         if (panes.size() > 1) showHud();
         else hideHud.run();
     }
@@ -1463,11 +1481,11 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 rows.add(new Sheet.Row("⭐  Put in main view", s.name(), () -> {
                     mainPane = panes.indexOf(p);
                     settle();
-                }, false));
+                }, false).namedValue());
             }
             rows.add(new Sheet.Row("⛶  Watch this one full screen", s.name(), () -> {
                 if (p != null && panes.contains(p)) keepOnly(p);
-            }, false));
+            }, false).namedValue());
             rows.add(new Sheet.Row("➖  Remove this stream", null, () -> closeStream(s), false));
         }
         rows.add(Sheet.Row.heading(n > 1 ? I18n.t("This stream") + " · " + s.name() : I18n.t("This stream")));
@@ -1703,6 +1721,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             merged.setFocusable(false);
             merged.setVisibility(View.GONE);
             merged.note(ChatLines.hint(this, MERGED_NOTE));
+            ChatLayout.background(merged, false); // in the chat column's place, whose note doesn't show through
             // just above the chat column, under everything shown over the screen (alerts, hints, menus)
             root.addView(merged, root.indexOfChild(chatColumn) + 1, new FrameLayout.LayoutParams(1, ViewGroup.LayoutParams.MATCH_PARENT));
         }
@@ -1720,12 +1739,11 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
             return;
         }
         merged.setVisibility(View.VISIBLE);
-        ChatLayout.background(merged, false); // in the chat column's place, whose note doesn't show through
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) merged.getLayoutParams();
-        lp.width = Math.max(1, columnWidth());
-        lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
-        lp.gravity = ("left".equals(store.multiChatSide()) ? Gravity.START : Gravity.END) | Gravity.TOP;
-        lp.setMargins(0, 0, 0, 0);
+        int width = Math.max(1, columnWidth()), gravity = ("left".equals(store.multiChatSide()) ? Gravity.START : Gravity.END) | Gravity.TOP;
+        if (lp.width == width && lp.gravity == gravity) return; // there already: nothing to lay out
+        lp.width = width;
+        lp.gravity = gravity;
         merged.setLayoutParams(lp);
     }
 
@@ -1863,7 +1881,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         laidColumn = col;
         if (n != laidCount) resizeCorners(); // a stream added or removed: each corner sizes itself afresh
         laidCount = n;
-        ChatLayout.setColumn(n > 1 ? chatColumn : null); // several streams: chat only ever beside them
+        if (!stopped) ChatLayout.setColumn(n > 1 ? chatColumn : null); // several streams: chat only ever beside them
         noteColumn();
         for (int i = 0; i < n; i++) {
             Pane p = panes.get(i);
@@ -1987,6 +2005,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     private void highlightMoved(int was) {
         int[] moved = followHighlight(was, active, panes.size());
         for (int i : moved) applySound(i);
+        if (activePane() != null) activePane().s.takeHighlight(true);
         styleBadges();
         noteColumn();
         placingChats = true; // the chat it left hides its pinned message and the one it reached shows its own: the key bar is told once
@@ -2085,7 +2104,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         Sheet.show(this, "Saved line-ups", rows -> {
             List<Store.Lineup> all = store.lineups();
             for (Store.Lineup l : all) {
-                rows.add(new Sheet.Row("▶  " + l.name, lineupLabel(l, l.channels.size()), () -> loadLineup(l), false));
+                rows.add(new Sheet.Row("▶  " + l.name, lineupLabel(l, l.channels.size()), () -> loadLineup(l), false).named());
             }
             if (!all.isEmpty()) {
                 rows.add(new Sheet.Row("🗑  Delete a line-up", null, this::deleteLineupSheet, false));
@@ -2099,7 +2118,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 rows.add(new Sheet.Row("🗑  " + l.name, I18n.streams(l.channels.size()), () -> {
                     store.deleteLineup(l.name);
                     Ui.notice(this, I18n.f("Deleted \"%s\"", l.name));
-                }, true));
+                }, true).named());
             }
         });
     }
@@ -2370,6 +2389,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     protected void onStart() {
         super.onStart();
         started = true;
+        stopped = false;
         inBackground = false;
         lastPlayedAt = android.os.SystemClock.uptimeMillis(); // back on screen: awake again, for a while at least
         layout(); // the chat column again, if it's on
@@ -2381,6 +2401,10 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 p.s.resetProgress();
             }
         });
+        if (settleDue) {
+            settleDue = false;
+            settle();
+        } else rememberStreams(); // another player opened over this one has put its own there
         main.removeCallbacks(watchdog);
         main.postDelayed(watchdog, WATCH_EVERY_MS);
     }
@@ -2396,6 +2420,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     protected void onStop() {
         super.onStop();
         started = false;
+        stopped = true;
         device.started(false);
         ChatLayout.clearColumn(chatColumn); // other screens place their chat as usual
         main.removeCallbacks(watchdog);

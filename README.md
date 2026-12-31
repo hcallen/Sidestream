@@ -9,7 +9,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 <table>
 <tr>
 <td width="50%"><img src="docs/screenshots/home.jpg" alt="Home: Live now with the highlighted stream, then the Space group"></td>
-<td width="50%"><img src="docs/screenshots/live-chat.jpg" alt="A live stream with its bar, chat beside it, a pinned message on top, and chat stats in the corner"></td>
+<td width="50%"><img src="docs/screenshots/live-chat.jpg" alt="A live stream with its bar, chat beside it with a pinned message and two highlighted ones, and chat stats in the corner"></td>
 </tr>
 <tr>
 <td valign="top"><b>Home:</b> Rows for who's live, your groups, the Schedule, and more; move them or turn them off in Settings</td>

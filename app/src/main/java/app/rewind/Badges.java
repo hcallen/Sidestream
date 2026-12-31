@@ -298,7 +298,7 @@ final class Badges {
 
     /** A badge in a line: centred on the name, with a gap after it; takes no room while badges are switched off. */
     static final class Span extends ImageSpan {
-        private final int gap;
+        private int gap;
         private final BooleanSupplier on;
         /** The picture it shows now, once it has taken another's place ({@link #take}). */
         private android.graphics.drawable.Drawable taken;
@@ -323,6 +323,11 @@ final class Badges {
             if (!sameRoom(mine.width(), mine.height(), gap, its.width(), its.height(), other.gap)) return false;
             taken = other.getDrawable();
             return true;
+        }
+
+        /** The gap after it, beside text of this size now (one without a gap stays so). */
+        void gapFor(float textPx, boolean round) {
+            if (gap > 0) gap = Emotes.badgeGap(textPx, round);
         }
 
         static boolean sameRoom(int width, int height, int gap, int otherWidth, int otherHeight, int otherGap) {

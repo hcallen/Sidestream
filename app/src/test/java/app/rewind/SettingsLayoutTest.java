@@ -430,7 +430,7 @@ public class SettingsLayoutTest {
         for (String[] p : SettingsActivity.CHAT_PAGES) pages.add(p[1]);
         assertEquals(pages, headings);
         int at = chat.indexOf("# Messages");
-        assertEquals(Arrays.asList("emoteOnly", "bots", "showSupport", "## Hidden chatters", NameList.HIDDEN.saved, Store.HIDE_HIDDEN_REPLIES), chat.subList(at + 1, at + 7));
+        assertEquals(Arrays.asList("emoteOnly", "bots", "showSupport", "showRemoved", "## Hidden chatters", NameList.HIDDEN.saved, Store.HIDE_HIDDEN_REPLIES), chat.subList(at + 1, at + 8));
         List<String> look = chat.subList(chat.indexOf("# Appearance"), chat.indexOf("# Chat stats"));
         assertTrue(look.toString(), look.contains("chatBadges") && look.contains("chatAvatars") && !look.contains("bots"));
     }
@@ -511,11 +511,10 @@ public class SettingsLayoutTest {
         }
         java.util.Map<String, Integer> left = new java.util.TreeMap<>();
         left.put("ChatStats.java", 1); // not collected, collected and shown, or collected only
-        left.put("Options.java", 1); // the messages moderators remove: shown, hidden or highlighted
         assertEquals(left, three);
         assertEquals("a name that says what On does", "Hide replies and mentions of hidden chatters", SettingsActivity.label("hiddenReplies"));
         String chat = Sources.main("ChatMenu"), maps = Sources.main("SeekMaps"), stats = Sources.main("ChatStats");
-        for (String row : new String[]{"store.pinnedMessages(), \"On\", \"Off\"", "!v.store.hideEmoteOnly(), \"On\", \"Off\"", "!v.store.hideBots(), \"On\", \"Off\"", "v.store.showSupport(), \"On\", \"Off\"",
+        for (String row : new String[]{"store.pinnedMessages(), \"On\", \"Off\"", "!v.store.hideEmoteOnly(), \"On\", \"Off\"", "!v.store.hideBots(), \"On\", \"Off\"", "v.store.showSupport(), \"On\", \"Off\"", "v.store.showRemoved(), \"On\", \"Off\"", "store.highlightRemoved(), \"On\", \"Off\"",
                 "v.store.chatAvatars() ? \"On\" : \"Off\"", "v.store.chatBadges() ? \"On\" : \"Off\"", "v.chatWanted(true) ? \"On\" : \"Off\"", "v.chatWanted(false) ? \"On\" : \"Off\"",
                 "hides ? \"On\" : \"Off\"", "store.streamerMentions(), \"On\", \"Off\""}) assertTrue(row, chat.contains(row));
         for (String row : new String[]{"store.hypeMap() ? \"On\" : \"Off\"", "store.replaysShown() ? \"On\" : \"Off\"", "store.clipsShown() ? \"On\" : \"Off\"", "store.skipMuted() ? \"On\" : \"Off\""}) assertTrue(row, maps.contains(row));
@@ -526,6 +525,8 @@ public class SettingsLayoutTest {
         for (boolean on : new boolean[]{false, true}) {
             store.setPinnedMessages(on);
             assertEquals(on ? "On" : "Off", Highlight.PINNED.state(store, ChatMetric.services()));
+            store.setHighlightRemoved(on);
+            assertEquals(on ? "On" : "Off", Highlight.REMOVED.state(store, ChatMetric.services()));
             store.setStreamerMentions(on);
             assertEquals(on ? "On" : "Off", Highlight.MENTION.state(store, ChatMetric.services()));
         }

@@ -229,6 +229,8 @@ final class WebStream extends StreamView {
                     + "var duration=m&&isFinite(m.duration)?m.duration:0;"
                     + "if(mu!==null&&a===m&&(mu||duration>0&&duration>=minSeconds)){" + TWITCH_SOUND_JS + "}"
                     + "var gt=m&&m.readyState>1?null:d.querySelector('" + TWITCH_GATE + "');"
+                    // Twitch's list built anew (a seek) is gone over, whatever else was found; after the lines were read, as Twitch wrote them.
+                    + "try{if(w.__rwFix)w.__rwFix();}catch(e){}"
                     + "return JSON.stringify({health:health?health(m):null,ms:ms,g:gt?gt.textContent:'',f:!!m,t:m?m.currentTime:0,d:duration,p:m?m.paused:true,"
                     + "e:m?m.ended:false,ad:!!(a&&a!==m),r:m?m.readyState:0,ch:!!c,cm:!!(c&&c.querySelector('li .chat-author__display-name,li .video-chat__message'))});})";
 
@@ -257,7 +259,19 @@ final class WebStream extends StreamView {
      */
     /** The start spot counts once the page plays there (within 15 s of it, with enough loaded to play). */
     static boolean startTrusted(long nowMs, long startMs, int readyState) {
-        return Math.abs(nowMs - startMs) < 15000 && readyState >= 3;
+        return startNear(nowMs, startMs) && readyState >= 3;
+    }
+
+    private static boolean startNear(long nowMs, long startMs) {
+        return Math.abs(nowMs - startMs) < 15000;
+    }
+
+    /**
+     * The page is somewhere else than the start spot, so it's sent there (again). Not while it loads right there: every
+     * jump makes it load from the beginning, and after five of those the stream was said not to go back that far.
+     */
+    static boolean startMissed(long nowMs, long startMs, int readyState) {
+        return startMs > 0 && readyState >= 2 && !startNear(nowMs, startMs);
     }
 
     /**
@@ -831,7 +845,9 @@ final class WebStream extends StreamView {
     /** YouTube's live player says where it is in the stream; Twitch's doesn't (its place comes from when the stream started). */
     @Override
     long[] playerLiveSpot(boolean startKnown) {
-        return liveRec.service == Service.YOUTUBE && posMs > 0 && durMs > 0 ? new long[]{posMs, Math.max(posMs, durMs)} : null;
+        if (liveRec.service != Service.YOUTUBE || posMs <= 0 || durMs <= 0) return null;
+        long length = lengthSoFar(durMs, liveEdge(liveRec.startedAt, System.currentTimeMillis(), durMs), posMs, startKnown);
+        return new long[]{posMs, Math.max(posMs, length)};
     }
 
     @Override
@@ -841,7 +857,7 @@ final class WebStream extends StreamView {
 
     /** The spot being chosen is past what the player has loaded of a stream that is still going. */
     private boolean beyondLoaded() {
-        return video != null && video.live && pendingSeekMs > durMs - 5000;
+        return video != null && video.live && pendingSeekMs > lengthMs() - 5000;
     }
 
     private final Runnable applySeek = () -> {
@@ -968,9 +984,10 @@ final class WebStream extends StreamView {
             });
             maps.start();
         } else {
-            liveBar = newBar(new LiveBar(a, images, store, channel.service, () -> host.addStream(this), this::showOverlay));
+            liveBar = newBar(new LiveBar(a, images, store, channel.service, this::leads, () -> host.addStream(this), this::showOverlay));
             scrub = new LiveScrub(a, images, root, store, io, main, this::playInPlace, this::ownPill);
             scrub.behind = this::behindFromPause;
+            scrub.opening = this::loading;
             scrub.channelBar = liveBar;
             scrub.showBar = this::showOverlay;
             liveBar.show(channel);
@@ -1165,7 +1182,7 @@ final class WebStream extends StreamView {
         if (video != null) store.recordWatched(Ui.channelOf(video));
         else {
             store.recordWatched(channel);
-            refreshChannel();
+            refreshChannel(0);
         }
         openedAt = SystemClock.uptimeMillis();
         if (video == null && channel.service == Service.TWITCH) {
@@ -1245,7 +1262,7 @@ final class WebStream extends StreamView {
 
     @Override
     boolean usesArrow(int keyCode) {
-        if (video == null) return (liveBar.getVisibility() == View.VISIBLE && liveBar.hasButtons())
+        if (video == null) return liveBar.usesArrow(keyCode)
                 || (scrub != null && scrub.active() && sideways(keyCode));
         return sideways(keyCode) && (pendingSeekMs >= 0 || overlay.getVisibility() == View.VISIBLE);
     }
@@ -1418,8 +1435,9 @@ final class WebStream extends StreamView {
     }
 
     /** Live: fill in title, viewers etc. if the channel was opened from a short listing. */
-    private void refreshChannel() {
+    private void refreshChannel(int attempt) {
         final Channel c = channel;
+        lookupFailed = false;
         io.execute(() -> {
             try {
                 Channel fresh = Replays.channelForStart(c);
@@ -1449,14 +1467,29 @@ final class WebStream extends StreamView {
                     }
                     boolean shown = liveBar.getVisibility() == View.VISIBLE;
                     liveBar.show(fresh);
-                    if (shown) {
-                        liveBar.focusFirst();
-                        timeLiveBar(); // it is known only now whether the channel is live
-                    }
+                    if (shown) timeLiveBar(); // it is known only now whether the channel is live
                 });
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                // Asked again, as the built-in player does: a line-up's YouTube channel has nothing to load until this answers.
+                main.post(() -> {
+                    if (isFinishing() || channel != c) return;
+                    long wait = NativeStream.loadRetryDelay(attempt);
+                    lookupFailed = wait < 0;
+                    if (lookupFailed) return;
+                    main.postDelayed(() -> {
+                        if (!isFinishing() && channel == c) refreshChannel(attempt + 1);
+                    }, wait);
+                });
             }
         });
+    }
+
+    /** The channel couldn't be looked up, however often it was tried. */
+    private boolean lookupFailed;
+
+    /** Whether OK looks the channel up again: nothing could be loaded without it, and the loading screen says so. While the bar's buttons are up, OK presses those. */
+    static boolean okLooksAgain(boolean lookupFailed, boolean webLoaded, boolean saysStuck, boolean buttonsUp) {
+        return lookupFailed && !webLoaded && saysStuck && !buttonsUp;
     }
 
     // ---------------- chat ----------------
@@ -1604,7 +1637,7 @@ final class WebStream extends StreamView {
     private void feedYtChat() {
         if (!ytFeeding()) {
             if (ytFeed != null) { // not merging (or its chat off): the hidden feed and its thread go
-                ytFeed.mergeInto(null, null);
+                ytFeed.leaveMerged();
                 ytFeed.release();
                 root.removeView(ytFeed);
                 ytFeed = null;
@@ -1769,7 +1802,7 @@ final class WebStream extends StreamView {
                 : pendingSeekMs >= 0 ? SeekBar.seeking(posMs, pendingSeekMs)
                 : paused && found && readyState > 0 && !userPaused && readyState < 3 ? I18n.upper("Loading…") // after a seek the page waits for the video, not you
                 : ""; // paused: the big sign says so (PausedSign)
-        overlay.update(posMs, pendingSeekMs, SeekBar.total(durMs, liveEdgeMs(), video.live), state, behind,
+        overlay.update(posMs, pendingSeekMs, SeekBar.total(lengthMs(), liveEdgeMs(), video.live), state, behind,
                 video.live ? Ui.clock(liveEdgeMs()) : durMs > 0 ? Ui.clock(durMs) : "");
     }
 
@@ -1777,9 +1810,8 @@ final class WebStream extends StreamView {
     void showOverlay() {
         if (audioOnlyShows()) return; // no bar comes up now (raise): nothing to time or to draw
         if (liveBar != null) {
-            boolean wasHidden = liveBar.getVisibility() != View.VISIBLE;
             raise(liveBar);
-            if (wasHidden) liveBar.focusFirst();
+            liveBar.focusFirst();
             timeLiveBar();
             return;
         }
@@ -1860,7 +1892,6 @@ final class WebStream extends StreamView {
                 }
                 // Sent as the chat is found, and once more when the words are loaded: hiding doesn't wait for them.
                 if (twitchEmoteWords != sentEmoteWords) sendTwitchEmotes();
-                else web.evaluateJavascript("window.__rwFix&&window.__rwFix()", null);
             }
             // The page has a (blank) chat box even for streams without chat: it counts once a message has been in it.
             org.json.JSONArray lines = o.optJSONArray("ms");
@@ -1957,8 +1988,9 @@ final class WebStream extends StreamView {
         // YouTube's pages don't say when a stream started (to Sidestream); its player, playing at live, is that far in.
         // (Its reported length can run ahead of live, so the live position is what seeking lines up with.)
         if (video == null && found && !ad && t > 60 && channel != null && channel.live && channel.service == Service.YOUTUBE
-                && channel.liveStartedAt <= 0 && !o.optBoolean("p", true) && o.optInt("r") >= 3) {
+                && (channel.liveStartedAt <= 0 || (scrub != null && scrub.startFromPage)) && !o.optBoolean("p", true) && o.optInt("r") >= 3) {
             channel.liveStartedAt = System.currentTimeMillis() - (long) (t * 1000);
+            if (scrub != null) scrub.startFromPage = false;
             factsChanged();
         }
         if (jumpTo >= 0 && jumpGivenUp(SystemClock.uptimeMillis() - jumpAt)) jumpLanded(); // also in an ad, or with the player gone
@@ -1986,10 +2018,10 @@ final class WebStream extends StreamView {
             if (!positionTrusted && startApplied) {
                 // Only once it plays there: a page still loading can move itself on (YouTube's own page jumps to live).
                 if (startTrusted(now, startMs, readyState)) positionTrusted = true;
-                else if (readyState >= 2 && startMs > 0 && seekRetries < 5) {
+                else if (startMissed(now, startMs, readyState) && seekRetries < 5) {
                     seekRetries++;
                     seekTo(startMs);
-                } else if (seekRetries >= 5 && now >= Store.MIN_RESUME_MS) {
+                } else if (seekRetries >= 5 && startMissed(now, startMs, readyState) && now >= Store.MIN_RESUME_MS) {
                     positionTrusted = true; // the spot didn't take: carry on (and save) from where it is
                     if (video.live) Ui.notice(a, I18n.t("This stream can't be rewound that far, so it plays from where it can."));
                 }
@@ -2082,8 +2114,8 @@ final class WebStream extends StreamView {
         }
         if (!positionTrusted || durMs <= 0) return;
         lastSave = SystemClock.uptimeMillis();
-        video.durationMs = durMs;
-        store.save(video, ended && !video.live ? durMs : at, Math.max(durMs, at));
+        video.durationMs = lengthMs();
+        store.save(video, ended && !video.live ? durMs : at, Math.max(video.durationMs, at));
     }
 
     // ---------------- commands ----------------
@@ -2198,6 +2230,19 @@ final class WebStream extends StreamView {
         return liveEdge(video.startedAt, System.currentTimeMillis(), durMs);
     }
 
+    /** How long the video is, for the bar and the place that is kept. */
+    private long lengthMs() {
+        return lengthSoFar(durMs, liveEdgeMs(), posMs, video.live && video.service == Service.YOUTUBE && video.startedAt > 0);
+    }
+
+    /**
+     * YouTube's player can say a stream still going is an hour longer than it has got ({@code padded}): then it is as
+     * long as the clock says ({@code edge}), or as far as it already plays on a TV whose clock runs behind.
+     */
+    static long lengthSoFar(long dur, long edge, long pos, boolean padded) {
+        return padded ? Math.min(dur, Math.max(edge, pos)) : dur;
+    }
+
     private boolean caughtUp() {
         return video.live && ((liveEdgeMs() - posMs <= CAUGHT_UP_MS && posMs >= durMs - 3000)
                 || (liveReachedAt > 0 && posMs >= liveReachedAt - 5000));
@@ -2278,7 +2323,7 @@ final class WebStream extends StreamView {
         reloadedFromMs = durMs;
         jumpLanded(); // the new copy starts where it should: an unfinished jump in the old one no longer counts
         ms = Math.max(0, Math.min(ms, video.live ? liveEdgeMs() - 30_000 : durMs - 1000));
-        if (positionTrusted) store.save(video, ms, Math.max(durMs, ms));
+        if (positionTrusted) store.save(video, ms, Math.max(lengthMs(), ms));
         if (chatStats != null) chatStats.jumped();
         reloading = true;
         startMs = ms;
@@ -2426,9 +2471,15 @@ final class WebStream extends StreamView {
         syncPaused();
     }
 
-    /** OK on a stream that said it stopped loads it again, where it was, with three new tries. */
+    /** OK on a stream that said it stopped loads it again, where it was, with three new tries; one that never loaded, its channel not found, is looked up again. */
     @Override
     boolean retryOnOk() {
+        if (video == null && okLooksAgain(lookupFailed, webLoaded, loading() && helpShown, liveBar.buttonsUp())) {
+            coverSays(I18n.t("Loading…"));
+            openedAt = SystemClock.uptimeMillis();
+            refreshChannel(0);
+            return true;
+        }
         if (!saysStopped()) return false;
         tryStalledAgain();
         userPaused = false;
@@ -2532,7 +2583,7 @@ final class WebStream extends StreamView {
 
     /** As far forward as the bar goes: half a minute short of live in a stream still going, else a little short of the end. */
     private long seekMax() {
-        return video.live ? Math.max(durMs - 1000, liveEdgeMs() - 30_000) : durMs - 1000;
+        return video.live ? Math.max(lengthMs() - 1000, liveEdgeMs() - 30_000) : durMs - 1000;
     }
 
     private void nudge(long deltaMs) {
@@ -2682,7 +2733,7 @@ final class WebStream extends StreamView {
     boolean key(KeyEvent e) {
         if (dimKey(e)) return true;
         // ◀ on a live stream rewinds through it (while the channel bar is up, ◀ moves between its buttons).
-        if (video == null && scrub != null && (scrub.active() || liveBar.getVisibility() != View.VISIBLE || !liveBar.hasButtons()) && scrub.key(e, channel)) return true;
+        if (video == null && scrub != null && (scrub.active() || !liveBar.buttonsUp()) && scrub.key(e, channel)) return true;
         if (video == null) return liveKey(e);
         int k = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
@@ -2795,6 +2846,11 @@ final class WebStream extends StreamView {
     void resume() {
         if (resumed) return;
         resumed = true;
+        if (leftBeyond >= 0) { // the copy there is doesn't reach the spot: a newer one is loaded there, as when its page went
+            posMs = leftBeyond;
+            positionTrusted = true;
+            recoverOnResume = true;
+        }
         leftBeyond = -1;
         stats.start();
         reportNow();

@@ -55,7 +55,8 @@ final class Previews {
     private static final int MEMORY = 6 << 20;
     /** The finer pictures are fetched only once the marker rests this long. */
     private static final long FINE_AFTER_MS = 150;
-    private static final long RELOAD_LIVE_MS = 60_000;
+    /** A live recording's list is read again this long after the last time, and one that couldn't be had asked for again. */
+    private static final long RELOAD_MS = 60_000;
     private static final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(() -> {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
@@ -213,11 +214,16 @@ final class Previews {
         return level + ":" + sheet;
     }
 
+    /** Whether the list of pictures is asked for now: at first, then ({@code loadedAt}: last asked) while it's not here or grows. */
+    static boolean asks(boolean listed, boolean live, long loadedAt, long now) {
+        return loadedAt == 0 || (live || !listed) && now - loadedAt > RELOAD_MS;
+    }
+
     /** Fetches the next thing the marker needs, if nothing is being fetched. */
     private void pump() {
         if (busy || wanted < 0) return;
         long now = android.os.SystemClock.uptimeMillis();
-        if (levels == null || (live && now - loadedAt > RELOAD_LIVE_MS && !covers(wanted))) {
+        if (asks(levels != null, live, loadedAt, now) && !covers(wanted)) {
             busy = true;
             final int g = generation;
             worker.execute(() -> {
@@ -225,17 +231,17 @@ final class Previews {
                 try {
                     got = source.load();
                 } catch (Exception | OutOfMemoryError e) {
-                    got = Collections.emptyList();
+                    got = null; // not an answer: it may have pictures all the same
                 }
                 final List<Level> l = got;
                 main.post(() -> {
                     if (g != generation) {
-                        close(l);
+                        if (l != null) close(l);
                         return;
                     }
                     busy = false;
                     loadedAt = android.os.SystemClock.uptimeMillis();
-                    if (levels == null || !l.isEmpty()) {
+                    if (l != null && (levels == null || !l.isEmpty())) {
                         if (levels != null) close(levels);
                         levels = l;
                         sheets.evictAll(); // a live recording's last sheet has grown
@@ -246,6 +252,7 @@ final class Previews {
             });
             return;
         }
+        if (levels == null) return; // couldn't be had just now
         // A finer sheet already covers this marker. Never refetch coarser sheets it evicted.
         int first = 0;
         for (int i = levels.size() - 1; i >= 0; i--) {
@@ -312,6 +319,7 @@ final class Previews {
         main.removeCallbacks(pump);
         if (levels != null) close(levels);
         levels = null;
+        loadedAt = 0;
         busy = false;
         wanted = -1;
         sheets.evictAll();

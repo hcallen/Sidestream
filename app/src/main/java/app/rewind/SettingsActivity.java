@@ -30,7 +30,7 @@ import java.util.concurrent.Executors;
  * section (Chat) lists pages, one per group of its settings (owner, 2026-12-25).
  */
 public class SettingsActivity extends Activity implements Screens.Told {
-    static final String EXTRA_SECTION = "section", EXTRA_PAGE = "page", EXTRA_PAGE_ROW = "pageRow", EXTRA_SUB = "sub", EXTRA_SUB_ROW = "subRow";
+    static final String EXTRA_SECTION = "section", EXTRA_PAGE = "page", EXTRA_PAGE_ROW = "pageRow", EXTRA_SUB = "sub", EXTRA_SUB_ROW = "subRow", EXTRA_IN_PANE = "inPane";
 
     static final String LANGUAGE = "language", SERVICES = "services", HOME = "home", WATCHING = "watching", LIVE = "live", CHAT = "chat",
             CHANNELS = "channels", ADD_CATEGORIES = "addcategories", TWITCH = "twitch", BACKUP = "backup", HISTORY = "history", WEBSITE = "website", ABOUT = "about";
@@ -127,6 +127,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
     private boolean started;
     /** True only while the user is actually navigating the left section list (never when a Sheet closes or pane rebuilds). */
     private boolean inNav = true;
+    /** The setting the highlight was on when the screen was drawn anew; below 0: it wasn't among them. */
+    private int cameBackTo = -1;
     /** True while rebuilding the right pane so removing its focused row never switches sections on the left. */
     private boolean building;
 
@@ -143,6 +145,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             pageRow = b.getInt(EXTRA_PAGE_ROW);
             sub = b.getString(EXTRA_SUB);
             subRow = b.getInt(EXTRA_SUB_ROW);
+            cameBackTo = b.getInt(EXTRA_IN_PANE, -1);
         }
 
         LinearLayout root = new LinearLayout(this);
@@ -305,6 +308,8 @@ public class SettingsActivity extends Activity implements Screens.Told {
         out.putInt(EXTRA_PAGE_ROW, pageRow); // Back from it lands on its row
         out.putString(EXTRA_SUB, sub);
         out.putInt(EXTRA_SUB_ROW, subRow);
+        notePlace();
+        if (!inNav) out.putInt(EXTRA_IN_PANE, Math.max(0, lastPaneIdx)); // a change on the phone page draws the screen anew: the highlight stays where it was
     }
 
     @Override
@@ -326,6 +331,10 @@ public class SettingsActivity extends Activity implements Screens.Told {
             started = true;
             inNav = false;
             focusAfter = 0;
+            focusPane();
+        } else if (!started && cameBackTo >= 0) {
+            started = true;
+            focusAfter = cameBackTo;
             focusPane();
         } else if (!started) {
             started = true;
@@ -527,7 +536,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             case PINNED: return note(Store.PINNED_MESSAGES);
             case MENTION: return note("streamerMentions");
             case SUPPORT: return note("supportHighlight");
-            case REMOVED: return note("removedMessages");
+            case REMOVED: return note("highlightRemoved");
             default: return "Highlights messages with words you pick";
         }
     }
@@ -544,6 +553,15 @@ public class SettingsActivity extends Activity implements Screens.Told {
     /** The menu open on that page (a highlight's, on Highlights: {@link Highlight#id}; {@link #HIDDEN_CHATTERS} on Messages; {@link #STAT_ROWS} on Chat stats; null: the page's own list), and the row it was opened from. */
     private String sub;
     private int subRow;
+    /** The menu or page being closed, while the list it was opened from is built again, and the row to go back to there. */
+    private String leaving;
+    private int backRow;
+
+    /** The next row's number, for the row that opens the menu or page {@code id}: Back from it comes here, also when rows above it came or went meanwhile (from the phone page). */
+    private int opener(String id) {
+        if (id.equals(leaving)) backRow = idx;
+        return idx;
+    }
 
     private void openPage(String id, int from) {
         page = id;
@@ -565,14 +583,15 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     /** Back one step: from a page's menu to the page, from a page to the section's list, each on the row it was opened from. */
     private void closePage() {
-        if (sub != null) {
-            sub = null;
-            focusAfter = subRow;
-        } else {
-            page = null;
-            focusAfter = pageRow;
-        }
+        boolean menu = sub != null;
+        leaving = menu ? sub : page;
+        backRow = menu ? subRow : pageRow; // should its row be gone: the place it had
+        if (menu) sub = null;
+        else page = null;
+        focusAfter = backRow;
         build(true);
+        focusAfter = backRow; // where its row is now
+        leaving = null;
         focusPane();
     }
 
@@ -737,9 +756,10 @@ public class SettingsActivity extends Activity implements Screens.Told {
         return Ui.text(this, label, Sp.NAME, Ui.TEXT, true);
     }
 
-    /** The same with a colour's swatch in front of its value. */
+    /** The same with a colour's swatch in front of its value (0: none). */
     private void row(String label, View note, String value, int color, Runnable run) {
         LinearLayout r = (LinearLayout) row(name(label), note, value + " ›", run);
+        if (color == 0) return;
         r.getChildAt(1).setPadding(0, 0, 0, 0); // the swatch keeps the value's distance from the words instead
         View dot = Ui.swatch(this, color, 18, 10);
         ((LinearLayout.LayoutParams) dot.getLayoutParams()).setMarginStart(Ui.dp(this, 16));
@@ -833,18 +853,19 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 {"chatBadges", "Show chat badges", "Shows icons such as moderator and subscriber before names"},
                 {"chatAvatars", "Show profile pictures", "Shows chatters' profile pictures before their names"},
                 {"streamerMentions", "Highlight streamer mentions", "Highlights messages that @mention the streamer"},
-                {"mentionColor", "Streamer mention color", "The color of the stripe beside messages that @mention the streamer"},
+                {"mentionColor", "Streamer mention color", "The color of the box around messages that @mention the streamer"},
                 {"supportHighlight", "Highlight support", "Highlights support messages such as subs and tips"},
-                {"supportColor", "Support message color", "The color of the stripe beside support messages"},
+                {"supportColor", "Support message color", "The color of the box around support messages"},
                 {Store.PINNED_MESSAGES, "Show pinned messages", "Keeps pinned messages at the top of live chat"},
-                {"pinnedColor", "Pinned message color", "The color of the stripe beside the pinned message"},
-                {"wordColor", "Highlighted word color", "The color of the stripe beside messages with a highlighted word"},
-                {"removedColor", "Removed message color", "The color of the stripe beside removed messages"},
+                {"pinnedColor", "Pinned message color", "The color of the box around the pinned message"},
+                {"wordColor", "Highlighted word color", "The color of the box around messages with a highlighted word"},
+                {"highlightRemoved", "Highlight removed messages", "Highlights messages that moderators removed"},
+                {"removedColor", "Removed message color", "The color of the box around removed messages"},
                 {"emoteOnly", "Show emote-only messages", "Shows messages with only emotes or emoji"},
                 {"showSupport", "Show support", "Shows support messages such as subs and tips"},
                 {"hiddenReplies", "Hide replies and mentions of hidden chatters", "Hides messages that reply to or @mention a hidden chatter"},
                 {"bots", "Show bots & !commands", "Shows messages from bots and commands sent to them"},
-                {"removedMessages", "Messages moderators remove", "What happens to them in your chat"},
+                {"showRemoved", "Show removed messages", "Shows messages that moderators removed"},
                 {"chatStats", "Collect chat stats", "Keeps count of chat activity while you watch"},
                 {"chatStatsShown", "Show chat stats", "Shows the chat stats panel over the video"},
                 {"chatStatsPosition", "Chat stats position", "Which corner it appears in"},
@@ -943,7 +964,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             case PINNED: return about(Store.PINNED_MESSAGES);
             case MENTION: return about("streamerMentions");
             case SUPPORT: return about("supportHighlight");
-            case REMOVED: return about("removedMessages");
+            case REMOVED: return about("highlightRemoved");
             default: return about(SettingGates.iconRows("highlightWords"), highlightNote(h));
         }
     }
@@ -1018,7 +1039,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     /**
-     * The colour of a highlight's stripe (where its service is shown): a list of the colours, a swatch before each. Always
+     * The colour of a highlight's outline (where its service is shown): a list of the colours, a swatch before each. Always
      * there, also while that highlight is switched off (owner, 2026-12-28).
      */
     private void colorRow(Highlight h) {
@@ -1116,10 +1137,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
     }
 
     /** Puts a service's badge in front of a row's words (a service's own row, a category's). */
-    private void badged(View row, Service s) {
+    private View badged(View row, Service s) {
         LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(Ui.dp(this, 22), Ui.dp(this, 22));
         ilp.rightMargin = Ui.dp(this, 12);
         ((LinearLayout) row).addView(ServiceIcons.badge(this, s, 22, false), 0, ilp);
+        return row;
     }
 
     private void home() {
@@ -1243,7 +1265,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
                     rows.add(new Sheet.Row("👁  " + f.name, "Unhide", () -> {
                         store.setHidden(f.channel(), false);
                         rebuild(hiddenIdx);
-                    }, false).badge(f.service, false));
+                    }, false).named().badge(f.service, false));
                 }
             });
         });
@@ -1323,7 +1345,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             for (int i = 0; i < all.length(); i++) {
                 org.json.JSONObject e = all.optJSONObject(i);
                 if (e == null) continue;
-                rows.add(new Sheet.Row("📈  " + ChatStatsHistory.heading(e), Ui.join(J.str(e, "title"), ChatStatsHistory.summary(e)),
+                rows.add(new Sheet.Row("📈  " + ChatStatsHistory.heading(e), Ui.dots(J.str(e, "title"), ChatStatsHistory.summary(e)),
                         () -> savedChatStats(e), false));
             }
             String page = PhoneLink.address();
@@ -1389,7 +1411,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             toggle("liveChat", store.liveChat(), store::setLiveChat);
             if (SettingGates.offered("chatReplay")) toggle("chatReplay", store.chatVisible(), store::setChatVisible);
             for (String[] p : CHAT_PAGES) if (chatPageOffered(p[0], store)) {
-                final int my = idx;
+                final int my = opener(p[0]);
                 link(p[1], p[2], () -> openPage(p[0], my));
             }
             return;
@@ -1410,11 +1432,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 choose("chatSize", Options.chatSizeName(store.chatSize()),
                         names(textSteps, Options::chatSizeName), at(textSteps, store.chatSize()), i -> store.setChatSize(textSteps[i]));
                 break;
-            case "highlights": // each highlight opens a menu of its own: its switch, and the colour of its stripe (owner, 2026-12-28)
+            case "highlights": // each highlight opens a menu of its own: its switch, and the colour of its outline (owner, 2026-12-28)
                 if (menu != null) highlight(menu);
                 else for (Highlight h : Highlight.values()) if (h.offered(store)) {
-                    final int my = idx;
-                    row(h.title, about(h), h.state(store, ChatMetric.services()), store.highlightColor(h), () -> openSub(h.id, my));
+                    final int my = opener(h.id);
+                    row(h.title, about(h), h.state(store, ChatMetric.services()), h.swatch(store, ChatMetric.services()), () -> openSub(h.id, my));
                 }
                 break;
             case "messages":
@@ -1430,8 +1452,9 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 toggle("emoteOnly", !store.hideEmoteOnly(), on -> store.setHideEmoteOnly(!on));
                 toggle("bots", !store.hideBots(), on -> store.setHideBots(!on));
                 if (Support.anyShown()) toggle("showSupport", store.showSupport(), store::setShowSupport);
+                if (SettingGates.offered("showRemoved", Provider::shown)) toggle("showRemoved", store.showRemoved(), store::setShowRemoved);
                 if (chatServices) {
-                    final int my = idx;
+                    final int my = opener(HIDDEN_CHATTERS[0]);
                     link(HIDDEN_CHATTERS[1], HIDDEN_CHATTERS[2], () -> openSub(HIDDEN_CHATTERS[0], my));
                 }
                 break;
@@ -1452,13 +1475,13 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 if (stats) toggle("chatStatsShown", store.chatStatsShown(), store::setChatStatsShown);
                 if (stats && store.chatStatsShown()) cornerRow("chatStatsPosition", store.chatStatsPosition(), store::setChatStatsPosition);
                 if (statRowsOffered(stats, chatServices)) {
-                    final int my = idx;
+                    final int my = opener(STAT_ROWS[0]);
                     link(STAT_ROWS[1], STAT_ROWS[2], () -> openSub(STAT_ROWS[0], my));
                 }
         }
     }
 
-    /** A highlight's own menu: its switch (for the words, the lists themselves), and while its stripe is drawn the colour of it. */
+    /** A highlight's own menu: its switch (for the words, the lists themselves), and while its outline is drawn the colour of it. */
     private void highlight(Highlight h) {
         switch (h) {
             case PINNED:
@@ -1471,8 +1494,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 toggle("supportHighlight", store.supportHighlight(), store::setSupportHighlight);
                 break;
             case REMOVED:
-                choose("removedMessages", Options.removedName(store.removedMessages()),
-                        names(Options.REMOVED, Options::removedName), at(Options.REMOVED, store.removedMessages()), i -> store.setRemovedMessages(Options.REMOVED[i]));
+                toggle("highlightRemoved", store.highlightRemoved(), store::setHighlightRemoved);
                 break;
             default:
                 listNote(NameList.WORDS);
@@ -1621,6 +1643,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     private void followed() {
         Follows now = new Follows();
+        String kept = keptRow(followRows, lastPaneIdx);
         followRows.clear();
         followLines.clear();
         followsAt = System.currentTimeMillis();
@@ -1653,9 +1676,26 @@ public class SettingsActivity extends Activity implements Screens.Told {
             followShown(e, now.live.get(e.key));
             followRows.put(e.key, row);
         }
+        keepRow(followRows.get(kept));
         firstToPills();
         Ui.setText(followCount, followSaid(followRows.size(), followTotal));
         followCheck();
+    }
+
+    /** What the row at {@code place} stands for (a channel's key, a category), of {@code rows} as last drawn; null: it is none of them. */
+    static String keptRow(java.util.Map<String, View> rows, int place) {
+        for (java.util.Map.Entry<String, View> e : rows.entrySet()) if (Integer.valueOf(place).equals(e.getValue().getTag())) return e.getKey();
+        return null;
+    }
+
+    /**
+     * The list was drawn again: the highlight goes back to {@code row}, the same channel or category drawn again, as does
+     * a menu open over it, and not to whichever has its old place. Null, it is gone: to the one in its place now.
+     */
+    private void keepRow(View row) {
+        if (row == null) return;
+        lastPaneIdx = (Integer) row.getTag();
+        Sheet.returnTo(this, row);
     }
 
     /** OK on a followed channel: Watch live first while it's on (as known when OK is pressed; owner, 2026-12-29), then what every channel's menu has. */
@@ -1974,6 +2014,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     /** The categories Following ▶ Categories lists: a change made elsewhere (the page) draws it again. */
     private List<String> categoriesShown = new ArrayList<>();
+    private final java.util.Map<String, View> categoryRows = new java.util.LinkedHashMap<>();
 
     /** The Categories list is drawn again when it isn't what's followed any more (one unfollowed here or on the page); a group ticked changes nothing in it, and it stays as it is. */
     private void categoriesNow() {
@@ -1983,14 +2024,17 @@ public class SettingsActivity extends Activity implements Screens.Told {
     /** Following ▶ Categories, under Channels: the ones followed; OK on one lists its live streams, puts it in groups or unfollows it. */
     private void categories() {
         List<String> all = store.categories();
+        String kept = keptRow(categoryRows, lastPaneIdx);
+        categoryRows.clear();
         categoriesShown = all;
         title("Categories", null);
         TextView count = Ui.rawText(this, I18n.sentences(all.isEmpty() ? I18n.t("You don't follow any categories yet") : Categories.count(all.size()),
                 sectionOffered(ADD_CATEGORIES, false) ? whereToAdd(all.isEmpty(), "Add categories") : ""), Sp.TEXT, Ui.MUTED, false);
         under(count);
         for (String ref : all) {
-            badged(row(Ui.rawText(this, Category.name(ref), Sp.NAME, Ui.TEXT, true), null, "›", () -> Ui.categorySheet(this, store, ref, this::categoriesNow)), Category.service(ref));
+            categoryRows.put(ref, badged(row(Ui.rawText(this, Category.name(ref), Sp.NAME, Ui.TEXT, true), null, "›", () -> Ui.categorySheet(this, store, ref, this::categoriesNow)), Category.service(ref)));
         }
+        keepRow(categoryRows.get(kept));
     }
 
     private void importTwitch() {

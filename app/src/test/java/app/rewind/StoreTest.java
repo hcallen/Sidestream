@@ -622,7 +622,7 @@ public class StoreTest {
         Runnable told = () -> {
         };
         int before = follows.writes;
-        WebFollows.edit(new JSONObject().put("action", "group_add").put("group", "Evening").put("keys", keys).toString(), told);
+        WebFollows.edit(new JSONObject().put("action", "group_create").put("group", "Evening").put("keys", keys).toString(), told);
         assertEquals("the group made, then filled", before + 2, follows.writes);
         assertEquals(50, store.group("Evening").keys.size());
         int hidden = settings.writes;

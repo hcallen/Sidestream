@@ -116,7 +116,7 @@ abstract class StreamView {
 
     // ---------------- when a live stream ends ----------------
 
-    /** How often a live stream on screen checks that it's still live; a "no" is checked again sooner. */
+    /** How often a live stream on screen checks that it's still live; a "no" is checked again sooner ({@link #recheckAfter}). */
     private static final long END_CHECK_MS = 60_000, RECHECK_MS = 15_000;
     /** A result must belong to the current uninterrupted stretch of visible playback. */
     static final class EndChecks {
@@ -194,7 +194,7 @@ abstract class StreamView {
                 }
                 int notLive = checks.record(stillLive);
                 if (notLive >= 2) liveEnded();
-                else main.postDelayed(endCheck, notLive > 0 ? RECHECK_MS : checkEvery(c));
+                else main.postDelayed(endCheck, notLive > 0 ? recheckAfter(Provider.of(c.service).answerKeptMs()) : checkEvery(c));
             });
         });
     }
@@ -207,11 +207,15 @@ abstract class StreamView {
     /** What the service says of {@code c} now: live or not, or null when it couldn't tell. On a worker thread. */
     static Boolean liveNow(Channel c) {
         try {
-            Channel now = Provider.of(c.service).channel(c.id);
-            return now == null ? null : now.live;
+            return Provider.of(c.service).stillOn(c);
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** How long after a "no" the service is asked again: past the time it keeps an answer, or the second "no" would be the first one read again. */
+    static long recheckAfter(long keptMs) {
+        return Math.max(RECHECK_MS, keptMs + 5000);
     }
 
     /** YouTube's check reads the channel's page, so it's done less often. */
@@ -548,6 +552,13 @@ abstract class StreamView {
         return Ui.followRow(store, () -> live || video() == null ? channel() : Ui.channelOf(video()), c -> {
             if (live) liveBar.show(c);
         }, true);
+    }
+
+    /** This stream is the one the remote goes to now: the highlight is on its bar's buttons. {@code picked}: just now, so an offline channel's bar, hidden as another one was picked, comes back. */
+    final void takeHighlight(boolean picked) {
+        if (liveBar == null || !liveBar.hasButtons()) return;
+        if (picked) showOverlay();
+        else liveBar.focusFirst();
     }
 
     // ---------------- the paused sign ----------------
@@ -1390,7 +1401,7 @@ abstract class StreamView {
         String letters = host.chatLetters(this);
         int color = LiveChat.nameColor("", name());
         float textPx = store.chatSize() * a.getResources().getDisplayMetrics().scaledDensity;
-        int size = Math.round(textPx * 1.3f), gap = Math.round(textPx * 0.35f);
+        int size = Emotes.badgeHigh(textPx, true), gap = Emotes.badgeGap(textPx, true);
         String key = pic + "|" + letters + "|" + color + "|" + size;
         if (key.equals(chatMarkKey)) return chatMark;
         chatMarkKey = key;
@@ -1443,7 +1454,7 @@ abstract class StreamView {
 
     /** Its lines leave the merged chat (the stream is closing). */
     void leaveMergedChat() {
-        for (ChatLines p : chatPanels()) p.mergeInto(null, null);
+        for (ChatLines p : chatPanels()) p.leaveMerged();
     }
 
     /** Whether this stream's chat has badges before names (see {@link Badges}). */
@@ -1797,6 +1808,7 @@ abstract class StreamView {
         g.swatch = r.swatch;
         g.about = r.about;
         g.raw = r.raw;
+        g.rawValue = r.rawValue;
         g.holdStays = r.holdStays;
         g.again = r.again;
         g.key = r.key;

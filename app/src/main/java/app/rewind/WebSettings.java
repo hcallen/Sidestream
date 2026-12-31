@@ -307,7 +307,7 @@ final class WebSettings {
                     .choice("chatWidth", SettingsActivity.label("chatWidth"), SettingsActivity.note("chatWidth"), sizeOpts, () -> String.valueOf(s.chatArea()), v -> s.setChatArea(Integer.parseInt(v)))
                     .ints("chatSize", SettingsActivity.label("chatSize"), SettingsActivity.note("chatSize"), Options.CHAT_SIZES, Options::chatSizeName, s::chatSize, s::setChatSize);
             // Like the TV's Highlights page: a part for each highlight (there a menu of its own), with its switch and, while
-            // it's on, the colour of its stripe; for the words, the colour and each service's list.
+            // it's on, the colour of its outline; for the words, the colour and each service's list.
             if (SettingsActivity.chatPageOffered("highlights", s)) chat.heading("Highlights");
             for (Highlight h : Highlight.values()) {
                 if (!h.offered(s)) continue;
@@ -323,9 +323,8 @@ final class WebSettings {
                     case SUPPORT:
                         chat.bool("supportHighlight", SettingsActivity.label("supportHighlight"), SettingsActivity.note("supportHighlight"), s::supportHighlight, s::setSupportHighlight);
                         break;
-                    case REMOVED: // only Twitch says when a moderator removes a message
-                        chat.ints("removedMessages", SettingsActivity.label("removedMessages"), SettingsActivity.note("removedMessages"),
-                                Options.REMOVED, Options::removedName, s::removedMessages, s::setRemovedMessages);
+                    case REMOVED:
+                        chat.bool("highlightRemoved", SettingsActivity.label("highlightRemoved"), SettingsActivity.note("highlightRemoved"), s::highlightRemoved, s::setHighlightRemoved);
                         break;
                     default:
                 }
@@ -337,6 +336,7 @@ final class WebSettings {
                     .bool("bots", SettingsActivity.label("bots"), SettingsActivity.note("bots"), () -> !s.hideBots(), on -> s.setHideBots(!on));
             // Like the TV: only when a service that's shown can put support in its chat.
             if (Support.anyShown()) chat.bool("showSupport", SettingsActivity.label("showSupport"), SettingsActivity.note("showSupport"), s::showSupport, s::setShowSupport);
+            if (SettingGates.offered("showRemoved", Provider::shown)) chat.bool("showRemoved", SettingsActivity.label("showRemoved"), SettingsActivity.note("showRemoved"), s::showRemoved, s::setShowRemoved);
             if (!chatServices.isEmpty()) { // as on the TV: only where a service shown has chat
                 chat.sub(NameList.HIDDEN.title, NameList.HIDDEN.note); // said above the box
                 chat.names(s, NameList.HIDDEN, chatServices);

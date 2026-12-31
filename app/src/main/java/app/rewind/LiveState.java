@@ -195,6 +195,13 @@ final class LiveState {
             return out;
         }
 
+        /** The live ones to list: a channel nothing is known of this time stays as the saved check had it ({@link #over}), so a service that fails doesn't empty the list. */
+        List<Channel> liveToShow() {
+            List<Channel> out = new ArrayList<>();
+            for (Channel c : over(null).values()) if (c.live) out.add(c);
+            return out;
+        }
+
         /**
          * The keys live now, given the ones live before: a channel nothing is known of this time stays as it was,
          * so a failed request neither ends its stream nor announces it again.

@@ -10,7 +10,7 @@ import static org.junit.Assert.*;
 
 /** The color of each box chat draws (Settings → Chat → Highlights): what it is until picked, what can be picked, how it is saved. */
 public class HighlightColorsTest {
-    private static final int WHITE = 0xFFF2F4F5, GREEN = 0xFF5EE37A, RED = 0xFFE57373, YELLOW = 0xFFFFD54A, BLUE = 0xFF5EA8E3;
+    private static final int WHITE = 0xFFF2F4F5, GREEN = 0xFF00D936, RED = 0xFFFF2020, YELLOW = 0xFFFFE600, BLUE = 0xFF2B7BFF, PURPLE = 0xFF9D3DFF;
 
     private FakePrefs.App app;
     private Store store;
@@ -21,15 +21,61 @@ public class HighlightColorsTest {
         store = FakePrefs.store(app);
     }
 
-    /** The owner's order: "Leave the defaults to be the colors they currently are" (mentions green, removed red); the pin is white. */
+    /** Mentions green, removed red, the pin white, words yellow, and support blue, far from the red and yellow its orange was between. */
     @Test
-    public void untilPickedEachBoxHasTheColorItAlwaysHad() {
+    public void untilPickedEachBoxHasItsOwnColor() {
         assertEquals(GREEN, store.highlightColor(Highlight.MENTION));
         assertEquals(RED, store.highlightColor(Highlight.REMOVED));
         assertEquals(WHITE, store.highlightColor(Highlight.PINNED));
-        assertEquals("the accent the app draws mentions in", Ui.ACCENT, GREEN);
-        assertEquals(LiveChat.REMOVED_BOX, RED);
-        assertEquals(Ui.TEXT, WHITE);
+        assertEquals(YELLOW, store.highlightColor(Highlight.WORD));
+        assertEquals(BLUE, store.highlightColor(Highlight.SUPPORT));
+    }
+
+    /** How far apart two colors look (CIE76, in Lab): 2 is just visible side by side, and across a room it takes far more. */
+    private static double apart(int a, int b) {
+        double[] x = lab(a), y = lab(b);
+        return Math.sqrt(Math.pow(x[0] - y[0], 2) + Math.pow(x[1] - y[1], 2) + Math.pow(x[2] - y[2], 2));
+    }
+
+    private static double[] lab(int color) {
+        double[] c = new double[3], f = new double[3];
+        for (int i = 0; i < 3; i++) {
+            double v = (color >> (16 - 8 * i) & 0xFF) / 255.0;
+            c[i] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        }
+        double[] xyz = {(0.4124 * c[0] + 0.3576 * c[1] + 0.1805 * c[2]) / 0.95047, 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2],
+                (0.0193 * c[0] + 0.1192 * c[1] + 0.9505 * c[2]) / 1.08883};
+        for (int i = 0; i < 3; i++) f[i] = xyz[i] > 0.008856 ? Math.cbrt(xyz[i]) : 7.787 * xyz[i] + 16 / 116.0;
+        return new double[]{116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])};
+    }
+
+    /** Owner, 2026-12-31: "easier to tell the difference between at a distance. some of them are too pastel". Before, the closest two were 30 apart. */
+    @Test
+    public void theColorsAreEasyToTellApart() {
+        assertEquals("the measure itself: black and white", 100, apart(0xFF000000, 0xFFFFFFFF), 0.1);
+        for (int a : Highlight.COLORS) for (int b : Highlight.COLORS)
+            if (a != b) assertTrue(Highlight.colorName(a) + " and " + Highlight.colorName(b) + ": " + apart(a, b), apart(a, b) >= 45);
+        for (Highlight a : Highlight.values()) for (Highlight b : Highlight.values())
+            if (a != b) assertTrue(a + " and " + b + ": " + apart(a.byDefault, b.byDefault), apart(a.byDefault, b.byDefault) >= 70);
+    }
+
+    /** A color picked before they changed, or on a TV or in a backup that still has the old ones, stays the color of that name. */
+    @Test
+    public void anOldColorIsTheNewOneOfThatName() {
+        int[] old = {0xFF5EE37A, 0xFFE57373, 0xFFF2F4F5, 0xFFFFD54A, 0xFFFF9E64, 0xFF5EA8E3, 0xFFC792EA, 0xFFFF8AC4, 0xFF4DD0E1};
+        String[] names = {"Green", "Red", "White", "Yellow", "Orange", "Blue", "Purple", "Pink", "Turquoise"};
+        for (int i = 0; i < old.length; i++) {
+            app.file("settings").edit().putInt("mentionColor", old[i]).apply();
+            int now = new Store(app).highlightColor(Highlight.MENTION);
+            assertEquals(names[i], Highlight.colorName(now));
+            assertTrue(names[i], Highlight.offered(now));
+            // Picked in this version it is saved as before, so a TV that still has the older one shows it, not its own.
+            app.file("settings").edit().remove("mentionColor").putInt("mentionColor", 7).apply();
+            store = new Store(app);
+            store.setHighlightColor(Highlight.MENTION, now);
+            assertEquals(names[i], now, new Store(app).highlightColor(Highlight.MENTION));
+            if (now != GREEN) assertEquals(names[i], old[i], app.file("settings").getInt("mentionColor", 0)); // green: its own already, nothing to save
+        }
     }
 
     @Test
@@ -127,7 +173,7 @@ public class HighlightColorsTest {
                 .contains("if (offered(h, all)) names.add(h.brief);"));
         // Boxes around lines only where Sidestream draws them: a Twitch past stream by itself shows Twitch's own chat page.
         String menu = Sources.main("ChatMenu");
-        assertTrue(Sources.method(menu, "    private boolean offered(Highlight h, List<StreamView> all) {").contains(": boxes(all) && (h != Highlight.SUPPORT || v.store.showSupport() && hasSupport(all)) && (h != Highlight.WORD"));
+        assertTrue(Sources.method(menu, "    private boolean offered(Highlight h, List<StreamView> all) {").contains(": boxes(all) && (h != Highlight.SUPPORT || hasSupport(all)) && (h != Highlight.WORD"));
         assertTrue(Sources.method(menu, "    private static boolean boxes(List<StreamView> all) {").contains("return all.size() > 1 || all.get(0).ownChatLines();"));
         assertTrue(Sources.method(Sources.main("WebStream"), "    boolean ownChatLines() {").contains("return !pageChat();"));
         assertTrue("no row that opens an empty menu", menu.contains("if (anyOffered(all)) rows.add(highlightsRow("));
@@ -151,30 +197,50 @@ public class HighlightColorsTest {
         java.util.List<Service> kick = java.util.Collections.singletonList(Service.KICK);
         assertEquals("On", Highlight.PINNED.state(store, kick));
         assertEquals("On", Highlight.MENTION.state(store, kick));
-        assertEquals("Shown", Highlight.REMOVED.state(store, kick));
+        assertEquals("Off", Highlight.REMOVED.state(store, kick));
         assertEquals("No highlighted words", Highlight.WORD.state(store, kick));
         store.setPinnedMessages(false);
         store.setStreamerMentions(false);
-        store.setRemovedMessages(Options.REMOVED_HIGHLIGHTED);
+        store.setHighlightRemoved(true);
         store.setHighlightColor(Highlight.REMOVED, BLUE);
         store.setName(NameList.WORDS, Service.KICK, "gg", true);
         store.setName(NameList.WORDS, Service.KICK, "good game", true);
         store.setName(NameList.WORDS, Service.TWITCH, "hello", true);
         assertEquals("Off", Highlight.PINNED.state(store, kick));
         assertEquals("Off", Highlight.MENTION.state(store, kick));
-        assertEquals("Highlighted", Highlight.REMOVED.state(store, kick));
+        assertEquals("On", Highlight.REMOVED.state(store, kick));
         assertEquals("this chat's words, not another service's", "2 highlighted", Highlight.WORD.state(store, kick));
         assertEquals("3 highlighted", Highlight.WORD.state(store, java.util.Arrays.asList(Service.KICK, Service.TWITCH)));
-        // The swatch: in Settings and the player's menu, whatever the switch says; a new color makes the row anew.
+        // The swatch: in Settings and the player's menu, while the highlight is on; a new color makes the row anew.
         String settings = Sources.main("SettingsActivity"), sheet = Sources.main("Sheet");
-        assertTrue(settings.contains("row(h.title, about(h), h.state(store, ChatMetric.services()), store.highlightColor(h), () -> openSub(h.id, my));"));
-        ScreensTest.inOrder(Sources.method(settings, "    private void row(String label, View note, String value, int color, Runnable run) {"), "row(name(label), note, value + \" ›\", run);", "Ui.swatch(this, color,", "r.addView(dot, 1);");
-        assertTrue(Sources.main("ChatMenu").contains("h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false).swatch(v.store.highlightColor(h)));"));
+        assertTrue(settings.contains("row(h.title, about(h), h.state(store, ChatMetric.services()), h.swatch(store, ChatMetric.services()), () -> openSub(h.id, my));"));
+        ScreensTest.inOrder(Sources.method(settings, "    private void row(String label, View note, String value, int color, Runnable run) {"), "row(name(label), note, value + \" ›\", run);", "if (color == 0) return;", "Ui.swatch(this, color,", "r.addView(dot, 1);");
+        assertTrue(Sources.main("ChatMenu").contains("h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false).swatch(h.swatch(v.store, chatServices(all))));"));
         ScreensTest.inOrder(Sources.method(sheet, "    private static LinearLayout option(Activity a, Row r) {"), "if (r.swatch != 0) {", "Ui.swatch(a, r.swatch,", "both.addView(v);");
         Sheet.Row green = new Sheet.Row("Pinned messages", "Shown", () -> { }, false).swatch(GREEN), again = new Sheet.Row("Pinned messages", "Shown", () -> { }, false).swatch(GREEN);
         assertTrue(green.sameView(again));
         assertFalse(green.sameView(again.swatch(BLUE)));
         assertEquals("📌  Pinned messages", Highlight.PINNED.row());
+    }
+
+    /** Owner, 2026-12-31: "you don't need to put a colored dot next to a highlighted chat message type if the highlight is disabled". */
+    @Test
+    public void theDotShowsOnlyWhileTheHighlightIsOn() {
+        java.util.List<Service> kick = java.util.Collections.singletonList(Service.KICK);
+        assertEquals(WHITE, Highlight.PINNED.swatch(store, kick));
+        assertEquals(GREEN, Highlight.MENTION.swatch(store, kick));
+        assertEquals(BLUE, Highlight.SUPPORT.swatch(store, kick));
+        assertEquals("off until switched on", 0, Highlight.REMOVED.swatch(store, kick));
+        assertEquals("no words yet", 0, Highlight.WORD.swatch(store, kick));
+        store.setPinnedMessages(false);
+        store.setStreamerMentions(false);
+        store.setSupportHighlight(false);
+        store.setHighlightRemoved(true);
+        store.setName(NameList.WORDS, Service.KICK, "gg", true);
+        for (Highlight h : new Highlight[]{Highlight.PINNED, Highlight.MENTION, Highlight.SUPPORT}) assertEquals(h + " is off", 0, h.swatch(store, kick));
+        assertEquals(RED, Highlight.REMOVED.swatch(store, kick));
+        assertEquals(YELLOW, Highlight.WORD.swatch(store, kick));
+        assertEquals("another service's words", 0, Highlight.WORD.swatch(store, java.util.Collections.singletonList(Service.TWITCH)));
     }
 
     /** A highlight is listed only where a service shown can have it. */
@@ -191,18 +257,19 @@ public class HighlightColorsTest {
     }
 
     /**
-     * A message that stands out has a stripe and a dark patch, see-through over the video (owner, 2026-12-31: option 3),
-     * and its words stay where they are: the room for it is at every line's sides, so none is broken anew when a
-     * highlight comes, goes, or gets another color.
+     * A message that stands out has an outline all the way around it and a dark patch, see-through over the video (owner,
+     * 2026-12-31: option 2 of five), and its words are never broken anew when a highlight comes, goes, or gets another
+     * color: the room for it is at every line's sides, and only over and under them does a box take a little more.
      */
     @Test
     public void aHighlightNeverMovesTheWords() throws Exception {
         String lines = Sources.main("ChatLines"), box = Sources.method(lines, "    static void box(View line, int color) {"), patch = Sources.method(lines, "    private static void patch(View line) {");
-        ScreensTest.inOrder(box, "if (color == (has instanceof Integer ? (Integer) has : 0)) return;", "line.setTag(R.id.chat_box,", "patch(line);");
-        ScreensTest.inOrder(patch, "seeThrough(line) ? PATCH : Ui.CARD", "line.setBackground(null);", "line.setClipToOutline(false);");
-        String stripe = Sources.method(lines, "    private static void stripe(View line, int color, int ground, int cornersDp, int gapPx) {");
-        for (String s : new String[]{box, patch, stripe}) assertFalse(s, s.contains("pad(") || s.contains("setPadding") || s.contains("Inset" + "Drawable"));
-        assertTrue("room at every line's sides", Sources.method(lines, "    static android.widget.TextView line(Context c, CharSequence text, int sizeSp, boolean seeThrough) {").contains("pad(t, LEFT_DP, 2, RIGHT_DP);"));
+        ScreensTest.inOrder(box, "if (color == (has instanceof Integer ? (Integer) has : 0)) return;", "line.setTag(R.id.chat_box,", "patch(line);", "pad(line, SIDE_DP, color != 0 ? BOX_ENDS_DP : ENDS_DP, SIDE_DP);");
+        ScreensTest.inOrder(patch, "line.setBackground(color instanceof Integer ? outline(", "seeThrough(line) ? PATCH : Ui.CARD", ": null);");
+        String outline = Sources.method(lines, "    private static android.graphics.drawable.Drawable outline(Context c, int color, int ground, int cornersDp, int gapDp) {");
+        ScreensTest.inOrder(outline, "Ui.rounded(ground,", "g.setStroke(Ui.dp(c, OUTLINE_DP), color);", "d.setLayerInset(0, 0, Ui.dp(c, gapDp), 0, Ui.dp(c, gapDp));");
+        for (String s : new String[]{patch, outline}) assertFalse(s, s.contains("pad(") || s.contains("setPadding") || s.contains("Inset" + "Drawable"));
+        assertTrue("room at every line's sides", Sources.method(lines, "    static android.widget.TextView line(Context c, CharSequence text, int sizeSp, boolean seeThrough) {").contains("pad(t, SIDE_DP, ENDS_DP, SIDE_DP);"));
         // Chat moved over the video or back beside it: the patch goes with the shadow.
         ScreensTest.inOrder(Sources.method(lines, "    static void shadow(android.widget.TextView t, boolean seeThrough) {"), "if (seeThrough == seeThrough(t)) return;", "if (t.getTag(R.id.chat_box) != null) patch(t);");
         // Every column leaves the same room: none sets its own.
@@ -213,11 +280,11 @@ public class HighlightColorsTest {
     @Test
     public void supportStandsOut() throws Exception {
         assertTrue("until switched off", Highlight.SUPPORT.on(store));
-        assertEquals("orange until picked", 0xFFFF9E64, LiveChat.boxColor(store, false, false, false, true));
+        assertEquals("blue until picked", BLUE, LiveChat.boxColor(store, false, false, false, true));
         assertEquals("a highlighted word first", YELLOW, LiveChat.boxColor(store, false, true, false, true));
         assertEquals("then a mention", GREEN, LiveChat.boxColor(store, false, false, true, true));
-        store.setHighlightColor(Highlight.SUPPORT, BLUE);
-        assertEquals(BLUE, LiveChat.boxColor(store, false, false, false, true));
+        store.setHighlightColor(Highlight.SUPPORT, PURPLE);
+        assertEquals(PURPLE, LiveChat.boxColor(store, false, false, false, true));
         store.setSupportHighlight(false);
         assertEquals(0, LiveChat.boxColor(store, false, false, false, true));
         assertTrue(Highlight.SUPPORT.offered(s -> s == Service.RUMBLE));
@@ -238,9 +305,9 @@ public class HighlightColorsTest {
     public void aBoxIsDrawnOnlyWhileItsHighlightIsOn() {
         assertTrue(Highlight.PINNED.on(store));
         assertTrue("mentions are highlighted until switched off", Highlight.MENTION.on(store));
-        assertFalse("removed messages are only dimmed until Highlighted is chosen", Highlight.REMOVED.on(store));
+        assertFalse("removed messages are only dimmed until their switch is on", Highlight.REMOVED.on(store));
         store.setStreamerMentions(false);
-        store.setRemovedMessages(Options.REMOVED_HIGHLIGHTED);
+        store.setHighlightRemoved(true);
         assertFalse(Highlight.MENTION.on(store));
         assertTrue(Highlight.REMOVED.on(store));
     }

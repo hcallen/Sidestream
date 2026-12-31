@@ -17,6 +17,22 @@ import static org.junit.Assert.assertTrue;
 public class LiveLengthTest {
     private static final long COPY = (1 * 3600 + 56 * 60 + 39) * 1000L, CLOCK = (1 * 3600 + 58 * 60 + 7) * 1000L;
 
+    /** YouTube said 1:43:54 of a stream 43:53 long: the bar was 40% full at 42:05, close to live (owner's report, 2026-12-31). */
+    @Test
+    public void youTubesPaddedLengthIsNotTheStreams() throws Exception {
+        long said = 6_234_000, edge = 2_633_000, at = 2_525_000;
+        assertEquals(edge, WebStream.lengthSoFar(said, edge, at, true));
+        assertEquals("a TV clock that runs behind", at, WebStream.lengthSoFar(said, at - 60_000, at, true));
+        assertEquals("a copy shorter than the stream (24/7)", 43_200_000, WebStream.lengthSoFar(43_200_000, 900_000_000, at, true));
+        assertEquals("a past stream, or another service", said, WebStream.lengthSoFar(said, edge, at, false));
+        String web = DriftTest.src("WebStream.java");
+        assertTrue(web.contains("return lengthSoFar(durMs, liveEdgeMs(), posMs, video.live && video.service == Service.YOUTUBE && video.startedAt > 0);"));
+        assertTrue("as far as ▶ goes", web.contains("Math.max(lengthMs() - 1000, liveEdgeMs() - 30_000)"));
+        assertTrue("past it is live", web.contains("pendingSeekMs > lengthMs() - 5000"));
+        ScreensTest.inOrder(Sources.method(web, "    long[] playerLiveSpot(boolean startKnown) {"), "lengthSoFar(durMs, liveEdge(liveRec.startedAt, System.currentTimeMillis(), durMs), posMs, startKnown);");
+        assertTrue("Continue watching keeps it", web.contains("video.durationMs = lengthMs();"));
+    }
+
     @Test public void aStreamStillGoingIsAsLongAsTheClockSaysNotAsTheCopyThatLoaded() {
         assertEquals(CLOCK, SeekBar.total(COPY, CLOCK, true));
         assertEquals("a second later, a second longer", CLOCK + 1000, SeekBar.total(COPY, CLOCK + 1000, true));
@@ -63,7 +79,7 @@ public class LiveLengthTest {
         // Asked every second while the bar shows, as the position is: no timer of its own.
         assertTrue(Sources.main("NativeStream").contains("if (seekBar.getVisibility() == View.VISIBLE) updateSeekBar();"));
         String web = Sources.method(Sources.main("WebStream"), "    private void updateOverlay() {");
-        ScreensTest.inOrder(web, "overlay.update(posMs, pendingSeekMs, SeekBar.total(durMs, liveEdgeMs(), video.live), state, behind,",
+        ScreensTest.inOrder(web, "overlay.update(posMs, pendingSeekMs, SeekBar.total(lengthMs(), liveEdgeMs(), video.live), state, behind,",
                 "video.live ? Ui.clock(liveEdgeMs()) : durMs > 0 ? Ui.clock(durMs) : \"\");");
         assertTrue(Sources.main("LiveScrub").contains("I18n.f(\"%s behind live\", Ui.clock(edge - pending)), true, Ui.clock(edge));"));
     }

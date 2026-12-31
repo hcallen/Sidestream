@@ -53,7 +53,8 @@ final class SettingGates {
             case "addCategories": // where a category can be followed
                 return where(Service::hasCategories);
             case "skipMuted": // only Twitch mutes parts of past streams, and says where
-            case "removedMessages": // only Twitch says when a moderator removes a message
+            case "showRemoved": // only Twitch says when a moderator removes a message
+            case "highlightRemoved":
             case "removedColor":
                 return only(Service.TWITCH);
             case "liveRaid": // where a raid is heard of
@@ -146,7 +147,7 @@ final class SettingGates {
                 return only(Service.KICK, Service.TWITCH);
             case "showSupport":
                 return where(s -> Support.inChat(s, true));
-            case "streamerMentions": // stripes are only drawn where the chat's lines are Sidestream's own ({@link StreamView#ownChatLines})
+            case "streamerMentions": // outlines are only drawn where the chat's lines are Sidestream's own ({@link StreamView#ownChatLines})
             case "highlightWords":
                 return only(Service.KICK);
             case "chatBadges":
@@ -154,7 +155,8 @@ final class SettingGates {
             case "chatAvatars": // Rumble has them, and no chat replay here
                 return only(Service.YOUTUBE);
             case Store.PINNED_MESSAGES: // told of live only
-            case "removedMessages":
+            case "showRemoved":
+            case "highlightRemoved":
             case "supportHighlight": // a replay with support is the site's own page (Twitch's only in multi-view isn't)
                 return only();
             default:

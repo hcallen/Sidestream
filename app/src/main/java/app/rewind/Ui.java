@@ -456,7 +456,12 @@ final class Ui {
 
     /** A titled horizontal row. Cards go into the returned LinearLayout; the title's line has room at its right for the row's buttons (Home). */
     static LinearLayout row(Context c, LinearLayout parent, String title) {
-        TextView t = text(c, title, Sp.NAME, TEXT, true);
+        return namedRow(c, parent, I18n.t(title));
+    }
+
+    /** The same under a title that is shown as it is (a group's name). */
+    static LinearLayout namedRow(Context c, LinearLayout parent, String title) {
+        TextView t = rawText(c, title, Sp.NAME, TEXT, true);
         t.setPadding(dp(c, 22), dp(c, 12), 0, dp(c, 8));
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
@@ -665,14 +670,14 @@ final class Ui {
         card.addView(pic);
         }
 
-        TextView t = imageUrl == null ? text(c, title, Sp.SMALL, TEXT, true) : rawText(c, title, Sp.SMALL, TEXT, true);
+        TextView t = rawText(c, title, Sp.SMALL, TEXT, true); // a name or a title mostly: what the app says itself comes translated
         // One line each, and always both on picture tiles, so every tile is the same size; long ones scroll.
         scrollWhenFocused(t);
         evenLines(t);
         t.setPadding(dp(c, 4), dp(c, 8), dp(c, 4), 0);
         card.addView(t, new LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT));
         if (imageUrl != null || (subtitle != null && !subtitle.isEmpty())) {
-            TextView s = imageUrl == null ? text(c, subtitle, Sp.LABEL, MUTED, false) : rawText(c, subtitle, Sp.LABEL, MUTED, false);
+            TextView s = rawText(c, subtitle, Sp.LABEL, MUTED, false);
             scrollWhenFocused(s);
             evenLines(s);
             s.setPadding(dp(c, 4), dp(c, 2), dp(c, 4), 0);
@@ -1639,7 +1644,7 @@ final class Ui {
             if (!v.live) rows.add(new Sheet.Row(queued ? "✓  Remove from Watch later" : "🕒  Add to Watch later",
                     queued ? "In your Watch later row on home" : "Save to Watch later on home", () -> {
                 if (queued) store.removeWatchLater(v);
-                else store.addWatchLater(v);
+                else notice(a, store.addWatchLater(v));
                 changed.run();
             }, false));
             if (p == null || !p.finished()) rows.add(new Sheet.Row("✓  Mark as watched", null, () -> {
@@ -1782,7 +1787,7 @@ final class Ui {
     }
 
     /**
-     * The colours a highlight's stripe can have ({@link Highlight#COLORS}), a swatch of each before its name, the one it
+     * The colours a highlight's outline can have ({@link Highlight#COLORS}), a swatch of each before its name, the one it
      * has now ({@code now}) ticked; {@code pick} is given the place of the one chosen.
      */
     static void colorSheet(Activity a, Highlight h, int now, java.util.function.IntConsumer pick, Runnable back) {
@@ -1853,9 +1858,9 @@ final class Ui {
         if (c == null || c.id == null || c.id.isEmpty()) return;
         boolean followed = store.isFollowed(c);
         java.util.List<String> groups = store.groupsOf(c);
-        String note = !followed ? "Adding to a group also follows the channel"
-                : groups.isEmpty() ? "Add to a home row" : join(groups.toArray(new String[0]));
-        rows.add(new Sheet.Row("📁  Groups", note, () -> groupSheet(a, store, c, groupsChanged(a, store, c, followed)), false));
+        String note = !followed ? I18n.t("Adding to a group also follows the channel")
+                : groups.isEmpty() ? I18n.t("Add to a home row") : dots(groups.toArray(new String[0]));
+        rows.add(new Sheet.Row("📁  Groups", note, () -> groupSheet(a, store, c, groupsChanged(a, store, c, followed)), false).namedValue());
     }
 
     /** After each change to a channel's groups from a menu: the screen under the menu shows it. */

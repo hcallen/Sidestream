@@ -154,10 +154,10 @@ public class RecentTest {
         }
         assertFalse(DriftTest.src("Replays.java").contains("removeEldestEntry"));
         assertFalse(DriftTest.src("Clips.java").contains("removeEldestEntry"));
-        assertFalse(DriftTest.src("YouTubeWeb.java").contains("PAGES = pageCache("));
+        assertFalse(DriftTest.src("YouTubeWeb.java").contains("pageCache("));
         // And those that shared one fetch per key and kept its answer: YouTube's channel pages, each channel's past streams.
         String yt = DriftTest.src("YouTubeProvider.java");
-        assertTrue(yt.contains("private final Recent<YouTubeWeb.Page> pages = new Recent<>(80, 60_000);"));
+        assertTrue(yt.contains("private final Recent<YouTubeWeb.Page> pages = new Recent<>(80, PAGE_KEPT_MS);"));
         assertTrue(yt.contains("return pages.fetch(id, clock, () -> readPage(id));"));
         assertFalse(yt.contains("pageCache"));
         assertFalse(yt.contains("Workers.PerKey"));

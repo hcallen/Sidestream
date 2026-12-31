@@ -110,8 +110,9 @@ public class ChatAvatarsTest {
     public void phoneChangesReachAPlayingChat() throws Exception {
         for (String k : new String[]{"chatBadges", "chatAvatars", "streamerMentions", "hideEmoteOnly", "hideBots", "showSupport", "showRemoved", "highlightRemoved", "hiddenChatters_KICK"})
             assertTrue(k, MultiView.chatFilterKey(k));
-        for (String k : new String[]{"chatSize", "chatArea", "lang", null}) assertEquals(String.valueOf(k), false, MultiView.chatFilterKey(k));
+        for (String k : new String[]{"chatSize", "chatArea", "lang"}) assertEquals(String.valueOf(k), false, MultiView.chatFilterKey(k));
         String player = DriftTest.src("MultiView.java");
+        assertTrue("all at once: a backup restored", MultiView.chatFilterKey(null));
         ScreensTest.inOrder(player, "if (chatFilterKey(key)) {", "main.post(refreshFilters);");
         ScreensTest.inOrder(player, "private final Runnable refreshFilters = () -> {", "pane.s.refreshChatFilters();");
         assertTrue(DriftTest.src("WebStream.java").contains("if (ytChat != null) styleYtChat();"));
@@ -151,7 +152,7 @@ public class ChatAvatarsTest {
         }
         // Trimmed again while running (it used to be only once, at the first Twitch, Kick or Rumble chat)
         String em = DriftTest.src("Emotes.java");
-        assertTrue(em.contains("b.compress(Bitmap.CompressFormat.PNG, 100, out);\n            saved();"));
+        assertTrue(Sources.method(em, "    private static void saveStill(File f, Bitmap b) {").contains("writeFile(f, out -> {")); // counted there, as a moving one is
         assertTrue(em.contains("            tmp.delete();\n            return false;\n        }\n        saved();\n        return true;")); // after the file is in place
         assertTrue(em.contains("if (savedSincePrune.incrementAndGet() % PRUNE_EVERY != 0) return;"));
     }

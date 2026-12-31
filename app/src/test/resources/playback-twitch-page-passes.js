@@ -3,7 +3,7 @@
 // only when it's sent anew (settings changed); WebStream.TWITCH_VOD_POLL_JS (argv[3]) looks for times beside the lines
 // once per chat, then only in what's added. Both run every second, so a pass on each poll costs a walk of the whole
 // chat each second. With "recording" as argv[7]: a stream that is still going keeps its chat where Sidestream put it.
-// With "quality": the page's settings menu, which can be slow to come, used by WebStream.TWITCH_QUALITY_JS (argv[8]).
+// With "filter": each poll has the page's filter look for a new list. With "quality": the page's settings menu, which can be slow to come, used by WebStream.TWITCH_QUALITY_JS (argv[8]).
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 
@@ -76,7 +76,7 @@ function emotePasses() {
         assert.equal(i, 13);
         return vm.runInNewContext(js, ctx);
     }
-    const poll = () => vm.runInNewContext('window.__rwFix&&window.__rwFix()', ctx); // as WebStream's poll asks
+    const poll = () => vm.runInNewContext('window.__rwFix&&window.__rwFix()', ctx); // as the poll script does (filterRunsWithThePoll)
 
     // Sent before the page has its chat list: the words are in all the same, so they aren't sent again each second.
     assert.equal(sendEmotes(), true, 'the words are taken without a list');
@@ -159,6 +159,23 @@ function hiddenChatNotWatched() {
     page.poll(...RIGHT);
     assert.equal(page.count.watching, 1, 'shown again');
     assert.equal(box.searched, 2, 'and gone over for what came meanwhile');
+}
+
+/** The poll itself runs the page's filter (__rwFix), once each time, also with no chat found, and answers whatever becomes of it. */
+function filterRunsWithThePoll() {
+    let box = null, ran = 0;
+    const page = twitchPage(() => box, aVideo(22035, 6908));
+    assert.equal(page.poll(...RIGHT).f, true, 'a page the filter was never sent to');
+    page.w.__rwFix = () => { ran++; };
+    assert.equal(page.poll(...RIGHT).ch, false, 'no chat on the page');
+    assert.equal(ran, 1, 'looked for all the same');
+    box = chatBox(time('1:23'));
+    assert.equal(page.poll(...RIGHT).ch, true);
+    assert.equal(ran, 2);
+    page.poll(...RIGHT, false);
+    assert.equal(ran, 3, 'its chat drawn by Sidestream');
+    page.w.__rwFix = () => { throw new Error('the page changed'); };
+    assert.equal(page.poll(...RIGHT).t, 6908, 'the poll still says where the stream is');
 }
 
 /** The player's menu: {@code comes} says when its options are there. Which were picked, and how often it was opened. */
@@ -273,6 +290,7 @@ function stillRecording() {
 
 if (process.argv[7] === 'recording') stillRecording();
 else if (process.argv[7] === 'quality') quality();
+else if (process.argv[7] === 'filter') filterRunsWithThePoll();
 else if (process.argv[7] === 'places') placesSetOnce();
 else if (process.argv[7] === 'hidden') hiddenChatNotWatched();
 else {

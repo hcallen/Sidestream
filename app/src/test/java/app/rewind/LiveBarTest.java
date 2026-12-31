@@ -86,7 +86,7 @@ public class LiveBarTest {
         assertEquals("nothing while the bar is out of sight", 2, told.size());
         assertNull(bar.next);
         // Both places that learn it late say so.
-        assertTrue(Sources.main("WebStream").contains("(long) (t * 1000);\n            factsChanged();"));
+        assertTrue(Sources.main("WebStream").contains("(long) (t * 1000);\n            if (scrub != null) scrub.startFromPage = false;\n            factsChanged();"));
         ScreensTest.inOrder(Sources.method(Sources.main("ChatStats"), "    private void refreshViewers() {"), "c.liveStartedAt = fresh.liveStartedAt;", "factsChanged.run();");
     }
 

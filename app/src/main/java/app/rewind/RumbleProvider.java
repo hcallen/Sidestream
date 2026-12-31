@@ -193,10 +193,17 @@ final class RumbleProvider extends Provider {
         out.add(c);
     }
 
-    /** The JSON list a channel page carries, or an empty list. */
+    /** The JSON list a category's page carries, or an empty list. */
     private JSONArray items(String path) throws IOException {
         JSONArray a = listIn(page(path));
         return a == null ? new JSONArray() : a;
+    }
+
+    /** What a channel's tab ({@code path}) lists. A page that came without its list isn't an empty one: it throws, unless it says so itself. */
+    private JSONArray tab(String path) throws IOException {
+        String tab = page(path);
+        JSONArray a = listIn(tab);
+        return a != null ? a : streams(tab);
     }
 
     /** The JSON list a page carries; null when it has none, or one that can't be read. */
@@ -368,9 +375,7 @@ final class RumbleProvider extends Provider {
         c.login = path;
         c.name = path.substring(path.indexOf('/') + 1);
         c.planned = new ArrayList<>();
-        String tab = page(path + "/livestreams");
-        JSONArray live = listIn(tab);
-        if (live == null) live = streams(tab); // a page without its list isn't "offline": it throws
+        JSONArray live = tab(path + "/livestreams"); // a page without its list isn't "offline": it throws
         JSONObject on = liveOne(live, wanted), by = null;
         if (on != null) markLive(c, on);
         for (int i = 0; i < live.length(); i++) {
@@ -382,8 +387,7 @@ final class RumbleProvider extends Provider {
         }
         if (by == null) by = owners.get(path, System.currentTimeMillis());
         if (by == null) {
-            JSONArray vids = items(path + "/videos");
-            JSONObject firstVid = vids.length() > 0 ? vids.optJSONObject(0) : null;
+            JSONObject firstVid = tab(path + "/videos").optJSONObject(0);
             if (firstVid != null) by = firstVid.optJSONObject("by");
             if (by != null) owners.put(path, by, System.currentTimeMillis());
         }
@@ -403,7 +407,7 @@ final class RumbleProvider extends Provider {
         for (String tab : new String[]{"/livestreams", "/videos"}) {
             JSONArray a;
             try {
-                a = items(ch.id + tab);
+                a = tab(ch.id + tab);
                 anyOk = true;
             } catch (IOException e) {
                 lastErr = e;
@@ -430,7 +434,8 @@ final class RumbleProvider extends Provider {
         v.title = J.str(it, "title");
         v.live = it.optBoolean("live");
         v.startedAt = startedAt(it);
-        v.durationMs = v.live ? Math.max(0, System.currentTimeMillis() - v.startedAt) : it.optLong("duration") * 1000;
+        v.durationMs = it.optLong("duration") * 1000;
+        if (v.live) v.durationMs = StreamView.liveEdge(v.startedAt, System.currentTimeMillis(), v.durationMs);
         v.thumb = J.str(it, "thumb");
         v.playUrl = hls(it);
         return v.by(ch);

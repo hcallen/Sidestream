@@ -2,6 +2,7 @@ package app.rewind;
 
 import android.app.Activity;
 import android.view.Gravity;
+import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -9,13 +10,16 @@ import android.widget.TextView;
 final class LiveBar extends StreamBar {
     private final Store store;
     private final Runnable touched, multi;
+    /** Whether this stream is the one the remote goes to: only its bar takes the highlight. */
+    private final java.util.function.BooleanSupplier leads;
     private final TextView hint;
     /** What can be done with a channel that's offline; null while it's live. */
     private LinearLayout buttons;
 
-    LiveBar(Activity a, ImageLoader images, Store store, Service service, Runnable multi, Runnable touched) {
+    LiveBar(Activity a, ImageLoader images, Store store, Service service, java.util.function.BooleanSupplier leads, Runnable multi, Runnable touched) {
         super(a, images, service);
         this.store = store;
+        this.leads = leads;
         this.touched = touched;
         this.multi = multi;
         hint = Ui.rawText(a, "", Sp.SMALL, Ui.MUTED, false);
@@ -83,10 +87,17 @@ final class LiveBar extends StreamBar {
         });
         counts(counts(c));
         chips();
-        if (buttons != null) card.removeView(buttons);
+        LinearLayout was = buttons;
         buttons = c.live ? null : buttons(c);
         fitButtons();
-        if (buttons != null) card.addView(buttons, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+        if (buttons != null) {
+            card.addView(buttons, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
+            // New buttons on a bar already up: the highlight stays on the one it was on (the first, when it was on none), before the old ones go.
+            int on = was == null ? -1 : was.indexOfChild(was.getFocusedChild());
+            if (takesFocus() && !Sheet.isOpen(a)) buttons.getChildAt(Math.max(0, on)).requestFocus();
+        }
+        if (was != null) card.removeView(was);
+        if (buttons != null && takesFocus()) Sheet.returnTo(a, buttons, buttons.getChildAt(0)); // a menu opened from one of the old buttons goes back to the same one
         showHint();
     }
 
@@ -95,20 +106,24 @@ final class LiveBar extends StreamBar {
         row.setGravity(Gravity.CENTER_VERTICAL);
         TextView add = Ui.button(a, "Add stream", Icons.ADD);
         add.setOnClickListener(v -> multi.run());
+        add.setTag("add");
         row.addView(add);
         if (c.service.pastStreams()) {
             TextView past = Ui.button(a, "Past streams", Icons.HISTORY);
             past.setOnClickListener(v -> ChannelActivity.open(a, c));
+            past.setTag("past");
             past.setSingleLine(true);
             past.setEllipsize(android.text.TextUtils.TruncateAt.END);
             LayoutParams gives = Ui.gap(a);
             gives.weight = 1; // in a small window this one gives way
             row.addView(past, gives);
         }
-        row.addView(Ui.followButton(a, store, c, () -> {
+        TextView follow = Ui.followButton(a, store, c, () -> {
             fitButtons(); // its star is another one now
             touched.run();
-        }), Ui.gap(a));
+        });
+        follow.setTag("follow");
+        row.addView(follow, Ui.gap(a));
         return row;
     }
 
@@ -209,7 +224,32 @@ final class LiveBar extends StreamBar {
         return buttons != null;
     }
 
+    /** Its buttons can be seen, for OK to press. */
+    boolean buttonsUp() {
+        return hasButtons() && getVisibility() == VISIBLE;
+    }
+
+    /** Whether this arrow goes on to another of its buttons. Any other one is for the screen: with several streams it picks one (Android would take it to a button of another stream's bar). */
+    boolean usesArrow(int keyCode) {
+        if (!buttonsUp() || !StreamView.sideways(keyCode)) return false;
+        boolean on = (keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) != (getLayoutDirection() == LAYOUT_DIRECTION_RTL);
+        return hasNext(buttons.indexOfChild(buttons.getFocusedChild()), on ? 1 : -1, buttons.getChildCount());
+    }
+
+    /** Whether there is a button beside number {@code at} (-1: the highlight is on none). */
+    static boolean hasNext(int at, int step, int count) {
+        return at >= 0 && at + step >= 0 && at + step < count;
+    }
+
+    private boolean takesFocus() {
+        return getVisibility() == VISIBLE && leads.getAsBoolean();
+    }
+
+    /** The highlight goes to its first button, unless it is on one already; under an open menu, once that closes. */
     void focusFirst() {
-        if (buttons != null) buttons.getChildAt(0).requestFocus();
+        if (buttons == null || !takesFocus() || buttons.hasFocus()) return;
+        View first = buttons.getChildAt(0);
+        if (Sheet.isOpen(a)) Sheet.returnTo(a, first);
+        else first.requestFocus();
     }
 }

@@ -219,7 +219,7 @@ public class PlayerAuditTest {
         assertTrue("read before it's let go", at >= 0 && at < drop);
         assertTrue(pause.indexOf("save(at);") > drop);
         assertFalse("the old spot isn't saved over it", pause.contains("save();"));
-        assertTrue(Sources.method(web, "    private void save(long at) {").contains("durMs : at, Math.max(durMs, at));"));
+        assertTrue(Sources.method(web, "    private void save(long at) {").contains("durMs : at, Math.max(video.durationMs, at));"));
     }
 
     /** The sleep timer's times go by half hours, up to 3 hours (owner, 2026-12-23: no 15 minutes). */

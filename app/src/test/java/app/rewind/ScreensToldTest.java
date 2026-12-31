@@ -116,7 +116,7 @@ public class ScreensToldTest {
         assertEquals(4, told[0]);
         edit(told, "group_delete", "Evening");
         assertEquals(5, told[0]);
-        edit(told, "dance", "", chess);
+        org.junit.Assert.assertThrows(WebFollows.Refused.class, () -> edit(told, "dance", "", chess));
         assertEquals(5, told[0]);
     }
 

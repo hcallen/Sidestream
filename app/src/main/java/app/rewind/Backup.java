@@ -26,6 +26,7 @@ final class Backup {
 
     static JSONObject export(boolean withKeys) throws Exception {
         Store.flushPositions(); // the playing stream's place, kept in its own small file until then
+        Stats.flush(); // and the last minute's watch time
         JSONObject o = new JSONObject();
         o.put("app", APP);
         o.put("version", BuildConfig.VERSION_NAME);

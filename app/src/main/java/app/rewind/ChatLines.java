@@ -15,7 +15,7 @@ class ChatLines extends LinearLayout {
         super(c);
         setOrientation(VERTICAL);
         setClipToPadding(false); // older lines run off the very top, not a margin below it
-        setPadding(Ui.dp(c, EDGE_DP - LEFT_DP), Ui.dp(c, EDGE_DP), Ui.dp(c, EDGE_DP - RIGHT_DP), Ui.dp(c, EDGE_DP));
+        setPadding(Ui.dp(c, EDGE_DP - SIDE_DP), Ui.dp(c, EDGE_DP), Ui.dp(c, EDGE_DP - SIDE_DP), Ui.dp(c, EDGE_DP));
     }
 
     /**
@@ -37,18 +37,61 @@ class ChatLines extends LinearLayout {
     private ChatLines into;
     private CharSequence mark;
 
-    /** Sends the lines from now on to {@code target} (null or this: back here), each starting with {@code mark}. */
+    /** Sends the lines from now on to {@code target} (null or this: back here, with those it has there), each starting with {@code mark}. */
     void mergeInto(ChatLines target, CharSequence mark) {
         if (target == this) target = null;
         CharSequence was = this.mark;
         boolean elsewhere = into != target;
         if (elsewhere) {
-            if (into != null) into.dropLinesOf(this); // they'd stay there, unmarked as gone, until scrolled away
             pin(null); // drawn again where the lines go now, by whoever listens (moved)
+            ChatLines from = into;
             into = target;
+            if (from != null) comeBack(from);
         }
         this.mark = target == null ? null : mark; // a new mark (its picture came) for the lines from now on
         if (moved != null && (elsewhere || was != this.mark)) moved.run();
+    }
+
+    /** Its stream closes: its lines leave the merged chat, and none has to come back here first. */
+    void leaveMerged() {
+        if (into != null) into.dropLinesOf(this);
+        mergeInto(null, null);
+    }
+
+    /**
+     * The lines sent to {@code from} come back here in their order, without their mark: nobody brings them a second
+     * time, so the chat stayed empty until somebody wrote.
+     */
+    private void comeBack(ChatLines from) {
+        java.util.List<android.widget.TextView> mine = new java.util.ArrayList<>();
+        for (int i = 0; i < from.getChildCount(); i++) {
+            View line = from.getChildAt(i);
+            if (line.getTag(R.id.chat_owner) == this) mine.add((android.widget.TextView) line);
+        }
+        from.dropLinesOf(this);
+        for (android.widget.TextView line : mine) unmark(line);
+        addLines(mine);
+        LiveChat.unstyled(this); // styled for the column beside the streams: this one may be clear
+    }
+
+    /** Marks the merged chat's mark in a line's text, whatever it was then (letters, later a picture), for {@link #markEnd}. */
+    static final class Mark {
+    }
+
+    /** Where the merged chat's mark at the start of a line ends; 0: it has none (sent there before its stream had one). */
+    static int markEnd(CharSequence text) {
+        if (!(text instanceof android.text.Spanned)) return 0;
+        Mark[] all = ((android.text.Spanned) text).getSpans(0, text.length(), Mark.class);
+        return all.length == 0 ? 0 : ((android.text.Spanned) text).getSpanEnd(all[0]);
+    }
+
+    /** Takes the merged chat's mark off a line. */
+    private static void unmark(android.widget.TextView line) {
+        CharSequence text = line.getText();
+        int end = markEnd(text);
+        if (end == 0) return;
+        line.setText(text.subSequence(end, text.length()));
+        Support.shift(line, -end); // support taken out goes back where it was
     }
 
     /** What its lines start with in the merged chat; null in its own column. */
@@ -140,6 +183,7 @@ class ChatLines extends LinearLayout {
         android.text.SpannableString m = new android.text.SpannableString(letters + "  ");
         m.setSpan(new android.text.style.ForegroundColorSpan(readable(color)), 0, letters.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         m.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, letters.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        m.setSpan(new Mark(), 0, m.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return m;
     }
 
@@ -147,6 +191,7 @@ class ChatLines extends LinearLayout {
     static CharSequence mark(android.graphics.drawable.Drawable d, int gap) {
         android.text.SpannableString m = new android.text.SpannableString("\uFFFC ");
         m.setSpan(new Badges.Span(d, gap, () -> true), 0, 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        m.setSpan(new Mark(), 0, m.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         return m;
     }
 
@@ -274,7 +319,7 @@ class ChatLines extends LinearLayout {
         invalidate();
     }
 
-    /** The merged chat's note until a line comes ("Chat from every stream"). */
+    /** What the column says until a line comes ("Live chat", "Chat from every stream shows here"). */
     private View note;
 
     void note(View v) {
@@ -289,7 +334,7 @@ class ChatLines extends LinearLayout {
         t.setText(text);
         t.setTextColor(Ui.TEXT);
         t.setTextSize(sizeSp);
-        pad(t, LEFT_DP, 2, RIGHT_DP);
+        pad(t, SIDE_DP, ENDS_DP, SIDE_DP);
         shadow(t, seeThrough);
         return t;
     }
@@ -297,7 +342,7 @@ class ChatLines extends LinearLayout {
     /** A column's own words while no line is in it, where the lines' words start. */
     static android.widget.TextView hint(Context c, String text) {
         android.widget.TextView t = Ui.text(c, text, Sp.SMALL, Ui.MUTED, true);
-        pad(t, LEFT_DP, 0, RIGHT_DP);
+        pad(t, SIDE_DP, 0, SIDE_DP);
         return t;
     }
 
@@ -305,7 +350,9 @@ class ChatLines extends LinearLayout {
      * The room at a line's sides: always there, so a highlight that comes or goes never breaks its words anew. The column
      * leaves that much less at its own edges ({@link #EDGE_DP} is where the words start and end).
      */
-    private static final int LEFT_DP = 9, RIGHT_DP = 5, EDGE_DP = 12;
+    private static final int SIDE_DP = 8, EDGE_DP = 12;
+    /** Over and under a line's words; with an outline, enough to keep them clear of it. */
+    private static final int ENDS_DP = 2, BOX_ENDS_DP = 5;
 
     private static void pad(View line, int leftDp, int endsDp, int rightDp) {
         Context c = line.getContext();
@@ -313,48 +360,40 @@ class ChatLines extends LinearLayout {
     }
 
     /**
-     * A line that stands out: a stripe of this colour at its side and a small dark patch behind its words, see-through
-     * over the video (owner, 2026-12-31: option 3 of six, with chat's background clear); none (0) for the others. A line
-     * that's already so is left alone.
+     * A line that stands out: an outline of this colour all the way around it on a small dark patch, see-through over the
+     * video (owner, 2026-12-31: option 2 of five); none (0) for the others. A line that's already so is left alone.
      */
     static void box(View line, int color) {
         Object has = line.getTag(R.id.chat_box);
         if (color == (has instanceof Integer ? (Integer) has : 0)) return;
         line.setTag(R.id.chat_box, color != 0 ? (Integer) color : null);
         patch(line);
+        pad(line, SIDE_DP, color != 0 ? BOX_ENDS_DP : ENDS_DP, SIDE_DP); // after the background: a view can lose its padding to one
     }
 
     /** What is behind a line's words, by its colour and whether the video shows behind chat. */
     private static void patch(View line) {
         Object color = line.getTag(R.id.chat_box);
-        if (color instanceof Integer) stripe(line, (Integer) color, seeThrough(line) ? PATCH : Ui.CARD, 4, 1);
-        else {
-            line.setBackground(null);
-            line.setClipToOutline(false);
-        }
+        line.setBackground(color instanceof Integer ? outline(line.getContext(), (Integer) color, seeThrough(line) ? PATCH : Ui.CARD, 6, 1) : null);
     }
 
     private static final int PATCH = 0xB8101316;
 
-    /** A pinned message's card: grey, with a stripe in its colour down the side it is read from (owner's mock-up, 2026-12-29). */
+    /** A pinned message's card: grey, with an outline in its colour like the highlighted lines'. */
     static void card(View line, int color) {
-        stripe(line, color, Ui.CARD, 8, 0);
+        line.setBackground(outline(line.getContext(), color, Ui.CARD, 8, 0));
         pad(line, 11, 8, 11);
     }
 
-    private static final int STRIPE_DP = 3;
+    private static final int OUTLINE_DP = 2;
 
-    /** A stripe of {@code color} and the ground beside it: nothing is drawn twice, and neither sets a padding of its own. {@code gapPx}: left clear over and under it. */
-    private static void stripe(View line, int color, int ground, int cornersDp, int gapPx) {
-        int wide = Ui.dp(line.getContext(), STRIPE_DP);
-        android.graphics.drawable.LayerDrawable d = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
-                new android.graphics.drawable.ColorDrawable(color), new android.graphics.drawable.ColorDrawable(ground)});
-        d.setLayerGravity(0, android.view.Gravity.LEFT | android.view.Gravity.FILL_VERTICAL);
-        d.setLayerWidth(0, wide);
-        d.setLayerInset(0, 0, gapPx, 0, gapPx);
-        d.setLayerInset(1, wide, gapPx, 0, gapPx);
-        Ui.roundCorners(line, cornersDp); // both at once: the stripe is too thin for corners of its own
-        line.setBackground(d);
+    /** An outline of {@code color} around {@code ground}; it sets no padding of its own. {@code gapDp}: left clear over and under it, so two in a row stay apart. */
+    private static android.graphics.drawable.Drawable outline(Context c, int color, int ground, int cornersDp, int gapDp) {
+        android.graphics.drawable.GradientDrawable g = Ui.rounded(ground, Ui.dp(c, cornersDp));
+        g.setStroke(Ui.dp(c, OUTLINE_DP), color);
+        android.graphics.drawable.LayerDrawable d = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{g});
+        d.setLayerInset(0, 0, Ui.dp(c, gapDp), 0, Ui.dp(c, gapDp));
+        return d;
     }
 
     /** With the video showing behind it (a clear background) text gets a shadow to stay readable; on the solid panel, none. A line that's already so is left alone. */
@@ -406,7 +445,7 @@ class ChatLines extends LinearLayout {
      */
     private void addLines(java.util.List<? extends View> lines) {
         if (lines.isEmpty()) return;
-        if (note != null && note.getParent() == this) removeView(note);
+        if (note != null) removeView(note);
         for (View t : lines) {
             if (t instanceof android.widget.TextView) fit((android.widget.TextView) t);
             addView(t);
@@ -440,6 +479,19 @@ class ChatLines extends LinearLayout {
     /** Keeps a line's quote on one line, as wide as this column is (nothing before that is known: {@link #onMeasure}). */
     void fit(android.widget.TextView line) {
         ChatReply.fit(line, fittedTo - getPaddingLeft() - getPaddingRight() - line.getPaddingLeft() - line.getPaddingRight());
+    }
+
+    /** The text of every line there is, and the pictures in it, take the size {@code sp}. */
+    void textSize(int sp) {
+        for (int i = 0; i < getChildCount(); i++) {
+            View v = getChildAt(i);
+            if (!(v instanceof android.widget.TextView) || v == note) continue;
+            android.widget.TextView line = (android.widget.TextView) v;
+            float was = line.getTextSize();
+            line.setTextSize(sp);
+            if (line.getTextSize() != was) Emotes.sizePictures(line);
+        }
+        fitAll();
     }
 
     /** The same for every line there is: the column or its text is another size. */

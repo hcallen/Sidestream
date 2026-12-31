@@ -1419,14 +1419,9 @@ final class Emotes {
     private static final Ahead ahead = new Ahead(1 << 19);
 
     private static void saveStill(File f, Bitmap b) {
-        if (f == null) return;
-        try (FileOutputStream out = new FileOutputStream(f)) {
-            b.compress(Bitmap.CompressFormat.PNG, 100, out);
-            saved();
-        } catch (Exception ignored) {
-            //noinspection ResultOfMethodCallIgnored
-            f.delete();
-        }
+        if (f != null) writeFile(f, out -> {
+            if (!b.compress(Bitmap.CompressFormat.PNG, 100, out)) throw new java.io.IOException("Not a picture");
+        });
     }
 
     private static final java.util.concurrent.atomic.AtomicLong partNumber = new java.util.concurrent.atomic.AtomicLong();
@@ -1436,10 +1431,20 @@ final class Emotes {
         return new File(f.getPath() + "." + partNumber.incrementAndGet() + ".part");
     }
 
+    /** What is written into a file. */
+    interface Content {
+        void to(java.io.OutputStream out) throws java.io.IOException;
+    }
+
     static boolean writeFile(File f, byte[] bytes) {
+        return writeFile(f, out -> out.write(bytes));
+    }
+
+    /** The file is there whole or not at all: a line looks for its picture while another one is saving it. */
+    static boolean writeFile(File f, Content content) {
         File tmp = partOf(f);
         try (FileOutputStream out = new FileOutputStream(tmp)) {
-            out.write(bytes);
+            content.to(out);
         } catch (Exception e) {
             //noinspection ResultOfMethodCallIgnored
             tmp.delete();
@@ -1677,7 +1682,7 @@ final class Emotes {
         if (p.kind == Pending.QUOTE) return new QuotedEmote(emoteSpan(c, pic, textPx).getDrawable());
         if (p.kind == Pending.SUPPORT) return badgeSpan(c, new Part("", p.url), pic, false, textPx, 0, () -> true);
         boolean avatar = p.kind == Pending.AVATAR;
-        return badgeSpan(c, new Part("", p.url), pic, avatar, textPx, Math.round(textPx * (avatar ? 0.35f : 0.25f)), p.on);
+        return badgeSpan(c, new Part("", p.url), pic, avatar, textPx, badgeGap(textPx, avatar), p.on);
     }
 
     /**
@@ -1710,15 +1715,57 @@ final class Emotes {
     }
 
     private static ImageSpan emoteSpan(Context c, Pic pic, float textPx) {
-        int h = Math.round(textPx * 1.6f);
+        int h = emoteHigh(textPx);
         Drawable d = pic.moving != null ? pic.moving : new BitmapDrawable(c.getResources(), pic.still);
-        d.setBounds(0, 0, Math.max(1, Math.round(h * (pic.w / (float) pic.h))), h);
+        d.setBounds(0, 0, wide(h, pic.w, pic.h), h);
         return new ImageSpan(d, ImageSpan.ALIGN_BOTTOM);
+    }
+
+    /** How tall an emote is beside text of this size. */
+    static int emoteHigh(float textPx) {
+        return Math.round(textPx * 1.6f);
+    }
+
+    /** How tall a badge is beside text of this size, or a round picture (a profile picture, a stream's mark). */
+    static int badgeHigh(float textPx, boolean round) {
+        return Math.round(textPx * (round ? 1.3f : 1.1f));
+    }
+
+    /** The gap after it. */
+    static int badgeGap(float textPx, boolean round) {
+        return Math.round(textPx * (round ? 0.35f : 0.25f));
+    }
+
+    /** How wide a picture of {@code w} by {@code h} is when drawn {@code high} tall: its shape kept. */
+    static int wide(int high, int w, int h) {
+        return Math.max(1, Math.round(high * (w / (float) h)));
+    }
+
+    /**
+     * The pictures in a line whose text is another size now, sized as a new line's are. Worked out from the text, not
+     * from what they were: a moving emote is one picture for every line that shows it, and comes by here once for each.
+     * A moving badge is left: its copy is shared at its size ({@link #badgeCopies}), and new lines get one at theirs.
+     */
+    static void sizePictures(android.widget.TextView line) {
+        sizePictures(line.getText(), line.getTextSize());
+        sizePictures(Support.takenOut(line), line.getTextSize());
+    }
+
+    private static void sizePictures(CharSequence text, float px) {
+        if (!(text instanceof Spanned)) return;
+        for (ImageSpan s : ((Spanned) text).getSpans(0, text.length(), ImageSpan.class)) {
+            Drawable d = s.getDrawable();
+            boolean badge = s instanceof Badges.Span, round = d instanceof androidx.core.graphics.drawable.RoundedBitmapDrawable;
+            if (badge && (d instanceof android.graphics.drawable.Animatable || d.getIntrinsicHeight() <= 0)) continue; // (nothing in a badge's place yet)
+            int high = badge ? badgeHigh(px, round) : emoteHigh(px);
+            d.setBounds(0, 0, round ? high : wide(high, d.getIntrinsicWidth(), d.getIntrinsicHeight()), high);
+            if (badge) ((Badges.Span) s).gapFor(px, round);
+        }
     }
 
     /** A badge's span (a profile picture: round, its still picture; a moving badge: a copy of its own); null when it can't be drawn. */
     private static Badges.Span badgeSpan(Context c, Part p, Pic pic, boolean avatar, float textPx, int gap, java.util.function.BooleanSupplier on) {
-        int size = Math.round(textPx * (avatar ? 1.3f : 1.1f));
+        int size = badgeHigh(textPx, avatar);
         if (!avatar) badgeSize = size;
         Drawable d;
         if (avatar) { // a profile picture: round, its still picture
@@ -1755,7 +1802,7 @@ final class Emotes {
 
     /** A badge's picture sized to {@code size} high, its shape kept ({@code d} null: null). */
     private static Drawable badgeSized(Drawable d, Pic pic, int size) {
-        if (d != null) d.setBounds(0, 0, Math.max(1, Math.round(size * (pic.w / (float) pic.h))), size);
+        if (d != null) d.setBounds(0, 0, wide(size, pic.w, pic.h), size);
         return d;
     }
 
@@ -1796,7 +1843,7 @@ final class Emotes {
         if (span != null && b.length() > start) b.setSpan(span, start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
-    /** Marks an @mention of the streamer, for the stripe beside its message ({@link LiveChat}); the name itself looks like any other's. */
+    /** Marks an @mention of the streamer, for the outline around its message ({@link LiveChat}); the name itself looks like any other's. */
     static final class StreamerMark {
     }
 
@@ -1826,7 +1873,7 @@ final class Emotes {
             Pic pic = m.pictures.get(p.url);
             boolean avatar = Badges.AVATAR.equals(p.text);
             java.util.function.BooleanSupplier on = avatar ? store::chatAvatars : store::chatBadges;
-            int gap = Math.round(textPx * (avatar ? 0.35f : 0.25f));
+            int gap = badgeGap(textPx, avatar);
             Badges.Span span = pic == null ? null : badgeSpan(c, p, pic, avatar, textPx, gap, on);
             Pending wait = null;
             if (pic == null || (avatar && span == null)) { // not here yet: its place is kept; a profile picture that moves can't be drawn round: the initial stays

@@ -457,33 +457,44 @@ final class TwitchProvider extends Provider {
 
     /** Resolve a live phone link in one request. Fetch profile artwork after playback starts. */
     Channel liveByLogin(String login) throws IOException {
-        JSONArray a = helix("streams?user_login=" + Http.enc(login)).optJSONArray("data");
-        JSONObject stream = a == null ? null : a.optJSONObject(0);
+        return streamOf("user_login", login);
+    }
+
+    /** The channel with the stream it has on now, null when it has none ({@code by}: what {@code who} is). An answer without its list says neither, and throws. */
+    private Channel streamOf(String by, String who) throws IOException {
+        JSONArray a = helix("streams?" + by + "=" + Http.enc(who)).optJSONArray("data");
+        if (a == null) throw new IOException("Twitch didn't say whether that channel is live");
+        JSONObject stream = a.optJSONObject(0);
         return stream == null ? null : fromStream(stream);
+    }
+
+    /** One small request, as it's asked every minute: names, pictures and followers are left alone. */
+    @Override
+    boolean stillOn(Channel c) throws IOException {
+        return streamOf("user_id", c.id) != null;
     }
 
     @Override
     Channel playbackChannel(Channel c) throws IOException {
         if (!c.recentTwitchLive()) return channel(c.id);
         Channel fresh = c.copy();
-        if (fresh.avatar.isEmpty()) addUsers(java.util.Collections.singletonList(fresh));
+        if (fresh.avatar.isEmpty()) tryUsers(java.util.Collections.singletonList(fresh), false);
         return fresh;
     }
 
     @Override
     Channel channel(String id) throws IOException {
-        JSONArray s = helix("streams?user_id=" + Http.enc(id)).optJSONArray("data");
-        Channel c;
-        if (s != null && s.length() > 0) {
-            c = fromStream(s.optJSONObject(0));
-        } else {
+        Channel c = streamOf("user_id", id);
+        boolean live = c != null;
+        if (!live) {
             c = new Channel();
             c.service = Service.TWITCH;
             c.id = id;
         }
         List<Channel> one = new ArrayList<>();
         one.add(c);
-        addUsers(one);
+        if (live) tryUsers(one, false); // it has its name already
+        else addUsers(one);
         try {
             c.followers = helix("channels/followers?first=1&broadcaster_id=" + Http.enc(id)).optLong("total");
         } catch (IOException ignored) {
@@ -552,7 +563,7 @@ final class TwitchProvider extends Provider {
         v.thumb = vodThumb(thumb, v.id, ch);
         v.live = ch.live && !ch.liveVideoId.isEmpty() && ch.liveVideoId.equals(J.str(o, "stream_id"));
         if (v.live) {
-            v.durationMs = Math.max(v.durationMs, System.currentTimeMillis() - v.startedAt);
+            v.durationMs = Math.max(v.durationMs, StreamView.liveEdge(v.startedAt, System.currentTimeMillis(), v.durationMs));
             v.category = ch.liveCategory;
         } else {
             v.category = StreamCategories.of(J.str(o, "stream_id")); // Twitch's list doesn't say: what it was seen live in

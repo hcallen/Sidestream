@@ -61,7 +61,7 @@ final class Support {
 
     /** Where a line's support is in its text; kept beside the line while it's taken out. */
     static final class Label {
-        private CharSequence text;
+        CharSequence text;
         private int at;
     }
 
@@ -70,6 +70,12 @@ final class Support {
         if (line.getTag(R.id.chat_support) instanceof Label) return true;
         CharSequence text = line.getText();
         return text instanceof Spanned && ((Spanned) text).getSpans(0, text.length(), Label.class).length > 0;
+    }
+
+    /** What a line says of support while support isn't shown, to be put back later; null when nothing is taken out. */
+    static CharSequence takenOut(TextView line) {
+        Object out = line.getTag(R.id.chat_support);
+        return out instanceof Label ? ((Label) out).text : null;
     }
 
     /** The line's text got {@code by} characters in front (the merged chat's mark): support taken out goes back after them. */

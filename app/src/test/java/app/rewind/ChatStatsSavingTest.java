@@ -263,7 +263,7 @@ public class ChatStatsSavingTest {
 
     // ---------------- counting, and what's saved of it ----------------
 
-    private static ChatStats counting(Store store, Service service, boolean replay) throws Exception {
+    static ChatStats counting(Store store, Service service, boolean replay) throws Exception {
         ChatStats cs = HiddenChatterNoWayAroundTest.counting(store, service, replay);
         HiddenChatterNoWayAroundTest.set(cs, "earlier", new JSONArray());
         HiddenChatterNoWayAroundTest.set(cs, "reading", new ChatStats.Clock());
@@ -285,13 +285,13 @@ public class ChatStatsSavingTest {
     }
 
     /** Saves with the detail, as going to the background does, and gives back the newest entry. */
-    private static JSONObject saved(ChatStats cs) throws Exception {
+    static JSONObject saved(ChatStats cs) throws Exception {
         call(cs, "save", new Class<?>[]{boolean.class, boolean.class}, false, true);
         ChatStatsHistory.worker.submit(() -> { }).get();
         return ChatStatsHistory.all().optJSONObject(0);
     }
 
-    private Store store(boolean collecting) {
+    static Store store(boolean collecting) {
         Store store = FakePrefs.store(Provider.app);
         store.setChatStatsKeep(5);
         store.setChatStats(collecting);

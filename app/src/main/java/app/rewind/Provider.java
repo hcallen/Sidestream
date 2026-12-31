@@ -67,6 +67,19 @@ abstract class Provider {
         return channel(c.id);
     }
 
+    /**
+     * Whether the stream being watched ({@code c}) is still on, for the check on its end. Throws when that can't be
+     * told: a failed request never says it's over.
+     */
+    boolean stillOn(Channel c) throws IOException {
+        return channel(c.id).live;
+    }
+
+    /** How long this service's answer about a channel is kept and given again: sooner than this, {@link #stillOn} may only repeat itself. 0: asked anew every time. */
+    long answerKeptMs() {
+        return 0;
+    }
+
     /** The service answered that it has no such channel or page: not the same as no answer, which says nothing about it. */
     static final class NotFound extends IOException {
         NotFound(String why) {

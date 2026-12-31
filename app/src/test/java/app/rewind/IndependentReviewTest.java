@@ -67,7 +67,7 @@ public class IndependentReviewTest {
     @Test public void goingBackHidesTheLiveBarAndEndsWithItsStream() throws Exception {
         String scrub = Sources.main("LiveScrub");
         ScreensTest.inOrder(Sources.method(scrub, "    private void start(Channel c) {"), "root.addView(bar, lp);", "barWasUp |= channelBar.getVisibility() == android.view.View.VISIBLE;", "channelBar.setVisibility(android.view.View.GONE);");
-        assertEquals("Back, ▶ to the end, and no recording: it comes back", 3, Sources.count(scrub, " barAgain();"));
+        assertEquals("Back, ▶ to the end, Menu, and no recording: it comes back", 4, Sources.count(scrub, " barAgain();"));
         ScreensTest.inOrder(Sources.method(scrub, "    private void commit() {"), "if (released || a.isFinishing()) return;", "if (!active()) barAgain();", "Ui.notice(");
         ScreensTest.inOrder(Sources.method(scrub, "    void release() {"), "released = true;", "cancel();");
         for (String player : new String[]{"NativeStream", "WebStream"}) assertTrue(player, Sources.main(player).contains("scrub.showBar = this::showOverlay;"));

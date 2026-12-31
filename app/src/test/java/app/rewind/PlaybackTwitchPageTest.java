@@ -30,6 +30,17 @@ public class PlaybackTwitchPageTest {
         twitchPage("places");
     }
 
+    /**
+     * Each poll has the page's filter look for a list built anew (its hidden chatters' lines would show): in the poll's
+     * own script, with a chat found or not, where it took a second call into the page every second (the real script, run).
+     */
+    @Test
+    public void thePollRunsTheFilterItself() throws Exception {
+        twitchPage("filter");
+        assertFalse("no call of its own", Sources.method(Sources.main("WebStream"), "    private void onPoll(String result) {").contains("__rwFix"));
+        ScreensTest.inOrder(WebStream.TWITCH_VOD_POLL_JS, "ms.push({u:", "w.__rwFix();}catch(e){}", "return JSON.stringify("); // the lines are read first, as Twitch wrote them
+    }
+
     /** With its chat hidden (or drawn by Sidestream, in multi-view) the page's own is no longer kept scrolled and searched. */
     @Test
     public void aHiddenChatIsNoLongerWatched() throws Exception {

@@ -213,5 +213,6 @@ final class App implements Application.ActivityLifecycleCallbacks {
     public void onActivityDestroyed(Activity a) {
         if (shown.contains(a)) gone(a);
         open.remove(a);
+        Sheet.closeDropdown(a);
     }
 }
