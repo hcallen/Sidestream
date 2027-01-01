@@ -77,8 +77,6 @@ public class WorkersTest {
         // Channels by name, and live lists (asked the same way by the stream picker: Browse.asks).
         assertEquals(1, Sources.count(DriftTest.src("SearchActivity.java"), "Workers.asTheyFinish(asks"));
         assertEquals(1, Sources.count(DriftTest.src("SearchActivity.java"), "Workers.asTheyFinish(Browse.asks(providers, topic)"));
-        assertEquals(1, Sources.count(DriftTest.src("MultiView.java"), "Workers.asTheyFinish(Browse.asks(ps, topic)"));
-        assertTrue(DriftTest.src("MultiView.java").contains("Workers.asTheyFinish(asks"));
         assertFalse(DriftTest.src("MultiView.java").contains("fut.get(6, java.util.concurrent.TimeUnit.SECONDS)"));
     }
 

@@ -37,6 +37,14 @@ final class RowOption {
         return java.util.Arrays.asList(values).indexOf(get.get());
     }
 
+    /** The order of live streams: one setting for Home, the lists that go by it, and the player's stream picker. */
+    static RowOption liveSort(Store s) {
+        String[] sorts = {"viewers", "newest", "name"};
+        String[] names = new String[sorts.length];
+        for (int i = 0; i < sorts.length; i++) names[i] = SettingsActivity.liveSortLabel(sorts[i]);
+        return new RowOption("liveSort", SettingsActivity.label("liveSort"), SettingsActivity.note("liveSort"), sorts, names, s::liveSort, s::setLiveSort);
+    }
+
     /**
      * The options of Home's row {@code row} (its id in {@link Store#HOME_ROWS}); none for a row that has nothing to
      * choose, nor for one that is off (owner, 2026-12-29: settings that rely on another show only while that one is on).
@@ -50,10 +58,7 @@ final class RowOption {
                 out.add(ints("continueLimit", "How many", "How many unfinished streams to show", Store.CONTINUE_COUNTS, limit, s::continueLimit, s::setContinueLimit));
                 break;
             case "live":
-                String[] sorts = {"viewers", "newest", "name"};
-                String[] names = new String[sorts.length];
-                for (int i = 0; i < sorts.length; i++) names[i] = SettingsActivity.liveSortLabel(sorts[i]);
-                out.add(new RowOption("liveSort", SettingsActivity.label("liveSort"), SettingsActivity.note("liveSort"), sorts, names, s::liveSort, s::setLiveSort));
+                out.add(liveSort(s));
                 break;
             case "past":
                 out.add(ints("pastCount", "How many", "How many past streams to show", Store.PAST_COUNTS, I18n::streams, s::pastCount, s::setPastCount));

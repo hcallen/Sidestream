@@ -41,11 +41,11 @@ public class RecentTest {
     @Test
     public void searchUsesKeptLiveLists() throws Exception {
         String s = DriftTest.src("SearchActivity.java");
-        assertTrue(s.contains("LiveList seen = liveSeen.get(seenKey"));
+        assertTrue(s.contains("List<Channel> seen = liveSeen.get(seenKey"));
         // Five minutes: the list Clear goes back to was usually loaded a few minutes before. The screen's own: a new one loads its lists anew.
-        assertTrue(s.contains("private final Recent<Browse.LiveList> liveSeen = new Recent<>(6, 5 * 60_000);"));
+        assertTrue(s.contains("private final Recent<List<Channel>> liveSeen = new Recent<>(6, 5 * 60_000);"));
         assertTrue(s.contains("liveSeen.clear();\n            refreshAll();"));
-        assertTrue(s.contains("if (whole) liveSeen.put(seenKey"));
+        ScreensTest.inOrder(s, "whole = last && failures == 0;", "if (whole) liveSeen.put(seenKey");
     }
 
     /** keep: what's there is handed back without making another; a new one once it's too old. */

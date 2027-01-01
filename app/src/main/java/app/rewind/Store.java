@@ -269,7 +269,7 @@ final class Store {
         settings.edit().putInt("maxQuality", h).apply();
     }
 
-    /** Categories screen: one service only (null = all), and followed channels only. */
+    /** Search & browse: the one service it lists (null: all). */
     Service categoryService() {
         String raw = settings.getString("catService", "");
         if (raw == null || raw.isEmpty()) return null;
@@ -279,14 +279,6 @@ final class Store {
 
     void setCategoryService(Service s) {
         settings.edit().putString("catService", s == null ? "" : s.name()).apply();
-    }
-
-    boolean categoryFollowingOnly() {
-        return settings.getBoolean("catFollowing", false);
-    }
-
-    void setCategoryFollowingOnly(boolean on) {
-        settings.edit().putBoolean("catFollowing", on).apply();
     }
 
     /** Live now order: "viewers", "newest" or "name". */

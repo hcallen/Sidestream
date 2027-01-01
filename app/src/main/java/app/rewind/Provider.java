@@ -33,7 +33,10 @@ abstract class Provider {
         return Collections.emptyList();
     }
 
-    /** The same only to count them and who watches: names and pictures may be missing, where they'd take another request. */
+    /**
+     * The same only to count them and who watches, in any language (the one chosen in Search & browse is for its lists):
+     * names and pictures may be missing, where they'd take another request.
+     */
     List<Channel> liveToCount(String category) throws IOException {
         return liveInCategory(category);
     }
@@ -362,7 +365,10 @@ abstract class Provider {
 
     /** Is the stream in the chosen language? Streams that don't say are kept. */
     static boolean speaks(Channel c) {
-        String want = language();
+        return speaks(c, language());
+    }
+
+    static boolean speaks(Channel c, String want) {
         if (want.isEmpty() || c.language == null || c.language.isEmpty()) return true;
         String l = c.language.toLowerCase(java.util.Locale.ROOT);
         return l.equals(want) || l.startsWith(want + "-") || l.equalsIgnoreCase(languageName(want));

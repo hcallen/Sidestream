@@ -402,7 +402,7 @@ abstract class StreamView {
             Channel c = channel();
             if (past) Sheet.qr(a, "Open on your phone", v.title, SiteLinks.link(v, posMs), () -> reopenMenu("📱"));
             else Sheet.qr(a, "Open on your phone", c.name, SiteLinks.link(c), () -> reopenMenu("📱"));
-        }, false);
+        }, false).opens();
     }
 
     /** The Chat menu, the same in every player. */
@@ -540,7 +540,12 @@ abstract class StreamView {
 
     /** The Sleep timer row, the same in every menu; Back from its choices goes to {@code back}. */
     static Sheet.Row sleepRow(Activity a, Runnable back) {
-        return new Sheet.Row("🌙  Sleep timer", SleepTimer.label(), () -> Ui.choiceSheet(a, "Sleep timer", SleepTimer.choices(), SleepTimer.choiceIndex(), SleepTimer::set, back), false);
+        return new Sheet.Row("🌙  Sleep timer", SleepTimer.label(), () -> Ui.choiceSheet(a, "Sleep timer", SleepTimer.choices(), SleepTimer.choiceIndex(), SleepTimer::set, back), false).opens();
+    }
+
+    /** The channel being watched: a live stream's, or whose past stream it is. */
+    private Channel watched(boolean live) {
+        return live || video() == null ? channel() : Ui.channelOf(video());
     }
 
     /**
@@ -549,7 +554,7 @@ abstract class StreamView {
      */
     private Sheet.Row followRow() {
         final boolean live = menuLive;
-        return Ui.followRow(store, () -> live || video() == null ? channel() : Ui.channelOf(video()), c -> {
+        return Ui.followRow(store, () -> watched(live), c -> {
             if (live) liveBar.show(c);
         }, true);
     }
@@ -911,6 +916,16 @@ abstract class StreamView {
     /** Something its chips say is another: a live stream's bar looks again (a past stream's looks every second). */
     final void factsChanged() {
         if (liveBar != null) liveBar.factsChanged();
+    }
+
+    /** The options menu as last opened: it says the quality. */
+    private java.lang.ref.WeakReference<Sheet> optionsMenu;
+
+    /** The picture has another size: the bar says so, and the options while they are open (just after Auto was chosen, too). */
+    final void pictureChanged() {
+        factsChanged();
+        Sheet open = Sheet.current(a);
+        if (open != null && optionsMenu != null && optionsMenu.get() == open) open.refresh();
     }
 
     /** What a bar's chips say: a speed other than the usual, the sleep timer once it's set, and the picture's quality once it's known (0: not yet). */
@@ -1537,6 +1552,11 @@ abstract class StreamView {
         return host.count() <= 1 ? store.maxQuality() <= 0 : store.multiQuality() < 0;
     }
 
+    /** Whether {@link #quality} is a height the viewer chose: for this stream, or in Settings or the multi-view menu. */
+    final boolean qualityChosen() {
+        return !audioOnly && qualityAdjustable() && !autoQualityHere() && quality() > 0;
+    }
+
     /** Auto chosen again (here, or for all streams): it starts from the full Auto quality. */
     final void clearDropCap() {
         dropCap = 0;
@@ -1590,29 +1610,20 @@ abstract class StreamView {
     }
 
     Sheet.Row qualityRow() {
-        String value = qualityOverride < 0 ? Options.autoName(quality()) : Options.qualityName(qualityOverride);
+        String value = qualityOverride < 0 ? Options.autoName(autoHeight(pictureHeight(), quality())) : Options.qualityName(qualityOverride);
         return new Sheet.Row("🎚  Quality", value, () -> {
-            String[] names = new String[Options.QUALITIES.length + 1]; // Auto first
-            for (int k = 0; k < names.length; k++) {
-                int q = Options.withAuto(k);
-                names[k] = q < 0 ? Options.autoName(autoQuality()) : Options.qualityName(q);
-            }
-            Ui.choiceSheet(a, "Quality", names, Options.autoIndex(qualityOverride), i -> {
+            Ui.choiceSheet(a, "Quality", Options.qualityNames(), Options.autoIndex(qualityOverride), i -> {
                 qualityOverride = Options.withAuto(i);
                 if (qualityOverride < 0) clearDropCap();
                 applyQuality();
                 host.changed(this);
             }, () -> reopenMenu("🎚"));
-        }, false);
+        }, false).opens();
     }
 
-    /** The quality "Auto" picks here. */
-    private int autoQuality() {
-        int keep = qualityOverride;
-        qualityOverride = -1;
-        int q = quality();
-        qualityOverride = keep;
-        return q;
+    /** What the Quality row says Auto comes to (owner, 2027-01-01): the picture's height as it plays ({@code playing}), or, before that's known (0), the highest Auto allows. */
+    static int autoHeight(int playing, int most) {
+        return playing > 0 ? playing : most;
     }
 
     /** The rows for the whole screen at the top of the options. */
@@ -1638,7 +1649,8 @@ abstract class StreamView {
             "📊", // Stream health
             "☆", // Follow: from here on, the channel's
             "★", // Unfollow
-            "👤", // The channel: its page has its groups and past streams, so neither has a row here (owner, 2026-12-23)
+            "📁", // Its groups, right below (owner, 2027-01-01)
+            "👤", // The channel: its page has its past streams, so they have no row here (owner, 2026-12-23)
     };
 
     /** Where a row goes in {@link #MENU_ORDER}; one it doesn't name goes after them, in the order it was added. */
@@ -1649,7 +1661,7 @@ abstract class StreamView {
 
     /**
      * An options menu: the screen's rows first and last, this stream's own ({@code own}) between, most used first.
-     * Live or past, the same rows sit in the same order: Follow or Unfollow, then the channel row (not a Groups or
+     * Live or past, the same rows sit in the same order: Follow or Unfollow, its groups, then the channel row (not a
      * Past streams row), which opens the channel's page.
      */
     private List<Sheet.Row> menuRows(java.util.function.Consumer<List<Sheet.Row>> own) {
@@ -1658,6 +1670,11 @@ abstract class StreamView {
         List<Sheet.Row> mine = new java.util.ArrayList<>();
         own.accept(mine);
         mine.add(followRow());
+        final boolean live = menuLive;
+        Channel c = watched(live);
+        Ui.addGroupsRow(mine, a, store, c, live ? () -> {
+            if (!released) liveBar.show(watched(true)); // as it is by then: it is filled in after the stream opens
+        } : null);
         mostUsedFirst(mine);
         rows.addAll(mine);
         host.bottomRows(this, rows);
@@ -1730,7 +1747,7 @@ abstract class StreamView {
                 if (in.isEmpty()) continue;
                 int first = out.indexOf(in.get(0).heading ? in.get(1) : in.get(0));
                 out.removeIf(r -> !r.heading && f.has(r.title));
-                out.add(f == MORE ? moreAt(out) : first, new Sheet.Row(f.title, says(in), () -> open.accept(f), false));
+                out.add(f == MORE ? moreAt(out) : first, new Sheet.Row(f.title, says(in), () -> open.accept(f), false).opens());
             }
             return labelled(out);
         }
@@ -1743,7 +1760,7 @@ abstract class StreamView {
         }
 
         private static boolean ofChannel(Sheet.Row r) {
-            return !r.heading && (r.title.startsWith("☆") || r.title.startsWith("★") || r.title.startsWith("👤"));
+            return !r.heading && (r.title.startsWith("☆") || r.title.startsWith("★") || r.title.startsWith("📁") || r.title.startsWith("👤"));
         }
 
         /** The options with the channel's rows under a label of their own, and no label left with nothing under it. */
@@ -1774,6 +1791,7 @@ abstract class StreamView {
             if (!released) openFold(f, own, closed);
         }))).options(this::reopenMenu).onClose(closed);
         Sheet menu = Sheet.current(a);
+        optionsMenu = new java.lang.ref.WeakReference<>(menu);
         Video v = menuLive ? null : video();
         Channel c = v == null ? channel() : Ui.channelOf(v);
         if (menu == null || c == null) return;
@@ -1811,7 +1829,13 @@ abstract class StreamView {
         g.rawValue = r.rawValue;
         g.holdStays = r.holdStays;
         g.again = r.again;
+        g.opens = r.opens;
+        g.wraps = r.wraps;
         g.key = r.key;
+        g.images = r.images;
+        g.picture = r.picture;
+        g.faces = r.faces;
+        g.viewers = r.viewers;
         return g;
     }
 

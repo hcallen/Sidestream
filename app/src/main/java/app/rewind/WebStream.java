@@ -1959,7 +1959,7 @@ final class WebStream extends StreamView {
         int tall = numbers == null ? 0 : StreamHealth.height(numbers.optString("videoResolution", ""));
         if (tall > 0 && tall != pictureHeight) {
             pictureHeight = tall;
-            factsChanged();
+            pictureChanged();
         }
         if (numbers != null && numbers.has("skippedFrames") && !twitchVodPage) // that page's dropped frames change nothing
             noteDrops(numbers.optLong("skippedFrames", -1), !paused && readyState >= 2 && speed == 1f, tall);
@@ -2609,7 +2609,7 @@ final class WebStream extends StreamView {
             if (speedable()) rows.add(new Sheet.Row("⏩  Speed", speed == 1f ? "Normal" : speedLabel(speed), () -> Ui.choiceSheet(a, "Speed", speedNames(), speedIndex(speed), i -> {
                 catchUp = false;
                 setSpeed(SPEEDS[i]);
-            }, backTo(false, "⏩")), false));
+            }, backTo(false, "⏩")), false).opens());
             if (qualityAdjustable()) rows.add(qualityRow());
             if (video.service == Service.YOUTUBE) rows.add(captionsRow());
             rows.add(audioOnlyRow(this::audioOnlyOn));
@@ -2636,7 +2636,7 @@ final class WebStream extends StreamView {
                 posMs = ms;
                 positionTrusted = true;
                 updateOverlay();
-            }, () -> overlay.setBookmarks(store.bookmarks(video)), this::backToOptions), false));
+            }, () -> overlay.setBookmarks(store.bookmarks(video)), this::backToOptions), false).opens());
             if (replayChatThere()) rows.add(chatMenu.row(false));
             rows.add(Ui.channelRow(a, video.channelName, () -> Ui.channelOf(video)));
             rows.add(phoneRow(posMs));

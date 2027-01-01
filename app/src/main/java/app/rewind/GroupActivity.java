@@ -305,7 +305,7 @@ public final class GroupActivity extends Activity implements Screens.Told {
 
     /** What a category's row says: that it is one, and how many watch. */
     private static String categoryLine(String ref) {
-        return MultiView.categoryValue(CategoryLive.known(ref));
+        return Ui.categoryValue(CategoryLive.known(ref));
     }
 
     /** The panel for the row highlighted: its channel or its category; the first row's while none is. */

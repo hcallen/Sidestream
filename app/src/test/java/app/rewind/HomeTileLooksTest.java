@@ -86,7 +86,10 @@ public class HomeTileLooksTest {
         x = live("a", 10);
         x.name = "Renamed";
         assertNotEquals(base, RowKeys.liveLook(x, "10 watching", false));
-        assertNotEquals("viewers, time on, category", base, RowKeys.liveLook(a, "11 watching", false));
+        x = live("a", 10);
+        x.liveCategory = "Chess";
+        assertNotEquals(base, RowKeys.liveLook(x, "10 watching", false));
+        assertNotEquals("viewers, time on", base, RowKeys.liveLook(a, "11 watching", false));
         assertNotEquals("In progress", base, RowKeys.liveLook(a, "10 watching", true));
         x = live("a", 10);
         x.service = Service.KICK;
@@ -121,13 +124,40 @@ public class HomeTileLooksTest {
         String liveCard = Sources.method(ui, "    static LinearLayout liveCard("), channelCard = Sources.method(ui, "    static LinearLayout channelCard(Context c, ImageLoader images, Channel ch, String status, Store store)");
         assertCovered(liveCard, liveLook);
         assertCovered(channelCard, channelLook);
-        assertTrue(liveCard.contains("liveDetails(ch)") && liveCard.contains("liveStarted(store, ch)"));
+        // Under the title the name, then the category, and at the end of that line viewers and time live, in full (owner, 2026-12-31).
+        ScreensTest.inOrder(liveCard, "J.first(ch.name, ch.login)", "join(ch.liveCategory)", "liveStarted(store, ch)", "liveNumbers(c, ch)", "if (numbers == null) return card;",
+                "line.addView(who, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));", "line.addView(numbers);");
+        String numbers = Sources.method(ui, "    private static TextView liveNumbers(Context c, Channel ch)");
+        ScreensTest.inOrder(numbers, "rawText(c, \"\", Sp.LABEL, MUTED, false)", "sayNumbers(t, ch, said);", "evenLines(t);");
+        ScreensTest.inOrder(Sources.method(ui, "    private static void sayNumbers(TextView t, Channel ch, String said)"), "t.setText(iconed(said));", "t.setTextColor(MUTED);", "t.setSingleLine(true);", "t.setContentDescription(");
+        ScreensTest.inOrder(channelCard, "if (ch.live && !status.equals(\"LIVE\")) sayNumbers(", "ch, status);");
+        assertEquals("Ann · Chess", Ui.streamSubtitle("Friday Blitz", "Ann", "Chess"));
+        assertTrue("the tile says what Home compares", Sources.method(ui, "    private static TextView liveNumbers(Context c, Channel ch)").contains("String said = liveDetails(ch);"));
         assertTrue(channelCard.contains("liveStarted(store, ch)") && channelCard.contains("status"));
         String home = Sources.main("MainActivity");
         assertTrue(Sources.method(home, "    private Tile liveTileOf(Channel c)").contains("RowKeys.liveLook(c, Ui.liveDetails(c), Ui.liveStarted(store, c))"));
         String round = Sources.method(home, "    private Tile channelTileOf(Channel c, String status, Runnable hold)");
         assertTrue(round.contains("RowKeys.channelLook(c, status, Ui.liveStarted(store, c))"));
         assertTrue("drawn with the status compared", round.contains("Ui.channelCard(this, images, c, status, store)"));
+    }
+
+    /** Owner, 2027-01-01: everyone live says how many watch and for how long, in Following, recently watched, and Search too, not only in Live now. */
+    @Test public void everyLiveChannelSaysItsNumbers() throws Exception {
+        Channel c = new Channel();
+        c.service = Service.KICK;
+        c.live = true;
+        assertEquals("nothing known yet", "LIVE", Ui.liveStatus(c));
+        c.viewers = 1200;
+        assertEquals("👁  1.2K", Ui.liveStatus(c));
+        c.liveStartedAt = System.currentTimeMillis() - 133 * 60_000L - 20_000;
+        assertEquals("👁  1.2K   🕒  2:13", Ui.liveStatus(c));
+        assertEquals("the same as its wide tile", Ui.liveDetails(c), Ui.liveStatus(c));
+        c.viewers = 0;
+        assertEquals("🕒  2:13", Ui.liveStatus(c));
+        String home = Sources.main("MainActivity");
+        assertTrue("Following", Sources.method(home, "    private String channelStatus(Channel c) {").contains("c.live ? Ui.liveStatus(c)"));
+        assertTrue("recently watched", Sources.method(home, "    private void fillRecent()").contains("c.live ? Ui.liveStatus(c)"));
+        assertTrue("Search", Sources.method(Sources.main("SearchActivity"), "    private void showChannels(").contains("c.live ? Ui.liveStatus(c)"));
     }
 
     private static void assertCovered(String tile, String look) {

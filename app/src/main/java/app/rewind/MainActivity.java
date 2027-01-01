@@ -1693,12 +1693,7 @@ public class MainActivity extends Activity implements Screens.Told {
 
     private String channelStatus(Channel c) {
         boolean known = fresh != null && Provider.of(c.service).ready();
-        return c.live ? liveStatus(c) : (known ? "Offline" : "");
-    }
-
-    /** "LIVE · 1.2K" under a live channel's round tile. */
-    private static String liveStatus(Channel c) {
-        return Ui.join("LIVE", c.viewers > 0 ? Ui.count(c.viewers) : null);
+        return c.live ? Ui.liveStatus(c) : (known ? "Offline" : "");
     }
 
     /** What the Watch together tile shows ("" when there's none): drawn again with its row when that changes. */
@@ -2173,7 +2168,7 @@ public class MainActivity extends Activity implements Screens.Told {
         for (Channel rc : list) {
             if (effRecent != null && rc.service != effRecent) continue;
             Channel c = latest(rc);
-            tiles.add(channelTileOf(c, c.live ? liveStatus(c) : "", () -> recentOptions(latest(c))));
+            tiles.add(channelTileOf(c, c.live ? Ui.liveStatus(c) : "", () -> recentOptions(latest(c))));
         }
         drawTiles(recentRow, Collections.emptyList(), tiles, null);
         if (hadFocus) restoreFocus(recentRow, recentFilterBar);
@@ -2445,7 +2440,6 @@ public class MainActivity extends Activity implements Screens.Told {
                 final List<Video> out = withinAge(found);
                 // Saved entries of streams that have ended since lose their LIVE mark (and learn their full length).
                 st.videos = out;
-                MultiView.seedPastCache(store, out);
                 boolean saved = store.updateFrom(out);
                 whenShown(() -> steady(() -> {
                     if (saved) fillContinue();

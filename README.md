@@ -33,11 +33,11 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/past-stream.jpg" alt="A past spacewalk stream with its bar: Title, channel, category, time left, and where chat was busiest"></td>
-<td width="50%"><img src="docs/screenshots/search.jpg" alt="Search showing only what you follow: Categories, then live space and music streams"></td>
+<td width="50%"><img src="docs/screenshots/search.jpg" alt="Search showing live music on YouTube, each tile with how many are watching"></td>
 </tr>
 <tr>
 <td valign="top"><b>Past streams:</b> Pick up where you left off; the bar shows the category and the time left</td>
-<td valign="top"><b>Search:</b> Filter by service or language, or show only channels you follow</td>
+<td valign="top"><b>Search:</b> Filter live streams by service, category, or language</td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/screenshots/settings.jpg" alt="Chat highlights in Settings: Pinned messages, streamer mentions, support messages, and removed messages, each with its color"></td>

@@ -61,6 +61,14 @@ final class LiveState {
             return answered.containsAll(keys);
         }
 
+        /** The services that answered for none of these channels: whether anyone is live there isn't known. */
+        Set<Service> silent(java.util.Collection<Store.Followed> channels) {
+            Set<Service> out = EnumSet.noneOf(Service.class), heard = EnumSet.noneOf(Service.class);
+            for (Store.Followed f : channels) (answered.contains(key(f)) ? heard : out).add(f.service);
+            out.removeAll(heard);
+            return out;
+        }
+
         /** When this channel was looked at; 0 when its service didn't answer. */
         long answeredAt(Channel c) {
             return answered.contains(key(c)) ? at : 0;
@@ -444,35 +452,33 @@ final class LiveState {
         }
     }
 
-    /** "38 of 207 channels": the line under a message saying how far a check is, on the TV and the page alike. */
+    /** "12 of 207 channels". */
     static String count(int done, int total) {
         return I18n.f("%d of %d channels", done, total);
     }
 
-    /**
-     * The line with the categories checked alongside, counted the same way ("38 of 207 channels · 2 of 3 categories"):
-     * {@code channels} as {done, total}, null when no channels are counted (the categories alone); no categories asked
-     * about ({@code catsTotal} 0): the channels alone; neither: null.
-     */
-    static String count(int[] channels, int catsDone, int catsTotal) {
-        String cats = catsTotal > 0 ? I18n.f("%d of %d categories", Math.min(catsDone, catsTotal), catsTotal) : null;
-        if (channels == null) return cats;
-        String line = count(channels[0], channels[1]);
-        return cats == null ? line : line + " · " + cats;
+    /** "38%": the line under a message saying how far a check is, on the TV and the page alike (owner, 2026-12-31). 100% only when all are done. */
+    static String percent(int done, int total) {
+        return (total <= 0 ? 0 : (int) (100L * Math.min(done, total) / total)) + "%";
     }
 
     /**
-     * What the line under "Checking who's live…" says as a check's channels and its categories are counted. Whichever
-     * finish first stay in the line as last counted, until the others are done too.
+     * What the line under "Checking who's live…" says as a check's channels and its categories are counted: one
+     * percentage for both (owner, 2026-12-31). They are asked side by side, so each is half of it, however few
+     * categories there are; whichever finish first stay counted until the others are done too. It never goes back.
      */
     static final class Counted {
         /** The channels as last counted ({done, total}), kept while the categories still answer; null: none are counted. */
         private int[] channels;
+        /** That count is over, whoever didn't answer: all of it, until the categories are done too. */
+        private boolean channelsDone;
         private boolean channelsOver = true;
         /** A check that counts channels has begun and hasn't counted any yet: {@link #channelsComing}. */
         private boolean coming;
         /** The categories as last counted in this check ({done, total}), kept beside the channels until their count is over too; null: none were. */
         private int[] cats;
+        /** The highest percentage this check has said. */
+        private int said;
         /** After {@link #categories}: everything the line counted is over (it stays only while the pills still show). */
         boolean ended;
 
@@ -481,22 +487,46 @@ final class LiveState {
          * the categories are ({@link CategoryLive#progress}). The line to say; null once the channels' count is over.
          */
         String channels(int[] at, int[] cats) {
+            // Another check counts now: a new one has begun, or the newest ended and an older one carries on saying.
+            if (at != null && (at[0] == 0 && coming || channels != null && (channelsDone || at[0] < channels[0] || at[1] != channels[1]))) {
+                said = 0;
+                if (!coming) this.cats = null; // those were the other check's; its own, if any, come below
+            }
             if (at != null) coming = false; // that check is counting now
             channelsOver = at == null && !coming; // an earlier check's end isn't the end of the one about to count
             if (cats[1] > 0) this.cats = cats; // still answering; all answered: as they were last counted, to the end
             if (at != null) {
                 channels = at;
-                return count(at, this.cats == null ? 0 : this.cats[0], this.cats == null ? 0 : this.cats[1]);
+                channelsDone = false;
+                return line();
             }
             if (coming) { // an earlier check's end: its count goes, and this check's is still to come
                 channels = null;
+                said = 0;
                 return null;
             }
             if (cats[1] == 0) { // no categories still to answer: nothing more is said
-                channels = null;
-                this.cats = null;
-            }
+                over();
+            } else channelsDone = channels != null;
             return null;
+        }
+
+        private void over() {
+            channels = cats = null;
+            channelsDone = false;
+            said = 0;
+        }
+
+        private String line() {
+            int parts = (channels != null || coming ? 1 : 0) + (cats != null ? 1 : 0);
+            if (parts == 0) return null;
+            double sum = (channels == null ? 0 : channelsDone ? 1 : part(channels)) + (cats == null ? 0 : part(cats));
+            said = Math.max(said, (int) (100 * sum / parts + 1e-6));
+            return percent(said, 100);
+        }
+
+        private static double part(int[] at) {
+            return Math.min(at[0], at[1]) / (double) at[1];
         }
 
         /**
@@ -511,12 +541,9 @@ final class LiveState {
         /** {@code done} of {@code total} categories have answered (as their part begins: none): the line to say. */
         String categories(int done, int total) {
             cats = total > 0 ? new int[]{done, total} : null;
-            String line = count(channels, done, total);
+            String line = line();
             ended = done >= total && channelsOver;
-            if (ended) {
-                channels = null;
-                cats = null;
-            }
+            if (ended) over();
             return line;
         }
     }
@@ -533,6 +560,13 @@ final class LiveState {
     /** A check that counts channels as well as categories has begun: {@link Counted#channelsComing}. Main thread. */
     static void channelsComing() {
         COUNTED.channelsComing();
+    }
+
+    /** That check has its answer: one it didn't have to count for (another check's, almost done) leaves nothing to wait for. Main thread. */
+    static void channelsCame() {
+        if (!COUNTED.coming) return;
+        COUNTED.coming = false;
+        channelsCounted(null);
     }
 
     /**
@@ -586,7 +620,7 @@ final class LiveState {
 
     /**
      * Under "Checking who's live…", on every pill showing it: how far the check is. Once every channel is looked at the
-     * line stays ("207 of 207 channels") for as long as a pill still says the message (owner, 2026-12-22: the pill
+     * line stays ("100%") for as long as a pill still says the message (owner, 2026-12-22: the pill
      * mustn't end without its count), and goes with it.
      */
     private static Inactive.Progress onPills() {

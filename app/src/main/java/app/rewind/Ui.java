@@ -559,8 +559,53 @@ final class Ui {
     }
 
     static LinearLayout liveCard(Context c, int width, ImageLoader images, Channel ch, Store store) {
-        return streamCard(c, width, images, ch.service, ch.thumbUrl(), ch.liveTitle, J.first(ch.name, ch.login),
-                liveDetails(ch), true, 0, 0, liveStarted(store, ch));
+        LinearLayout card = streamCard(c, width, images, ch.service, ch.thumbUrl(), ch.liveTitle, J.first(ch.name, ch.login),
+                join(ch.liveCategory), true, 0, 0, liveStarted(store, ch));
+        TextView numbers = liveNumbers(c, ch);
+        if (numbers == null) return card;
+        // At the end of the name's line, always in full: the name and category give way, and scroll by while highlighted.
+        View who = card.getChildAt(card.getChildCount() - 1);
+        int wide = who.getLayoutParams().width;
+        card.removeView(who);
+        LinearLayout line = new LinearLayout(c);
+        line.setBaselineAligned(false); // both are one line of the same size
+        line.addView(who, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        line.addView(numbers);
+        card.addView(line, new LinearLayout.LayoutParams(wide, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return card;
+    }
+
+    /** How many watch a live tile's stream and how long it's been on (owner, 2026-12-31); null when neither is known. */
+    private static TextView liveNumbers(Context c, Channel ch) {
+        String said = liveDetails(ch);
+        if (said.isEmpty()) return null;
+        TextView t = rawText(c, "", Sp.LABEL, MUTED, false);
+        sayNumbers(t, ch, said);
+        evenLines(t);
+        t.setPaddingRelative(dp(c, 6), dp(c, 2), dp(c, 4), 0);
+        return t;
+    }
+
+    /** A live stream's numbers ({@link #liveDetails}), looking the same on its wide and its round tile, and in words for a screen reader. */
+    private static void sayNumbers(TextView t, Channel ch, String said) {
+        t.setText(iconed(said));
+        t.setTextColor(MUTED);
+        t.setTypeface(Typeface.DEFAULT);
+        t.setSingleLine(true);
+        t.setContentDescription(join(ch.viewers > 0 ? I18n.f("%s watching", count(ch.viewers)) : null, liveFor(ch)));
+    }
+
+    /** What a live channel's round tile says under its name: the numbers its wide one has (owner, 2027-01-01), or only that it's live while neither is known. */
+    static String liveStatus(Channel ch) {
+        String numbers = liveDetails(ch);
+        return numbers.isEmpty() ? "LIVE" : numbers;
+    }
+
+    /** A text with the app's own icons drawn over its symbols ("👁  1.2K"). */
+    static CharSequence iconed(String s) {
+        android.text.SpannableString words = new android.text.SpannableString(s);
+        Icons.draw(words, 0, words.length());
+        return words;
     }
 
     /** Whether you've started the stream this channel has on now, and can resume it: its tiles say "In progress". */
@@ -568,9 +613,9 @@ final class Ui {
         return Replays.canContinue(ch, store.liveProgressFor(ch));
     }
 
-    /** The line under a live stream's title. */
+    /** "👁  1.2K   🕒  2:13": the numbers on a live tile; empty when neither is known. */
     static String liveDetails(Channel ch) {
-        return join(ch.viewers > 0 ? I18n.f("%s watching", count(ch.viewers)) : null, liveFor(ch), ch.liveCategory);
+        return String.join("   ", LiveBar.counts(ch, false));
     }
 
     /** Tile progress bar fraction: omitted on live streams that cannot be continued. */
@@ -786,6 +831,11 @@ final class Ui {
         else images.load(image, iv, dp(card.getContext(), CATEGORY_PIC_W));
     }
 
+    /** What a category's row says: that it is one, and how many watch it when that's known. */
+    static String categoryValue(CategoryLive.Counts n) {
+        return join("Category", n == null || n.channels == 0 ? null : categoryCounts(n));
+    }
+
     /**
      * What a category's tile and rows say of it, in one line: how many are live in it and how many watch them, or that
      * nobody's live ("": not known yet).
@@ -803,7 +853,9 @@ final class Ui {
 
     /** A channel's round tile with {@code status} under its name. When it next goes live isn't said on tiles (owner, 2026-12-26): rows and the Schedule say it. */
     static LinearLayout channelCard(Context c, ImageLoader images, Channel ch, String status, Store store) {
-        return inProgress(pictureCard(c, avatarView(c, images, ch.name, ch.avatar, 80, ch.live), ch.service, ch.name, ch.live, status), liveStarted(store, ch));
+        LinearLayout card = pictureCard(c, avatarView(c, images, ch.name, ch.avatar, 80, ch.live), ch.service, ch.name, ch.live, status);
+        if (ch.live && !status.equals("LIVE")) sayNumbers((TextView) card.getChildAt(card.getChildCount() - 1), ch, status);
+        return inProgress(card, liveStarted(store, ch));
     }
 
     /** A channel's tile, and a category's the same size: a picture, its service's icon beside its name, and a status line. */
@@ -849,6 +901,35 @@ final class Ui {
         f.setPadding(pad, pad, pad, pad);
         if (avatar != null && !avatar.isEmpty()) images.load(avatar, (ImageView) f.getChildAt(1), dp(c, sizeDp));
         return f;
+    }
+
+    /** The round picture with its service's icon on the corner (a menu's rows of streams). */
+    static FrameLayout avatarOn(Context c, ImageLoader images, String name, String avatar, int sizeDp, Service service) {
+        FrameLayout f = new FrameLayout(c);
+        f.addView(avatarView(c, images, name, avatar, sizeDp, false), new FrameLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
+        FrameLayout corner = new FrameLayout(c);
+        corner.setBackground(rounded(PANEL, dp(c, 5))); // a thin edge between the two
+        corner.setPadding(dp(c, 2), dp(c, 2), dp(c, 2), dp(c, 2));
+        corner.addView(ServiceIcons.badge(c, service, 14, false));
+        f.addView(corner, new FrameLayout.LayoutParams(dp(c, 18), dp(c, 18), Gravity.BOTTOM | Gravity.END));
+        f.setLayoutParams(new LinearLayout.LayoutParams(dp(c, sizeDp + 4), dp(c, sizeDp + 2)));
+        return f;
+    }
+
+    /** Small round pictures, each over the edge of the one before. {@code who}: {name, picture}. */
+    static LinearLayout faces(Context c, ImageLoader images, String[][] who, int sizeDp) {
+        LinearLayout row = new LinearLayout(c);
+        int edge = dp(c, 2);
+        for (String[] w : who) {
+            FrameLayout f = avatarView(c, images, w[0], w[1], sizeDp, false);
+            f.setPadding(edge, edge, edge, edge);
+            f.setBackground(oval(PANEL)); // an edge between them
+            f.getChildAt(0).setBackground(oval(FACE));
+            if (row.getChildCount() > 0) ((LinearLayout.LayoutParams) f.getLayoutParams()).setMarginStart(-dp(c, 8));
+            row.addView(f);
+        }
+        row.setPaddingRelative(0, 0, dp(c, 8), 0);
+        return row;
     }
 
     static GradientDrawable oval(int color) {
@@ -926,6 +1007,12 @@ final class Ui {
         long s = Math.max(0, ms / 1000);
         long h = s / 3600, m = (s / 60) % 60, sec = s % 60;
         return h > 0 || hours ? String.format(Locale.US, "%d:%02d:%02d", h, m, sec) : String.format(Locale.US, "%d:%02d", m, sec);
+    }
+
+    /** "2:41", hours and minutes: for a tile, which isn't drawn again every second. */
+    static String hoursMinutes(long ms) {
+        long m = Math.max(0, ms / 60_000);
+        return String.format(Locale.US, "%d:%02d", m / 60, m % 60);
     }
 
     static String count(long n) {
@@ -1087,6 +1174,13 @@ final class Ui {
     /** The same where there's no Refresh to choose (the stream picker: its list is asked for again when it next opens). */
     static String unreachable(Service s) {
         return I18n.f("Couldn't reach %s.", s == null ? I18n.t("the services") : s.label);
+    }
+
+    /** The same for some of them, by name. */
+    static String unreachable(java.util.Collection<Service> some) {
+        java.util.List<String> names = new java.util.ArrayList<>();
+        for (Service s : some) names.add(s.label);
+        return I18n.f("Couldn't reach %s.", I18n.and(names));
     }
 
     /** Subtitle under a past-stream card, including where you left off. */
@@ -1632,7 +1726,7 @@ final class Ui {
      * past streams are. {@code c} is asked on the press, since a playing stream's channel is filled in after it opens.
      */
     static Sheet.Row channelRow(Activity a, String name, java.util.function.Supplier<Channel> c) {
-        Sheet.Row row = new Sheet.Row("👤  " + name, "Open the channel", () -> ChannelActivity.open(a, c.get()), false);
+        Sheet.Row row = new Sheet.Row("👤  " + name, "Open the channel", () -> ChannelActivity.open(a, c.get()), false).opens();
         return row.named();
     }
 
@@ -1679,7 +1773,7 @@ final class Ui {
     static void channelSheet(Activity a, Store store, Channel c, Runnable changed, Sheet.Row first, Sheet.Row[] extra, boolean groups) {
         Sheet.showNamed(a, c.name, "", rows -> {
             if (first != null) rows.add(first);
-            rows.add(new Sheet.Row("👤  Open channel", "Past streams and info", () -> ChannelActivity.open(a, c), false));
+            rows.add(new Sheet.Row("👤  Open channel", "Past streams and info", () -> ChannelActivity.open(a, c), false).opens());
             if (groups) addGroupsRow(rows, a, store, c);
             rows.add(followRow(store, () -> c, x -> {
                 if (changed != null) changed.run();
@@ -1855,12 +1949,23 @@ final class Ui {
 
     /** A channel's Groups row, for one that is known by its id: which home rows it is in, or how to add it to one. */
     static void addGroupsRow(java.util.List<Sheet.Row> rows, Activity a, Store store, Channel c) {
+        addGroupsRow(rows, a, store, c, null);
+    }
+
+    /** The same; {@code after} (when there is one) runs after each change too: adding to a group also follows, which the place may show. */
+    static void addGroupsRow(java.util.List<Sheet.Row> rows, Activity a, Store store, Channel c, Runnable after) {
         if (c == null || c.id == null || c.id.isEmpty()) return;
         boolean followed = store.isFollowed(c);
         java.util.List<String> groups = store.groupsOf(c);
         String note = !followed ? I18n.t("Adding to a group also follows the channel")
                 : groups.isEmpty() ? I18n.t("Add to a home row") : dots(groups.toArray(new String[0]));
-        rows.add(new Sheet.Row("📁  Groups", note, () -> groupSheet(a, store, c, groupsChanged(a, store, c, followed)), false).namedValue());
+        rows.add(new Sheet.Row("📁  Groups", note, () -> {
+            Runnable tell = groupsChanged(a, store, c, followed);
+            groupSheet(a, store, c, after == null ? tell : () -> {
+                tell.run();
+                after.run();
+            });
+        }, false).opens().namedValue());
     }
 
     /** After each change to a channel's groups from a menu: the screen under the menu shows it. */
@@ -1908,18 +2013,6 @@ final class Ui {
         return new Sheet.Row(I18n.f("➕  Create \"%s\"", name), note, create, false);
     }
 
-    static void groupChoices(java.util.List<Sheet.Row> rows, java.util.List<Store.Group> groups,
-                             java.util.List<Store.Followed> followed, java.util.List<String> categories, Store.Group current,
-                             java.util.function.Consumer<Store.Group> choose) {
-        for (Store.Group g : groups) {
-            boolean active = current != null && current.name.equalsIgnoreCase(g.name);
-            rows.add(new Sheet.Row(Sheet.tick(active) + g.name,
-                    Store.holds(g, followed, categories), () -> {
-                        if (!active) choose.accept(g);
-                    }, false).named());
-        }
-    }
-
     /** Assign a channel to follow groups, create new groups, or delete empty/old ones. */
     static void groupSheet(Activity a, Store store, Channel c, Runnable onChange) {
         final String[] typed = {""};
@@ -1943,22 +2036,11 @@ final class Ui {
             if (all.isEmpty() && q.isEmpty()) {
                 rows.add(new Sheet.Row("📁  No groups yet", WebAccess.words("Type a name above or from your phone to create one", "Type a name above to create one"), () -> {}, true));
             }
-            if (!all.isEmpty()) {
-                rows.add(new Sheet.Row("Sort a group", null, () -> sortGroupSheet(a, store, onChange), false));
-                rows.add(new Sheet.Row("🗑  Delete a group", null, () -> deleteGroupSheet(a, store, onChange), false));
-            }
+            if (!all.isEmpty()) rows.add(new Sheet.Row("🗑  Delete a group", null, () -> deleteGroupSheet(a, store, onChange), false).opens());
         }).entry(WebAccess.words("New group name (or type from phone)", "New group name"), text -> {
             typed[0] = text;
             if (ref[0] != null) ref[0].refresh();
         }, null);
-    }
-
-    private static void sortGroupSheet(Activity a, Store store, Runnable onChange) {
-        Sheet.show(a, "Sort a group", rows -> {
-            for (Store.Group g : store.groups()) {
-                rows.add(new Sheet.Row(g.name, GroupSort.label(g.sort), () -> sortGroup(a, store, g, onChange), false).named());
-            }
-        });
     }
 
     /** Shared Services dropdown sheet for Home, Search & browse, and Groups. */
@@ -2000,18 +2082,22 @@ final class Ui {
     }
 
     /** Collapsible service dropdown filter pill for Sheet pickers. */
-    static Sheet.Filter serviceFilter(java.util.List<Service> services, Service[] selected, Runnable onChanged) {
+    static Sheet.Filter serviceFilter(java.util.List<Service> services, Service[] selected) {
+        return serviceFilter(services, selected, null);
+    }
+
+    /** {@code counts}: how many each service has in the list now, said beside its name as on Home (null: not said). */
+    static Sheet.Filter serviceFilter(java.util.List<Service> services, Service[] selected, java.util.function.Supplier<java.util.Map<Service, Integer>> counts) {
         return new Sheet.Filter(Icons.TV,
                 () -> (selected[0] == null ? I18n.t("All services") : selected[0].label) + " ▾",
                 () -> selected[0] != null,
-                rows -> serviceFilterRows(rows, services, null, -1, selected[0], s -> {
-                    selected[0] = s;
-                    onChanged.run();
-                }),
-                () -> {
-                    selected[0] = null;
-                    onChanged.run();
+                rows -> {
+                    java.util.Map<Service, Integer> n = counts == null ? null : counts.get();
+                    int all = n == null ? -1 : 0;
+                    if (n != null) for (int one : n.values()) all += one;
+                    serviceFilterRows(rows, services, n, all, selected[0], s -> selected[0] = s);
                 },
+                () -> selected[0] = null,
                 () -> selected[0]);
     }
 
@@ -2078,19 +2164,19 @@ final class Ui {
             if (rows.isEmpty()) {
                 rows.add(new Sheet.Row(all.isEmpty() ? "Follow channels to see them here" : "No channels found", null, () -> {}, true));
             }
-        }).search("Search any streamer…", text -> {
+        }).search("Search channels you follow…", text -> {
             query[0] = text;
             if (ref[0] != null) ref[0].refresh();
         });
         if (present.size() > 1) {
-            ref[0].filters(java.util.Collections.singletonList(serviceFilter(present, svcFilter, () -> {})));
+            ref[0].filters(java.util.Collections.singletonList(serviceFilter(present, svcFilter)));
         }
     }
 
     /** A followed category's menu (the Following screen): its live streams, the groups it's in, or unfollow it. {@code name}: {@link Category#ref}. */
     static void categorySheet(Activity a, Store store, String name, Runnable changed) {
         Sheet.show(a, Categories.label(name), rows -> {
-            rows.add(new Sheet.Row("🔴  Live streams", "In Search & browse", () -> SearchActivity.browse(a, name), false));
+            rows.add(new Sheet.Row("🔴  Live streams", "In Search & browse", () -> SearchActivity.browse(a, name), false).opens());
             // The groups it's in, ticked: everyone live in it is in those groups' rows on Home.
             java.util.List<String> followed = store.categories();
             for (Store.Group g : store.groups()) rows.add(categoryGroupRow(store, followed, name, g, changed));
@@ -2193,12 +2279,12 @@ final class Ui {
             java.util.List<Store.Followed> follows = shownFollowed(store);
             int count = Store.countIn(g, follows);
             if (!follows.isEmpty()) rows.add(new Sheet.Row("Add stream", I18n.channels(count),
-                    () -> groupMembers(a, store, g.name, onChange), false));
+                    () -> groupMembers(a, store, g.name, onChange), false).opens());
             Store.Group now = store.group(g.name); // its categories as they are now: the list of them stays open over this one
             rows.add(new Sheet.Row("Add category", Categories.count(now == null ? 0 : Store.shownCats(now, store.categories()).size()),
-                    () -> groupCategories(a, store, g.name, onChange), false));
+                    () -> groupCategories(a, store, g.name, onChange), false).opens());
             if (!(a instanceof GroupActivity)) { // there it has a pill
-                rows.add(new Sheet.Row("Sort", GroupSort.label(g.sort), () -> sortGroup(a, store, g, onChange), false));
+                rows.add(new Sheet.Row("Sort", GroupSort.label(g.sort), () -> sortGroup(a, store, g, onChange), false).opens());
             }
             rows.add(new Sheet.Row("Rename", null, () -> {
                 String[] name = {g.name};
@@ -2211,7 +2297,7 @@ final class Ui {
                 sheet.searchBox().setText(g.name);
                 sheet.searchBox().selectAll();
                 sheet.focusSearch();
-            }, false));
+            }, false).opens());
             rows.add(deleteGroupRow(a, store, g, "Delete", null, onChange));
         }).options(row -> { // Back from one of its lists comes here, not out of both
             editGroup(a, store, selected, onChange);

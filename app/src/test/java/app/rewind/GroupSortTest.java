@@ -240,12 +240,9 @@ public class GroupSortTest {
         assertEquals("what's played, moved and counted", Arrays.asList(alpha, bravo, delta), GroupSort.channels(rows));
         assertSame("a group without categories: its channels as they are", channels, GroupSort.withCategories(store, channels, java.util.Collections.emptyList(), GroupSort.A_TO_Z, none, counts::get));
         assertEquals("the group's own list isn't touched", Arrays.asList(delta, alpha, bravo), channels);
-        // One piece orders them wherever a group is listed: Home's row, the Groups screen and the stream pop-up.
-        for (String screen : Arrays.asList("MainActivity", "GroupActivity", "MultiView"))
+        // One piece orders them wherever a group is listed: Home's row and the Groups screen.
+        for (String screen : Arrays.asList("MainActivity", "GroupActivity"))
             assertEquals(screen, 1, Sources.count(Sources.main(screen), "GroupSort.withCategories(store, "));
-        // The pop-up lists a group's own in the group's order, as its row on Home does.
-        ScreensTest.inOrder(Sources.method(Sources.main("MultiView"), "    private static int followedRows("), "if (group != null && kind.live()) {",
-                "for (Channel c : followed) if (inGroup(group, c)) live.add(c);", "GroupSort.order(store, live, group.sort, MainActivity.groupVideos);", "if (kind.live()) for (Channel c : live) {");
     }
 
     /** A to Z: a channel followed without a name (only its address is known) goes by its address, not before everyone. */

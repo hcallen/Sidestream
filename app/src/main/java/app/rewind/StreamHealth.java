@@ -593,13 +593,13 @@ final class StreamHealth {
                 if (s != null) s.focusRow("📍");
             }));
         }).onBack(back);
-        return new Sheet.Row(icon + "  " + name, shown.getAsBoolean() ? "On" : "Off", page[0], false);
+        return new Sheet.Row(icon + "  " + name, shown.getAsBoolean() ? "On" : "Off", page[0], false).opens();
     }
 
     /** A position row: four corners, so a page listing them all. */
     static Sheet.Row cornerRow(android.app.Activity a, String title, String now, java.util.function.Consumer<String> set, Runnable back) {
         return new Sheet.Row("📍  " + title, cornerName(now), () -> Ui.choiceSheet(a, title, CORNER_NAMES, cornerIcons(),
-                java.util.Arrays.asList(CORNERS).indexOf(corner(now)), i -> set.accept(CORNERS[i]), back), false);
+                java.util.Arrays.asList(CORNERS).indexOf(corner(now)), i -> set.accept(CORNERS[i]), back), false).opens();
     }
 
     void suspend() {

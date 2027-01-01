@@ -116,10 +116,7 @@ public class IndependentReviewTest {
     /** Channels, categories and streams listed to pick from are names, also when they are words the app has: "Music" was put into the TV's language. */
     @Test public void namesToPickFromStayAsTheyAre() throws Exception {
         String multi = Sources.main("MultiView");
-        for (String row : new String[]{"() -> onPickLive.accept(c), false).named().badge(", "() -> onPickVideo.accept(v), false).named().badge(", "categoryValue(counts), choose, true).named().iconFirst("})
-            assertTrue(row, multi.contains(row));
-        assertTrue(MultiView.categoryRow("KICK|Music", () -> { }).raw);
-        assertTrue(Sources.method(multi, "    private static Sheet.Row channelRow(").contains("}, false).named()"));
+        assertTrue(multi.contains("rows.add(Sheet.Row.stream("));
         ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private void savedChatStats(org.json.JSONObject e) {"), "new Sheet.Row(J.first(J.str(e, \"title\")", "}, true).named());");
     }
 }

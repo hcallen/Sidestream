@@ -38,7 +38,7 @@ final class TwitchGuide {
             b.append('\n').append(I18n.t(what(i, WebAccess.get().siteOn())));
         }
         Sheet.show(a, "Set up Twitch", rows -> rows.add(new Sheet.Row("📱  Companion website", WebAccess.words(WebAccess.shows(), WebAccess.HOW),
-                () -> PhoneActivity.open(a, SettingsActivity.TWITCH, "Set up Twitch"), false))).note("Step by step", b);
+                () -> PhoneActivity.open(a, SettingsActivity.TWITCH, "Set up Twitch"), false).opens())).note("Step by step", b);
     }
 
     /** The same steps for the phone & computer page. */

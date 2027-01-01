@@ -77,7 +77,7 @@ public class GroupCardsTest {
         Store.Group g = new Store.Group();
         g.name = "Music";
         List<Sheet.Row> rows = new ArrayList<>();
-        Ui.groupChoices(rows, Collections.singletonList(g), Collections.emptyList(), Collections.emptyList(), null, x -> { });
+        rows.add(Sheet.Row.group(null, g.name, 1, new String[0][], null));
         rows.add(Ui.membershipRow(null, channel(Service.KICK, "a", false), g, "1 channel", null));
         for (Sheet.Row r : rows) assertTrue(r.title, r.raw);
         assertEquals(2, rows.size());

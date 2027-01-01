@@ -202,7 +202,7 @@ public class ChatPicturesTest {
         // so it isn't one of the rows that act and stay (their last argument is true), and Back returns to the menu.
         String row = mv.substring(mv.indexOf("rows.add(new Sheet.Row(\"📐  Layout\", layouts[layoutIndex()], () -> Ui.choiceSheet("));
         row = row.substring(0, row.indexOf("if (mergingChats()"));
-        assertTrue(row.trim().endsWith("}, () -> s.reopenMenu(\"📐\")), false));"));
+        assertTrue(row.trim().endsWith("}, () -> s.reopenMenu(\"📐\")), false).opens());"));
         assertEquals("the layout is set in one place, by the choice picked", 1, Sources.count(mv, "store.setMultiFocus(focus);"));
         assertFalse(mv.contains("focusLayout = !focusLayout"));
     }

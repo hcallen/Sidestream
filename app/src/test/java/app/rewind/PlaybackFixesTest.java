@@ -49,7 +49,16 @@ public class PlaybackFixesTest {
         // whileOpen copies a row field by field: a field added to Row must be copied there too
         int fields = 0;
         for (java.lang.reflect.Field f : Sheet.Row.class.getDeclaredFields()) if (!f.isSynthetic() && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) fields++;
-        assertEquals("Sheet.Row has a new field: copy it in StreamView.whileOpen", 19, fields);
+        assertEquals("Sheet.Row has a new field: copy it in StreamView.whileOpen", 25, fields);
+        assertTrue("a sentence still wraps", StreamView.whileOpen(new Sheet.Row("X", null, () -> {}, false).wraps(), () -> false).wraps);
+        String[][] faces = {{"Ann", "a.jpg"}};
+        assertSame("a group's pictures", faces, StreamView.whileOpen(Sheet.Row.group(null, "Relax", 1, faces, () -> {}), () -> false).faces);
+        Channel c = new Channel();
+        c.service = Service.KICK;
+        c.viewers = 12;
+        Sheet.Row stream = Sheet.Row.stream(null, c, "a.jpg", null), same = StreamView.whileOpen(stream, () -> false);
+        assertEquals("a stream's picture and viewers", "a.jpg 12", same.picture + " " + same.viewers);
+        assertTrue(same.sameView(stream));
         assertEquals("a color's swatch keeps its color", 0xFF5EA8E3,
                 StreamView.whileOpen(new Sheet.Row("X", null, () -> {}, false).iconFirst(Icons.DOT).tint(0xFF5EA8E3), () -> false).tint);
         assertEquals("the swatch in front of its value too", 0xFF5EA8E3, StreamView.whileOpen(new Sheet.Row("X", "Shown", () -> {}, false).swatch(0xFF5EA8E3), () -> false).swatch);
@@ -261,16 +270,6 @@ public class PlaybackFixesTest {
     }
 
     // ---------------- shared pieces of the two players ----------------
-
-    /** The stream picker's search looks in every name and title given, whatever the case; with nothing typed, everything is listed. */
-    @Test
-    public void thePickerSearchLooksInNamesAndTitles() {
-        assertTrue(MultiView.pickerMatch("", "Anything", null));
-        assertTrue(MultiView.pickerMatch("star", "NightSky", "Counting STARS tonight"));
-        assertTrue(MultiView.pickerMatch("sky", "NightSky", null));
-        assertFalse(MultiView.pickerMatch("chess", "NightSky", "Counting stars tonight", null));
-        assertFalse(MultiView.pickerMatch("x"));
-    }
 
     /** Holding ◀ or ▶ moves by the chosen step, then faster (never slower than the step), then two minutes at a time. */
     @Test

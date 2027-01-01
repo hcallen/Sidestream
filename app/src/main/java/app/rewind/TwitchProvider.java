@@ -424,7 +424,7 @@ final class TwitchProvider extends Provider {
 
     @Override
     List<Channel> liveInCategory(String category) throws IOException {
-        List<Channel> out = liveToCount(category);
+        List<Channel> out = inCategory(category, lang());
         tryUsers(out, false);
         return out;
     }
@@ -432,10 +432,15 @@ final class TwitchProvider extends Provider {
     /** One request (and one for the category's id, the first time): a stream's own entry says all but the picture. */
     @Override
     List<Channel> liveToCount(String category) throws IOException {
+        return inCategory(category, "");
+    }
+
+    /** {@code lang}: {@link #lang} for the language chosen, "" for any. */
+    private List<Channel> inCategory(String category, String lang) throws IOException {
         if (!ready() || category == null || category.trim().isEmpty()) return new ArrayList<>();
         String gid = gameId(category.trim());
         if (gid.isEmpty()) return new ArrayList<>();
-        return streams(helix("streams?first=" + PAGE + "&game_id=" + Http.enc(gid) + lang()));
+        return streams(helix("streams?first=" + PAGE + "&game_id=" + Http.enc(gid) + lang));
     }
 
     /** A game's id by its name, kept once found: a followed category is listed at every check of who's live, and its id never changes. */

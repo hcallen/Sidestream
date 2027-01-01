@@ -140,10 +140,15 @@ final class LiveBar extends StreamBar {
 
     /** "👁  1.2K" and "🕒  2:13:05" for a live stream, each only when it's known. */
     static java.util.List<String> counts(Channel c) {
+        return counts(c, true);
+    }
+
+    /** The same; without {@code seconds} "2:13", for a tile, which stands still. */
+    static java.util.List<String> counts(Channel c, boolean seconds) {
         java.util.List<String> out = new java.util.ArrayList<>();
         if (c.live && c.viewers > 0) out.add("👁  " + Ui.count(c.viewers));
         long ms = Ui.liveMs(c, System.currentTimeMillis());
-        if (ms >= 0) out.add("🕒  " + Ui.clock(ms, true));
+        if (ms >= 0) out.add("🕒  " + (seconds ? Ui.clock(ms, true) : Ui.hoursMinutes(ms)));
         return out;
     }
 

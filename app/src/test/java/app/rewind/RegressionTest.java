@@ -179,17 +179,6 @@ public class RegressionTest {
         }
     }
 
-    /** The multi-view picker without past streams (adding a live one) doesn't wait forever on them, so it can say none were found. */
-    @Test
-    public void pickerWithoutPastStreamsDoesNotWaitOnThem() throws Exception {
-        String mv = DriftTest.src("MultiView.java");
-        assertTrue(mv.contains("final boolean[] loadingPast = {cachedPast == null && onPickVideo != null};"));
-        assertTrue(mv.contains("if (onPickVideo != null && cachedPast == null) {")); // the only place that clears it
-        // Nor in a category, where past streams aren't listed at all.
-        assertTrue(mv.contains("boolean waiting = loading[0] && kind.live() || loadingPast[0] && cat == null && kind.past() || browsing[0] && at.browses();"));
-        assertTrue(mv.contains("if (!waiting && shown + listed == 0) {"));
-    }
-
     /** Twitch's sign-in page shows the shared loading pop-up while each of its pages loads, and hides it when done. */
     @Test
     public void twitchSignInShowsLoading() throws Exception {

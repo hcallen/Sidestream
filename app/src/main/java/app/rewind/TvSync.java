@@ -559,7 +559,7 @@ final class TvSync {
                 for (Peer p : found[0]) {
                     String sub = Ui.join(p.model, p.ip, I18n.channels(p.follows),
                             p.groups > 0 ? I18n.groups(p.groups) : null);
-                    rows.add(new Sheet.Row("📺  " + p.device, sub, () -> peerActions(a, p, main), false).named());
+                    rows.add(new Sheet.Row("📺  " + p.device, sub, () -> peerActions(a, p, main), false).opens().named());
                 }
             }
             rows.add(new Sheet.Row("🔄  Scan again", null, () -> scan.accept(true), true));

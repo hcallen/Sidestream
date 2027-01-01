@@ -104,7 +104,7 @@ public class KeyHintsTest {
             java.util.regex.Matcher m = given.matcher(Sources.main(f.getName()));
             while (m.find()) for (int g = 1; g <= 3; g++) if (m.group(g) != null) boxes.add(m.group(g));
         }
-        assertTrue("found " + boxes, boxes.containsAll(java.util.Arrays.asList("Search any streamer…", "Search streamers or categories…", "New group name", "Name (optional)", "Search channels, categories, or topics", "One per line…")));
+        assertTrue("found " + boxes, boxes.containsAll(java.util.Arrays.asList("Search channels you follow…", "New group name", "Name (optional)", "Search channels, categories, or topics", "One per line…")));
         int seen = 0;
         for (String row : (Sources.i18n() + "\n" + Sources.asset("i18n-web.tsv")).split("\n")) {
             String[] c = row.split("\t", -1);

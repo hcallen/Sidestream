@@ -238,7 +238,7 @@ final class ChatStats implements Support.Counter {
     /** Bind to the selected player, independent of the service selected in Settings. */
     Sheet.Row row(Service source, boolean past, Runnable back, Runnable startCounting) {
         return new Sheet.Row("📈  Chat stats", !on() ? "Off" : shown() ? "Shown" : "Hidden",
-                () -> menu(source, past, back, startCounting), false);
+                () -> menu(source, past, back, startCounting), false).opens();
     }
 
     private Sheet menu(Service source, boolean past, Runnable back, Runnable startCounting) {

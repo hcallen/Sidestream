@@ -1,6 +1,8 @@
 package app.rewind;
 
 import org.junit.Test;
+import java.util.ArrayList;
+import java.util.List;
 import static org.junit.Assert.*;
 
 public class SheetRowTest {
@@ -44,9 +46,106 @@ public class SheetRowTest {
         assertFalse(plain.sameChoice(new Sheet.Row("Ann", null, null, false).badge(Service.TWITCH, true)));
         assertFalse(plain.sameChoice(new Sheet.Row("Ann", null, null, false).badge(Service.KICK, true).key("kick:ann")));
         ScreensTest.inOrder(Sources.method(Sources.main("Sheet"), "    void refresh() {"), "rows.get(focus)", "find(now, on::sameChoice, focus)", "if (at < 0) ok.reset();");
-        String mv = Sources.main("MultiView");
-        assertEquals("yours, and any streamer's", 2, Sources.count(mv, ".badge(c.service, c.live).key(LiveState.key(c))"));
-        assertEquals(1, Sources.count(mv, ".badge(v.service, false).key(v.key())"));
+        Channel ann = live("Ann", 10), later = live("Ann", 12);
+        assertTrue("the picker's streams", Sheet.Row.stream(null, ann, "", null).sameChoice(Sheet.Row.stream(null, later, "", null)));
+        assertFalse(Sheet.Row.stream(null, ann, "", null).sameChoice(Sheet.Row.stream(null, live("Bea", 10), "", null)));
+    }
+
+    private static Channel live(String name, long viewers) {
+        Channel c = new Channel();
+        c.service = Service.KICK;
+        c.id = c.login = c.name = name;
+        c.liveTitle = "Music";
+        c.viewers = viewers;
+        return c;
+    }
+
+    /** Owner, 2026-12-31: Add stream and Change stream list people by their picture, with the service on it, a viewers icon, and no live icon or star. */
+    @Test public void aStreamsRowShowsItsPictureTitleAndViewers() throws Exception {
+        Sheet.Row r = Sheet.Row.stream(null, live("Ann", 10), "a.jpg", null);
+        assertEquals("Ann", r.title);
+        assertEquals("Music", r.value);
+        assertTrue("names, not put into the TV's language", r.raw && r.rawValue);
+        assertTrue("nothing new: its view stays", r.sameView(Sheet.Row.stream(null, live("Ann", 10), "a.jpg", null)));
+        assertFalse("its viewers changed", r.sameView(Sheet.Row.stream(null, live("Ann", 12), "a.jpg", null)));
+        assertFalse("its picture changed", r.sameView(Sheet.Row.stream(null, live("Ann", 10), "b.jpg", null)));
+        String drawn = Sources.method(Sources.main("Sheet"), "    private static LinearLayout stream(Activity a, Row r) {");
+        ScreensTest.inOrder(drawn, "Ui.avatarOn(a, r.images, r.title, r.picture, 38, r.service)", "r.title, Sp.TEXT", "r.value, Sp.SMALL", "if (r.viewers > 0) {", "Icons.SHOW", "Ui.count(r.viewers)");
+        assertFalse("everyone here is live", drawn.contains("liveIcon"));
+        assertTrue(Sources.main("MultiView").contains("rows.add(Sheet.Row.stream(images, c, picture.apply(c), () -> onPick.accept(c)));"));
+    }
+
+    /** Owner, 2026-12-31: ◀ closed the pop-up (Add stream, from the first pill or a row); only Back goes back now, in every menu. */
+    @Test public void onlyBackGoesBackInAMenu() throws Exception {
+        String sheet = Sources.main("Sheet"), keys = Sources.method(sheet, "    static boolean key(Activity a, KeyEvent e) {");
+        assertEquals("◀ only moves: in the box, among the pills, and between the tabs (the key, and which way)", 4, Sources.count(sheet, "KEYCODE_DPAD_LEFT"));
+        ScreensTest.inOrder(keys, "KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) return true;", "case KeyEvent.KEYCODE_DPAD_LEFT:", "if (down) s.focusChip(chipToward(s.chipsVisible(), s.chipFocus, -1));", "return true;", "case KeyEvent.KEYCODE_DPAD_RIGHT:");
+        assertEquals("nothing before the first pill", -1, Sheet.chipToward(new boolean[]{true, true}, 0, -1));
+        assertTrue("and that is no move", Sources.method(sheet, "    private void focusChip(int idx) {").contains("if (idx < 0 || idx >= chipViews.size()) return;"));
+    }
+
+    /** The pop-up without a search box: Clear hides itself, so the highlight goes to the first pill before, not to the stream underneath. */
+    @Test public void clearKeepsTheHighlightInAMenuWithNoBox() throws Exception {
+        ScreensTest.inOrder(Sources.method(Sources.main("Sheet"), "    private void clear() {"), "if (search != null) search.requestFocus();", "else if (!filterList.isEmpty()) focusChip(0);", "f.reset.run();", "clearShown();");
+    }
+
+    /** A menu still loading highlights its first pill, not the stream underneath, and its first row once there is one, unless a key was pressed. */
+    @Test public void theHighlightWaitsOnAPillWhileTheRowsLoad() throws Exception {
+        String sheet = Sources.main("Sheet");
+        ScreensTest.inOrder(Sources.method(sheet, "    Sheet filters(List<Filter> filters) {"), "panel.addView(head, 0, lp);", "if (rows.isEmpty()) {", "requestFocus();", "focusChip(0);", "lent = true;");
+        ScreensTest.inOrder(Sources.method(sheet, "    void refresh() {"), "pills();", "boolean inChips = hasChipFocus();", "refill(focus,", "else if (lent && !rows.isEmpty()) {", "lent = false;", "setFocus(0);", "else if (inChips && hasChipFocus()) focusChip(chipFocus);");
+        assertTrue(Sources.method(sheet, "    static boolean key(Activity a, KeyEvent e) {").contains("if (down) s.lent = false;"));
+    }
+
+    /** Owner, 2027-01-01: Change stream and Add stream have a tab for everyone live and one for the groups; ◀ ▶ turn from any row. */
+    @Test public void leftAndRightTurnTheTabs() throws Exception {
+        int[] two = {6, 3};
+        assertTrue("▶ from the first", Sheet.turns(two, 0, 1));
+        assertTrue("◀ from the second", Sheet.turns(two, 1, 0));
+        assertFalse("◀ from the first goes nowhere, and never back", Sheet.turns(two, 0, -1));
+        assertFalse("nothing after the last", Sheet.turns(two, 1, 2));
+        assertFalse("already there: nothing is drawn again", Sheet.turns(two, 1, 1));
+        assertFalse("no tabs now (a group is open, or no group has anyone live)", Sheet.turns(null, 0, 1));
+        String sheet = Sources.main("Sheet"), keys = Sources.method(sheet, "    static boolean key(Activity a, KeyEvent e) {");
+        ScreensTest.inOrder(keys, "if (s.hasChipFocus()) {", "if (down && e.getRepeatCount() == 0 && s.tabBar != null) s.turnTab(s.tabAt.getAsInt() + (k == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1));", "return true;");
+        ScreensTest.inOrder(keys, "s.focusChip(s.nextChip(s.chipFocus));", "else if (down && e.getRepeatCount() == 0 && s.rows.isEmpty() && s.tabBar != null) s.turnTab(s.tabAt.getAsInt() + 1);");
+        ScreensTest.inOrder(Sources.method(sheet, "    private void turnTab(int to) {"), "if (!turns(tabCounts.get(), tabAt.getAsInt(), to)) return;", "ok.reset();", "onTab.accept(to);", "turn(null);");
+        ScreensTest.inOrder(Sources.method(sheet, "    private void turn(String on) {"), "pills();", "scroll.scrollTo(0, 0);", "refill(0,");
+    }
+
+    /** Both names with their counts fit beside each other in every language: one too long took the room, and the counts with it. */
+    @Test public void theTabsNamesAreShort() throws Exception {
+        for (String line : Sources.i18n().split("\n")) if (line.startsWith("Everyone live\t")) {
+            String[] all = line.split("\t");
+            assertEquals(13, all.length);
+            for (String name : all) assertTrue(name, name.replaceAll("\\p{M}", "").length() <= 18);
+            return;
+        }
+        org.junit.Assert.fail("the tab has no translations");
+    }
+
+    /** The tabs follow what is listed, and one that says the same isn't drawn again. */
+    @Test public void onlyATabThatChangedIsDrawn() throws Exception {
+        String sheet = Sources.main("Sheet"), sync = Sources.method(sheet, "    private void syncTabs() {");
+        ScreensTest.inOrder(Sources.method(sheet, "    private void refill(int focusIndex, java.util.function.ToIntFunction<List<Row>> place,"), "source.fill(rows);", "syncTabs();");
+        ScreensTest.inOrder(sync, "tabBar.setVisibility(counts == null ? GONE : VISIBLE);", "Ui.setText(t, said);", "if (t.isSelected() == shown) continue;", "t.setTextColor(", "t.setBackground(");
+        assertFalse("its text only through setText, which leaves the same words alone", sync.contains("t.setText("));
+    }
+
+    /** What an empty list says is a whole sentence: read at once, on more lines, not as it goes by (it was cut in the pop-up, 2026-12-31). */
+    @Test public void whatAnEmptyListSaysWraps() throws Exception {
+        assertTrue(Sources.main("MultiView").contains("group[0], only), null, () -> {}, true).wraps());"));
+        assertTrue(Sources.method(Sources.main("Sheet"), "    private static LinearLayout option(Activity a, Row r) {").contains("if (!r.wraps) Ui.scrollWhenFocused(t);"));
+        assertTrue(new Sheet.Row("Nobody", null, null, true).wraps().wraps);
+        assertFalse(new Sheet.Row("Nobody", null, null, true).wraps);
+    }
+
+    /** A pill with nothing to offer goes, and hands the highlight on before it does. */
+    @Test public void aPillWithNothingToChooseIsNotShown() throws Exception {
+        String sheet = Sources.main("Sheet");
+        ScreensTest.inOrder(Sources.method(sheet, "    private void syncFilters() {"), "if (label == null) {", "hideChip(tv, i);", "continue;", "tv.setVisibility(VISIBLE);");
+        ScreensTest.inOrder(Sources.method(sheet, "    private void hideChip(View chip, int idx) {"), "if (chip.hasFocus()) {", "left[idx] = false;", "focusChip(to);", "setFocus(0);", "chip.setVisibility(GONE);");
+        ScreensTest.inOrder(Sources.method(sheet, "    private void hideChip(View chip, int idx) {"), "if (chip.hasFocus()) {", "ok.reset();", "focusChip(to);");
     }
 
     private static java.util.List<Sheet.Row> rows(String... titles) {
@@ -70,12 +169,12 @@ public class SheetRowTest {
     @Test public void backReturnsOneLevelAtATimeToTheOpeningRow() {
         java.util.List<String> visits = new java.util.ArrayList<>();
         Runnable groups = Sheet.parentAction(visits::add, "Groups", null);
-        Runnable sort = Sheet.parentAction(visits::add, "Sort a group", null);
+        Runnable sort = Sheet.parentAction(visits::add, "🗑  Delete a group", null);
         assertTrue(visits.isEmpty());
         sort.run();
-        assertEquals(java.util.Collections.singletonList("Sort a group"), visits);
+        assertEquals(java.util.Collections.singletonList("🗑  Delete a group"), visits);
         groups.run();
-        assertEquals(java.util.Arrays.asList("Sort a group", "Groups"), visits);
+        assertEquals(java.util.Arrays.asList("🗑  Delete a group", "Groups"), visits);
     }
 
     @Test public void standalonePickersCloseAndExplicitReturnsTakePrecedence() {
@@ -143,7 +242,8 @@ public class SheetRowTest {
     @Test public void aLongNameScrollsWhileItsRowIsHighlighted() throws Exception {
         String sheet = Sources.main("Sheet"), ui = Sources.main("Ui");
         ScreensTest.inOrder(Sources.method(sheet, "    private static LinearLayout option(Activity a, Row r)"), "Ui.scrollWhenFocused(t);", "row.setOnFocusChangeListener(Ui.scrollsLines(row));");
-        assertEquals("nothing takes its place", 1, Sources.count(sheet, "row.setOnFocusChangeListener("));
+        ScreensTest.inOrder(Sources.method(sheet, "    private static LinearLayout stream(Activity a, Row r) {"), "Ui.scrollWhenFocused(name);", "Ui.scrollWhenFocused(title);", "row.setOnFocusChangeListener(Ui.scrollsLines(row));");
+        assertEquals("nothing takes its place (one for each kind of row)", 2, Sources.count(sheet, "row.setOnFocusChangeListener("));
         assertTrue(sheet.contains("Ui.scrollOnceShown(t);"));
         ScreensTest.inOrder(Sources.method(ui, "    static View.OnFocusChangeListener scrollsLines(View v) {"), "scrollLines(v, true);", "view.removeCallbacks(marquee);", "else scrollLines(view, false);");
         assertTrue(Sources.method(ui, "    static void scrollWhenFocused(TextView t) {").contains("t.setMarqueeRepeatLimit(SCROLL_TIMES);"));
@@ -181,7 +281,41 @@ public class SheetRowTest {
         } finally {
             I18n.use(java.util.Collections.emptyMap(), "en");
         }
-        assertEquals("the row and its list", 2, Sources.count(Sources.main("StreamView"), "Options.autoName("));
+        String view = Sources.main("StreamView");
+        assertEquals(1, Sources.count(view, "Options.autoName("));
+    }
+
+    /** Owner, 2027-01-01: a channel's Groups menu doesn't sort groups; their own rows and pages do. */
+    @Test public void theGroupsMenuOnlyPicksMakesAndDeletes() throws Exception {
+        String ui = Sources.main("Ui"), menu = Sources.method(ui, "    static void groupSheet(Activity a, Store store, Channel c, Runnable onChange) {");
+        assertFalse(menu.contains("Sort"));
+        ScreensTest.inOrder(menu, "createGroupRow(q,", "membershipRow(store, c, g,", "if (!all.isEmpty()) rows.add(new Sheet.Row(\"🗑  Delete a group\"");
+        assertTrue("still in the group's own menu", ui.contains("new Sheet.Row(\"Sort\", GroupSort.label(g.sort), () -> sortGroup(a, store, g, onChange), false)"));
+    }
+
+    /** Owner, 2027-01-01: with Auto on, the Quality row says which quality is playing, not "Best available". */
+    @Test public void autoSaysTheQualityItPlaysAt() throws Exception {
+        assertEquals("Auto · 1080p", Options.autoName(StreamView.autoHeight(1080, 0)));
+        assertEquals("lower than the most it may be", "Auto · 480p", Options.autoName(StreamView.autoHeight(480, 720)));
+        assertEquals("not known yet", "Auto · Best available", Options.autoName(StreamView.autoHeight(0, 0)));
+        assertEquals("Auto · 720p", Options.autoName(StreamView.autoHeight(0, 720)));
+        String view = Sources.main("StreamView");
+        assertTrue("the row", Sources.method(view, "    Sheet.Row qualityRow() {").contains("qualityOverride < 0 ? Options.autoName(autoHeight(pictureHeight(), quality())) : Options.qualityName(qualityOverride)"));
+        // Just after Auto is chosen the old picture still plays: the open menu says the new one once it's there, in every player.
+        ScreensTest.inOrder(Sources.method(view, "    final void pictureChanged() {"), "factsChanged();", "optionsMenu.get() == open) open.refresh();");
+        ScreensTest.inOrder(Sources.main("NativeStream"), "public void onVideoSizeChanged(VideoSize size) {", "lastSize = size;", "pictureChanged();");
+        ScreensTest.inOrder(Sources.main("WebStream"), "pictureHeight = tall;", "pictureChanged();");
+        // The list it opens says just Auto, in multi-view's for all streams too (owner, 2027-01-01).
+        assertArrayEquals(new String[]{"Auto", "Best available", "1080p", "720p", "480p", "360p"}, Options.qualityNames());
+        assertTrue(Sources.method(view, "    Sheet.Row qualityRow() {").contains("Ui.choiceSheet(a, \"Quality\", Options.qualityNames(),"));
+        assertTrue(Sources.main("MultiView").contains("Ui.choiceSheet(this, \"Quality, all streams\", Options.qualityNames(),"));
+    }
+
+    /** Back from Groups, far down a player's options, left the highlight below what showed (seen on the emulator, 2027-01-01). */
+    @Test public void aMenuComingBackShowsItsHighlightedRow() throws Exception {
+        ScreensTest.inOrder(Sources.method(Sources.main("Sheet"), "    Sheet focusRow(String titleStart) {"), "setFocus(i);", "intoSight();", "break;");
+        // Opening on the first row asked for its section title to be scrolled to, and that came after the move to the row it was left from.
+        ScreensTest.inOrder(Sources.method(Sources.main("Sheet"), "    private void setFocus(int i) {"), "focus = i;", "int at = i;", "scroll.post(() -> {", "if (focus == at && h.getTop() < scroll.getScrollY()) scroll.smoothScrollTo(0, h.getTop());");
     }
 
     /** What goes under a row's words starts where they do, whatever is in front of them. */

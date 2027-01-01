@@ -69,11 +69,11 @@ final class CleanUp {
         }).onBack(() -> open(0)), false).off(going.isEmpty() ? "Every channel here is kept" : null));
         rows.add(new Sheet.Row("✕  Close", null, () -> {
         }, false));
-        if (untold != null) rows.add(new Sheet.Row("🔎  " + untold.title, null, () -> untold.open(untold.first()), false));
+        if (untold != null) rows.add(new Sheet.Row("🔎  " + untold.title, null, () -> untold.open(untold.first()), false).opens());
         for (Channel c : channels) {
             final int here = rows.size();
             boolean on = followed.contains(LiveState.key(c));
-            Sheet.Row r = new Sheet.Row(c.name, !on ? "Unfollowed" : kept.contains(LiveState.key(c)) ? "Kept" : null, () -> choices(c, here), false).key(c.key()).hold(() -> follow(c)).holdStays();
+            Sheet.Row r = new Sheet.Row(c.name, !on ? "Unfollowed" : kept.contains(LiveState.key(c)) ? "Kept" : null, () -> choices(c, here), false).opens().key(c.key()).hold(() -> follow(c)).holdStays();
             r.raw = true;
             r.service = c.service;
             Long at = last.get(LiveState.key(c));
@@ -87,7 +87,7 @@ final class CleanUp {
         String key = LiveState.key(c);
         Runnable list = () -> open(at);
         Sheet.showNamed(a, c.name, "", rows -> {
-            rows.add(new Sheet.Row("Open channel", null, () -> ChannelActivity.open(a, c), true));
+            rows.add(new Sheet.Row("Open channel", null, () -> ChannelActivity.open(a, c), true).opens());
             if (store.isFollowed(c)) rows.add(new Sheet.Row(kept.contains(key) ? "Unfollow with the others" : "Keep following", null, () -> {
                 if (!kept.remove(key)) kept.add(key);
                 list.run();

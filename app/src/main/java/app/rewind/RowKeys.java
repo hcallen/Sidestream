@@ -61,12 +61,12 @@ final class RowKeys<R> {
     }
 
     /**
-     * Everything a live channel's tile shows ({@link Ui#liveCard}): its picture, title, name, the line under it
-     * ({@code details}: viewers, how long it's been on, the category) and "In progress" ({@code started}). Its tag first.
+     * Everything a live channel's tile shows ({@link Ui#liveCard}): its picture, title, name, category, the
+     * numbers beside them ({@code details}: viewers and how long it's been on) and "In progress" ({@code started}). Its tag first.
      */
     static List<Object> liveLook(Channel c, String details, boolean started) {
         List<Object> out = new ArrayList<>();
-        Collections.addAll(out, "c:" + c.key(), "live", c.thumbUrl(), c.liveTitle, J.first(c.name, c.login), details, started ? "started" : "");
+        Collections.addAll(out, "c:" + c.key(), "live", c.thumbUrl(), c.liveTitle, J.first(c.name, c.login), c.liveCategory, details, started ? "started" : "");
         return out;
     }
 

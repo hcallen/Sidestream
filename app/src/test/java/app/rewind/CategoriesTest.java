@@ -304,7 +304,7 @@ public class CategoriesTest {
         assertTrue("a group ticked in a category's menu doesn't draw the list again or send it to its top", settingsNow.contains("() -> Ui.categorySheet(this, store, ref, this::categoriesNow))"));
         String search = Sources.main("SearchActivity");
         assertTrue(search.contains("public class SearchActivity extends Activity implements Screens.Told {"));
-        ScreensTest.inOrder(Sources.method(search, "    public void savedChanged() {"), "if (now.equals(cats.mine)) return;", "cats.mine = now;", "categoryLabel();", "findCategories();");
+        ScreensTest.inOrder(Sources.method(search, "    public void savedChanged() {"), "if (now.equals(cats.mine)) return;", "cats.mine = now;", "categoryLabel();");
         ScreensTest.inOrder(Sources.main("PhoneLink"), "Outcome imported = Importer.run(text, svc);", "Screens.tell(App.current());", "break;");
     }
 
@@ -466,11 +466,6 @@ public class CategoriesTest {
                 "store.keepCategoryArt(java.util.Collections.singletonList(Category.of(c, art)));");
         ScreensTest.inOrder(Sources.method(search, "    private void categoryLabel() {"), "String ref = cats.ref(cats.selected);", "boolean followable = query().isEmpty() && ref != null;", "boolean followed = Store.nameAt(cats.mine, ref) >= 0;");
         ScreensTest.inOrder(Sources.method(search, "    protected void onCreate(Bundle b) {"), "toService(Category.service(cat));", "cats.forService(Browse.categoryService(filter));", "cats.choose(Category.name(cat));");
-        // The pop-up's rows: each with its service's icon, and choosing one goes to that service.
-        String multi = Sources.main("MultiView");
-        assertTrue(multi.contains("return new Sheet.Row(Category.name(ref), categoryValue(counts), choose, true).named().iconFirst(Category.service(ref));"));
-        ScreensTest.inOrder(multi, "final java.util.function.Consumer<String> enterCategory = ref -> {", "if (Browse.categoryService(filterRef[0]) != its) {", "filterRef[0] = its;", "loadCats.run();", "at.cats.choose(Category.name(ref));",
-                "rows.add(categoryRow(ref, () -> enterCategory.accept(ref)));");
     }
 
     /** A tile carries its service's icon beside its name (as a channel's tile does); a followed category's rows show whose it is. */
@@ -537,9 +532,6 @@ public class CategoriesTest {
         assertEquals("by name", "Star Garden", choices.get(0));
         assertEquals("Music", choices.get(1));
         assertEquals("two services' Music, and the one listed: there once", 1, Collections.frequency(choices, "Music"));
-        assertEquals(Arrays.asList(t("Star Garden")), cats.mineNamed(" star "));
-        assertEquals("all services: all of yours", cats.mine, cats.mineNamed(""));
-        assertTrue("a service's name isn't a category's", cats.mineNamed("twitch").isEmpty());
         assertNull("all services: nothing for the star to follow", cats.ref("Star Garden"));
         assertTrue(cats.choose("Sky Atlas"));
         assertEquals("Sky Atlas", cats.selected);
@@ -548,10 +540,8 @@ public class CategoriesTest {
         cats.forService(Service.RUMBLE);
         assertFalse("Twitch's isn't Rumble's", cats.offers(t("Star Garden")));
         assertTrue(cats.offers(Category.ref(Service.RUMBLE, "Gaming")));
-        assertTrue(cats.mineNamed("").isEmpty());
         assertEquals(Category.ref(Service.RUMBLE, "Music"), cats.ref("Music"));
         cats.forService(Service.KICK);
-        assertEquals("Kick's own", Arrays.asList(k("Music")), cats.mineNamed(""));
         assertEquals(k("Sky Atlas"), cats.ref("Sky Atlas"));
         assertNull(cats.ref(null));
         cats.forService(Service.YOUTUBE);
@@ -601,7 +591,7 @@ public class CategoriesTest {
         try {
             Provider.all.clear();
             Provider.all.put(Service.KICK, new KickProvider() {
-                @Override List<Channel> liveInCategory(String category) throws java.io.IOException {
+                @Override List<Channel> liveToCount(String category) throws java.io.IOException {
                     asked[0]++;
                     if (category.equals("No Answer")) throw new Http.HttpError(503, "");
                     if (category.equals("Stopped")) throw new java.io.InterruptedIOException("cancelled");
@@ -648,7 +638,7 @@ public class CategoriesTest {
         ScreensTest.inOrder(groupsSrc, "String cat = GroupSort.category(c);", "row.bind(drawn(c), String.valueOf(i + 1), c.name, categoryLine(cat), c.live, color(c));");
         ScreensTest.inOrder(groupsSrc, "String cat = GroupSort.category(channels.get(position));", "if (cat != null) SearchActivity.browse(this, cat);", "else openStream(channels.get(position));",
                 "if (cat != null) Ui.categorySheet(this, store, cat, () -> reload());", "else channelMenu(position);");
-        assertTrue("the row says what the pop-up's does", groupsSrc.contains("return MultiView.categoryValue(CategoryLive.known(ref));"));
+        assertTrue("the row says what the pop-up's does", groupsSrc.contains("return Ui.categoryValue(CategoryLive.known(ref));"));
         // What's played together, picked at random and counted is the channels alone.
         assertTrue(groupsSrc.contains("Ui.setText(count, Store.holds(shown.size(), channels.size() - shown.size()));"));
         assertEquals(2, Sources.count(groupsSrc, "GroupSort.channels(channels))"));
@@ -694,7 +684,7 @@ public class CategoriesTest {
         assertEquals("20+ live · 4.0K+ watching", Ui.categoryCounts(new CategoryLive.Counts(20, 4000, true)));
         assertEquals("one line", -1, Ui.categoryCounts(new CategoryLive.Counts(3, 12, false)).indexOf('\n'));
         assertEquals("Nobody live", Ui.categoryCounts(new CategoryLive.Counts(0, 0, false)));
-        assertEquals("a row says both too", "Category · 3 live · 12 watching", MultiView.categoryValue(new CategoryLive.Counts(3, 12, false)));
+        assertEquals("a row says both too", "Category · 3 live · 12 watching", Ui.categoryValue(new CategoryLive.Counts(3, 12, false)));
         assertTrue(mainSrc.contains("catTiles = new CategoryRow(this, catsRow, images, openCategory, categoryMenu);"));
         assertEquals("a category's tile is built in one place", 1, Sources.count(Sources.main("CategoryRow") + mainSrc + Sources.main("SearchActivity"), "Ui.categoryCard("));
         ScreensTest.inOrder(Sources.method(Sources.main("CategoryRow"), "    boolean show(List<Category> found, Runnable lost) {"), "LinearLayout card = tile(a, images, c, press, hold);", "row.addView(card, lp);");
@@ -703,15 +693,6 @@ public class CategoriesTest {
         ScreensTest.inOrder(main, "if (stopped) groupsDue = true;", "else if (!isFinishing() && !isDestroyed()) fillGroups(Ui.shownFollowed(store));");
         ScreensTest.inOrder(Sources.method(main, "    protected void onStart() {"), "stopped = false;", "if (groupsDue) {", "groupsDue = false;", "fillGroups(Ui.shownFollowed(store));");
         assertEquals("nowhere", 0, Sources.count(String.join("", Sources.main("MainActivity"), Sources.main("GroupActivity"), Sources.main("MultiView"), Sources.main("CategoryLive")), "liveIn("));
-        // The pop-up (owner, 2026-12-24: "only show one entry for the category and allow the person to enter the category
-        // to select a stream"): a row for each of the group's categories, with how many watch; entered as a found one is.
-        ScreensTest.inOrder(Sources.main("MultiView"), "if (g != null && q.isEmpty() && kind.live() && cat == null) {", "for (String ref : CategoryLive.first(Store.shownCats(g, at.cats.mine))) if (at.cats.offers(ref)) itsCats.add(ref);",
-                "itsCats, ref -> categoryRow(ref, CategoryLive.counts(ref, groupCats[0]), () -> enterCategory.accept(ref)), onPickLive, onPickVideo);");
-        // They're rows among the group's channels, in its order, before any past stream.
-        ScreensTest.inOrder(Sources.method(Sources.main("MultiView"), "    private static int followedRows("), "GroupSort.order(store, live, group.sort, MainActivity.groupVideos);",
-                "live = GroupSort.withCategories(store, live, groupCats, group.sort, MainActivity.groupVideos, CategoryLive::known);", "if (f != null && c.service != f) continue;",
-                "String ref = GroupSort.category(c);", "rows.add(categoryRow.apply(ref));", "if (past == null || cat != null || !kind.past()) return shown;");
-        assertEquals("one way in, for a found category, one of yours and a group's", 2, Sources.count(Sources.main("MultiView"), "() -> enterCategory.accept(ref)"));
     }
 
     /** One list per category, shared: asked one at a time, once however many ask, and not when nobody waits any more. */
@@ -728,7 +709,6 @@ public class CategoriesTest {
         assertTrue("kept as long as who's live is", Sources.method(src, "    private static Listed listed(String category, Runnable changed) {")
                 .contains("if (LiveState.due(had == null ? 0 : had.at, System.currentTimeMillis(), LiveState.freshMs())) ask(category, key, changed);"));
         assertEquals("whatever its capitals or the room around it", CategoryLive.key(" " + t("Chess") + " "), CategoryLive.key(t("chess")));
-        assertTrue("the language is part of what was asked", CategoryLive.key(t("Chess")).endsWith("|" + Provider.language()));
         assertNotEquals("each service's is its own list", CategoryLive.key(t("Chess")), CategoryLive.key(k("Chess")));
         assertEquals("never asked about: due, once each", Arrays.asList("Never Asked A", "Never Asked B"),
                 CategoryLive.due(Arrays.asList("Never Asked A", "Never Asked B", "never asked a"), false, 1_000_000L, 60_000L));
@@ -746,17 +726,13 @@ public class CategoriesTest {
             assertEquals(screen, 1, Sources.count(Sources.main(screen), "catTiles = new CategoryRow(this, "));
             assertTrue(screen, Sources.method(Sources.main(screen), "    protected void onDestroy() {").contains("catTiles.close();"));
             assertTrue(screen + ": behind another screen nothing is asked or drawn", Sources.method(Sources.main(screen), "    protected void onStop() {").contains("catTiles.close();"));
-            assertEquals(screen + ": the pictures still missing are looked up by the one shared piece", 1, Sources.count(Sources.main(screen), "CategoryRow.pictures(store, own, io, main, () -> {"));
             assertEquals(screen, 0, Sources.count(Sources.main(screen), "Categories.toPicture("));
         }
+        assertEquals("the pictures still missing are looked up by the one shared piece", 1, Sources.count(Sources.main("MainActivity"), "CategoryRow.pictures(store, own, io, main, () -> {"));
     }
 
     /** The check of who's live asks about Home's categories too, and its pill says how many. */
     @Test public void theLiveCheckCountsCategories() throws Exception {
-        assertEquals("38 of 207 channels · 2 of 3 categories", LiveState.count(new int[]{38, 207}, 2, 3));
-        assertEquals("none asked about: the channels alone", "38 of 207 channels", LiveState.count(new int[]{38, 207}, 0, 0));
-        assertEquals("nobody followed: the categories alone", "1 of 3 categories", LiveState.count(null, 1, 3));
-        assertNull(LiveState.count(null, 0, 0));
         Store.Group a = new Store.Group(), b = new Store.Group();
         a.cats.addAll(Arrays.asList("Chess", "Unfollowed"));
         b.cats.addAll(Arrays.asList("chess", "Music"));
@@ -943,7 +919,7 @@ public class CategoriesTest {
         String twitch = Sources.main("TwitchProvider");
         ScreensTest.inOrder(Sources.method(twitch, "    private String gameId(String name) throws IOException {"), "kept = gameIds.get(key, 0);", "if (kept != null) return kept;",
                 "helix(\"games?name=\"", "if (!gid.isEmpty()) gameIds.put(key, gid, 0);");
-        assertTrue(Sources.method(twitch, "    List<Channel> liveToCount(String category) throws IOException {").contains("String gid = gameId(category.trim());"));
+        assertTrue(Sources.method(twitch, "    private List<Channel> inCategory(String category, String lang) throws IOException {").contains("String gid = gameId(category.trim());"));
         // A check that's already asking about a category counts it once.
         String src = Sources.main("CategoryLive");
         assertTrue(src.contains("private static final Round CHECKING = new Round();"));
@@ -967,8 +943,7 @@ public class CategoriesTest {
         // A count that came in can change a category's place: the list is read again (the same rows are only told).
         ScreensTest.inOrder(groups, "if (stopped) catsDue = true;", "else if (!isFinishing() && !isDestroyed()) select(false);");
         ScreensTest.inOrder(groups, "if (rows == CHANGED) {", "((Rows) list.getAdapter()).notifyDataSetChanged();", "} else if (rows == REBIND) rebindShown();");
-        // The pop-up tells a group's category streams apart as it does the followed ones ("GTA" finds "Grand Theft Auto V (GTA)").
-        assertTrue(Sources.main("MultiView").contains("if (cat != null && !Browse.matches(c.liveCategory, cat)) continue;"));
+        // "GTA" finds "Grand Theft Auto V (GTA)".
         assertTrue(Browse.matches("Grand Theft Auto V (GTA)", "GTA"));
     }
 
@@ -1163,14 +1138,12 @@ public class CategoriesTest {
                 "if (had != null && !LiveState.due(had.at, System.currentTimeMillis(), LiveState.freshMs())) return had.counts;", "Listed got = list(category, had);", "SEEN.put(key, got, 0);");
         assertTrue(Sources.main("SearchActivity").contains("List<Category> found = Browse.categoriesByViewers(q, providers);"));
         // The pop-up's rows say how many watch, from what was counted to sort them: nothing more is asked.
-        assertEquals("Category · 20+ live · 1.2K+ watching", MultiView.categoryValue(new CategoryLive.Counts(20, 1200, true)));
-        assertEquals("Category · 2 live · 14 watching", MultiView.categoryValue(new CategoryLive.Counts(2, 14, false)));
-        assertEquals("nobody live", "Category", MultiView.categoryValue(new CategoryLive.Counts(0, 0, false)));
-        assertEquals("not counted", "Category", MultiView.categoryValue(null));
-        assertTrue(Sources.main("MultiView").contains("return categoryRow(ref, CategoryLive.known(ref), choose);"));
+        assertEquals("Category · 20+ live · 1.2K+ watching", Ui.categoryValue(new CategoryLive.Counts(20, 1200, true)));
+        assertEquals("Category · 2 live · 14 watching", Ui.categoryValue(new CategoryLive.Counts(2, 14, false)));
+        assertEquals("nobody live", "Category", Ui.categoryValue(new CategoryLive.Counts(0, 0, false)));
+        assertEquals("not counted", "Category", Ui.categoryValue(null));
         assertFalse("kept ones only", Sources.method(Sources.main("CategoryLive"), "    static Counts known(String category) {").contains("ask("));
-        assertTrue(Sources.main("MultiView").contains("Category.refs(Browse.categoriesByViewers(q, ps));"));
-        assertEquals("only what shows them as results", 2, Sources.count(Sources.main("SearchActivity") + Sources.main("MultiView") + Sources.main("Ui") + Sources.main("WebFollows"), "categoriesByViewers("));
+        assertEquals("only what shows them as results", 1, Sources.count(Sources.main("SearchActivity") + Sources.main("MultiView") + Sources.main("Ui") + Sources.main("WebFollows"), "categoriesByViewers("));
     }
 
     /** A service that fails to answer leaves the others' categories in the row, with the whole row theirs. */
@@ -1226,11 +1199,7 @@ public class CategoriesTest {
         assertEquals("the service isn't part of the name", Arrays.asList(k("Twitch Plays")), Category.like(refs, "twitch"));
         assertEquals("nothing typed: all of them", refs, Category.like(refs, " "));
         assertTrue(Category.like(refs, "poker").isEmpty());
-        // Search's own and a group's list both use it.
-        Browse.Cats cats = new Browse.Cats();
-        cats.mine = refs;
-        cats.forService(Service.KICK);
-        assertEquals("the service chosen's only", Arrays.asList(k("Chess Pit")), cats.mineNamed("chess"));
+        // A group's list uses it.
         assertEquals(Arrays.asList(t("Chess"), k("Chess Pit"), "KICK|Chess Arena"), Ui.groupCategoryChoices(refs, "chess", Arrays.asList(k("chess pit"), "KICK|Chess Arena")));
         assertEquals("nothing typed: the ones followed, whatever was found before", refs, Ui.groupCategoryChoices(refs, "", Arrays.asList("KICK|Chess Arena")));
         assertEquals("written once", 1, Sources.count(Sources.main("Browse") + Sources.main("Ui") + Sources.main("Category"), ".toLowerCase(java.util.Locale.ROOT).contains(w)"));
@@ -1266,9 +1235,9 @@ public class CategoriesTest {
         assertEquals("", k.foundSlug("Down", "down"));
         assertEquals("", k.foundSlug("Down", "down"));
         assertEquals("no answer isn't remembered: asked again", 4, asked[0]);
-        ScreensTest.inOrder(Sources.method(kick, "    List<Channel> liveInCategory(String category) throws IOException {"),
+        ScreensTest.inOrder(Sources.method(kick, "    private List<Channel> inCategory(String category, String language) throws IOException {"),
                 "slug = catSlugs.get(key);", "if (slug == null) slug = foundSlug(category, key);", "if (!slug.isEmpty()) {",
-                "return live(PAGE, \"&subcategory=\" + Http.enc(slug));", "String guess = J.slug(key);");
+                "return live(PAGE, \"&subcategory=\" + Http.enc(slug), language);", "String guess = J.slug(key);");
         // Twitch: the same words again within a minute (a filter changed) are answered from what it said.
         String twitch = Sources.main("TwitchProvider");
         assertTrue(Sources.method(twitch, "    List<Category> searchCategories(String q) throws IOException {").contains("categorySearches.fetch(words.toLowerCase(java.util.Locale.ROOT), System::currentTimeMillis,"));
@@ -1285,8 +1254,7 @@ public class CategoriesTest {
         ScreensTest.inOrder(Sources.method(search, "    private boolean toService(Service svc) {"), "if (Browse.categoryService(filter) == svc) return false;",
                 "filter = svc;", "store.setCategoryService(svc);", "return true;");
         // Every search waits the same after the last letter.
-        assertEquals(0, Sources.count(Sources.main("MultiView"), "postDelayed(runSearch, 350)"));
-        assertTrue(Sources.main("MultiView").contains("main.postDelayed(runSearch, Ui.TYPING_MS);"));
+        assertTrue(Sources.main("SearchActivity").contains("main.postDelayed(runSearch, Ui.TYPING_MS);"));
     }
 
     /** The pill counts a check's categories as it counts its channels: "2 of 3", each once, from none to all of them. */
@@ -1311,61 +1279,99 @@ public class CategoriesTest {
 
         // The line, whichever finish first. Channels first:
         LiveState.Counted c = new LiveState.Counted();
-        assertEquals("0 of 11 channels · 0 of 6 categories", c.channels(new int[]{0, 11}, new int[]{0, 6}));
-        assertEquals("0 of 11 channels · 1 of 6 categories", c.categories(1, 6));
+        // One percentage (owner, 2026-12-31), half of it the channels, half the categories.
+        assertEquals("0%", c.channels(new int[]{0, 11}, new int[]{0, 6}));
+        assertEquals("8%", c.categories(1, 6));
         assertFalse(c.ended);
-        assertEquals("11 of 11 channels · 1 of 6 categories", c.channels(new int[]{11, 11}, new int[]{1, 6}));
+        assertEquals("58%", c.channels(new int[]{11, 11}, new int[]{1, 6}));
         assertNull("the channels' count is over: the line stays as it is", c.channels(null, new int[]{1, 6}));
-        assertEquals("the channels stay in the line while the categories still answer", "11 of 11 channels · 4 of 6 categories", c.categories(4, 6));
+        assertEquals("the channels stay in the line while the categories still answer", "83%", c.categories(4, 6));
         assertFalse(c.ended);
-        assertEquals("11 of 11 channels · 6 of 6 categories", c.categories(6, 6));
+        assertEquals("100%", c.categories(6, 6));
         assertTrue("all counted: the line goes with the pill", c.ended);
         // Nobody followed: the categories alone, with no channels left over from the check before.
-        assertEquals("0 of 3 categories", c.categories(0, 3));
+        assertEquals("0%", c.categories(0, 3));
         assertFalse(c.ended);
-        assertEquals("3 of 3 categories", c.categories(3, 3));
+        assertEquals("100%", c.categories(3, 3));
         assertTrue(c.ended);
         // The categories first (owner, 2026-12-24: their count "disappears at the end and only the channel count remains"):
         // they stay in the line, all counted, while the channels are still counted.
-        assertEquals("0 of 11 channels · 0 of 2 categories", c.channels(new int[]{0, 11}, new int[]{0, 2}));
-        assertEquals("0 of 11 channels · 2 of 2 categories", c.categories(2, 2));
+        assertEquals("0%", c.channels(new int[]{0, 11}, new int[]{0, 2}));
+        assertEquals("50%", c.categories(2, 2));
         assertFalse("the channels are still being counted", c.ended);
-        assertEquals("5 of 11 channels · 2 of 2 categories", c.channels(new int[]{5, 11}, new int[]{0, 0}));
-        assertEquals("11 of 11 channels · 2 of 2 categories", c.channels(new int[]{11, 11}, new int[]{0, 0}));
+        assertEquals("72%", c.channels(new int[]{5, 11}, new int[]{0, 0}));
+        assertEquals("100%", c.channels(new int[]{11, 11}, new int[]{0, 0}));
         assertNull(c.channels(null, new int[]{0, 0}));
         // The check after it has nothing of that one's: channels alone when no category is asked about, and categories alone.
-        assertEquals("1 of 11 channels", c.channels(new int[]{1, 11}, new int[]{0, 0}));
+        assertEquals("9%", c.channels(new int[]{1, 11}, new int[]{0, 0}));
         assertNull(c.channels(null, new int[]{0, 0}));
-        assertEquals("a later check's categories alone", "0 of 1 categories", c.categories(0, 1));
-        assertEquals("1 of 1 categories", c.categories(1, 1));
+        assertEquals("a later check's categories alone", "0%", c.categories(0, 1));
+        assertEquals("100%", c.categories(1, 1));
         assertTrue(c.ended);
-        assertEquals("and none of them in the check after", "2 of 11 channels", c.channels(new int[]{2, 11}, new int[]{0, 0}));
+        assertEquals("and none of them in the check after", "18%", c.channels(new int[]{2, 11}, new int[]{0, 0}));
         assertNull(c.channels(null, new int[]{0, 0}));
         // The first check after opening (owner, 2026-12-24: "it doesn't show the category count in the toast"): its
         // categories can all answer before the first channel is counted. Their count waits beside the channels'.
         c.channelsComing();
-        assertEquals("1 of 1 categories", c.categories(1, 1));
+        assertEquals("50%", c.categories(1, 1));
         assertFalse("the channels are still to be counted", c.ended);
-        assertEquals("0 of 11 channels · 1 of 1 categories", c.channels(new int[]{0, 11}, new int[]{0, 0}));
-        assertEquals("11 of 11 channels · 1 of 1 categories", c.channels(new int[]{11, 11}, new int[]{0, 0}));
+        assertEquals("50%", c.channels(new int[]{0, 11}, new int[]{0, 0}));
+        assertEquals("100%", c.channels(new int[]{11, 11}, new int[]{0, 0}));
         assertNull(c.channels(null, new int[]{0, 0}));
-        assertEquals("gone with that check", "3 of 11 channels", c.channels(new int[]{3, 11}, new int[]{0, 0}));
+        assertEquals("gone with that check", "27%", c.channels(new int[]{3, 11}, new int[]{0, 0}));
         // The check before ends just as this one begins: its end isn't this one's.
         c.channelsComing();
         assertNull(c.channels(null, new int[]{0, 1}));
-        assertEquals("1 of 1 categories", c.categories(1, 1));
+        assertEquals("50%", c.categories(1, 1));
         assertFalse("this check's channels are still to be counted", c.ended);
-        assertEquals("0 of 11 channels · 1 of 1 categories", c.channels(new int[]{0, 11}, new int[]{0, 0}));
+        assertEquals("50%", c.channels(new int[]{0, 11}, new int[]{0, 0}));
         assertNull(c.channels(null, new int[]{0, 0}));
-        assertEquals("1 of 2 categories", c.categories(1, 2));
-        assertEquals("2 of 2 categories", c.categories(2, 2));
+        assertEquals("50%", c.categories(1, 2));
+        assertEquals("100%", c.categories(2, 2));
         assertTrue("its own end is one", c.ended);
+        // Categories joining late, or a check that gives up on some channels: it never goes back, and still ends at 100%.
+        c = new LiveState.Counted();
+        assertEquals("90%", c.channels(new int[]{90, 100}, new int[]{0, 0}));
+        assertEquals("not back to 47%", "90%", c.channels(new int[]{95, 100}, new int[]{0, 3}));
+        assertNull(c.channels(null, new int[]{0, 3}));
+        assertEquals("90%", c.categories(1, 3));
+        assertEquals("100%", c.categories(3, 3));
+        assertEquals("the next check starts over", "25%", c.channels(new int[]{50, 100}, new int[]{0, 2}));
+        assertNull(c.channels(null, new int[]{0, 2}));
+        assertEquals("those that didn't answer are done with", "75%", c.categories(1, 2));
+        assertEquals("100%", c.categories(2, 2));
+        // Another check begins before that one is over (Refresh during the pop-ups' own check): from its start, not at 90%.
+        c = new LiveState.Counted();
+        assertEquals("90%", c.channels(new int[]{90, 100}, new int[]{0, 0}));
+        assertEquals("0%", c.channels(new int[]{0, 200}, new int[]{0, 0}));
+        assertEquals("50%", c.channels(new int[]{100, 200}, new int[]{0, 0}));
+        assertNull(c.channels(null, new int[]{0, 0}));
+        assertEquals("75%", c.channels(new int[]{75, 100}, new int[]{0, 0}));
+        assertEquals("the one before had all its categories", "87%", c.categories(1, 1));
+        assertEquals("none of them in this one", "0%", c.channels(new int[]{0, 200}, new int[]{0, 0}));
+        // The newest check ends before an older one: that one says how far it is, not the other's 100%.
+        c = new LiveState.Counted();
+        assertEquals("100%", c.channels(new int[]{30, 30}, new int[]{0, 0}));
+        assertEquals("40%", c.channels(new int[]{80, 200}, new int[]{0, 0}));
+        assertEquals("41%", c.channels(new int[]{82, 200}, new int[]{0, 0}));
+        assertNull(c.channels(null, new int[]{0, 0}));
+        // Also when the newest looked at one channel only.
+        assertEquals("100%", c.channels(new int[]{1, 1}, new int[]{0, 0}));
+        assertEquals("40%", c.channels(new int[]{80, 200}, new int[]{0, 0}));
+        assertNull(c.channels(null, new int[]{0, 0}));
+        // The same when both look at as many.
+        assertEquals("100%", c.channels(new int[]{200, 200}, new int[]{0, 0}));
+        assertEquals("25%", c.channels(new int[]{50, 200}, new int[]{0, 0}));
+        // One that took another check's answer counts no channels: it isn't waited for, or the next began at 50%.
+        ScreensTest.inOrder(Sources.method(Sources.main("LiveRefresh"), "    static void run("), "LiveState.channelsCame();", "part.run();");
+        ScreensTest.inOrder(Sources.method(Sources.main("LiveState"), "    static void channelsCame() {"), "if (!COUNTED.coming) return;", "COUNTED.coming = false;", "channelsCounted(null);");
+        assertEquals("all but one isn't all", "99%", LiveState.percent(999, 1000));
+        assertEquals("0%", LiveState.percent(0, 0));
         // A refresh asked for: the tiles hear of the categories that weren't due (nothing was waiting for those).
         ScreensTest.inOrder(Sources.method(Sources.main("MainActivity"), "    private void checkCategories(boolean all, boolean channelsToo) {"), "catsChecking = false;", "showLiveClock();", "catTiles.count();", "drawGroupsAgain.run();");
         // Answers that come together are drawn once, on each screen that waits for them.
         assertTrue(Sources.main("MainActivity").contains("private final Runnable groupsAgain = CategoryLive.gathered(drawGroupsAgain);"));
         assertTrue(Sources.main("GroupActivity").contains("private final Runnable catsIn = CategoryLive.gathered(catsDraw);"));
-        assertTrue(Sources.main("MultiView").contains("groupCats[0] = CategoryLive.gathered(() -> {"));
         ScreensTest.inOrder(Sources.method(Sources.main("CategoryLive"), "    static Runnable gathered(Runnable draw) {"), "App.MAIN.removeCallbacks(draw);", "App.MAIN.postDelayed(draw, GATHER_MS);");
         ScreensTest.inOrder(Sources.method(Sources.main("LiveRefresh"), "    static int categories("), "CategoryLive.refresh(", "if (n > 0 && channelsToo) LiveState.channelsComing();");
 
@@ -1389,43 +1395,20 @@ public class CategoriesTest {
                 "col.addView((View) catRow.getParent());", "Ui.setRowVisible(catRow, false);");
         assertEquals("no strip of its own", 0, Sources.count(search, "catStrip"));
         // With no tiles the strip is hidden with its title: nothing empty to stop on.
-        assertTrue(Sources.method(search, "    private void showCategories(List<Category> found, String title) {").contains("if (catTiles.show(found, this::focusSearch)) Ui.setRowVisible(catRow, !found.isEmpty());"));
+        assertTrue(Sources.method(search, "    private void showCategories(List<Category> found) {").contains("if (catTiles.show(found, this::focusSearch)) Ui.setRowVisible(catRow, !found.isEmpty());"));
         // The room a grown tile needs is the column's too.
         assertTrue(search.contains("col.setClipChildren(false);"));
-    }
-
-    /** Owner, 2026-12-24: "the following only filter should turn on/off categories you're following". */
-    @Test public void followingOnlyTurnsYourCategoriesOnAndOff() throws Exception {
-        String find = Sources.method(Sources.main("SearchActivity"), "    private void findCategories() {");
-        // On: yours (named like what's typed). Off: none with nothing typed, the ones found by name otherwise.
-        ScreensTest.inOrder(find, "if (followingOnly) {", "Categories.pictured(store, cats.mineNamed(q));", "showCategories(own, \"Categories you follow\");", "return;",
-                "if (q.isEmpty()) {", "showCategories(java.util.Collections.emptyList(), \"Categories\");", "return;", "Browse.categoriesByViewers(q, providers);");
-        assertEquals("yours aren't listed whenever nothing is typed any more", 0, Sources.count(find, "q.isEmpty() || followingOnly"));
-        // The pop-up: one list of category rows, yours while Following only is on, with nothing typed too.
-        String mv = Sources.main("MultiView");
-        assertEquals("built once", 1, Sources.count(mv, "at.mine ? at.cats.mineNamed(at.q) : catsFound[0]"));
-        assertTrue(mv.contains("if (at.mine && g == null && cat == null) listed += yourCategories.applyAsInt(rows);"));
-        assertTrue(mv.contains("shown += yourCategories.applyAsInt(rows);"));
-        // What Following only lists is the service chosen's, named like what's typed.
-        Browse.Cats cats = new Browse.Cats();
-        cats.mine = Arrays.asList(t("Chess"), k("Chess Pit"), t("Music"));
-        cats.forService(Service.TWITCH);
-        assertEquals(Arrays.asList(t("Chess"), t("Music")), cats.mineNamed(""));
-        assertEquals(Arrays.asList(t("Chess")), cats.mineNamed("che"));
     }
 
     /** Owner, 2026-12-24: the search hints name categories where categories are found; a chosen category has its name over the pop-up's list. */
     @Test public void theSearchHintsNameCategories() throws Exception {
         String search = Sources.main("SearchActivity"), mv = Sources.main("MultiView"), texts = Sources.i18n();
         assertTrue(search.contains("field.setHint(I18n.t(\"Search channels, categories, or topics\"));"));
-        assertTrue(mv.contains("}).search(\"Search streamers or categories…\", text -> {"));
-        assertTrue(mv.contains("\"Try another name or service\""));
         for (String gone : new String[]{"Search channels, games or topics", "Press OK or ▲ to search any streamer", "Followed live & past streams, or search any streamer", "Followed live & past streams, or search streamers and categories"}) {
             assertFalse(gone, texts.contains("\n" + gone + "\t"));
             assertEquals(gone, 0, Sources.count(search + mv, "\"" + gone + "\""));
         }
-        assertTrue("the box that only filters the channels you follow keeps its words", Sources.main("Ui").contains("}).search(\"Search any streamer…\", text -> {"));
-        assertTrue(mv.contains("if (cat != null && !at.cats.menu()) rows.add(Sheet.Row.heading(I18n.f(\"%s on %s\", I18n.t(cat), Browse.categoryService(f).label)));"));
+        assertTrue("the box that only filters the channels you follow says so", Sources.main("Ui").contains("}).search(\"Search channels you follow…\", text -> {"));
     }
 
     /** Owner, 2026-12-24: "when you search and select a category and press return, it should go to your previous screen". */
@@ -1464,21 +1447,7 @@ public class CategoriesTest {
                 "field.setText(from.query);", "main.removeCallbacks(runSearch);", "refreshAll();", "return true;");
         ScreensTest.inOrder(Sources.method(search, "    public boolean dispatchKeyEvent(KeyEvent e) {"), "if (Sheet.key(this, e)) return true;", "if (side.secondaryKey(e)) return true;", "hideKeyboard();",
                 "if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0 && backToSearch()) {", "eatBackUp = true;", "return true;");
-        ScreensTest.inOrder(Sources.method(search, "    private void showCategories(List<Category> found, String title) {"), "String want = wantTile;", "wantTile = null;", "catRow.findViewWithTag(want)", "tile.requestFocus();");
-        // Chosen from a group's rows (the pop-up): Back picks the group again.
-        Store.Group relax = new Store.Group();
-        trail.chose("", null, null, relax, k("Chess"));
-        assertSame(relax, trail.back("", Service.KICK, "Chess").group);
-        trail.chose("chess", null, null, k("Chess"));
-        assertNull("no group there", trail.back("", Service.KICK, "Chess").group);
-        // The pop-up: Back undoes the category first, and only then closes.
-        String mv = Sources.main("MultiView"), sheet = Sources.main("Sheet");
-        ScreensTest.inOrder(Sources.method(sheet, "    private void back() {"), "if (backFirst != null && backFirst.getAsBoolean()) return;", "dismiss();");
-        ScreensTest.inOrder(mv, "trail.chose(at.q, filterRef[0], at.cats.selected, groupRef[0], ref);", "groupRef[0] = null;", "at.cats.choose(Category.name(ref));", "listAgain.accept(\"\");",
-                "})).backFirst(() -> {", "Browse.Chosen from = trail.back(at.q, Browse.categoryService(filterRef[0]), at.cats.selected);", "if (from == null) return false;", "filterRef[0] = from.filter;", "groupRef[0] = from.group;", "loadCats.run();",
-                "if (from.category != null) at.cats.choose(from.category);", "listAgain.accept(from.query);", "return true;");
-        // With the same words in the box nothing is typed to list again: it's listed there.
-        ScreensTest.inOrder(mv, "final java.util.function.Consumer<String> listAgain = words -> {", "if (!words.contentEquals(s.searchBox().getText())) {", "s.searchBox().setText(words);", "return;", "runBrowse.run();", "s.refresh();");
+        ScreensTest.inOrder(Sources.method(search, "    private void showCategories(List<Category> found) {"), "String want = wantTile;", "wantTile = null;", "catRow.findViewWithTag(want)", "tile.requestFocus();");
     }
 
     /**
@@ -1512,7 +1481,7 @@ public class CategoriesTest {
     /** Typing with pauses on a remote: each pause's search of categories ran to its end, holding up the one for what's typed now. */
     @Test public void anEarlierTextsCategorySearchIsCancelled() throws Exception {
         String find = Sources.method(Sources.main("SearchActivity"), "    private void findCategories() {");
-        ScreensTest.inOrder(find, "if (catJob != null) catJob.cancel(true);", "if (followingOnly) {", "catJob = io.submit(() -> {", "if (gen != catFindGen) return;", "Browse.categoriesByViewers(q, providers);");
+        ScreensTest.inOrder(find, "if (catJob != null) catJob.cancel(true);", "if (q.isEmpty()) {", "catJob = io.submit(() -> {", "if (gen != catFindGen) return;", "Browse.categoriesByViewers(q, providers);");
         // Cancelled while the services are asked: how many watch isn't asked any more.
         int[] asked = {0};
         Thread.currentThread().interrupt();

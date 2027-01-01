@@ -414,6 +414,7 @@ final class NativeStream extends StreamView {
         if (host.count() == 1 && store.shortOfMemory())
             Crashes.note(null, "Loading: In low memory mode · Service: " + (video != null ? video.service : channel.service).label + " · At most: " + MULTI_BUFFER_MS / 1000 + " s ahead");
         pb.setLoadControl(new PaneLoadControl(this::loadsLittle));
+        pb.setBandwidthMeter(LineSpeed.meter(a));
         player = pb.build();
         applyQuality();
         player.setVolume(muted ? 0f : 1f);
@@ -533,7 +534,7 @@ final class NativeStream extends StreamView {
             @Override
             public void onVideoSizeChanged(VideoSize size) {
                 lastSize = size;
-                factsChanged();
+                pictureChanged();
                 fitVideo(size);
             }
         });
@@ -625,6 +626,8 @@ final class NativeStream extends StreamView {
         public void onVideoInputFormatChanged(androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime t, androidx.media3.common.Format f,
                                               androidx.media3.exoplayer.DecoderReuseEvaluation reuse) {
             Crashes.log("Video: " + f.width + "x" + f.height + " · Limit: " + limit.height + "p");
+            // Another quality means the measure moved, and the app may be closed without a word.
+            if (everPlayed) LineSpeed.keep(a, LineSpeed.meter(a).getBitrateEstimate());
         }
 
         @Override
@@ -1290,7 +1293,7 @@ final class NativeStream extends StreamView {
             rows.add(new Sheet.Row("⏩  Speed", speed == 1f ? "Normal" : speedLabel(speed), () -> Ui.choiceSheet(a, "Speed", speedNames(), speedIndex(speed), i -> {
                 catchUp = false;
                 setSpeed(SPEEDS[i]);
-            }, backTo(false, "⏩")), false));
+            }, backTo(false, "⏩")), false).opens());
             if (qualityAdjustable()) rows.add(qualityRow());
             rows.add(audioOnlyRow(this::audioOnlyOn));
             if (!several() && video.live) rows.add(new Sheet.Row("🔴  Jump to live", "The stream is still live. Go to where it is now", this::jumpToLive, false));
@@ -1307,7 +1310,7 @@ final class NativeStream extends StreamView {
             rows.add(new Sheet.Row(bms.isEmpty() ? "📑  Bookmarks" : "📑  Bookmarks (" + bms.size() + ")", "Manage bookmarks", () -> Ui.bookmarksSheet(a, video, store, this::streamPos, ms -> {
                 seekStream(ms);
                 updateSeekBar();
-            }, () -> seekBar.setBookmarks(store.bookmarks(video)), this::backToOptions), false));
+            }, () -> seekBar.setBookmarks(store.bookmarks(video)), this::backToOptions), false).opens());
             if (chat != null && chat.available()) rows.add(chatMenu.row(false));
             rows.add(Ui.channelRow(a, video.channelName, () -> Ui.channelOf(video)));
             rows.add(phoneRow(streamPos()));
@@ -1365,7 +1368,7 @@ final class NativeStream extends StreamView {
         int q = quality();
         // The limit goes to the quality choice itself (PaneSelection), not to the player's settings, so
         // the quality follows at the next segment instead of the buffer being thrown away.
-        limit.set(q > 0 ? q : 0, q > 0 ? MultiView.bitrateFor(q) : Integer.MAX_VALUE);
+        limit.set(q > 0 ? q : 0, q > 0 ? MultiView.bitrateFor(q) : Integer.MAX_VALUE, qualityChosen());
     }
 
     /** What this stream's quality choice keeps to: the pane's size, or the chosen quality. */
@@ -1648,6 +1651,7 @@ final class NativeStream extends StreamView {
     void release() {
         if (released) return;
         leaveMergedChat();
+        if (everPlayed) LineSpeed.keep(a, LineSpeed.meter(a).getBitrateEstimate());
         if (started) pause();
         released = true;
         endWaits();

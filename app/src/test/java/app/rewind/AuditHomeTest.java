@@ -123,9 +123,7 @@ public class AuditHomeTest {
 
     /** "Music" as a stream's whole title came out as "Musik" in the picker, the saved chat stats, and a group's page. */
     @Test public void aStreamsTitleIsNotTranslatedInAMenu() throws Exception {
-        String multi = Sources.main("MultiView");
-        assertTrue(multi.contains("Ui.dots(I18n.t(\"Past\"), when, v.title)"));
-        assertTrue(Sources.method(multi, "    private static String liveValue(Channel c)").contains("return Ui.dots("));
+        assertTrue("the picker's", Sources.main("Sheet").contains("new Row(c.name, c.liveTitle, action, false).named().namedValue()"));
         assertTrue(Sources.main("SettingsActivity").contains("Ui.dots(J.str(e, \"title\"), ChatStatsHistory.summary(e))"));
         assertTrue(Sources.main("GroupActivity").contains("Ui.dots(I18n.t(\"Offline\"), last.title)"));
         assertTrue("the next stream's title and channel", Sources.count(Sources.main("Next"), "false).named());") == 1 && Sources.count(Sources.main("Next"), "false).namedValue());") == 1);

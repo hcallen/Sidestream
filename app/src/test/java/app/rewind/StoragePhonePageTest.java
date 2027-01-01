@@ -624,7 +624,7 @@ public class StoragePhonePageTest {
                         + Sources.count(Sources.main("Diagnostics"), "Timings on this TV") + Sources.count(Sources.page(), "summary .sub"));
         assertTrue(Sources.main("PhoneLink").contains("WebPage.rows(Diagnostics.rows(about), about)"));
         String option = Sources.method(Sources.main("Sheet"), "private static LinearLayout option(Activity a, Row r)");
-        ScreensTest.inOrder(option, "row.addView(said);", "if (about) row.addView(Ui.text(a, r.about, Sp.SMALL, Ui.MUTED, false));",
+        ScreensTest.inOrder(option, "in.addView(said);", "if (about) in.addView(Ui.text(a, r.about, Sp.SMALL, Ui.MUTED, false));",
                 "Ui.value(a, r.value, Sp.SMALL);");
     }
 

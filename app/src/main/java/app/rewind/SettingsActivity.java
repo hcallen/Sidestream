@@ -1100,7 +1100,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
     // ---------------- sections ----------------
 
     private void language() {
-        // The language of live lists isn't here: its pill in Search & browse and in the stream picker sets it (owner, 2026-12-24).
+        // The language of live lists isn't here: its pill in Search & browse sets it (owner, 2026-12-24).
         title("Language", LANGUAGE_NOTE);
         String[] langNames = new String[I18n.CODES.length];
         for (int k = 0; k < langNames.length; k++) langNames[k] = I18n.name(I18n.CODES[k]);
@@ -1346,11 +1346,11 @@ public class SettingsActivity extends Activity implements Screens.Told {
                 org.json.JSONObject e = all.optJSONObject(i);
                 if (e == null) continue;
                 rows.add(new Sheet.Row("📈  " + ChatStatsHistory.heading(e), Ui.dots(J.str(e, "title"), ChatStatsHistory.summary(e)),
-                        () -> savedChatStats(e), false));
+                        () -> savedChatStats(e), false).opens());
             }
             String page = PhoneLink.address();
             if (!page.isEmpty()) rows.add(new Sheet.Row("⬇  Download as JSON", WebAccess.words("Scan the code on your phone or open History & storage on the companion website", WebAccess.HOW),
-                    () -> Sheet.qr(this, "Download as JSON", "Saved chat stats", page + "/chatstats.json", this::savedChatStats), false));
+                    () -> Sheet.qr(this, "Download as JSON", "Saved chat stats", page + "/chatstats.json", this::savedChatStats), false).opens());
         });
     }
 
@@ -2339,7 +2339,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         Sheet.show(this, "Licenses", rows -> {
             for (java.util.Map.Entry<String, String> e : texts.entrySet()) rows.add(new Sheet.Row(e.getKey(), null,
                     () -> Sheet.show(this, "Licenses", only -> only.add(new Sheet.Row("✕  Close", null, () -> {
-                    }, false))).note(e.getKey(), e.getValue()).onBack(() -> licenses(texts)), false));
+                    }, false))).note(e.getKey(), e.getValue()).onBack(() -> licenses(texts)), false).opens());
         });
     }
 

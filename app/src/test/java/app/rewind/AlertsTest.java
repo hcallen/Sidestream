@@ -124,4 +124,48 @@ public class AlertsTest {
         ScreensTest.inOrder(Sources.method(alerts, "private static void check()"), "Seen before = seen;", "LiveState.check(",
                 "if (r.interrupted || seen != before) return;", "seen = Seen.after(", "App.MAIN.post(() -> show(c))");
     }
+
+    /**
+     * The next check comes when the last one, whichever screen made it, is as old as the time between checks: after
+     * one that used Home's, who's live went out of date for minutes and the menus asked again (owner, 2026-12-31).
+     */
+    @Test
+    public void theNextCheckIsDueWhenTheLastAnswerGetsOld() {
+        long now = 1_000_000_000L;
+        assertEquals("just checked", EVERY, Alerts.nextMs(now, now, EVERY));
+        assertEquals("Home checked two minutes ago: in three", 3 * 60_000L, Alerts.nextMs(now - 2 * 60_000, now, EVERY));
+        assertEquals("never in a hurry", 10_000, Alerts.nextMs(now - EVERY + 1, now, EVERY));
+        assertEquals("nothing came of the last ones: no sooner for that", EVERY, Alerts.nextMs(now - 2 * EVERY, now, EVERY));
+        assertEquals("never checked", EVERY, Alerts.nextMs(0, now, EVERY));
+        assertEquals("the clock went back", EVERY, Alerts.nextMs(now + 5_000, now, EVERY));
+    }
+
+    /** A menu goes by the pop-ups' check only for channels it asked about, in time, and while the pop-ups are on. */
+    @Test
+    public void menusGoByThePopUpsCheckWhileItKeepsUp() throws Exception {
+        android.content.Context before = Provider.app;
+        Provider was = Provider.all.put(Service.YOUTUBE, new YouTubeProvider());
+        Provider.app = new FakePrefs.App();
+        try {
+            java.util.List<Store.Followed> mine = Arrays.asList(Store.Followed.of(channel("a", true)), Store.Followed.of(channel("b", true)));
+            assertFalse("no check yet", Alerts.keepsFresh(mine));
+            long up = android.os.SystemClock.elapsedRealtime();
+            Alerts.kept = new Alerts.Kept(set(A, B), up + 60_000);
+            assertTrue(Alerts.keepsFresh(mine));
+            Alerts.kept = new Alerts.Kept(set(A), up + 60_000);
+            assertFalse("one followed since", Alerts.keepsFresh(mine));
+            Alerts.kept = new Alerts.Kept(set(A, B), up);
+            assertFalse("the next check never came", Alerts.keepsFresh(mine));
+            Alerts.kept = new Alerts.Kept(set(A, B), up + 60_000);
+            Provider.app.getSharedPreferences("settings", 0).edit().putBoolean("liveAlerts", false).apply();
+            assertFalse("pop-ups off: nothing checks", Alerts.keepsFresh(mine));
+        } finally {
+            Alerts.kept = null;
+            Provider.app = before;
+            if (was == null) Provider.all.remove(Service.YOUTUBE);
+            else Provider.all.put(Service.YOUTUBE, was);
+        }
+        String check = Sources.method(Sources.main("Alerts"), "    private static void check() {");
+        ScreensTest.inOrder(check, "if (!App.visible()) {", "kept = null;", "return;", "LiveState.check(", "kept = r.answered ? new Kept(asked, up + nextMs() + CHECK_MS) : null;");
+    }
 }

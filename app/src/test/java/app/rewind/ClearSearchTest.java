@@ -8,18 +8,17 @@ import org.junit.Test;
 
 /** Search and the menus with a search box offer Clear: shown only when there's something to clear, and it clears it all. */
 public class ClearSearchTest {
-    /** Search: a search term, a service, a category, Following only or a language each make Clear show; a fresh Search hides it. */
+    /** Search: a search term, a service, a category or a language each make Clear show; a fresh Search hides it. */
     @Test
     public void searchClearShowsOnlyWithSomethingToClear() {
-        assertFalse(SearchActivity.clearable("", null, null, false, false));
-        assertTrue(SearchActivity.clearable("chess", null, null, false, false));
-        assertTrue(SearchActivity.clearable("", Service.KICK, null, false, false));
-        assertTrue(SearchActivity.clearable("", null, "Chess", false, false));
-        assertTrue(SearchActivity.clearable("", null, null, true, false));
-        assertTrue("a language chosen", SearchActivity.clearable("", null, null, false, true));
+        assertFalse(SearchActivity.clearable("", null, null, false));
+        assertTrue(SearchActivity.clearable("chess", null, null, false));
+        assertTrue(SearchActivity.clearable("", Service.KICK, null, false));
+        assertTrue(SearchActivity.clearable("", null, "Chess", false));
+        assertTrue("a language chosen", SearchActivity.clearable("", null, null, true));
     }
 
-    /** Owner, 2026-12-24: "clear doesn't clear the language filter". Clear puts it back to any language, in Search and in the stream pop-up. */
+    /** Owner, 2026-12-24: "clear doesn't clear the language filter". Clear puts it back to any language. */
     @Test
     public void clearPutsTheLanguageBackToAny() throws Exception {
         Provider.app = new FakePrefs.App();
@@ -30,39 +29,26 @@ public class ClearSearchTest {
             assertTrue(Browse.anyLanguage());
             assertEquals("", Provider.language());
             assertFalse(Browse.anyLanguage());
-            // The pop-up's pill, as it's built there: lit while a language is chosen, and Clear resets it.
-            Provider.setLanguage("es");
-            int[] drawn = {0};
-            Sheet.Filter language = new Sheet.Filter(Icons.LANGUAGE, Browse::languageLabel, () -> !Provider.language().isEmpty(), rows -> { },
-                    () -> {
-                        if (Browse.anyLanguage()) drawn[0]++;
-                    });
-            assertTrue(language.clears());
-            language.reset.run();
-            assertEquals("", Provider.language());
-            assertEquals(1, drawn[0]);
-            assertFalse("any language: nothing for Clear", language.clears());
         } finally {
             Provider.app = null;
         }
         String s = Sources.main("SearchActivity");
         // Search: its Clear shows for a language whose pill shows, and resets it before the list is loaded again.
         ScreensTest.inOrder(Sources.method(s, "    private void clearShown() {"), "boolean language = langBtn.getVisibility() == View.VISIBLE && !Provider.language().isEmpty();",
-                "clearable(query(), filter, cats.selected, followingOnly, language)");
+                "clearable(query(), filter, cats.selected, language)");
         ScreensTest.inOrder(Sources.method(s, "    private void clearAll() {"), "Browse.anyLanguage();", "setFilter(null);");
         ScreensTest.inOrder(Sources.method(s, "    private void setFilter(Service svc) {"), "labels();", "refreshAll();");
         assertTrue("the pill is drawn with what's chosen", Sources.method(s, "    private void labels() {").contains("CompactChip.action(langBtn, Browse.languageLabel(), !Provider.language().isEmpty());"));
     }
 
-    /** Search's Clear empties the box and resets every filter it shows (service, category, Following only). */
+    /** Search's Clear empties the box and resets every filter it shows (service, category, language). */
     @Test
     public void searchClearResetsEverything() throws Exception {
         String s = DriftTest.src("SearchActivity.java");
         int at = s.indexOf("private void clearAll() {");
         assertTrue(at > 0);
         String body = s.substring(at, s.indexOf("\n    }\n", at));
-        for (String step : new String[]{"field.setText(\"\")", "followingOnly = false", "store.setCategoryFollowingOnly(false)",
-                "Browse.anyLanguage()", "cats.selected = null", "setFilter(null)"})
+        for (String step : new String[]{"field.setText(\"\")", "Browse.anyLanguage()", "cats.selected = null", "setFilter(null)"})
             assertTrue(step, body.contains(step));
         assertTrue(s.contains("clearBtn = button(Icons.CLEAR)"));
         // The search box shows when it has focus (it had no outline), drawn like every other text box.
@@ -84,8 +70,7 @@ public class ClearSearchTest {
         String search = DriftTest.src("SearchActivity.java");
         int randomAt = search.indexOf("randomBtn = button(");
         assertTrue(randomAt > 0);
-        for (String earlier : new String[]{"serviceBtn = button(", "categoryBtn = button(", "followBtn = button(",
-                "langBtn = button(", "clearBtn = button(", "recentBtn = button(", "TextView refresh = button("}) {
+        for (String earlier : new String[]{"serviceBtn = button(", "categoryBtn = button(", "langBtn = button(", "clearBtn = button(", "recentBtn = button(", "TextView refresh = button("}) {
             int at = search.indexOf(earlier);
             assertTrue(earlier, at > 0 && at < randomAt);
         }
@@ -105,26 +90,6 @@ public class ClearSearchTest {
         assertTrue(Sheet.clearable(2, ""));
         assertFalse(Sheet.clearable(false, ""));
         assertTrue(Sheet.clearable(true, ""));
-    }
-
-    /** Player Add stream / Change stream group filter matches only channels and past streams in the selected group. */
-    @Test
-    public void playerPickerGroupFilterMatchesGroupMembersOnly() {
-        Channel inCh = new Channel(), outCh = new Channel();
-        inCh.service = Service.YOUTUBE; inCh.id = "uc1"; inCh.name = "Lofi";
-        outCh.service = Service.KICK; outCh.id = "k9"; outCh.name = "Other";
-        Store.Group g = new Store.Group();
-        g.name = "Relax";
-        g.keys = new java.util.ArrayList<>(java.util.Collections.singletonList(LiveState.key(inCh)));
-        assertTrue(MultiView.inGroup(null, inCh));
-        assertTrue(MultiView.inGroup(null, outCh));
-        assertTrue(MultiView.inGroup(g, inCh));
-        assertFalse(MultiView.inGroup(g, outCh));
-        Video inVid = new Video(), outVid = new Video();
-        inVid.service = Service.YOUTUBE; inVid.channelId = "uc1"; inVid.channelLogin = "uc1";
-        outVid.service = Service.KICK; outVid.channelId = "k9"; outVid.channelLogin = "k9";
-        assertTrue(MultiView.inGroup(g, inVid));
-        assertFalse(MultiView.inGroup(g, outVid));
     }
 
     /** Every filter bar across Home, Groups, Search, and Sheet menus uses collapsible icon pills. */

@@ -21,7 +21,7 @@ final class ChatMenu {
 
     /** The "💬  Chat" row of the live or past options menu. */
     Sheet.Row row(boolean live) {
-        return new Sheet.Row("💬  Chat", v.chatWanted(live) ? "On" : "Off", () -> show(live), false);
+        return new Sheet.Row("💬  Chat", v.chatWanted(live) ? "On" : "Off", () -> show(live), false).opens();
     }
 
     void show(boolean live) {
@@ -58,14 +58,14 @@ final class ChatMenu {
     private Sheet.Row highlightsRow(List<StreamView> all, Runnable onBack) {
         List<String> names = new ArrayList<>();
         for (Highlight h : Highlight.values()) if (offered(h, all)) names.add(h.brief); // one word each: the row's one line
-        return new Sheet.Row(HIGHLIGHTS, Ui.join(names.toArray(new String[0])), () -> highlights(all, onBack), false);
+        return new Sheet.Row(HIGHLIGHTS, Ui.join(names.toArray(new String[0])), () -> highlights(all, onBack), false).opens();
     }
 
     private void highlights(List<StreamView> all, Runnable onBack) {
         Runnable again = () -> highlights(all, onBack);
         Sheet.show(v.a, "Highlights", rows -> {
             for (Highlight h : Highlight.values())
-                if (offered(h, all)) rows.add(new Sheet.Row(h.row(), h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false).swatch(h.swatch(v.store, chatServices(all))));
+                if (offered(h, all)) rows.add(new Sheet.Row(h.row(), h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false).opens().swatch(h.swatch(v.store, chatServices(all))));
         }).onBack(onBack);
     }
 
@@ -119,7 +119,7 @@ final class ChatMenu {
     private void colorRow(List<Sheet.Row> rows, Highlight h, Runnable again) {
         String title = "🎨  " + SettingsActivity.label(h.key);
         int now = v.store.highlightColor(h);
-        rows.add(new Sheet.Row(title, Highlight.colorName(now), () -> Ui.colorSheet(v.a, h, now, i -> v.store.setHighlightColor(h, Highlight.COLORS[i]), back(again, title)), false).swatch(now));
+        rows.add(new Sheet.Row(title, Highlight.colorName(now), () -> Ui.colorSheet(v.a, h, now, i -> v.store.setHighlightColor(h, Highlight.COLORS[i]), back(again, title)), false).opens().swatch(now));
     }
 
     /** Whether any of {@code all} is a live chat that says what is pinned ({@link Service#pins}). */
@@ -147,9 +147,9 @@ final class ChatMenu {
             boolean own = several || live || v.ownReplayPanel(); // else a page's own chat replay (YouTube): only what that page can do
             rows.add(Sheet.Row.heading(I18n.t("Position & size")));
             rows.add(new Sheet.Row("📍  Chat position", ChatLayout.label(ChatLayout.menuPlace(v.store)), () -> Ui.choiceSheet(v.a, "Chat position",
-                    ChatLayout.menuLabels(), ChatLayout.menuIcons(), ChatLayout.menuIndex(v.store), i -> ChatLayout.menuSet(v.store, i), back(again, "📍")), false));
+                    ChatLayout.menuLabels(), ChatLayout.menuIcons(), ChatLayout.menuIndex(v.store), i -> ChatLayout.menuSet(v.store, i), back(again, "📍")), false).opens());
             rows.add(new Sheet.Row("↔  Chat width", ChatLayout.sizeLabel(v.store.chatArea()), () -> Ui.choiceSheet(v.a, "Chat width",
-                    ChatLayout.sizeLabels(), ChatLayout.sizeIcons(), v.store.chatArea(), v.store::setChatArea, back(again, "↔")), false));
+                    ChatLayout.sizeLabels(), ChatLayout.sizeIcons(), v.store.chatArea(), v.store::setChatArea, back(again, "↔")), false).opens());
             if (own) rows.add(textSizeRow(again));
             group(rows, "Messages", messageRows(own, all, again));
             group(rows, "Appearance", appearanceRows(own, all, again));
@@ -194,7 +194,7 @@ final class ChatMenu {
             rows.add(stats.row(c.service, false, back(true, false, "📈"), () -> stats.live(c)));
         if (shown) namesRow(rows, NameList.HIDDEN, only(), () -> show(true));
         rows.add(new Sheet.Row("📱  Chat on your phone", "A QR code to open the channel and chat there",
-                () -> Sheet.qr(v.a, "Chat on your phone", c.name, SiteLinks.link(c), back(true, false, "📱")), false));
+                () -> Sheet.qr(v.a, "Chat on your phone", c.name, SiteLinks.link(c), back(true, false, "📱")), false).opens());
     }
 
     private void replayRows(List<Sheet.Row> rows) {
@@ -234,7 +234,7 @@ final class ChatMenu {
     /** The row itself: how many names are on the list in {@code services}. */
     static Sheet.Row namesRow(Store store, NameList list, java.util.Collection<Service> services, Runnable open) {
         int n = list.count(store, services);
-        return new Sheet.Row(list.row(), n == 0 ? I18n.t(list.invite) : I18n.f(list.count, n), open, false);
+        return new Sheet.Row(list.row(), n == 0 ? I18n.t(list.invite) : I18n.f(list.count, n), open, false).opens();
     }
 
     /**
@@ -304,7 +304,7 @@ final class ChatMenu {
         boolean own = live || v.ownReplayPanel();
         List<StreamView> only = only();
         return new Sheet.Row("⚙  Chat options", description(own && anyOffered(only), own || hasSupport(only),
-                ChatLayout.overVideo(v.store) || !own || v.hasBadges() || v.hasAvatars()), () -> options(live), false);
+                ChatLayout.overVideo(v.store) || !own || v.hasBadges() || v.hasAvatars()), () -> options(live), false).opens();
     }
 
     /** Merged chats always sit beside the video, with one set of options for all streams. */
@@ -397,6 +397,6 @@ final class ChatMenu {
     /** A row that picks one of {@code values} from a list, and comes back to itself in the options {@code again} reopens. */
     private Sheet.Row choiceRow(String icon, String title, int[] values, IntFunction<String> name, int now, IntConsumer pick, Runnable again) {
         return new Sheet.Row(icon + "  " + title, name.apply(now), () -> Ui.choiceSheet(v.a, title,
-                SettingsActivity.names(values, name), SettingsActivity.at(values, now), i -> pick.accept(values[i]), back(again, icon)), false);
+                SettingsActivity.names(values, name), SettingsActivity.at(values, now), i -> pick.accept(values[i]), back(again, icon)), false).opens();
     }
 }

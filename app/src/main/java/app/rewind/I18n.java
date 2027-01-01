@@ -143,6 +143,29 @@ final class I18n {
         return String.join(lang.equals("zh") || lang.equals("ja") ? "、" : ", ", names);
     }
 
+    /** Names in a sentence, the last joined with the TV's language's "and" ("Kick, Rumble, and YouTube"): each is in that language already. */
+    static String and(java.util.List<String> names) {
+        int n = names.size();
+        if (n < 2) return list(names);
+        String lang = locale.getLanguage(), first = list(names.subList(0, n - 1)), last = names.get(n - 1);
+        switch (lang) {
+            case "es": return first + " y " + last;
+            case "fr": return first + " et " + last;
+            case "de": return first + " und " + last;
+            case "pt":
+            case "it": return first + " e " + last;
+            case "zh": return first + "和" + last;
+            case "ja": return list(names);
+            case "ko": return first + " 및 " + last;
+            case "hi": return first + " और " + last;
+            case "vi": return first + " và " + last;
+            case "th": return first + " และ " + last;
+            case "in": // Java's older code for Indonesian
+            case "id": return first + (n > 2 ? ", dan " : " dan ") + last;
+            default: return first + (n > 2 ? ", and " : " and ") + last;
+        }
+    }
+
     /**
      * Pieces of information after each other as sentences, never with a dot between (owner, 2026-12-29); each is in the
      * TV's language already, and empty ones are left out.

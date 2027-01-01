@@ -215,8 +215,8 @@ public class HighlightColorsTest {
         String settings = Sources.main("SettingsActivity"), sheet = Sources.main("Sheet");
         assertTrue(settings.contains("row(h.title, about(h), h.state(store, ChatMetric.services()), h.swatch(store, ChatMetric.services()), () -> openSub(h.id, my));"));
         ScreensTest.inOrder(Sources.method(settings, "    private void row(String label, View note, String value, int color, Runnable run) {"), "row(name(label), note, value + \" ›\", run);", "if (color == 0) return;", "Ui.swatch(this, color,", "r.addView(dot, 1);");
-        assertTrue(Sources.main("ChatMenu").contains("h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false).swatch(h.swatch(v.store, chatServices(all))));"));
-        ScreensTest.inOrder(Sources.method(sheet, "    private static LinearLayout option(Activity a, Row r) {"), "if (r.swatch != 0) {", "Ui.swatch(a, r.swatch,", "both.addView(v);");
+        assertTrue(Sources.main("ChatMenu").contains("h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false).opens().swatch(h.swatch(v.store, chatServices(all))));"));
+        ScreensTest.inOrder(Sources.method(sheet, "    private static LinearLayout option(Activity a, Row r) {"), "if (r.swatch != 0 || r.faces != null) {", "Ui.swatch(a, r.swatch,", "both.addView(v);");
         Sheet.Row green = new Sheet.Row("Pinned messages", "Shown", () -> { }, false).swatch(GREEN), again = new Sheet.Row("Pinned messages", "Shown", () -> { }, false).swatch(GREEN);
         assertTrue(green.sameView(again));
         assertFalse(green.sameView(again.swatch(BLUE)));

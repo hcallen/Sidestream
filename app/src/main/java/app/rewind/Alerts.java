@@ -84,8 +84,63 @@ final class Alerts {
 
     static synchronized void start() {
         if (timer != null) return;
-        timer = Executors.newSingleThreadScheduledExecutor();
-        timer.scheduleWithFixedDelay(Alerts::checkKeepingOn, 20, Store.liveCheckSec(), TimeUnit.SECONDS);
+        ScheduledExecutorService mine = timer = Executors.newSingleThreadScheduledExecutor();
+        mine.schedule(() -> tick(mine), 20, TimeUnit.SECONDS);
+    }
+
+    /** One check, then the next one's time is set (unless the timer was stopped or started anew meanwhile). */
+    private static void tick(ScheduledExecutorService mine) {
+        checkKeepingOn();
+        long wait = 5 * 60_000;
+        try {
+            wait = nextMs();
+        } catch (RuntimeException ignored) { // a turn that breaks doesn't end the next ones
+        }
+        synchronized (Alerts.class) {
+            if (timer == mine) mine.schedule(() -> tick(mine), wait, TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private static long nextMs() {
+        return nextMs(LiveState.checkedAt(), System.currentTimeMillis(), Store.liveCheckSec() * 1000L);
+    }
+
+    /**
+     * How long until the next check: when the last one ({@code checkedAt}), whichever screen made it, gets as old as
+     * the time between checks. Counted from our own last turn, one that used Home's check left who's live out of date
+     * for most of the time until the next, and every menu asked again meanwhile.
+     */
+    static long nextMs(long checkedAt, long now, long everyMs) {
+        long age = now - checkedAt;
+        return checkedAt <= 0 || age < 0 || age >= everyMs ? everyMs : Math.max(10_000, everyMs - age);
+    }
+
+    /** The channels the timer's last check asked about, and until when (the time since the TV started) the next one keeps that up to date. */
+    static final class Kept {
+        final Set<String> asked;
+        final long until;
+
+        Kept(Set<String> asked, long until) {
+            this.asked = asked;
+            this.until = until;
+        }
+    }
+
+    static volatile Kept kept;
+    /** How long the next check may take, counted from its turn. */
+    private static final long CHECK_MS = 60_000;
+
+    /** Whether the timer's checks keep who's live among these channels up to date, so a menu needn't ask as it opens. */
+    static boolean keepsFresh(List<Store.Followed> channels) {
+        Kept k = kept;
+        return k != null && enabled() && android.os.SystemClock.elapsedRealtime() < k.until && k.asked.containsAll(usable(channels));
+    }
+
+    /** The channels of services that can be asked now, by key. */
+    private static Set<String> usable(List<Store.Followed> channels) {
+        Set<String> keys = new java.util.HashSet<>();
+        for (Store.Followed f : channels) if (Provider.usable(f.service)) keys.add(LiveState.key(f)); // a service turned off isn't asked
+        return keys;
     }
 
     /** After the check interval changes. */
@@ -104,6 +159,7 @@ final class Alerts {
     static synchronized void stop() {
         if (timer != null) timer.shutdownNow();
         timer = null;
+        kept = null;
     }
 
     /**
@@ -124,6 +180,7 @@ final class Alerts {
         // aren't announced (as when alerts are turned on).
         if (!App.visible()) {
             seen = null;
+            kept = null;
             return;
         }
         Seen before = seen;
@@ -133,10 +190,10 @@ final class Alerts {
         if (r.interrupted || seen != before) return; // the pop-ups were turned off or restarted meanwhile
         List<Channel> fresh = r.live();
         // A channel nothing is known of this time (a failed request) stays as it was: no false pop-up later.
-        Set<String> asked = new java.util.HashSet<>();
-        for (Store.Followed f : followed) if (Provider.usable(f.service)) asked.add(LiveState.key(f)); // a service turned off isn't asked
+        Set<String> asked = usable(followed);
         long up = android.os.SystemClock.elapsedRealtime(), every = Store.liveCheckSec() * 1000L;
         seen = Seen.after(before, asked, r, up);
+        kept = r.answered ? new Kept(asked, up + nextMs() + CHECK_MS) : null;
         if (before == null) return;
         for (Channel c : before.news(fresh, up, System.currentTimeMillis(), every, alertedAt)) App.MAIN.post(() -> show(c));
     }

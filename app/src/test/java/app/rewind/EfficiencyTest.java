@@ -284,21 +284,15 @@ public class EfficiencyTest {
     @Test public void aLowerQualityDoesNotWaitForTheBuffer() {
         long[] speed = {50_000_000};
         boolean[] little = {false};
-        androidx.media3.exoplayer.upstream.BandwidthMeter meter = new androidx.media3.exoplayer.upstream.BandwidthMeter() {
-            @Override public long getBitrateEstimate() { return speed[0]; }
-            @Override public androidx.media3.datasource.TransferListener getTransferListener() { return null; }
-            @Override public void addEventListener(android.os.Handler h, EventListener l) { }
-            @Override public void removeEventListener(EventListener l) { }
-        };
         androidx.media3.common.TrackGroup group = new androidx.media3.common.TrackGroup("video", picture(1920, 1080, 8_000_000), picture(852, 480, 1_000_000));
         PaneSelection.Limit limit = new PaneSelection.Limit();
         androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection chosen = new PaneSelection(limit, () -> little[0]).createAdaptiveTrackSelection(
-                group, new int[]{0, 1}, 0, meter, com.google.common.collect.ImmutableList.of());
+                group, new int[]{0, 1}, 0, speed(speed), com.google.common.collect.ImmutableList.of());
         assertEquals(1080, after(chosen, 0));
         assertEquals(1080, after(chosen, 50));
-        limit.set(480, 2_500_000);
+        limit.set(480, 2_500_000, false);
         assertEquals("with 50 s loaded", 480, after(chosen, 50));
-        limit.set(0, Integer.MAX_VALUE);
+        limit.set(0, Integer.MAX_VALUE, false);
         assertEquals(1080, after(chosen, 50));
         speed[0] = 2_000_000;
         assertEquals("slower, with 50 s loaded", 1080, after(chosen, 50));
@@ -315,15 +309,60 @@ public class EfficiencyTest {
         assertEquals("not while playback is about to run out", 480, after(chosen, 2));
     }
 
+    /**
+     * A taller picture that takes no more than a smaller one is the better of the two: a Kick stream's own 1080p at
+     * 2.8 Mb/s beside the 720p Kick makes of it at 3.4 Mb/s always played at 720p, as Media3 goes by the rate (owner, 2027-01-01).
+     */
+    @Test public void theTallerPictureWinsWhenItTakesLess() {
+        long[] speed = {50_000_000};
+        PaneSelection.Limit limit = new PaneSelection.Limit();
+        // As that stream lists them; Media3 has them by rate, highest first.
+        androidx.media3.common.TrackGroup kick = new androidx.media3.common.TrackGroup("video", picture(1280, 720, 3_422_999), picture(1920, 1080, 2_802_834),
+                picture(852, 480, 1_427_999), picture(640, 360, 630_000), picture(284, 160, 230_000));
+        androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection chosen = new PaneSelection(limit, () -> false).createAdaptiveTrackSelection(
+                kick, new int[]{0, 1, 2, 3, 4}, 0, speed(speed), com.google.common.collect.ImmutableList.of());
+        assertEquals("best available", 1080, after(chosen, 0));
+        limit.set(720, 4_500_000, false);
+        assertEquals("a pane worth 720p still gets 720p", 720, after(chosen, 12));
+        limit.set(1080, 8_000_000, true);
+        assertEquals("1080p chosen by hand, with plenty loaded", 1080, after(chosen, 50));
+        speed[0] = 4_200_000; // 70% of it is counted on: enough for 1080p, not for 720p
+        assertEquals(1080, after(chosen, 5));
+        speed[0] = 2_500_000;
+        assertEquals("a slow connection still goes down", 480, after(chosen, 5));
+        speed[0] = 50_000_000;
+        assertEquals("and up again", 1080, after(chosen, 12));
+        chosen.excludeTrack(1, 60_000);
+        assertEquals("1080p doesn't load: the next best, not 480p", 720, after(chosen, 12));
+        // The usual way round nothing changes, and a list without sizes goes by its rates.
+        assertFalse(PaneSelection.beats(picture(1920, 1080, 6_000_000), picture(1280, 720, 3_000_000)));
+        assertFalse(PaneSelection.beats(picture(1280, 720, 3_422_999), picture(1920, 1080, 2_802_834)));
+        androidx.media3.common.Format noSize = new androidx.media3.common.Format.Builder().setAverageBitrate(3_000_000).build();
+        assertFalse(PaneSelection.beats(picture(1280, 720, 2_000_000), noSize));
+        assertFalse(PaneSelection.beats(noSize, picture(1280, 720, 3_000_000)));
+        androidx.media3.common.Format noRate = new androidx.media3.common.Format.Builder().setWidth(1920).setHeight(1080).build();
+        assertFalse(PaneSelection.beats(noRate, picture(1280, 720, 3_000_000)));
+    }
+
+    /** A connection as fast as {@code now} says. */
+    private static androidx.media3.exoplayer.upstream.BandwidthMeter speed(long[] now) {
+        return new androidx.media3.exoplayer.upstream.BandwidthMeter() {
+            @Override public long getBitrateEstimate() { return now[0]; }
+            @Override public androidx.media3.datasource.TransferListener getTransferListener() { return null; }
+            @Override public void addEventListener(android.os.Handler h, EventListener l) { }
+            @Override public void removeEventListener(EventListener l) { }
+        };
+    }
+
     private static androidx.media3.common.Format picture(int w, int h, int bitrate) {
         return new androidx.media3.common.Format.Builder().setSampleMimeType("video/avc").setWidth(w).setHeight(h).setAverageBitrate(bitrate).build();
     }
 
     /** The height chosen for what loads next, with this many seconds loaded. */
     private static int after(androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection chosen, int loadedSec) {
-        androidx.media3.exoplayer.source.chunk.MediaChunkIterator none = androidx.media3.exoplayer.source.chunk.MediaChunkIterator.EMPTY;
-        chosen.updateSelectedTrack(0, loadedSec * 1_000_000L, 3_600_000_000L, Collections.emptyList(),
-                new androidx.media3.exoplayer.source.chunk.MediaChunkIterator[]{none, none});
+        androidx.media3.exoplayer.source.chunk.MediaChunkIterator[] none = new androidx.media3.exoplayer.source.chunk.MediaChunkIterator[chosen.length()];
+        Arrays.fill(none, androidx.media3.exoplayer.source.chunk.MediaChunkIterator.EMPTY);
+        chosen.updateSelectedTrack(0, loadedSec * 1_000_000L, 3_600_000_000L, Collections.emptyList(), none);
         return chosen.getSelectedFormat().height;
     }
 
@@ -372,7 +411,7 @@ public class EfficiencyTest {
     }
 
     /** A pane's limit is kept by the quality choice, so changing it doesn't throw the buffer away. */
-    @Test public void paneLimitPicksWithinThePaneSize() {
+    @Test public void paneLimitPicksWithinThePaneSize() throws Exception {
         androidx.media3.common.Format p1080 = new androidx.media3.common.Format.Builder().setWidth(1920).setHeight(1080).setAverageBitrate(6_000_000).build();
         androidx.media3.common.Format p480 = new androidx.media3.common.Format.Builder().setWidth(854).setHeight(480).setAverageBitrate(1_500_000).build();
         androidx.media3.common.Format rateOnly = new androidx.media3.common.Format.Builder().setAverageBitrate(3_000_000).build();
@@ -382,20 +421,30 @@ public class EfficiencyTest {
         assertEquals(4_500_000, MultiView.bitrateFor(720));
         assertEquals(2_000_000, MultiView.bitrateFor(480));
         assertEquals(1_200_000, MultiView.bitrateFor(360));
-        assertTrue(PaneSelection.fits(p1080, 0, Integer.MAX_VALUE)); // no limit
-        assertFalse(PaneSelection.fits(p1080, 720, 4_500_000));
-        assertTrue(PaneSelection.fits(p480, 720, 4_500_000));
-        assertFalse(PaneSelection.fits(p480, 360, 1_200_000)); // too tall
-        assertFalse(PaneSelection.fits(rateOnly, 480, 2_000_000)); // listed without a size: its rate counts
-        assertTrue(PaneSelection.fits(rateOnly, 720, 4_500_000));
-        assertTrue(PaneSelection.fits(unknown, 360, 1_200_000));
+        assertTrue(PaneSelection.fits(p1080, 0, Integer.MAX_VALUE, false)); // no limit
+        assertFalse(PaneSelection.fits(p1080, 720, 4_500_000, false));
+        assertTrue(PaneSelection.fits(p480, 720, 4_500_000, false));
+        assertFalse(PaneSelection.fits(p480, 360, 1_200_000, false)); // too tall
+        assertFalse(PaneSelection.fits(rateOnly, 480, 2_000_000, false)); // listed without a size: its rate counts
+        assertTrue(PaneSelection.fits(rateOnly, 720, 4_500_000, false));
+        assertTrue(PaneSelection.fits(unknown, 360, 1_200_000, false));
+        // 1080p chosen by hand on a stream whose 1080p takes more than the usual 8 Mb/s: it gave 720p (Kick, 2026-12-31).
+        androidx.media3.common.Format rich = new androidx.media3.common.Format.Builder().setWidth(1920).setHeight(1080).setAverageBitrate(9_500_000).build();
+        assertTrue("its height is what was chosen", PaneSelection.fits(rich, 1080, 8_000_000, true));
+        assertFalse(PaneSelection.fits(rich, 720, 4_500_000, true));
+        assertFalse("Auto's limit for a pane is one for the connection too", PaneSelection.fits(rich, 1080, 8_000_000, false));
+        assertFalse("no height listed: the rate is all there is to go by", PaneSelection.fits(rateOnly, 480, 2_000_000, true));
+        String view = Sources.main("StreamView");
+        assertTrue(Sources.method(view, "    final boolean qualityChosen() {").contains("return !audioOnly && qualityAdjustable() && !autoQualityHere() && quality() > 0;"));
+        assertTrue(Sources.main("NativeStream").contains("MultiView.bitrateFor(q) : Integer.MAX_VALUE, qualityChosen());"));
 
         PaneSelection.Limit l = new PaneSelection.Limit();
         assertEquals(0, l.height);
         assertEquals(Integer.MAX_VALUE, l.rate);
-        assertTrue(l.set(480, 2_000_000));
-        assertFalse(l.set(480, 2_000_000)); // the same again changes nothing
-        assertTrue(l.set(0, Integer.MAX_VALUE));
+        assertTrue(l.set(480, 2_000_000, false));
+        assertFalse(l.set(480, 2_000_000, false)); // the same again changes nothing
+        assertTrue("now chosen by hand", l.set(480, 2_000_000, true));
+        assertTrue(l.set(0, Integer.MAX_VALUE, false));
     }
 
     /** Native players take the pane's limit in the quality choice, never in their track settings. */

@@ -45,7 +45,10 @@ final class LiveRefresh {
             try {
                 found[0] = LiveState.check(list, null, 0, 0, null);
             } finally {
-                App.MAIN.post(part);
+                App.MAIN.post(() -> {
+                    LiveState.channelsCame();
+                    part.run();
+                });
             }
         });
     }

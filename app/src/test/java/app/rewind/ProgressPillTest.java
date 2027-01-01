@@ -101,7 +101,7 @@ public class ProgressPillTest {
         String[][] begins = {
                 {"SearchActivity", "pill.begin(\"live\", I18n.t(\"Loading live streams…\"))"},
                 {"SearchActivity", "begin(\"channels\", only == null ? I18n.t(\"Searching channels…\") : I18n.f(\"Searching %s…\", only.label))"},
-                {"MultiView", "pickerWait(a, searching[0] ? (f == null ? I18n.t(\"Searching channels…\") : I18n.f(\"Searching %s…\", f.label))"},
+                {"MultiView", "pickerWait(a, loading[0] ? I18n.t(\"Checking who's live…\") : null);"},
                 {"SeekMaps", "ProgressPill.of(a).begin(key, I18n.t(what));"},
                 {"SettingsActivity", "pill.begin(key, I18n.t(\"Loading…\"));"},
                 {"SettingsActivity", "ProgressPill.of(this).begin(wait, I18n.t(\"Loading…\"));"},
@@ -116,7 +116,7 @@ public class ProgressPillTest {
         String[][] ends = {
                 {"SearchActivity", "if (last) liveLoading(false);"}, {"SearchActivity", "if (last) ProgressPill.of(this).end(\"channels\");"},
                 {"SearchActivity", "ProgressPill.of(this).end(\"channels\"); // an earlier search's"},
-                {"MultiView", "pickerWait(a, null);"}, {"SeekMaps", "if (pillWaits.remove(key)) ProgressPill.of(a).end(key);"},
+                {"MultiView", ".onClose(() -> {\n            pickerWait(a, null);"}, {"SeekMaps", "if (pillWaits.remove(key)) ProgressPill.of(a).end(key);"},
                 {"SeekMaps", "for (String key : pillWaits) ProgressPill.of(a).end(key);"},
                 {"SettingsActivity", "pill.end(key);"}, {"SettingsActivity", "readHistory(null, () -> ProgressPill.of(this).end(wait), -1);"},
                 {"TvSync", "ProgressPill.of(a).end(wait);"}, {"StreamView", "ProgressPill.of(a).end(ProgressPill.key(\"carryOn\", this));"},
@@ -353,16 +353,16 @@ public class ProgressPillTest {
         ScreensTest.inOrder(Sources.method(scrub, "    private void cancel() {"), "root.removeView(bar);", "bars.remove(bar);", "bar.tellMoved();");
     }
 
-    /** A message can have a smaller line under it saying how far it is ("38 of 207 channels"), on whichever pill says it (owner, 2026-12-22). */
+    /** A message can have a smaller line under it saying how far it is ("18%"), on whichever pill says it (owner, 2026-12-22). */
     @Test
     public void aMessageCanHaveALineUnderIt() throws Exception {
         ProgressPill.Details d = new ProgressPill.Details();
         assertNull(d.of("Checking who's live…"));
         assertNull("no message, no line", d.of(null));
-        assertTrue(d.set("Checking who's live…", "38 of 207 channels"));
-        assertEquals("38 of 207 channels", d.of("Checking who's live…"));
-        assertFalse("the same line again changes nothing, so nothing is drawn", d.set("Checking who's live…", "38 of 207 channels"));
-        assertTrue(d.set("Checking who's live…", "90 of 207 channels"));
+        assertTrue(d.set("Checking who's live…", "18%"));
+        assertEquals("18%", d.of("Checking who's live…"));
+        assertFalse("the same line again changes nothing, so nothing is drawn", d.set("Checking who's live…", "18%"));
+        assertTrue(d.set("Checking who's live…", "43%"));
         assertNull("another message has none", d.of("Loading…"));
         assertTrue("over: the line goes", d.set("Checking who's live…", null));
         assertNull(d.of("Checking who's live…"));
@@ -381,7 +381,7 @@ public class ProgressPillTest {
         ScreensTest.inOrder(Sources.method(src("LiveState"), "private static void channelsCounted(int[] at)"), "String line = COUNTED.channels(at, CategoryLive.progress());",
                 "if (line == null) ProgressPill.detailOver(I18n.t(\"Checking who's live…\"));", "else ProgressPill.detail(I18n.t(\"Checking who's live…\"), line);");
         assertTrue("one check says it at a time (FollowFilterTest.theCountIsSaidByOneCheckAtATime)", said.contains("return VOICES.begin((done, total) -> {"));
-        assertEquals("38 of 207 channels", LiveState.count(38, 207));
+        assertEquals("18%", LiveState.percent(38, 207));
     }
 
     /**
@@ -393,29 +393,29 @@ public class ProgressPillTest {
     public void theCountStaysUntilThePillGoes() throws Exception {
         String m = "Checking who's live…";
         ProgressPill.Details d = new ProgressPill.Details();
-        d.set(m, "207 of 207 channels");
+        d.set(m, "100%");
         d.over(m, true); // the check is over while Home's pill is still up
-        assertEquals("still under the message", "207 of 207 channels", d.of(m));
+        assertEquals("still under the message", "100%", d.of(m));
         d.unsaid(m, true); // one of two pills saying it went: the other keeps it
-        assertEquals("207 of 207 channels", d.of(m));
+        assertEquals("100%", d.of(m));
         d.unsaid(m, false); // the last pill stopped saying it
         assertNull("gone with the pill, so the next one doesn't start with an old count", d.of(m));
         // Over with no pill up (a check in the background): the line goes at once.
-        d.set(m, "12 of 207 channels");
+        d.set(m, "5%");
         d.over(m, false);
         assertNull(d.of(m));
         // The next check's first count starts afresh: a pill ending afterwards doesn't take the new line with it.
-        d.set(m, "207 of 207 channels");
+        d.set(m, "100%");
         d.over(m, true);
-        assertTrue(d.set(m, "0 of 210 channels"));
+        assertTrue(d.set(m, "0%"));
         d.unsaid(m, false);
-        assertEquals("0 of 210 channels", d.of(m));
+        assertEquals("0%", d.of(m));
         // A line that isn't over stays when a pill stops saying its message (another screen's pill will say it).
         d.unsaid(m, false);
-        assertEquals("0 of 210 channels", d.of(m));
+        assertEquals("0%", d.of(m));
         d.over("Loading…", true);
         assertNull("nothing to keep for a message without a line", d.of("Loading…"));
-        // Every channel looked at is still a count, not none: "207 of 207 channels".
+        // Every channel looked at is still a count, not none: "100%".
         String said = Sources.method(src("LiveState"), "private static Inactive.Progress onPills()");
         assertFalse(said.contains("done >= total ? null"));
         String pill = src("ProgressPill");

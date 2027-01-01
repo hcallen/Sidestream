@@ -27,18 +27,27 @@ final class PaneSelection extends AdaptiveTrackSelection.Factory {
         volatile int height;
         /** The highest rate; Integer.MAX_VALUE for any. */
         volatile int rate = Integer.MAX_VALUE;
+        /** The height is one the viewer chose, not what Auto gives the pane. */
+        volatile boolean chosen;
+
+        boolean allows(Format f) {
+            return fits(f, height, rate, chosen);
+        }
 
         /** Whether this changed anything. */
-        boolean set(int height, int rate) {
-            if (this.height == height && this.rate == rate) return false;
+        boolean set(int height, int rate, boolean chosen) {
+            if (this.height == height && this.rate == rate && this.chosen == chosen) return false;
             this.height = height;
             this.rate = rate;
+            this.chosen = chosen;
             return true;
         }
     }
 
     /** What counts as loaded ahead with a small buffer, once this much really is: see {@link #loaded}. */
     private static final long SOME_US = 3_000_000;
+    /** What counts as loaded while the quality now isn't to play any more: enough to go up, and too little to put off going down. */
+    private static final long LEAVES_US = AdaptiveTrackSelection.DEFAULT_MIN_DURATION_FOR_QUALITY_INCREASE_MS * 1000L;
     private final Limit limit;
     private final java.util.function.BooleanSupplier small;
 
@@ -57,10 +66,27 @@ final class PaneSelection extends AdaptiveTrackSelection.Factory {
         return small && bufferedUs >= SOME_US ? Math.max(bufferedUs, AdaptiveTrackSelection.DEFAULT_MIN_DURATION_FOR_QUALITY_INCREASE_MS * 1000L) : bufferedUs;
     }
 
-    /** Whether a quality is within the limit. One listed without a size or rate can't be judged there, and is. */
-    static boolean fits(Format f, int height, int rate) {
-        if (height > 0 && f.height != Format.NO_VALUE && f.height > height) return false;
+    /**
+     * Whether a quality is within the limit. One listed without a size or rate can't be judged there, and is.
+     * {@code chosen}: the height was chosen by hand, and the rate then counts only where no height is listed: 1080p
+     * refused a Kick stream's 1080p for its rate, and gave 720p (2026-12-31).
+     */
+    static boolean fits(Format f, int height, int rate, boolean chosen) {
+        if (height > 0 && f.height != Format.NO_VALUE) {
+            if (f.height > height) return false;
+            if (chosen) return true;
+        }
         return f.bitrate == Format.NO_VALUE || f.bitrate <= rate;
+    }
+
+    /**
+     * Whether {@code better} shows a taller picture than {@code f} for no more data. Media3 takes the highest rate for the
+     * best picture; a streamer who sends little has a 1080p that takes less than the 720p the service makes of it (Kick,
+     * owner, 2027-01-01), and that stream stayed at 720p.
+     */
+    static boolean beats(Format better, Format f) {
+        return f.height != Format.NO_VALUE && better.height > f.height
+                && better.bitrate != Format.NO_VALUE && f.bitrate != Format.NO_VALUE && better.bitrate <= f.bitrate;
     }
 
     @Override
@@ -75,15 +101,22 @@ final class PaneSelection extends AdaptiveTrackSelection.Factory {
             @Override
             protected boolean canSelectFormat(Format format, int trackBitrate, long effectiveBitrate) {
                 // When nothing fits, the lowest quality plays.
-                return fits(format, limit.height, limit.rate) && super.canSelectFormat(format, trackBitrate, effectiveBitrate);
+                return limit.allows(format) && !beaten(format) && super.canSelectFormat(format, trackBitrate, effectiveBitrate);
+            }
+
+            /** Whether another quality that may play here {@link #beats} this one (not one that just failed to load). */
+            private boolean beaten(Format f) {
+                long now = android.os.SystemClock.elapsedRealtime(); // the clock Media3 leaves a quality out by
+                for (int i = 0; i < length(); i++) if (beats(getFormat(i), f) && limit.allows(getFormat(i)) && !isTrackExcluded(i, now)) return true;
+                return false;
             }
 
             @Override
             public void updateSelectedTrack(long positionUs, long bufferedUs, long availableUs, List<? extends MediaChunk> queue, MediaChunkIterator[] next) {
-                // With plenty loaded it puts off going down, which is right for a slow connection; but a lower
-                // quality that was asked for would then never come, as the buffer stays full.
+                // With plenty loaded it puts off going down, and with little going up. Right for a slow connection; but one
+                // that isn't to play any more (a lower quality was asked for) would then stay, as the buffer stays full.
                 Format now = queue.isEmpty() ? getSelectedFormat() : queue.get(queue.size() - 1).trackFormat;
-                super.updateSelectedTrack(positionUs, fits(now, limit.height, limit.rate) ? loaded(bufferedUs, small.getAsBoolean()) : 0, availableUs, queue, next);
+                super.updateSelectedTrack(positionUs, !limit.allows(now) || beaten(now) ? LEAVES_US : loaded(bufferedUs, small.getAsBoolean()), availableUs, queue, next);
             }
         };
     }

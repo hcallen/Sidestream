@@ -182,16 +182,16 @@ final class SeekMaps {
         if (hype != null ? !hype.moments(video.durationMs).isEmpty() : hypePossible()) {
             rows.add(new Sheet.Row("🔥  Hype moments", hype != null
                     ? I18n.many(hype.moments(video.durationMs).size(), "1 busy moment in chat", "%d busy moments in chat")
-                    : I18n.t("Jump to chat's busiest moments"), this::hypeMoments, false));
+                    : I18n.t("Jump to chat's busiest moments"), this::hypeMoments, false).opens());
         }
         if (Clips.possible(video) && (clips == null || !clips.isEmpty())) {
             rows.add(new Sheet.Row("🎬  Clips", clips != null ? I18n.many(clips.size(), "1 clip from this stream", "%d clips from this stream")
-                    : I18n.t("Jump to the moments people clipped"), this::clipList, false));
+                    : I18n.t("Jump to the moments people clipped"), this::clipList, false).opens());
         }
         if (Hype.replaysPossible(video) && (replays != null ? !replays.moments(video.durationMs).isEmpty() : !replaysNone)) {
             rows.add(new Sheet.Row("🔁  Most replayed", replays != null
                     ? I18n.many(replays.moments(video.durationMs).size(), "1 part people watch again most", "%d parts people watch again most")
-                    : I18n.t("Jump to the parts people watch again most"), this::replayMoments, false));
+                    : I18n.t("Jump to the parts people watch again most"), this::replayMoments, false).opens());
         }
         if (hasMuted())
             rows.add(new Sheet.Row("🔇  Skip muted parts", store.skipMuted() ? "On" : "Off", this::toggleSkipMuted, true));

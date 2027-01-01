@@ -68,7 +68,7 @@ public class LessGreenTest {
     @Test public void nothingElseDrawsGreen() throws Exception {
         java.util.List<String> may = java.util.Arrays.asList(
                 "Ui", // the highlight, chosen entries, On, and a picture's progress
-                "CompactChip", "GroupBar", "Sheet", // the highlighted or chosen pill
+                "CompactChip", "GroupBar", "Sheet", // the highlighted or chosen pill, the chosen tab
                 "MultiView", // the picked stream
                 "SeekBar", // how far it has played
                 "Emotes", // chat's own colours
@@ -83,7 +83,7 @@ public class LessGreenTest {
         assertEquals("its own value, a menu entry's text, three highlights, On, a switch that is on, the chosen one of a few, ink on it, a progress bar, and the loading circle", 11, ui.split("\\bACCENT\\b", -1).length - 1);
         for (String once : new String[]{"CompactChip", "GroupBar", "Stats", "StreamHealth", "Diagnostics", "ChannelPage", "Emotes", "SeekBar", "PlanRow"})
             assertEquals(once, 1, Sources.count(Sources.main(once), "Ui.ACCENT"));
-        assertEquals("only the pills", 4, Sources.count(Sources.main("Sheet"), "Ui.ACCENT"));
+        assertEquals("the pills, and the line under the tab that is shown", 5, Sources.count(Sources.main("Sheet"), "Ui.ACCENT"));
         assertEquals("the ring and the picked stream's tag", 2, Sources.count(Sources.main("MultiView"), "Ui.ACCENT"));
     }
 }

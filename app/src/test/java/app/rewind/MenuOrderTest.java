@@ -36,15 +36,20 @@ public class MenuOrderTest {
     }
 
     /**
-     * Neither menu, live or past, has a Groups or Past streams row: one shared channel row opens the channel's page,
-     * where both are kept (owner, 2026-12-23).
+     * Neither menu, live or past, has a Past streams row: one shared channel row opens the channel's page, where they
+     * are (owner, 2026-12-23). Its groups have a row, right below Follow or Unfollow (owner, 2027-01-01).
      */
     @Test
-    public void bothMenusLeaveGroupsAndPastStreamsToTheChannelPage() throws Exception {
+    public void bothMenusHaveTheChannelsGroupsButNotItsPastStreams() throws Exception {
         String view = DriftTest.src("StreamView.java");
-        assertFalse(view.contains("addGroupsRow"));
+        ScreensTest.inOrder(Sources.method(view, "    private List<Sheet.Row> menuRows("), "mine.add(followRow());", "Ui.addGroupsRow(mine, a, store, c, live ? () -> {", "if (!released) liveBar.show(watched(true));", "} : null);", "mostUsedFirst(mine);");
+        for (String follow : new String[]{"☆  Follow", "★  Unfollow"}) {
+            List<Sheet.Row> rows = rows("👤  SomeChannel", "📁  Groups", follow, "💬  Chat", "🎧  Audio only");
+            StreamView.mostUsedFirst(rows);
+            assertEquals(Arrays.asList("💬  Chat", "⋯  More options", "Channel", follow, "📁  Groups", "👤  SomeChannel"), titles(StreamView.Fold.fold(rows, f -> { })));
+        }
         String live = Sources.method(view, "    final void liveOptions() {");
-        assertFalse(live.contains("Groups") || live.contains("Past streams"));
+        assertFalse("the shared menu adds the groups, for every player", live.contains("Groups") || live.contains("Past streams"));
         assertTrue(live.contains("rows.add(Ui.channelRow(a, channel.name, this::channel));"));
         for (String player : new String[]{"NativeStream.java", "WebStream.java"}) {
             String menu = Sources.method(DriftTest.src(player), "    void showOptions() {");
@@ -96,8 +101,9 @@ public class MenuOrderTest {
         ScreensTest.inOrder(Sources.method(ui, "    static Sheet.Row followRow("), "store.isFollowed(shown) ? \"★  Unfollow\" : \"☆  Follow\"", "Channel ch = c.get();",
                 "if (store.isFollowed(ch)) store.unfollow(ch);", "else store.follow(ch);", "then.accept(ch);", "}, keepOpen);");
         // In a player it stays open and turns into the other; a live stream's bar shows the change too.
-        ScreensTest.inOrder(Sources.method(view, "    private Sheet.Row followRow() {"), "Ui.followRow(store, () -> live || video() == null ? channel() : Ui.channelOf(video()), c -> {",
+        ScreensTest.inOrder(Sources.method(view, "    private Sheet.Row followRow() {"), "Ui.followRow(store, () -> watched(live), c -> {",
                 "if (live) liveBar.show(c);", "}, true);");
+        assertTrue(Sources.method(view, "    private Channel watched(boolean live) {").contains("return live || video() == null ? channel() : Ui.channelOf(video());"));
         for (String f : new String[]{"StreamView.java", "NativeStream.java", "WebStream.java"}) assertFalse(f, DriftTest.src(f).contains("Follow\""));
         for (String title : new String[]{"☆  Follow", "★  Unfollow"}) {
             List<Sheet.Row> rows = new ArrayList<>();
@@ -190,12 +196,12 @@ public class MenuOrderTest {
      */
     @Test
     public void jumpsAndSeldomUsedRowsShareARowEach() {
-        List<Sheet.Row> all = rows("➕  Add stream", "📺  Change stream", "💬  Chat", "🎚  Quality", "⏩  Speed", "✓  Mark as watched and close", "📑  Bookmarks (2)",
+        List<Sheet.Row> all = rows("📺  Change stream", "➕  Add stream", "💬  Chat", "🎚  Quality", "⏩  Speed", "✓  Mark as watched and close", "📑  Bookmarks (2)",
                 "🎬  Clips", "🔥  Hype moments", "🔇  Skip muted parts", "🎧  Audio only", "🌙  Sleep timer", "📱  Open on your phone",
                 "📊  Stream health", "★  Unfollow", "👤  SomeChannel", "🖥  Device status");
         List<StreamView.Fold> opened = new ArrayList<>();
         List<Sheet.Row> menu = StreamView.Fold.fold(all, opened::add);
-        assertEquals(Arrays.asList("➕  Add stream", "📺  Change stream", "💬  Chat", "🎚  Quality", "⏩  Speed", "✓  Mark as watched and close", "🕒  Jump to a moment",
+        assertEquals(Arrays.asList("📺  Change stream", "➕  Add stream", "💬  Chat", "🎚  Quality", "⏩  Speed", "✓  Mark as watched and close", "🕒  Jump to a moment",
                 "⋯  More options", "Channel", "★  Unfollow", "👤  SomeChannel"), titles(menu));
         assertEquals("says what is in it, without how many", "Bookmarks, Clips, Hype moments, Skip muted parts", menu.get(6).value);
         assertEquals("Audio only, Sleep timer, Open on your phone, Stream health, Device status", menu.get(7).value);
@@ -288,5 +294,10 @@ public class MenuOrderTest {
         // Past streams: the stream at this moment, which no other menu has.
         for (String player : new String[]{"NativeStream.java", "WebStream.java"})
             assertEquals(player, 1, Sources.count(Sources.method(DriftTest.src(player), "    void showOptions() {"), "rows.add(phoneRow("));
+    }
+
+    /** The player's menu starts with Change stream, then Add stream (owner, 2026-12-31). */
+    @Test public void changeStreamComesBeforeAddStream() throws Exception {
+        ScreensTest.inOrder(Sources.method(Sources.main("MultiView"), "    public void topRows("), "heading(I18n.t(\"Streams\"))", "Change stream\"", "Add stream\"", "Line-ups\"");
     }
 }

@@ -76,7 +76,7 @@ public class ChatMenuTest {
         assertTrue(options.contains("back(again, \"↔\")"));
         assertTrue(options.contains("options(live, only(), back(live, false, \"⚙\"));")); // a stream's own: to its Chat menu
         assertTrue(options.contains("}).onBack(onBack);"));
-        assertTrue(s.contains("i -> pick.accept(values[i]), back(again, icon)), false);")); // text size and background
+        assertTrue(s.contains("i -> pick.accept(values[i]), back(again, icon)), false).opens();")); // text size and background
         assertTrue(s.contains(".onBack(() -> v.reopenMenu(\"💬  Chat\"))"));
         // Each choice sheet in the menu says where Back goes: the options sheet it came from, on its row.
         int sheets = s.split("Ui.(choice|color)Sheet\\(", -1).length - 1;

@@ -356,6 +356,38 @@ public class ServicesProvidersTest {
 
     // ---------------- Kick ----------------
 
+    /** A language chosen in Search & browse is for its lists: how many are live in a category, on Home and in Groups, counts everyone. */
+    @Test(timeout = 20_000)
+    public void aCategorysCountIsForAnyLanguage() throws Exception {
+        onATv(app -> {
+            app.file("keys").edit().putString(Keys.TWITCH_CLIENT_ID, "id").putString(Keys.TWITCH_CLIENT_SECRET, "secret").apply();
+            Provider.setLanguage("es");
+            TwitchProvider twitch = new TwitchProvider();
+            List<String> asked = new ArrayList<>();
+            twitch.web = path -> {
+                if (path.startsWith("games?")) return data((JSONArray) Http.parse("[{\"id\":\"9\"}]"));
+                if (path.startsWith("streams?")) asked.add(path);
+                return data((JSONArray) Http.parse("[{\"user_id\":\"111\",\"user_name\":\"Demo\",\"viewer_count\":40}]"));
+            };
+            twitch.liveToCount("Chess");
+            twitch.liveInCategory("Chess");
+            assertEquals(2, asked.size());
+            assertFalse(asked.get(0), asked.get(0).contains("language"));
+            assertTrue(asked.get(1), asked.get(1).contains("&language=es"));
+            KickProvider kick = new KickProvider();
+            kick.web = url -> {
+                if (url.contains("/subcategories")) return data((JSONArray) Http.parse("[{\"name\":\"Chess\",\"slug\":\"chess\"}]"));
+                if (url.endsWith("/categories")) return Http.parse("[]");
+                return data((JSONArray) Http.parse("[{\"language\":\"English\",\"viewer_count\":5,\"channel\":{\"id\":1,\"slug\":\"demo1\"}},"
+                        + "{\"language\":\"Spanish\",\"viewer_count\":3,\"channel\":{\"id\":2,\"slug\":\"demo2\"}}]"));
+            };
+            assertEquals("both are counted", 2, kick.liveToCount("Chess").size());
+            List<Channel> listed = kick.liveInCategory("Chess");
+            assertEquals("only the Spanish one is listed", 1, listed.size());
+            assertEquals("Spanish", listed.get(0).language);
+        });
+    }
+
     /** Kick's two lists of categories are asked for once an hour, and once a minute at most while one doesn't load. */
     @Test(timeout = 20_000)
     public void kicksCategoryListsAreKeptAnHour() throws Exception {

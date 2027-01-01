@@ -91,7 +91,7 @@ public class TranslationsTest {
         Set<String> keys = keys();
         for (String key : new String[]{"Chat options", "Position & size", "Messages", "Appearance", "Line-ups", "Channel", "Up to %d", "Prime", "Tier %s",
                 "Upgraded from Prime", "Continued a gifted sub", "1 Bit", "1 Kick", "Raided with 1 viewer", "Hosted with 1 viewer", "Support earnings", "Total",
-                "Portions are muted due to copyright", "Resume at %s", "Remove from recent searches", "Channels you follow",
+                "Portions are muted due to copyright", "Resume at %s", "Remove from recent searches",
                 "No past streams yet.", "Open line-up", "Signed in as %s", "Transfer from %s?",
                 "No live streams on %s right now.", "1 group", "%d groups"})
             assertTrue(key, keys.contains(key));
@@ -279,7 +279,7 @@ public class TranslationsTest {
         Set<String> keys = keys();
         for (String key : new String[]{"Back to %s", "Save as \"%s\"", "Line-up: %s", "Synced from %s", "Saved to Watch later: %s",
                 "Downloading Sidestream %s…", "Couldn't install the update: %s",
-                "The update wasn't installed.", "The update wasn't installed: %s", "%s doesn't seem to be live; trying anyway…",
+                "The update wasn't installed.", "The update wasn't installed: %s",
                 "Rumble keeps the last %s of a live stream. Starting at the earliest point."})
             assertTrue(key, keys.contains(key));
     }

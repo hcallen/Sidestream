@@ -137,7 +137,7 @@ public class MergedChatTest {
         assertTrue(menu.contains("if (!own || hasBadges(all)) rows.add(badgesRow(all));"));
         // a setting changed there reaches every stream shown: the player watches the settings
         assertTrue(DriftTest.src("MultiView.java").contains("for (Pane pane : panes) if (pane.s != null && !pane.s.released) pane.s.refreshChatFilters();"));
-        assertTrue(menu.contains("ChatLayout.overVideo(v.store) || !own || v.hasBadges() || v.hasAvatars()), () -> options(live), false);"));
+        assertTrue(menu.contains("ChatLayout.overVideo(v.store) || !own || v.hasBadges() || v.hasAvatars()), () -> options(live), false).opens();"));
         String mv = DriftTest.src("MultiView.java");
         assertTrue(mv.contains("if (chatSizeChanged) for (StreamView s : on) s.chatTextSizeChanged();")); // the player follows the saved size
         int all = mv.indexOf("rows.add(Sheet.Row.heading(I18n.t(\"All streams\")));");
@@ -145,7 +145,7 @@ public class MergedChatTest {
         assertTrue(all > 0 && row > all);
         // Only while merging, and while a stream in it shows its chat: with every one hidden they have nothing to act on.
         ScreensTest.inOrder(mv.substring(all, row), "boolean shown = false;", "for (Pane p : panes) shown |= chatShows(p.s);", "if (mergingChats() && shown) {");
-        assertTrue(mv.contains("() -> ChatMenu.merged(all, () -> s.reopenMenu(\"⚙\")), false));"));
+        assertTrue(mv.contains("() -> ChatMenu.merged(all, () -> s.reopenMenu(\"⚙\")), false).opens());"));
     }
 
     @Test

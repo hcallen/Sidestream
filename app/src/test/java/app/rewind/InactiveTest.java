@@ -243,7 +243,7 @@ public class InactiveTest {
         new Inactive.Tally((done, total) -> said.add(done + "/" + total), () -> 0).begin(0);
         assertTrue(said.isEmpty());
         assertEquals("", Inactive.words(0, 0));
-        assertEquals("the message, and under it how far it is", "Checking who has streamed live…\n120 of 400 channels", Inactive.words(120, 400));
+        assertEquals("the message, and under it how far it is", "Checking who has streamed live…\n30%", Inactive.words(120, 400));
     }
 
     /** A service that failed part-way still brings the count to its channels' end, so it reaches the total. */

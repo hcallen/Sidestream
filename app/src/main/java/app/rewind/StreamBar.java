@@ -1,7 +1,6 @@
 package app.rewind;
 
 import android.app.Activity;
-import android.text.SpannableString;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -197,7 +196,7 @@ abstract class StreamBar extends LinearLayout {
         List<String> was = counted;
         counted = now;
         if (!fits) drawCounts();
-        else for (int i = 0; i < counts.getChildCount(); i++) if (!now.get(i).equals(was.get(i))) ((TextView) counts.getChildAt(i)).setText(iconed(now.get(i)));
+        else for (int i = 0; i < counts.getChildCount(); i++) if (!now.get(i).equals(was.get(i))) ((TextView) counts.getChildAt(i)).setText(Ui.iconed(now.get(i)));
     }
 
     /** Each of them in a place of its own width, as many as there is room for: the rest is for the words beside them. */
@@ -212,21 +211,15 @@ abstract class StreamBar extends LinearLayout {
                 t.setBackground(Ui.rounded(CHIP, Ui.dp(a, 99)));
                 t.setPadding(px(10), px(4), px(10), px(4));
             }
-            t.setText(iconed(widest(s)));
+            t.setText(Ui.iconed(widest(s)));
             t.measure(free, free);
             LayoutParams lp = new LayoutParams(t.getMeasuredWidth(), ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.leftMargin = px(chip ? into.getChildCount() == 0 ? 0 : 8 : 14);
             room -= lp.width + lp.leftMargin;
             if (room < 0) break; // the first ones say the most
             into.addView(t, lp);
-            t.setText(iconed(s)); // once it has its place: a text measured before that has no width to keep, and Android fails
+            t.setText(Ui.iconed(s)); // once it has its place: a text measured before that has no width to keep, and Android fails
         }
-    }
-
-    private static CharSequence iconed(String s) {
-        SpannableString words = new SpannableString(s);
-        Icons.draw(words, 0, words.length());
-        return words;
     }
 
     /** A text as wide as it gets while its digits change. */

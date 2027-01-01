@@ -142,7 +142,7 @@ public class SettingsPagesTest {
         // The player's menu does the same: a row each, which opens that highlight's menu.
         String menu = Sources.main("ChatMenu");
         ScreensTest.inOrder(Sources.method(menu, "    private void highlights(List<StreamView> all, Runnable onBack) {"), "for (Highlight h : Highlight.values())",
-                "if (offered(h, all)) rows.add(new Sheet.Row(h.row(), h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false).swatch(h.swatch(v.store, chatServices(all))));");
+                "if (offered(h, all)) rows.add(new Sheet.Row(h.row(), h.state(v.store, chatServices(all)), () -> highlight(h, all, back(again, h.symbol)), false).opens().swatch(h.swatch(v.store, chatServices(all))));");
         ScreensTest.inOrder(Sources.method(menu, "    private void highlight(Highlight h, List<StreamView> all, Runnable onBack) {"), "Sheet.show(v.a, h.title, rows -> {",
                 "case PINNED:", "switchRow(\"📌  Pinned messages\"", "case MENTION:", "case SUPPORT:", "case REMOVED:", "default:", "colorRow(rows, h, again);", "}).onBack(onBack);");
         // Every text of it is in the TV's languages.

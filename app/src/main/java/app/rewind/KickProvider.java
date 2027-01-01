@@ -38,20 +38,20 @@ class KickProvider extends Provider { // not final: a test answers its searches 
 
     @Override
     List<Channel> liveNow() throws IOException {
-        return live(24, "");
+        return live(24, "", Provider.language());
     }
 
     /**
      * Live streams, most watched first; `query` is "" or "&category=…" / "&subcategory=…". With a
-     * language chosen, Kick doesn't filter, so up to three pages are read and filtered here.
+     * {@code language} ("": any), Kick doesn't filter, so up to three pages are read and filtered here.
      */
-    private List<Channel> live(int want, String query) throws IOException {
-        String base = SITE + "/stream/livestreams/en?limit=" + (Provider.language().isEmpty() ? want : 32) + "&sort=desc" + query + "&page=";
-        if (Provider.language().isEmpty()) return parseLive(json(base + 1));
+    private List<Channel> live(int want, String query, String language) throws IOException {
+        String base = SITE + "/stream/livestreams/en?limit=" + (language.isEmpty() ? want : 32) + "&sort=desc" + query + "&page=";
+        if (language.isEmpty()) return parseLive(json(base + 1));
         List<Channel> out = new ArrayList<>();
         for (int page = 1; page <= 3 && out.size() < want; page++) {
             List<Channel> got = parseLive(json(base + page));
-            for (Channel c : got) if (Provider.speaks(c) && out.size() < want) out.add(c);
+            for (Channel c : got) if (Provider.speaks(c, language) && out.size() < want) out.add(c);
             if (got.size() < 32) break;
         }
         return out;
@@ -155,6 +155,15 @@ class KickProvider extends Provider { // not final: a test answers its searches 
 
     @Override
     List<Channel> liveInCategory(String category) throws IOException {
+        return inCategory(category, Provider.language());
+    }
+
+    @Override
+    List<Channel> liveToCount(String category) throws IOException {
+        return inCategory(category, "");
+    }
+
+    private List<Channel> inCategory(String category, String language) throws IOException {
         if (category == null || category.trim().isEmpty()) return new ArrayList<>();
         try {
             loadCategories();
@@ -167,16 +176,16 @@ class KickProvider extends Provider { // not final: a test answers its searches 
             slug = catSlugs.get(key);
         }
         if (parent != null) {
-            return live(PAGE, "&category=" + Http.enc(parent));
+            return live(PAGE, "&category=" + Http.enc(parent), language);
         }
         if (slug == null) slug = foundSlug(category, key);
         if (!slug.isEmpty()) {
-            return live(PAGE, "&subcategory=" + Http.enc(slug));
+            return live(PAGE, "&subcategory=" + Http.enc(slug), language);
         }
         // Custom topic: try subcategory slug, but verify results match so Kick's fallback doesn't dump unrelated streams.
         String guess = J.slug(key);
         if (guess.isEmpty()) return new ArrayList<>();
-        List<Channel> raw = live(20, "&subcategory=" + Http.enc(guess));
+        List<Channel> raw = live(20, "&subcategory=" + Http.enc(guess), language);
         List<Channel> filtered = new ArrayList<>();
         for (Channel c : raw) {
             if (c.liveCategory.toLowerCase(Locale.ROOT).contains(key) || c.liveTitle.toLowerCase(Locale.ROOT).contains(key)) {

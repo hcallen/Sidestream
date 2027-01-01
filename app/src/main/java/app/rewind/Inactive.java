@@ -338,7 +338,7 @@ final class Inactive {
 
     /** The words for how far a check is; "" once it's over (or there was nothing to ask). */
     static String words(int done, int total) {
-        return total <= 0 ? "" : message() + "\n" + LiveState.count(done, total);
+        return total <= 0 ? "" : message() + "\n" + LiveState.percent(done, total);
     }
 
     private static String message() {
@@ -349,7 +349,7 @@ final class Inactive {
         String text = words(done, total);
         if (text.equals(doing)) return;
         doing = text;
-        String line = total <= 0 ? null : LiveState.count(done, total);
+        String line = total <= 0 ? null : LiveState.percent(done, total);
         App.MAIN.post(() -> {
             ProgressPill on = pill.get();
             ProgressPill.detail(message(), line); // under the message, as under "Checking who's live…"

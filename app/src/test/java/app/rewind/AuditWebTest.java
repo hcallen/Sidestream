@@ -100,29 +100,6 @@ public class AuditWebTest {
         ScreensTest.inOrder(Sources.method(Sources.main("GuideActivity"), "    @Override public void savedChanged() {"), "readAgain();", "checkNew();");
     }
 
-    /** "Following only" kept its list of five minutes ago, without the ones just added. */
-    @Test public void searchForgetsItsListsWhenSomeoneIsFollowedElsewhere() throws Exception {
-        SearchActivity search = HiddenChatterNoWayAroundTest.blank(SearchActivity.class);
-        Browse.Cats cats = new Browse.Cats();
-        cats.mine = store.categories();
-        Recent<Object> seen = new Recent<>(6);
-        seen.put("popular", "a list", 0);
-        field(SearchActivity.class, "store").set(search, store);
-        field(SearchActivity.class, "cats").set(search, cats);
-        field(SearchActivity.class, "liveSeen").set(search, seen);
-        field(SearchActivity.class, "followed").set(search, store.followedKeys());
-        search.savedChanged();
-        assertEquals("nothing changed", 1, seen.size());
-        store.unfollow(chess);
-        search.savedChanged();
-        assertEquals("one fewer: the list on screen keeps its place", 1, seen.size());
-        store.follow(chess);
-        search.savedChanged();
-        assertEquals(0, seen.size());
-        // With that filter on, the lists on screen are made again too, and only then.
-        ScreensTest.inOrder(Sources.method(Sources.main("SearchActivity"), "    public void savedChanged() {"), "if (more) {", "liveSeen.clear();", "if (followingOnly) {", "searchChannels();", "loadLive();");
-    }
-
     // ---- The website's Following list
 
     /** See web-following.js. */

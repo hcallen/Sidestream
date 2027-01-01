@@ -77,7 +77,7 @@ public class HomeFocusHeldTest {
                 "for (int i : add) addTile(grid, tile.apply(list.get(i)), list.get(i), widthDp, i);", "FocusHold.give(grid);");
         assertTrue(Sources.method(src, "    private void addTile(").contains("grid.addView(card, at, lp);"));
         ScreensTest.inOrder(Sources.method(src, "    private void loadLive()"), "empty(liveGrid);", "nothingMore(liveGrid);");
-        ScreensTest.inOrder(Sources.method(src, "    private void liveAnswered("), "fillLive(topic, res, mine, allFailed);", "if (last) nothingMore(liveGrid);");
+        ScreensTest.inOrder(Sources.method(src, "    private void liveAnswered("), "fillLive(topic, res, allFailed);", "if (last) nothingMore(liveGrid);");
         ScreensTest.inOrder(Sources.method(src, "    private void searchChannels()"), "empty(channelGrid);", "nothingMore(channelGrid);",
                 "showChannels(q, res, title + err);", "if (last) nothingMore(channelGrid);");
         assertTrue(Sources.method(src, "    private void showChannels(").contains("fillGrid(channelGrid,"));

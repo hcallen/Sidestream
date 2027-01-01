@@ -139,14 +139,6 @@ public class MenusMatchTest {
         }
     }
 
-    @Test public void groupFilterCancelsPendingRemoteSearchBeforeRefilling() throws Exception {
-        String picker = Sources.main("MultiView").split("filters\\(pickerFilters")[1].split("onClose")[0];
-        assertTrue(picker.contains("genRef[0]++"));
-        assertTrue("searched again only when no group (or Following only) keeps the list to your own", picker.contains("String want = at.searchKey();"));
-        assertTrue(Sources.method(Sources.main("MultiView"), "        String searchKey() {").contains("return searches() ? q + \"|\" + service[0] : null;"));
-        assertTrue(Sources.method(Sources.main("MultiView"), "        boolean searches() {").contains("return !q.isEmpty() && group[0] == null && !mine && streams.live();"));
-    }
-
     @Test public void unchangedPlayerBadgesSkipLayerMovesAndDrawableCreation() throws Exception {
         String style = method(Sources.main("MultiView"), "private void styleBadges()");
         assertFalse(style.contains("bringToFront"));
@@ -291,6 +283,30 @@ public class MenusMatchTest {
             if (row != null) for (String t : row) assertFalse(t, t.matches(".*[;:\uff1a\uff1b].*") || t.contains(" · "));
             assertFalse("nor anything in brackets, which goes in the sentence (owner, the same day): " + text, text.matches(".*[(\\[].*"));
             if (row != null) for (String t : row) assertFalse("in brackets in one language: " + t, t.matches(".*[(\\[\uff08\uff3b\u3010].*"));
+        }
+    }
+
+    /** Names in a sentence end with "and", with the comma before it in English (owner, 2026-12-29), as each language writes it. */
+    @Test
+    public void namesInASentenceEndWithAnd() throws Exception {
+        java.util.List<String> two = java.util.Arrays.asList("Kick", "YouTube"), three = java.util.Arrays.asList("Kick", "Rumble", "YouTube");
+        String[][] expected = {{"en", "Kick and YouTube", "Kick, Rumble, and YouTube"}, {"es", "Kick y YouTube", "Kick, Rumble y YouTube"},
+                {"fr", "Kick et YouTube", "Kick, Rumble et YouTube"}, {"de", "Kick und YouTube", "Kick, Rumble und YouTube"},
+                {"pt", "Kick e YouTube", "Kick, Rumble e YouTube"}, {"it", "Kick e YouTube", "Kick, Rumble e YouTube"},
+                {"zh", "Kick和YouTube", "Kick、Rumble和YouTube"}, {"ja", "Kick、YouTube", "Kick、Rumble、YouTube"},
+                {"ko", "Kick 및 YouTube", "Kick, Rumble 및 YouTube"}, {"hi", "Kick और YouTube", "Kick, Rumble और YouTube"},
+                {"vi", "Kick và YouTube", "Kick, Rumble và YouTube"}, {"th", "Kick และ YouTube", "Kick, Rumble และ YouTube"},
+                {"id", "Kick dan YouTube", "Kick, Rumble, dan YouTube"}};
+        assertEquals("every language the app has, but not its own 'auto'", I18n.CODES.length - 1, expected.length);
+        try {
+            for (String[] e : expected) {
+                I18n.use(java.util.Collections.emptyMap(), e[0]);
+                assertEquals(e[0], e[1], I18n.and(two));
+                assertEquals(e[0], e[2], I18n.and(three));
+                assertEquals("Kick", I18n.and(java.util.Collections.singletonList("Kick")));
+            }
+        } finally {
+            I18n.use(java.util.Collections.emptyMap(), "en");
         }
     }
 

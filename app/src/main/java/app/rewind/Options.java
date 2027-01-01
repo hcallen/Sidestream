@@ -36,6 +36,14 @@ final class Options {
         return index <= 0 ? -1 : QUALITIES[index - 1];
     }
 
+    /** What a quality menu lists, Auto first: just "Auto" there, as only the row that opens it says what Auto comes to (owner, 2027-01-01). */
+    static String[] qualityNames() {
+        String[] names = new String[QUALITIES.length + 1];
+        names[0] = "Auto";
+        for (int k = 0; k < QUALITIES.length; k++) names[k + 1] = qualityName(QUALITIES[k]);
+        return names;
+    }
+
     static String qualityName(int height) {
         return height <= 0 ? "Best available" : height + "p";
     }

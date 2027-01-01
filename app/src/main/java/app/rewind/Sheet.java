@@ -17,7 +17,7 @@ import java.util.List;
 
 /**
  * Options panel that slides in on the right over whatever is showing: a title, a hint line,
- * and rows of choices (icon, name, current value). Up/Down move, OK chooses, Left or Back closes.
+ * and rows of choices (icon, name, current value). Up/Down move, OK chooses, Back closes (not Left; owner, 2026-12-31).
  * Activities call {@link #key} first in dispatchKeyEvent so the panel gets the remote's keys.
  */
 final class Sheet extends FrameLayout {
@@ -59,6 +59,30 @@ final class Sheet extends FrameLayout {
             return this;
         }
 
+        /** A live stream's row: who it is ({@link #title}) by their picture, its service on the corner, its title ({@link #value}) on one line and how many watch. */
+        ImageLoader images;
+        String picture;
+        long viewers;
+
+        static Row stream(ImageLoader images, Channel c, String picture, Runnable action) {
+            Row r = new Row(c.name, c.liveTitle, action, false).named().namedValue().badge(c.service, true).key(LiveState.key(c));
+            r.images = images;
+            r.picture = picture == null ? "" : picture;
+            r.viewers = c.viewers;
+            return r;
+        }
+
+        /** Who is in it, in front of its value: {name, picture} each (a group's row). */
+        String[][] faces;
+
+        /** A group with {@code live} of its channels live, the first of them by their pictures; it opens as a page of this menu. */
+        static Row group(ImageLoader images, String name, int live, String[][] faces, Runnable open) {
+            Row r = new Row("📁  " + name, I18n.f("%s live", live), open, true).named().namedValue().key("group:" + name).opens();
+            r.images = images;
+            r.faces = faces;
+            return r;
+        }
+
         Row(String title, String value, Runnable action, boolean keepOpen) {
             this.title = title;
             this.value = value;
@@ -84,8 +108,9 @@ final class Sheet extends FrameLayout {
         boolean sameView(Row other) {
             return heading == other.heading && (off == null) == (other.off == null)
                     && (hold == null) == (other.hold == null)
-                    && service == other.service && live == other.live && iconFirst == other.iconFirst && tint == other.tint && swatch == other.swatch
+                    && service == other.service && live == other.live && opens == other.opens && wraps == other.wraps && iconFirst == other.iconFirst && tint == other.tint && swatch == other.swatch
                     && java.util.Objects.equals(icon, other.icon) && java.util.Objects.equals(about, other.about) && java.util.Objects.equals(title, other.title)
+                    && (images == null) == (other.images == null) && java.util.Objects.equals(picture, other.picture) && viewers == other.viewers && java.util.Arrays.deepEquals(faces, other.faces)
                     && java.util.Objects.equals(value, other.value);
         }
 
@@ -121,6 +146,22 @@ final class Sheet extends FrameLayout {
 
         Row swatch(int color) {
             swatch = color;
+            return this;
+        }
+
+        /** A sentence, not a name: it takes as many lines as it needs, instead of going by while it is highlighted. */
+        boolean wraps;
+
+        Row wraps() {
+            wraps = true;
+            return this;
+        }
+
+        /** OK opens a list, a page or a code to scan: an arrow at its end says so (owner, 2026-12-31: "Chat · Off" looked like a switch). Not for one that only asks whether to go on. */
+        boolean opens;
+
+        Row opens() {
+            opens = true;
             return this;
         }
 
@@ -161,38 +202,17 @@ final class Sheet extends FrameLayout {
     }
 
     /**
-     * A collapsible filter pill in a sheet's top strip (expands only while highlighted): OK opens its choices, or
-     * switches it ({@link #toggle}). Clear resets it, unless it has no {@code reset} (it then doesn't make Clear show
-     * either).
+     * A collapsible filter pill in a sheet's top strip (expands only while highlighted): OK opens its choices.
+     * Clear resets it, unless it has no {@code reset} (it then doesn't make Clear show either).
      */
     static final class Filter {
         final String icon;
+        /** Null from it: nothing to choose now, and the pill isn't shown. */
         final java.util.function.Supplier<String> label;
         final java.util.function.BooleanSupplier active;
         final Rows choices;
         final Runnable reset;
         final java.util.function.Supplier<Service> serviceIcon;
-        /** OK switches it instead of opening choices (Following only); null: a dropdown. */
-        Runnable toggle;
-        /** Whether the pill shows now (the category, only while nothing is typed); null: always. */
-        java.util.function.BooleanSupplier shown;
-
-        /** A pill that OK switches on and off: no choices. */
-        static Filter toggle(String icon, java.util.function.Supplier<String> label, java.util.function.BooleanSupplier active, Runnable toggle, Runnable reset) {
-            Filter f = new Filter(icon, label, active, null, reset);
-            f.toggle = toggle;
-            return f;
-        }
-
-        Filter when(java.util.function.BooleanSupplier shown) {
-            this.shown = shown;
-            return this;
-        }
-
-        boolean shownNow() {
-            return shown == null || shown.getAsBoolean();
-        }
-
         /** Whether Clear has something to reset here. */
         boolean clears() {
             return reset != null && active.getAsBoolean();
@@ -225,16 +245,23 @@ final class Sheet extends FrameLayout {
     private android.widget.EditText search;
     private android.widget.HorizontalScrollView chipBar;
     private LinearLayout chipRow;
+    /** The tabs' line, under the title ({@link #tabs}); null: a menu without any. */
+    private LinearLayout tabBar;
+    private java.util.function.Supplier<int[]> tabCounts;
+    private java.util.function.IntSupplier tabAt;
+    private java.util.function.IntConsumer onTab;
     private final List<TextView> chipViews = new ArrayList<>();
     private final List<Integer> chipColors = new ArrayList<>();
     private java.util.function.IntConsumer onChipSelect;
     private int chipSelected;
     private int chipFocus;
+    /** The highlight is on a pill only because there are no rows yet: with no key pressed since, it goes to the first when they come. */
+    private boolean lent;
     /** The Clear chip's place among the chips (-1: none): last, with a search box and filter chips. */
     private int clearChip = -1;
     private final List<Row> rows = new ArrayList<>();
     private Runnable onClose;
-    /** Back (and ◀) runs this instead of only closing: a sub-menu goes back to its menu. */
+    /** Back runs this instead of only closing: a sub-menu goes back to its menu. */
     private Runnable onBack;
     private java.util.function.Consumer<String> returnToRow;
 
@@ -587,11 +614,107 @@ final class Sheet extends FrameLayout {
         return focus >= 0 && focus < rows.size() ? rows.get(focus) : null;
     }
 
+    /** Something of the menu's own that Back undoes before it closes (a group opened from its list); true: it did, and the menu stays. */
+    private java.util.function.BooleanSupplier backFirst;
+
+    Sheet backFirst(java.util.function.BooleanSupplier undo) {
+        backFirst = undo;
+        return this;
+    }
+
+    /** A row's action turned the page: where the highlight goes is settled. */
+    private boolean turned;
+
+    /** The rows are another page of this menu now, called {@code name}: the highlight goes to the row with the key {@code on}, or (null) the first. */
+    void page(String name, String on) {
+        Ui.setText(title, name);
+        turn(on);
+    }
+
+    private void turn(String on) {
+        turned = true;
+        pills();
+        if (on == null) scroll.scrollTo(0, 0);
+        refill(0, on == null ? null : now -> Math.max(0, find(now, r -> on.equals(r.key), 0)), false, true);
+    }
+
+    /**
+     * Two or more lists in one menu, each under its tab: ◀ ▶ turn from any row (owner, 2027-01-01). {@code counts}: how many
+     * each has, null while there is only the one and no tabs show. {@code at}: the one shown. {@code choose}: another is.
+     */
+    Sheet tabs(String[] names, java.util.function.Supplier<int[]> counts, java.util.function.IntSupplier at, java.util.function.IntConsumer choose) {
+        tabCounts = counts;
+        tabAt = at;
+        onTab = choose;
+        tabBar = new LinearLayout(a);
+        for (int i = 0; i < names.length; i++) {
+            final int to = i;
+            TextView t = Ui.rawText(a, "", Sp.TEXT, Ui.MUTED, true);
+            t.setTag(I18n.t(names[i]));
+            t.setSingleLine(true);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(Ui.dp(a, 6), Ui.dp(a, 4), Ui.dp(a, 6), Ui.dp(a, 10));
+            t.setBackground(underline(a, false));
+            t.setOnClickListener(v -> turnTab(to));
+            t.setFocusable(false); // the highlight stays among the rows
+            tabBar.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1)); // a long name takes room from a short one
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = Ui.dp(a, 8);
+        panel.addView(tabBar, panel.indexOfChild(scroll), lp);
+        syncTabs();
+        return this;
+    }
+
+    /** A tab's line: green under the one shown, else the faint one that goes on under them all. */
+    private static android.graphics.drawable.Drawable underline(Activity a, boolean shown) {
+        android.graphics.drawable.LayerDrawable d = new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{
+                new android.graphics.drawable.ColorDrawable(shown ? Ui.ACCENT : Ui.EDGE)});
+        d.setLayerGravity(0, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL);
+        d.setLayerHeight(0, Ui.dp(a, shown ? 3 : 1));
+        return d;
+    }
+
+    /** The tabs as they are now; only what changed is drawn. */
+    private void syncTabs() {
+        if (tabBar == null) return;
+        int[] counts = tabCounts.get();
+        tabBar.setVisibility(counts == null ? GONE : VISIBLE);
+        if (counts == null) return;
+        for (int i = 0; i < tabBar.getChildCount(); i++) {
+            TextView t = (TextView) tabBar.getChildAt(i);
+            boolean shown = i == tabAt.getAsInt();
+            String name = (String) t.getTag();
+            android.text.SpannableString said = new android.text.SpannableString(name + "  " + counts[i]);
+            said.setSpan(new android.text.style.ForegroundColorSpan(Ui.MUTED), name.length(), said.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            Ui.setText(t, said);
+            if (t.isSelected() == shown) continue;
+            t.setSelected(shown);
+            t.setTextColor(shown ? Ui.TEXT : Ui.MUTED);
+            t.setBackground(underline(a, shown));
+        }
+    }
+
+    /** The tab {@code to}, from its first row; nothing when there is none there. */
+    private void turnTab(int to) {
+        if (!turns(tabCounts.get(), tabAt.getAsInt(), to)) return;
+        ok.reset(); // an OK that is down was meant for a row of the other one
+        onTab.accept(to);
+        turn(null);
+    }
+
+    /** Whether there is a tab {@code to} to turn to from {@code at}. */
+    static boolean turns(int[] counts, int at, int to) {
+        return counts != null && to >= 0 && to < counts.length && to != at;
+    }
+
     /** Puts the focus on the first row whose title starts with this. */
     Sheet focusRow(String titleStart) {
         for (int i = 0; i < rows.size(); i++) {
             if (rows.get(i).title.startsWith(titleStart)) {
                 setFocus(i);
+                intoSight();
                 break;
             }
         }
@@ -601,14 +724,6 @@ final class Sheet extends FrameLayout {
     /** Puts the focus on the row at {@code i}, or on the last one when there are fewer by now. */
     Sheet focusAt(int i) {
         if (!rows.isEmpty()) setFocus(Math.max(0, Math.min(i, rows.size() - 1)));
-        return this;
-    }
-
-    /** Something of the menu's own that Back undoes before it closes (a category chosen from its search); true: it did, and the menu stays. */
-    private java.util.function.BooleanSupplier backFirst;
-
-    Sheet backFirst(java.util.function.BooleanSupplier undo) {
-        backFirst = undo;
         return this;
     }
 
@@ -737,9 +852,7 @@ final class Sheet extends FrameLayout {
             tv.setMaxWidth(Ui.dp(a, 240));
             tv.setEllipsize(TextUtils.TruncateAt.END);
             tv.setOnClickListener(v -> selectChip(idx));
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            clp.rightMargin = Ui.dp(a, 6);
-            chipRow.addView(tv, clp);
+            chipRow.addView(tv, pillParams(i));
             chipViews.add(tv);
             chipColors.add(Ui.ACCENT);
         }
@@ -747,7 +860,7 @@ final class Sheet extends FrameLayout {
         TextView clr = GroupBar.iconPill(a, Icons.CLEAR);
         CompactChip.action(clr, I18n.t("Clear"), false);
         clr.setOnClickListener(v -> selectChip(clearChip));
-        chipRow.addView(clr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        chipRow.addView(clr, pillParams(clearChip));
         chipViews.add(clr);
         chipColors.add(Ui.ACCENT);
         chipBar.addView(chipRow);
@@ -755,9 +868,31 @@ final class Sheet extends FrameLayout {
         clearShown();
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = Ui.dp(a, 10);
-        int pos = search != null ? 3 : 2;
-        panel.addView(chipBar, pos, lp);
+        if (search != null) {
+            panel.addView(chipBar, 3, lp);
+            return this;
+        }
+        // No box to sit under: at the end of the title's line, which gives way to the pill that is open (owner, 2026-12-31).
+        LinearLayout head = new LinearLayout(a);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        panel.removeView(title);
+        title.setPadding(0, 0, 0, 0);
+        head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        head.addView(chipBar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        panel.addView(head, 0, lp);
+        if (rows.isEmpty()) { // still loading: the highlight waits on a pill, not on the screen underneath
+            requestFocus();
+            focusChip(0);
+            lent = true;
+        }
         return this;
+    }
+
+    /** A gap before each pill but the first; beside the title before that one too. */
+    private LinearLayout.LayoutParams pillParams(int i) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (i > 0 || search == null) lp.setMarginStart(Ui.dp(a, 6));
+        return lp;
     }
 
     private void syncFilters() {
@@ -766,18 +901,32 @@ final class Sheet extends FrameLayout {
             TextView tv = chipViews.get(i);
             boolean active = f.active.getAsBoolean();
             String label = f.label.get();
+            if (label == null) {
+                hideChip(tv, i);
+                continue;
+            }
+            tv.setVisibility(VISIBLE);
             CompactChip.action(tv, label, active);
             if (f.serviceIcon != null) ServiceIcons.applyFilterIcon(tv, f.serviceIcon.get(), 16);
-            int visible = f.shownNow() ? VISIBLE : GONE;
-            if (tv.getVisibility() == visible) continue;
-            // Out of a pill before it goes: hidden with the highlight on it, it would hand the highlight to the screen underneath.
-            if (visible == GONE && tv.hasFocus() && search != null) search.requestFocus();
-            tv.setVisibility(visible);
         }
     }
 
-    /** The pills as the filters are now, without drawing the rows again (a pill's choices came in). */
-    void pills() {
+    /** Takes a pill with nothing to offer out of sight; the highlight moves off it first, or it would land on the screen underneath. */
+    private void hideChip(View chip, int idx) {
+        if (chip.hasFocus()) {
+            ok.reset(); // an OK that is down was meant for this pill, not for what gets the highlight
+            boolean[] left = chipsVisible();
+            left[idx] = false;
+            int to = chipShown(left, idx);
+            if (to >= 0) focusChip(to);
+            else if (!rows.isEmpty()) setFocus(0);
+            else requestFocus();
+        }
+        chip.setVisibility(GONE);
+    }
+
+    /** The pills as the filters are now. */
+    private void pills() {
         if (filterList.isEmpty() || getParent() == null) return;
         syncFilters();
         clearShown();
@@ -791,15 +940,6 @@ final class Sheet extends FrameLayout {
     private void openPicker(int idx) {
         if (idx < 0 || idx >= filterList.size()) return;
         Filter filter = filterList.get(idx);
-        if (filter.toggle != null) { // switched where it is: the highlight stays on it
-            filter.toggle.run();
-            if (getParent() == null) return;
-            syncFilters();
-            clearShown();
-            refill(0, false, false);
-            focusChip(idx);
-            return;
-        }
         dropdown(a, chipViews.get(idx), filter.choices, () -> {
             if (getParent() == null) return;
             syncFilters();
@@ -859,11 +999,6 @@ final class Sheet extends FrameLayout {
                 popup.dismiss();
                 r.action.run();
                 if (changed != null && (!current || r.again)) changed.run();
-            });
-            item.setOnKeyListener((v, key, event) -> {
-                if (key != KeyEvent.KEYCODE_DPAD_LEFT) return false;
-                if (event.getAction() == KeyEvent.ACTION_UP) popup.dismiss();
-                return true;
             });
             options.addView(item);
         }
@@ -943,6 +1078,7 @@ final class Sheet extends FrameLayout {
         // Into the box first: the Clear chip hides as the filters reset, and a hidden focused chip would hand the focus
         // to the screen underneath.
         if (search != null) search.requestFocus();
+        else if (!filterList.isEmpty()) focusChip(0); // no box: to the first pill, for the same reason
         if (search != null) search.setText("");
         if (!filterList.isEmpty()) {
             for (Filter f : filterList) if (f.clears()) f.reset.run();
@@ -960,7 +1096,7 @@ final class Sheet extends FrameLayout {
 
     private int defaultChip() {
         if (!filterList.isEmpty()) {
-            for (int i = 0; i < filterList.size(); i++) if (filterList.get(i).shownNow() && filterList.get(i).active.getAsBoolean()) return i;
+            for (int i = 0; i < filterList.size(); i++) if (filterList.get(i).active.getAsBoolean()) return i;
             return 0; // or the first that shows ({@link #focusChip})
         }
         return chipSelected;
@@ -992,7 +1128,7 @@ final class Sheet extends FrameLayout {
 
     private void focusChip(int idx) {
         if (idx < 0 || idx >= chipViews.size()) return;
-        idx = chipShown(chipsVisible(), idx); // a pill that's hidden now (the category, while something is typed) can't take the highlight
+        idx = chipShown(chipsVisible(), idx); // a pill that's hidden now can't take the highlight
         if (idx < 0) return;
         chipFocus = idx;
         View v = chipViews.get(idx);
@@ -1026,8 +1162,8 @@ final class Sheet extends FrameLayout {
     void refresh() {
         if (getParent() == null) return;
         boolean inSearch = search != null && search.hasFocus();
+        pills(); // one may show or hide with what's loaded, and hand the highlight on to a row
         boolean inChips = hasChipFocus();
-        pills(); // one may show or hide with what's typed or loaded
         Row on = !inSearch && !inChips && focus >= 0 && focus < rows.size() ? rows.get(focus) : null;
         refill(focus, on == null ? null : now -> {
             int at = find(now, on::sameChoice, focus);
@@ -1035,7 +1171,10 @@ final class Sheet extends FrameLayout {
             return at < 0 ? focus : at;
         }, false, !(inSearch || inChips));
         if (inSearch) search.requestFocus();
-        else if (inChips && chipFocus < chipViews.size()) focusChip(chipFocus);
+        else if (lent && !rows.isEmpty()) {
+            lent = false;
+            setFocus(0);
+        } else if (inChips && hasChipFocus()) focusChip(chipFocus);
     }
 
     static Sheet current(Activity a) {
@@ -1146,6 +1285,7 @@ final class Sheet extends FrameLayout {
     private void refill(int focusIndex, java.util.function.ToIntFunction<List<Row>> place, boolean allowDismiss, boolean moveFocus) {
         rows.clear();
         source.fill(rows);
+        syncTabs();
         List<View> views = new ArrayList<>();
         List<Row> was = new ArrayList<>();
         for (int i = 0; i < list.getChildCount(); i++) {
@@ -1176,8 +1316,12 @@ final class Sheet extends FrameLayout {
         int idx = Math.max(0, Math.min(place == null ? focusIndex : place.applyAsInt(rows), rows.size() - 1));
         if (moveFocus) setFocus(idx);
         else focus = idx;
-        View on = moveFocus && focus != focusIndex ? list.getChildAt(focus) : null;
-        // Its row moved: a view that has the focus already doesn't scroll into sight by itself.
+        if (moveFocus && focus != focusIndex) intoSight(); // its row moved: a view that has the focus already doesn't scroll by itself
+    }
+
+    /** Scrolls until the highlighted row shows whole, once the rows have their final heights: a text that wraps late pushes it down. */
+    private void intoSight() {
+        View on = list.getChildAt(focus);
         if (on != null) androidx.core.view.OneShotPreDrawListener.add(on, () -> on.requestRectangleOnScreen(new android.graphics.Rect(0, 0, on.getWidth(), on.getHeight()), true));
     }
 
@@ -1203,7 +1347,7 @@ final class Sheet extends FrameLayout {
             h.setFocusable(false);
             return h;
         }
-        LinearLayout row = option(a, r);
+        LinearLayout row = r.picture != null ? stream(a, r) : option(a, r);
         row.setOnClickListener(v -> choose(list.indexOfChild(v)));
         if (r.hold != null) row.setOnLongClickListener(v -> {
             hold(list.indexOfChild(v));
@@ -1217,16 +1361,60 @@ final class Sheet extends FrameLayout {
         return 2 * value.split("\n").length;
     }
 
+    private static LinearLayout stream(Activity a, Row r) {
+        LinearLayout row = new LinearLayout(a);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(a, 12), Ui.dp(a, 8), Ui.dp(a, 14), Ui.dp(a, 8));
+        row.setBackground(Ui.optionBg(a));
+        row.setFocusable(true);
+        row.addView(Ui.avatarOn(a, r.images, r.title, r.picture, 38, r.service));
+        LinearLayout words = new LinearLayout(a);
+        words.setOrientation(LinearLayout.VERTICAL);
+        TextView name = Ui.rawText(a, r.title, Sp.TEXT, Ui.TEXT, true);
+        Ui.scrollWhenFocused(name);
+        words.addView(name);
+        if (r.value != null && !r.value.isEmpty()) {
+            TextView title = Ui.rawText(a, r.value, Sp.SMALL, Ui.MUTED, false);
+            Ui.scrollWhenFocused(title);
+            words.addView(title);
+        }
+        row.setOnFocusChangeListener(Ui.scrollsLines(row));
+        LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        wide.setMarginStart(Ui.dp(a, 10));
+        row.addView(words, wide);
+        if (r.viewers > 0) {
+            View eye = Ui.icon(a, Icons.SHOW, 16, Ui.MUTED); // as the player's bar shows them
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(Ui.dp(a, 16), Ui.dp(a, 16));
+            at.setMarginStart(Ui.dp(a, 10));
+            row.addView(eye, at);
+            TextView n = Ui.rawText(a, Ui.count(r.viewers), Sp.SMALL, Ui.MUTED, true);
+            n.setContentDescription(I18n.f("%s watching", Ui.count(r.viewers)));
+            n.setPaddingRelative(Ui.dp(a, 4), 0, 0, 0);
+            row.addView(n);
+        }
+        return row;
+    }
+
     private static LinearLayout option(Activity a, Row r) {
         LinearLayout row = new LinearLayout(a);
-        row.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout in = row; // what the row says, under each other
+        if (r.opens) {
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            in = new LinearLayout(a);
+            row.addView(in, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            TextView arrow = Ui.rawText(a, "›", Sp.TEXT, Ui.MUTED, true); // as in Settings
+            arrow.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            arrow.setPaddingRelative(Ui.dp(a, 8), 0, 0, 0);
+            row.addView(arrow);
+        }
+        in.setOrientation(LinearLayout.VERTICAL);
         row.setPadding(Ui.dp(a, 14), Ui.dp(a, 8), Ui.dp(a, 14), Ui.dp(a, 8));
         row.setBackground(Ui.optionBg(a));
         row.setFocusable(true);
         TextView t = Ui.rawText(a, "", Sp.TEXT, Ui.TEXT, true);
         String title = r.raw ? r.title : I18n.t(r.title);
         t.setText(r.iconFirst ? unticked(title) : iconSlot(title));
-        Ui.scrollWhenFocused(t); // a name too long for the menu goes by while its row is highlighted (owner, 2026-12-31)
+        if (!r.wraps) Ui.scrollWhenFocused(t); // a name too long for the menu goes by while its row is highlighted (owner, 2026-12-31)
         row.setOnFocusChangeListener(Ui.scrollsLines(row));
         View said = t;
         if (r.iconFirst) {
@@ -1255,27 +1443,27 @@ final class Sheet extends FrameLayout {
             top.addView(svc, slp);
             said = top;
         }
-        row.addView(said);
+        in.addView(said);
         boolean about = r.about != null && !r.about.isEmpty();
-        if (about) row.addView(Ui.text(a, r.about, Sp.SMALL, Ui.MUTED, false));
+        if (about) in.addView(Ui.text(a, r.about, Sp.SMALL, Ui.MUTED, false));
         if (r.value != null && !r.value.isEmpty()) {
             TextView v = r.rawValue ? Ui.rawText(a, r.value, Sp.SMALL, Ui.MUTED, true) : Ui.value(a, r.value, Sp.SMALL);
             v.setMaxLines(linesFor(r.value));
             v.setEllipsize(TextUtils.TruncateAt.END);
             View set = v;
-            if (r.swatch != 0) {
+            if (r.swatch != 0 || r.faces != null) {
                 LinearLayout both = new LinearLayout(a);
                 both.setGravity(Gravity.CENTER_VERTICAL);
-                both.addView(Ui.swatch(a, r.swatch, 12, 6));
+                both.addView(r.faces != null ? Ui.faces(a, r.images, r.faces, 24) : Ui.swatch(a, r.swatch, 12, 6));
                 both.addView(v);
                 set = both;
             }
             if (about || said != t) { // a line of its own under what is there, and under the words, not under an icon in front of them
                 if (!about && !r.iconFirst) set.setPaddingRelative(wordsAt(t), 0, 0, 0);
-                row.addView(set);
+                in.addView(set);
             } else {
-                row.removeView(t);
-                row.addView(new Line(a, t, set, r.value.indexOf('\n') < 0));
+                in.removeView(t);
+                in.addView(new Line(a, t, set, r.value.indexOf('\n') < 0));
             }
         }
         if (r.off != null) for (int i = 0; i < row.getChildCount(); i++) row.getChildAt(i).setAlpha(0.4f);
@@ -1353,11 +1541,13 @@ final class Sheet extends FrameLayout {
         focus = i;
         View v = list.getChildAt(i);
         if (v != null) v.requestFocus();
-        // The section title above the first row of a section scrolls into view with it.
+        // The section title above the first row of a section scrolls into view with it, unless the highlight has gone on
+        // to another row by then: a menu coming back opens on its first row, then goes to the one it was left from.
+        int at = i;
         if (i > 0 && rows.get(i - 1).heading) {
             View h = list.getChildAt(i - 1);
             if (h != null) scroll.post(() -> {
-                if (h.getTop() < scroll.getScrollY()) scroll.smoothScrollTo(0, h.getTop());
+                if (focus == at && h.getTop() < scroll.getScrollY()) scroll.smoothScrollTo(0, h.getTop());
             });
         }
     }
@@ -1401,8 +1591,9 @@ final class Sheet extends FrameLayout {
 
     /** What a row does while the menu stays: then only the rows that say something else are drawn again. */
     private void inPlace(int i, Row r, Runnable action) {
+        turned = false;
         action.run();
-        if (getParent() != null) refill(i, now -> returnIndex(now, r.title, i), true, true); // the row that was pressed, wherever it is now
+        if (getParent() != null && !turned) refill(i, now -> returnIndex(now, r.title, i), true, true); // the row that was pressed, wherever it is now
     }
 
     private void openFrom(Row row, Runnable action) {
@@ -1421,8 +1612,9 @@ final class Sheet extends FrameLayout {
         if (s == null) return false;
         int k = Press.OnTile.isOk(e.getKeyCode()) ? KeyEvent.KEYCODE_DPAD_CENTER : e.getKeyCode(); // a keyboard's Enter and Space press here as they do on tiles
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        if (down) s.lent = false;
         if (s.popup) {
-            if (k == KeyEvent.KEYCODE_BACK || k == KeyEvent.KEYCODE_DPAD_LEFT) {
+            if (k == KeyEvent.KEYCODE_BACK) {
                 if (down && e.getRepeatCount() == 0) s.back();
             } else if (k == KeyEvent.KEYCODE_DPAD_CENTER) {
                 // On release, so the menu it goes back to doesn't get this press too.
@@ -1466,14 +1658,11 @@ final class Sheet extends FrameLayout {
                     if (down && e.getRepeatCount() == 0) s.dismiss();
                     return true;
                 case KeyEvent.KEYCODE_DPAD_LEFT:
-                    if (down) {
-                        int before = chipToward(s.chipsVisible(), s.chipFocus, -1);
-                        if (before >= 0) s.focusChip(before);
-                        else if (e.getRepeatCount() == 0) s.back();
-                    }
+                    if (down) s.focusChip(chipToward(s.chipsVisible(), s.chipFocus, -1));
                     return true;
                 case KeyEvent.KEYCODE_DPAD_RIGHT:
                     if (down && s.nextChip(s.chipFocus) >= 0) s.focusChip(s.nextChip(s.chipFocus));
+                    else if (down && e.getRepeatCount() == 0 && s.rows.isEmpty() && s.tabBar != null) s.turnTab(s.tabAt.getAsInt() + 1); // no row to turn from while a list loads
                     return true;
                 case KeyEvent.KEYCODE_DPAD_UP:
                     if (down && s.search != null) s.search.requestFocus();
@@ -1497,7 +1686,6 @@ final class Sheet extends FrameLayout {
         }
         switch (k) {
             case KeyEvent.KEYCODE_BACK:
-            case KeyEvent.KEYCODE_DPAD_LEFT:
                 if (down && e.getRepeatCount() == 0) s.back();
                 return true;
             case KeyEvent.KEYCODE_MENU:
@@ -1508,6 +1696,10 @@ final class Sheet extends FrameLayout {
                 return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
                 if (down && !s.scrollNote(1)) s.step(1);
+                return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                if (down && e.getRepeatCount() == 0 && s.tabBar != null) s.turnTab(s.tabAt.getAsInt() + (k == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1));
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
                 // Act on release, so the press that opened the panel (a long press) doesn't also choose.

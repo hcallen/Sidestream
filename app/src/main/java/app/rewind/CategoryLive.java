@@ -92,9 +92,9 @@ final class CategoryLive {
     /** One category at a time: a row of tiles doesn't ask every service about all of them at once. */
     private static final java.util.concurrent.ExecutorService ONE = Workers.make(1, "category-live", Integer.MAX_VALUE, 30);
 
-    /** What a list is kept under: the category (its service and its name) and the language asked for. */
+    /** What a count is kept under: the category (its service and its name). Everyone live in it is counted, whatever language Search lists. */
     static String key(String category) {
-        return Category.key(category) + "|" + Provider.language();
+        return Category.key(category);
     }
 
     /**

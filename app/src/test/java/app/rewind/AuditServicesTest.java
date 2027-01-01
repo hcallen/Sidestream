@@ -271,9 +271,6 @@ public class AuditServicesTest {
             LiveState.reload();
         }
         assertTrue(Sources.main("MultiView").contains("followedOrder(r.liveToShow())"));
-        String search = Sources.main("SearchActivity");
-        ScreensTest.inOrder(Sources.method(search, "    private void loadLive() {"), "check.liveToShow()", "check.failed.isEmpty()", "liveAnswered(gen, q, topic, mine, followed, known,");
-        assertTrue("not kept five minutes either", Sources.method(search, "    private void liveAnswered(").contains("whole = known && last && failures == 0;"));
     }
 
     // ---------------- answers without their list ----------------

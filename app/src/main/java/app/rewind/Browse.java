@@ -5,7 +5,6 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -13,7 +12,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * What Search &amp; browse and the stream picker (Add stream, Change stream) share, so both filter the same way: the
+ * What Search &amp; browse lists and filters by: the
  * categories a live list can be narrowed to, the live lists themselves, what each filter's pill says, and the language
  * menu. No views here: plain Java, so tests run it.
  */
@@ -46,7 +45,7 @@ final class Browse {
         return out;
     }
 
-    /** A service's popular categories, for half an hour: they change slowly, and the picker would ask at every opening. */
+    /** A service's popular categories, for half an hour: they change slowly, and Search would ask at every opening. */
     private static final Recent<List<String>> TOP = new Recent<>(Service.values().length, 30 * 60_000);
 
     /** These services' popular categories, in their order, once each; a service that doesn't answer is left out (and asked again next time). */
@@ -119,7 +118,7 @@ final class Browse {
     }
 
     /**
-     * The same as a search's results show them (Search &amp; browse and the stream pop-up): the most watched first,
+     * The same as a search's results show them: the most watched first,
      * whichever service they're on (owner, 2026-12-24: "sort by viewers instead of service"). Network.
      */
     static List<Category> categoriesByViewers(String q, List<Provider> providers) {
@@ -209,71 +208,30 @@ final class Browse {
     }
 
     /**
-     * Which streams a list that has both shows (the stream pop-up's pill; owner, 2026-12-24): live ones and past
-     * ones, or one kind only.
-     */
-    enum Streams {
-        BOTH("All streams"), LIVE("Live streams"), PAST("Past streams");
-
-        /** The pill's words, and the choice's row (English: {@link I18n} translates). */
-        final String label;
-
-        Streams(String label) {
-            this.label = label;
-        }
-
-        /** Live streams are listed: yours, everyone's, the channels and categories a search finds. */
-        boolean live() {
-            return this != PAST;
-        }
-
-        /** Past streams are listed. */
-        boolean past() {
-            return this != LIVE;
-        }
-
-        /** The choices as a pill's rows, the one chosen ticked; {@code choose} hears of another one. */
-        static void rows(List<Sheet.Row> rows, Streams now, java.util.function.Consumer<Streams> choose) {
-            for (Streams s : values()) {
-                rows.add(new Sheet.Row(Sheet.tick(s == now) + I18n.t(s.label), null, () -> {
-                    if (s != now) choose.accept(s);
-                }, false));
-            }
-        }
-    }
-
-    /**
-     * Where a category was chosen from, in a list's rows: what was typed, the service, the category and (in the stream
-     * pop-up) the group picked then, and the one chosen ({@link Category#ref}).
+     * Where a category was chosen from, in a list's rows: what was typed, the service and the
+     * category then, and the one chosen ({@link Category#ref}).
      */
     static final class Chosen {
         final String query, category, ref;
         final Service filter;
-        final Store.Group group;
 
-        Chosen(String query, Service filter, String category, Store.Group group, String ref) {
+        Chosen(String query, Service filter, String category, String ref) {
             this.query = query;
             this.filter = filter;
             this.category = category;
-            this.group = group;
             this.ref = ref;
         }
     }
 
     /**
-     * The categories chosen from results, one after the other: Back brings the search the last was chosen from back
-     * (Search &amp; browse and the stream pop-up), instead of leaving it behind with what was found.
+     * The categories chosen from results, one after the other: Back brings the search the last was chosen from back,
+     * instead of leaving it behind with what was found.
      */
     static final class Trail {
         private final java.util.ArrayDeque<Chosen> steps = new java.util.ArrayDeque<>();
 
         void chose(String query, Service filter, String category, String ref) {
-            chose(query, filter, category, null, ref);
-        }
-
-        /** The same from a group's rows: Back picks the group again. */
-        void chose(String query, Service filter, String category, Store.Group group, String ref) {
-            steps.addLast(new Chosen(query, filter, category, group, ref));
+            steps.addLast(new Chosen(query, filter, category, ref));
         }
 
         /**
@@ -360,14 +318,6 @@ final class Browse {
             return DROPPED;
         }
 
-        /** The categories followed channels are live in come first (Following only), in their order; true when any was new. */
-        boolean front(Collection<String> theirs) {
-            List<String> names = new ArrayList<>(theirs);
-            int before = list.size();
-            for (int i = names.size() - 1; i >= 0; i--) add(names.get(i), true);
-            return before != list.size();
-        }
-
         /** Picks this category, or drops it when it's the one picked (null: all categories); false when that changes nothing. */
         boolean pick(String category) {
             boolean active = picked(category);
@@ -395,13 +345,6 @@ final class Browse {
         /** The service chosen's category called this, as it's followed ({@link Category#ref}); null when one service isn't chosen, or its categories can't be followed. */
         String ref(String name) {
             return name == null || service == null || !service.hasCategories() ? null : Category.ref(service, name);
-        }
-
-        /** The categories followed that are the service chosen's and have these words in their name (none typed: all of them). */
-        List<String> mineNamed(String words) {
-            List<String> out = Category.like(mine, words);
-            out.removeIf(m -> !offers(m));
-            return out;
         }
 
         /** What the menu lists, by name: the categories followed that are the service chosen's, then the rest; the one picked is always in it. */
@@ -433,29 +376,13 @@ final class Browse {
         return I18n.t(selected == null ? "All categories" : selected) + " ▾";
     }
 
-    static String followLabel(boolean followingOnly) {
-        return I18n.t(followingOnly ? "✓ Following only" : "Following only");
-    }
-
     static String languageLabel() {
         return I18n.t(Provider.languageName(Provider.language())) + " ▾";
     }
 
-    /**
-     * Whether a language means anything here: only for a service that says what language its streams are in, or for
-     * all services when one of those is among them. Other services' lists never apply it.
-     */
-    static boolean languages(Service filter, List<Provider> ready) {
-        List<Service> services = new ArrayList<>();
-        for (Provider p : ready) services.add(p.service());
-        return languagesAmong(filter, services);
-    }
-
-    /** {@link #languages} for these services ({@code filter} null: all of them). */
-    static boolean languagesAmong(Service filter, Collection<Service> ready) {
-        if (filter != null) return filter.languages();
-        for (Service s : ready) if (s.languages()) return true;
-        return false;
+    /** Whether there's a language to choose for this service (null: all of them, so none): only some say what language their streams are in. */
+    static boolean languages(Service service) {
+        return service != null && service.languages();
     }
 
     /** Any language again, as Clear leaves it. False when it already was: nothing is written, and nothing needs loading. */
@@ -479,20 +406,9 @@ final class Browse {
 
     // ---------------- live lists ----------------
 
-    /** A live list as it was shown, with the categories followed channels were in (Following only). */
-    static final class LiveList {
-        final List<Channel> channels;
-        final Set<String> cats;
-
-        LiveList(List<Channel> channels, Set<String> cats) {
-            this.channels = channels;
-            this.cats = cats;
-        }
-    }
-
-    /** What a kept list was for: the category or search ({@code topic}; null: popular live), whose, which service, which language. */
-    static String seenKey(String topic, boolean mine, Service only) {
-        return (topic == null ? "" : topic.toLowerCase(Locale.ROOT)) + "|" + mine + "|" + only + "|" + Provider.language();
+    /** What a kept list was for: the category or search ({@code topic}; null: popular live), which service, which language. */
+    static String seenKey(String topic, Service only) {
+        return (topic == null ? "" : topic.toLowerCase(Locale.ROOT)) + "|" + only + "|" + Provider.language();
     }
 
     /** What each service is asked: its popular live streams, or those in the category (or about the words) {@code topic}; hidden channels left out. */
@@ -546,52 +462,16 @@ final class Browse {
         return out;
     }
 
-    /** The categories these live channels are in, in their order. */
-    /** Those of the channels on this service (all of them when none is chosen). */
-    static List<Channel> on(List<Channel> channels, Service only) {
-        if (only == null) return channels;
-        List<Channel> out = new ArrayList<>();
-        for (Channel c : channels) if (c.service == only) out.add(c);
-        return out;
-    }
-
-    static Set<String> categoriesOf(List<Channel> live) {
-        Set<String> out = new LinkedHashSet<>();
-        for (Channel c : live) if (!c.liveCategory.isEmpty()) out.add(c.liveCategory);
-        return out;
-    }
-
-    /** Whether a followed live channel belongs in the list for {@code topic}: in that category, or (a typed search, {@code q}) with those words in its title or name. */
-    static boolean inTopic(Channel c, String q, String topic) {
-        if (topic == null || matches(c.liveCategory, topic)) return true;
-        String tl = topic.toLowerCase(Locale.ROOT);
-        return !q.isEmpty() && (c.liveTitle.toLowerCase(Locale.ROOT).contains(tl) || c.name.toLowerCase(Locale.ROOT).contains(tl));
-    }
-
-    /**
-     * The list shown from the services' answers so far. Everyone's: the services mixed. Following only ({@code mine}):
-     * the followed channels that are live and in the topic, then followed ones the services listed that the live check
-     * didn't have, most viewers first.
-     */
-    static LiveList listed(String q, String topic, boolean mine, List<Channel> followed, List<List<Channel>> lists, Set<String> followedKeys) {
-        if (!mine) return new LiveList(interleave(lists), new LinkedHashSet<>());
-        Map<String, Channel> out = new LinkedHashMap<>();
-        for (Channel c : followed) if (inTopic(c, q, topic)) out.put(c.key().toLowerCase(Locale.ROOT), c);
-        for (List<Channel> l : lists) for (Channel c : l) {
-            String k = c.key().toLowerCase(Locale.ROOT);
-            if (followedKeys.contains(k)) out.putIfAbsent(k, c);
-        }
-        List<Channel> res = new ArrayList<>(out.values());
-        Collections.sort(res, (a, b) -> Long.compare(b.viewers, a.viewers));
-        return new LiveList(res, categoriesOf(followed));
-    }
-
-    /** What's said when a live list is empty: for this category (null: none), whose, and on which service (null: all). */
-    static String none(String topic, boolean mine, Service filter) {
+    /** What's said when a live list is empty: for this category (null: none), and on which service (null: all). */
+    static String none(String topic, Service filter) {
         String on = filter == null ? null : filter.label, in = I18n.t(topic);
-        return topic == null ? (mine ? (on == null ? I18n.t("None of the channels you follow are live right now.") : I18n.f("None of the channels you follow are live on %s right now.", on))
-                : on == null ? I18n.t("No live streams right now.") : I18n.f("No live streams on %s right now.", on))
-                : mine ? (on == null ? I18n.f("None of the channels you follow are live in %s right now.", in) : I18n.f("None of the channels you follow are live in %s on %s right now.", in, on))
+        return topic == null ? (on == null ? I18n.t("No live streams right now.") : I18n.f("No live streams on %s right now.", on))
                 : on == null ? I18n.f("No live streams in %s right now.", in) : I18n.f("No live streams in %s on %s right now.", in, on);
+    }
+
+    /** The same for a list of the channels you follow. */
+    static String noneFollowed(Service filter) {
+        return filter == null ? I18n.t("None of the channels you follow are live right now.")
+                : I18n.f("None of the channels you follow are live on %s right now.", filter.label);
     }
 }

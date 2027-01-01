@@ -45,6 +45,10 @@ public class LiveBarTest {
         assertEquals("Explore · Chess", LiveBar.status(live(133 * min + 20_000)));
         assertEquals(java.util.Arrays.asList("👁  1.2K", "🕒  2:13:20"), LiveBar.counts(live(133 * min + 20_000)));
         assertEquals(java.util.Arrays.asList("👁  1.2K", "🕒  0:45:05"), LiveBar.counts(live(45 * min + 5_000)));
+        // A tile stands still: hours and minutes (owner, 2026-12-31).
+        assertEquals(java.util.Arrays.asList("👁  1.2K", "🕒  2:13"), LiveBar.counts(live(133 * min + 20_000), false));
+        assertEquals(java.util.Arrays.asList("👁  1.2K", "🕒  0:05"), LiveBar.counts(live(5 * min + 5_000), false));
+        assertEquals("👁  1.2K   🕒  2:13", Ui.liveDetails(live(133 * min + 20_000)));
         // Lists keep minutes: they don't tick.
         assertEquals("LIVE · Chess · 1.2K watching · Live for 2 h 13 min", Ui.liveLine(live(133 * min + 20_000)));
         assertEquals("Explore · LIVE · Chess", LiveBar.status(live(8 * 24 * 60 * min)));
@@ -110,7 +114,7 @@ public class LiveBarTest {
         String card = Sources.main("StreamBar");
         assertEquals("🕒  0:00:00", StreamBar.widest("🕒  2:13:59"));
         assertTrue(Sources.method(card, "    private void fill(LinearLayout into, List<String> texts, boolean chip, int room) {").contains("new LayoutParams(t.getMeasuredWidth(), ViewGroup.LayoutParams.WRAP_CONTENT)"));
-        ScreensTest.inOrder(Sources.method(card, "    final void counts(List<String> now) {"), "if (now.equals(counted)) return;", "if (!fits) drawCounts();", ".setText(iconed(now.get(i)))");
+        ScreensTest.inOrder(Sources.method(card, "    final void counts(List<String> now) {"), "if (now.equals(counted)) return;", "if (!fits) drawCounts();", ".setText(Ui.iconed(now.get(i)))");
         assertTrue(Sources.method(card, "    private LinearLayout line() {").contains("l.setBaselineAligned(false);"));
         for (String row : new String[]{"head", "top", "who", "counts", "chips"}) assertTrue(row, card.contains("        " + row + " = line();"));
     }
@@ -208,8 +212,8 @@ public class LiveBarTest {
         ScreensTest.inOrder(Sources.method(card, "    final void face(String name, String url, boolean live) {"), "if (face != null && live == faceLive && pic.equals(faceUrl) && name.equals(faceName)) return;", "drawFace();");
         // A channel on around the clock has no clock running: its bar is told once the quality is known.
         assertTrue(Sources.method(Sources.main("StreamView"), "    final void factsChanged() {").contains("if (liveBar != null) liveBar.factsChanged();"));
-        ScreensTest.inOrder(Sources.main("WebStream"), "if (tall > 0 && tall != pictureHeight) {", "pictureHeight = tall;", "factsChanged();");
-        ScreensTest.inOrder(Sources.main("NativeStream"), "lastSize = size;", "factsChanged();");
+        ScreensTest.inOrder(Sources.main("WebStream"), "if (tall > 0 && tall != pictureHeight) {", "pictureHeight = tall;", "pictureChanged();");
+        ScreensTest.inOrder(Sources.main("NativeStream"), "lastSize = size;", "pictureChanged();");
         assertTrue("another stream's facts don't make the live bar anew", !Sources.method(Sources.main("LiveBar"), "    void show(Channel c) {").contains("removeAllViews"));
     }
 
@@ -231,7 +235,7 @@ public class LiveBarTest {
     @Test
     public void theTitleKeepsHalfTheBar() throws Exception {
         String card = Sources.main("StreamBar");
-        ScreensTest.inOrder(Sources.method(card, "    private void fill(LinearLayout into, List<String> texts, boolean chip, int room) {"), "t.measure(free, free);", "room -= lp.width + lp.leftMargin;", "if (room < 0) break;", "into.addView(t, lp);", "t.setText(iconed(s));");
+        ScreensTest.inOrder(Sources.method(card, "    private void fill(LinearLayout into, List<String> texts, boolean chip, int room) {"), "t.measure(free, free);", "room -= lp.width + lp.leftMargin;", "if (room < 0) break;", "into.addView(t, lp);", "t.setText(Ui.iconed(s));");
         assertTrue(Sources.method(card, "    protected void onSizeChanged(int w, int h, int oldW, int oldH) {").contains("if (card.getWidth() != chipsFor) drawChips();"));
         assertTrue("the counts keep their own", Sources.method(card, "    protected void onSizeChanged(int w, int h, int oldW, int oldH) {").contains("if (card.getWidth() != countsFor) drawCounts();"));
         assertTrue(card.contains("said, true, top.getWidth() / 2);") && card.contains("fill(counts, counted, false, who.getWidth() * 3 / 5);"));
