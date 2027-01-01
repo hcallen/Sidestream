@@ -1370,13 +1370,12 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         if (inBackground) s.freeDecoders();
     }
 
-    /** Adds a stream beside the others; it gets the highlight. */
+    /** Adds a stream beside the others. The highlight, and with it the sound, the keys and the chat, stays where it is: only you move it (owner, 2026-12-31). */
     private void addPane(Channel c, Video v, long startMs) {
         if (panes.size() >= MAX) return;
         Pane old = activePane();
         if (old != null) old.s.hideOverlays();
         Pane p = newPane(c, v, startMs, false);
-        active = panes.size() - 1;
         settle();
         beginPane(p.s);
     }

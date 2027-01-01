@@ -171,6 +171,21 @@ public class PlayerAuditTest {
         assertFalse("not every stream's", moved.contains("applySound();"));
     }
 
+    /** Adding a stream leaves the highlight, and so the sound, keys and chat, on the one you're watching: only you move it (owner, 2026-12-31). */
+    @Test public void addingAStreamLeavesTheHighlightWhereItIs() throws Exception {
+        String mv = Sources.main("MultiView");
+        String add = Sources.method(mv, "    private void addPane(");
+        ScreensTest.inOrder(add, "newPane(c, v, startMs, false);", "settle();", "beginPane(p.s);");
+        assertFalse(add.contains("active ="));
+        assertFalse(add.contains("setActive("));
+        assertFalse("nor as the pane is made", Sources.method(mv, "    private Pane newPane(").contains("active ="));
+        // settle() only brings a highlight back inside the list; the sound goes by it.
+        String settle = Sources.method(mv, "    private void settle() {");
+        assertEquals(1, Sources.count(settle, "active = "));
+        assertTrue(settle.contains("if (active >= panes.size()) active = Math.max(0, panes.size() - 1);"));
+        assertTrue(Sources.method(mv, "    private void applySound(int i) {").contains("setMuted(allMuted || i != active);"));
+    }
+
     // ---------------- zapping ----------------
 
     private static Channel live(String id) {

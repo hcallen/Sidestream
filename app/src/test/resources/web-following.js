@@ -28,12 +28,12 @@ class El {
         this.kids.forEach(k => { if (k.contains(active)) active = null; k.parentNode = null; });
         this.kids = []; this.text = '';
         let on = this;
-        for (const [, end, tag, more, words] of h.matchAll(/<(\/?)([a-z][\w-]*)((?:\s+[\w-]+(?:=(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*>|([^<]+)/g)) {
+        for (const [, end, tag, more, words] of h.matchAll(/<(\/?)([a-z][\w-]*)((?:\s+[\w-]+(?:=(?:"[^"]*"|'[^']*'|[^\s>"'][^\s>]*))?)*)\s*>|([^<]+)/g)) {
             if (words) on.text += plain(words);
             else if (end) { assert.equal(on.tagName, tag.toUpperCase()); on = on.parentNode; }
             else {
                 const at = {};
-                for (const [, n, v = ''] of more.matchAll(/([\w-]+)(?:=("[^"]*"|'[^']*'|[^\s>]+))?/g)) at[n] = plain(v.replace(/^(["'])(.*)\1$/s, '$2'));
+                for (const [, n, v = ''] of more.matchAll(/([\w-]+)(?:=("[^"]*"|'[^']*'|[^\s>"'][^\s>]*))?/g)) at[n] = plain(v.replace(/^(["'])(.*)\1$/s, '$2'));
                 const e = on.insertBefore(new El(tag, at), null);
                 if (!['input', 'img', 'br'].includes(tag)) on = e;
             }
