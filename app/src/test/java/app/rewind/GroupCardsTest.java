@@ -16,57 +16,81 @@ public class GroupCardsTest {
     }
 
     private static GroupFace face(Channel... rows) {
-        return new GroupFace("Music", Arrays.asList(rows), Collections.emptyMap(), Collections.emptyMap());
+        return new GroupFace("Music", Arrays.asList(rows), c -> c.avatar);
     }
 
-    /** The owner's mock-up: pictures of who is in the group, its services, "12 channels · 3 live", and dimmed with nobody live. */
-    @Test public void aGroupsCardSaysWhoIsInIt() {
-        Channel live = channel(Service.TWITCH, "a", true), off = channel(Service.KICK, "b", false);
-        Map<String, List<Video>> videos = new HashMap<>();
-        Video last = new Video();
-        last.thumb = "last-b";
-        videos.put(LiveState.key(off), Collections.singletonList(last));
-        GroupFace f = new GroupFace("Music", Arrays.asList(live, off, channel(Service.TWITCH, "c", false), channel(Service.TWITCH, "d", true)), Collections.emptyMap(), videos);
-        assertEquals("4 channels", f.holds);
-        assertEquals(2, f.live);
-        assertTrue(f.lit);
-        assertEquals("each once, by name", Arrays.asList(Service.KICK, Service.TWITCH), f.services);
-        List<String> pictures = new ArrayList<>();
-        for (GroupFace.Picture p : f.pictures) pictures.add(p.url + (p.stream ? " 16:9" : ""));
-        assertEquals("live picture, last stream's, the channel's own; three at most", Arrays.asList("live-a 16:9", "last-b 16:9", "avatar-c"), pictures);
-        assertFalse("nobody live", face(off).lit);
-        assertTrue("an empty group", face().pictures.isEmpty());
-        assertFalse(face().lit);
+    private static List<String> faces(GroupFace f) {
+        List<String> out = new ArrayList<>();
+        for (String[] who : f.faces) out.add(who[0] + " " + who[1]);
+        return out;
     }
 
-    /** Somebody live in one of its categories lights the card too, but isn't one of the group's channels live. */
-    @Test public void aCategoryLightsItsGroupsCard() {
-        String ref = new Category(Service.TWITCH, "Chess", "").ref();
-        CategoryLive.Counts n = new CategoryLive.Counts(5, 900, false);
-        GroupFace f = new GroupFace("Games", Arrays.asList(channel(Service.TWITCH, "a", false), GroupSort.face(ref, n)), Collections.singletonMap(ref, "art"), Collections.emptyMap());
-        assertEquals("1 channel · 1 category", f.holds);
-        assertEquals(0, f.live);
-        assertTrue(f.lit);
-        assertEquals("art", f.pictures.get(1).url);
+    /** A row like those of Change stream (owner, 2027-01-01): the first three in the group's order, what it holds, and how many are live. */
+    @Test public void aGroupsRowSaysWhoIsInIt() {
+        GroupFace f = face(channel(Service.TWITCH, "a", true), channel(Service.KICK, "b", false), channel(Service.TWITCH, "c", false), channel(Service.TWITCH, "d", true));
+        assertEquals("4 channels · 2 live", f.says);
+        assertEquals("three at most", Arrays.asList("a avatar-a", "b avatar-b", "c avatar-c"), faces(f));
+        assertEquals("nobody live", "1 channel", face(channel(Service.KICK, "b", false)).says);
+        assertEquals("an empty group", 0, face().faces.length);
     }
 
-    /** A check that finds the same leaves the cards alone; what they show changing draws that card. */
-    @Test public void aCardIsDrawnAgainOnlyWhenItShowsSomethingElse() {
+    /** A category is in the row by its picture; who is live in it aren't the group's channels live. */
+    @Test public void aCategoryIsInItsGroupsRow() {
+        Channel chess = GroupSort.face(new Category(Service.TWITCH, "Chess", "").ref(), new CategoryLive.Counts(5, 900, false));
+        GroupFace f = new GroupFace("Games", Arrays.asList(channel(Service.TWITCH, "a", false), chess), c -> c == chess ? "art" : c.avatar);
+        assertEquals("1 channel · 1 category", f.says);
+        assertEquals(Arrays.asList("a avatar-a", "Chess art"), faces(f));
+    }
+
+    /** The Groups screen and Change stream's tab draw a group with the same row, not with two that look alike. */
+    @Test public void theGroupsScreenAndChangeStreamShareTheRow() throws Exception {
+        String screen = Sources.main("GroupsActivity");
+        assertTrue(screen.contains("Sheet.option(this, Sheet.Row.group(images, g.name, g.says, g.faces, null).large())"));
+        assertTrue(Sources.main("StreamPicker").contains("Sheet.Row.group(images, g.name, on > 0 ? I18n.f(\"%s live\", on) : I18n.channels(in.size()), GroupFace.faces(in, picture), () -> {"));
+        assertEquals("the same pictures", 2, Sources.count(screen + Sources.main("StreamPicker"), "picture = Ui.avatars(store);"));
+        assertFalse("no grid of cards", screen.contains("GridLayout"));
+    }
+
+    /** "make the rows a bit larger so they're easier to read from a distance" (owner, 2027-01-01): on the Groups screen, New group with them; not in menus. */
+    @Test public void theGroupsScreensRowsAreLarger() throws Exception {
+        String screen = Sources.main("GroupsActivity"), option = Sources.method(Sources.main("Sheet"), "    static LinearLayout option(Activity a, Row r) {");
+        assertEquals("every row of the screen", Sources.count(screen, "Sheet.option("), Sources.count(screen, ".large())"));
+        assertFalse(Sources.main("StreamPicker").contains(".large()"));
+        ScreensTest.inOrder(option, "int name = r.large ? Sp.NAME : Sp.TEXT, small = r.large ? Sp.TEXT : Sp.SMALL", "row.setMinimumHeight(Ui.dp(a, 34) + 2 * above);", "Ui.rawText(a, \"\", name,", "Ui.rawText(a, r.value, small,", "r.faces, r.large ? 34 : 24)");
+        assertTrue(Sp.NAME > Sp.TEXT && Sp.TEXT > Sp.SMALL);
+        Sheet.Row row = Sheet.Row.group(null, "Music", "4 live", new String[0][], () -> {});
+        assertFalse(row.large);
+        assertTrue(StreamView.whileOpen(row.large(), () -> false).large);
+    }
+
+    /** A check that finds the same leaves the rows alone; what they show changing draws that row. */
+    @Test public void aRowIsDrawnAgainOnlyWhenItShowsSomethingElse() {
         RowKeys<Object> drawn = new RowKeys<>();
-        Object grid = new Object();
+        Object list = new Object();
         List<List<Object>> was = Arrays.asList(face(channel(Service.TWITCH, "a", true)).look(), face(channel(Service.TWITCH, "b", false)).look());
-        assertSame(RowKeys.ALL, drawn.changed(grid, Collections.emptyList(), was));
-        assertEquals(Collections.emptyList(), drawn.changed(grid, Collections.emptyList(),
+        assertSame(RowKeys.ALL, drawn.changed(list, Collections.emptyList(), was));
+        assertEquals(Collections.emptyList(), drawn.changed(list, Collections.emptyList(),
                 Arrays.asList(face(channel(Service.TWITCH, "a", true)).look(), face(channel(Service.TWITCH, "b", false)).look())));
-        assertEquals(Collections.singletonList(1), drawn.changed(grid, Collections.emptyList(),
+        assertEquals(Collections.singletonList(1), drawn.changed(list, Collections.emptyList(),
                 Arrays.asList(face(channel(Service.TWITCH, "a", true)).look(), face(channel(Service.TWITCH, "b", true)).look())));
+        assertEquals("another picture", Collections.singletonList(0), drawn.changed(list, Collections.emptyList(),
+                Arrays.asList(face(channel(Service.TWITCH, "c", true)).look(), face(channel(Service.TWITCH, "b", true)).look())));
     }
 
-    /** OK on a card opens that group's own page, Back from it comes to the cards, and a group deleted meanwhile closes its page. */
-    @Test public void aCardOpensItsGroup() throws Exception {
-        String cards = Sources.main("GroupsActivity"), page = Sources.main("GroupActivity");
-        assertTrue(cards.contains("card.setOnClickListener(v -> GroupActivity.open(this, f.name));"));
-        assertTrue(cards.contains("Ui.newGroup(this, store, name -> GroupActivity.open(this, name))"));
+    /** Up from a group's first row goes to its first pill, the services, not to whichever is above the row's middle (owner, 2027-01-01). */
+    @Test public void upFromAGroupsFirstRowGoesToTheServices() throws Exception {
+        String page = Sources.main("GroupActivity");
+        ScreensTest.inOrder(Sources.method(page, "    @Override public boolean dispatchKeyEvent(KeyEvent event) {"), "moveKey(event)", "side.secondaryKey(event)",
+                "KeyEvent.KEYCODE_DPAD_UP && event.getAction() == KeyEvent.ACTION_DOWN && list.hasFocus()", "&& list.getSelectedItemPosition() <= 0 && bar.getChildCount() > 0) {",
+                "bar.getChildAt(0).requestFocus();", "return true;", "super.dispatchKeyEvent(event)");
+        ScreensTest.inOrder(Sources.method(page, "    private void actions("), "bar.removeAllViews();", "if (hasServices) bar.addView(GroupBar.servicePill(", "bar.addView(GroupBar.action(");
+    }
+
+    /** OK on a row opens that group's own page, Back from it comes to the rows, and a group deleted meanwhile closes its page. */
+    @Test public void aRowOpensItsGroup() throws Exception {
+        String rows = Sources.main("GroupsActivity"), page = Sources.main("GroupActivity");
+        assertTrue(rows.contains("row.setOnClickListener(v -> GroupActivity.open(this, g.name));"));
+        assertTrue(rows.contains("Ui.newGroup(this, store, name -> GroupActivity.open(this, name))"));
         ScreensTest.inOrder(page, "Store.Group now = store.group(group.name);", "if (now == null) {", "finish();", "return;", "group = now;");
         assertTrue(Sources.manifest().contains("android:name=\".GroupActivity\""));
         assertTrue("its entry in the menu is Groups", Sources.main("SideBar").contains("here || a instanceof GroupActivity && screen == GroupsActivity.class"));
@@ -77,16 +101,16 @@ public class GroupCardsTest {
         Store.Group g = new Store.Group();
         g.name = "Music";
         List<Sheet.Row> rows = new ArrayList<>();
-        rows.add(Sheet.Row.group(null, g.name, 1, new String[0][], null));
+        rows.add(Sheet.Row.group(null, g.name, "1 live", new String[0][], null));
         rows.add(Ui.membershipRow(null, channel(Service.KICK, "a", false), g, "1 channel", null));
         for (Sheet.Row r : rows) assertTrue(r.title, r.raw);
         assertEquals(2, rows.size());
         assertTrue("in a category's menu", Ui.categoryGroupRow(null, new ArrayList<>(), "KICK:Chess", g, null).raw);
     }
 
-    /** A card that goes while it is highlighted leaves the highlight in its place, and one drawn again behind the menu gets it back. */
-    @Test public void theHighlightStaysAtACardsPlace() throws Exception {
-        ScreensTest.inOrder(Sources.method(Sources.main("GroupsActivity"), "    private void fill() {"), "FocusHold.take(grid);", "grid.removeAllViews();", "FocusHold.giveInPlace(grid);");
+    /** A row that goes while it is highlighted leaves the highlight in its place, and one drawn again behind the menu gets it back. */
+    @Test public void theHighlightStaysAtARowsPlace() throws Exception {
+        ScreensTest.inOrder(Sources.method(Sources.main("GroupsActivity"), "    private void fill() {"), "FocusHold.take(list);", "list.removeAllViews();", "FocusHold.giveInPlace(list);");
         ScreensTest.inOrder(Sources.method(Sources.main("FocusHold"), "    static View take(ViewGroup g)"), "child = v;", "PLACE.put(g, g.indexOfChild(child));");
         assertTrue(Sources.method(Sources.main("FocusHold"), "    static boolean giveInPlace(").contains("PLACE.get(g)"));
         assertFalse("its service's pill too", Sources.main("MainActivity").contains("int from = bar.getChildCount();"));
@@ -349,7 +373,7 @@ public class GroupCardsTest {
         String groups = Sources.main("GroupsActivity");
         assertFalse("nothing but that there are none", groups.contains("\"No groups yet\""));
         assertTrue(groups.contains("Ui.lines(\"Put channels and categories that belong together in a group\","));
-        assertTrue("only while there are none", groups.contains("empty.setVisibility(faces.isEmpty() ? View.VISIBLE : View.GONE);"));
+        assertTrue("only while there are none", groups.contains("empty.setVisibility(groups.isEmpty() ? View.VISIBLE : View.GONE);"));
         assertEquals("Follow channels to see them here\nAdd some in Settings ▶ Add channels", SettingsActivity.followFirst());
         for (String page : new String[]{"GroupActivity", "GuideActivity"}) assertTrue(page, Sources.main(page).contains("SettingsActivity.followFirst()"));
         assertTrue("by the button's own name", Sources.main("GroupActivity").contains("I18n.f(\"Choose %s above to put some in\", I18n.t(\"Add stream\"))"));

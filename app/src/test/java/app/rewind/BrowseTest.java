@@ -196,23 +196,23 @@ public class BrowseTest {
             java.util.Set<Service> all = java.util.EnumSet.noneOf(Service.class), noKick = java.util.EnumSet.of(Service.KICK), none = java.util.EnumSet.allOf(Service.class);
             List<Store.Followed> kick = Arrays.asList(followed(Service.KICK, "ann")), both = Arrays.asList(followed(Service.KICK, "ann"), followed(Service.YOUTUBE, "bea"));
             Store.Group g = new Store.Group();
-            assertEquals("None of the channels you follow are live right now.", MultiView.pickerNone(both, all, false, null, null));
-            assertEquals("None of the channels you follow are live on Kick right now.", MultiView.pickerNone(kick, all, false, null, Service.KICK));
-            assertEquals("Nobody in this group is live right now.", MultiView.pickerNone(both, all, false, g, null));
-            assertEquals("the one live is on screen already", "Nobody else you follow is live right now.", MultiView.pickerNone(both, all, true, null, null));
-            assertEquals("Follow channels to see them here", MultiView.pickerNone(new ArrayList<>(), all, false, null, null));
+            assertEquals("None of the channels you follow are live right now.", StreamPicker.pickerNone(both, all, false, null, null));
+            assertEquals("None of the channels you follow are live on Kick right now.", StreamPicker.pickerNone(kick, all, false, null, Service.KICK));
+            assertEquals("Nobody in this group is live right now.", StreamPicker.pickerNone(both, all, false, g, null));
+            assertEquals("the one live is on screen already", "Nobody else you follow is live right now.", StreamPicker.pickerNone(both, all, true, null, null));
+            assertEquals("Follow channels to see them here", StreamPicker.pickerNone(new ArrayList<>(), all, false, null, null));
             // One service or group at a time says nothing about the others, and no answer isn't "nobody".
-            assertEquals("others are live elsewhere", "Nobody else here is live right now.", MultiView.pickerNone(kick, all, true, null, Service.KICK));
-            assertEquals("Nobody else here is live right now.", MultiView.pickerNone(both, all, true, g, null));
-            assertEquals("Couldn't reach the services.", MultiView.pickerNone(both, none, false, null, null));
-            assertEquals("Couldn't reach Kick.", MultiView.pickerNone(kick, none, false, g, Service.KICK));
-            assertEquals("one gave no answer, the other did", "Couldn't reach Kick.", MultiView.pickerNone(both, noKick, false, null, null));
-            assertEquals("some of them, by name: the third did answer", "Couldn't reach Kick and YouTube.", MultiView.pickerNone(Arrays.asList(followed(Service.KICK, "ann"),
+            assertEquals("others are live elsewhere", "Nobody else here is live right now.", StreamPicker.pickerNone(kick, all, true, null, Service.KICK));
+            assertEquals("Nobody else here is live right now.", StreamPicker.pickerNone(both, all, true, g, null));
+            assertEquals("Couldn't reach the services.", StreamPicker.pickerNone(both, none, false, null, null));
+            assertEquals("Couldn't reach Kick.", StreamPicker.pickerNone(kick, none, false, g, Service.KICK));
+            assertEquals("one gave no answer, the other did", "Couldn't reach Kick.", StreamPicker.pickerNone(both, noKick, false, null, null));
+            assertEquals("some of them, by name: the third did answer", "Couldn't reach Kick and YouTube.", StreamPicker.pickerNone(Arrays.asList(followed(Service.KICK, "ann"),
                     followed(Service.YOUTUBE, "bea"), followed(Service.RUMBLE, "cal")), java.util.EnumSet.of(Service.KICK, Service.YOUTUBE), false, null, null));
             assertEquals("the one chosen did answer", "None of the channels you follow are live on YouTube right now.",
-                    MultiView.pickerNone(Arrays.asList(followed(Service.YOUTUBE, "bea")), noKick, false, null, Service.YOUTUBE));
+                    StreamPicker.pickerNone(Arrays.asList(followed(Service.YOUTUBE, "bea")), noKick, false, null, Service.YOUTUBE));
             assertEquals("nothing was asked without the sign-in", "Add your Twitch client ID in Settings ▶ Twitch and sign in",
-                    MultiView.pickerNone(Arrays.asList(followed(Service.TWITCH, "cat")), all, false, null, null));
+                    StreamPicker.pickerNone(Arrays.asList(followed(Service.TWITCH, "cat")), all, false, null, null));
         } finally {
             Provider.app = before;
             Provider.all.clear();
@@ -223,9 +223,9 @@ public class BrowseTest {
         LiveState.Snapshot last = new LiveState.Snapshot(new java.util.HashMap<>(), 1, new java.util.HashSet<>(Arrays.asList(LiveState.key(ann))));
         assertEquals(java.util.EnumSet.of(Service.YOUTUBE), last.silent(Arrays.asList(ann, art, bea)));
         assertEquals(java.util.EnumSet.of(Service.KICK), last.silent(Arrays.asList(art)));
-        String mv = Sources.main("MultiView");
-        ScreensTest.inOrder(mv, "pickerNone(lookedAt(followed, only, group[0]), silent.get(0), !all.isEmpty(), group[0], only)",
-                "silent.set(0, r.answered ? silent(followed) : java.util.EnumSet.allOf(Service.class));", "sheetRef[0].refresh();");
+        String picker = Sources.main("StreamPicker");
+        assertTrue(picker.contains("pickerNone(lookedAt(followed, only, group), silent, !all.isEmpty(), group, only)"));
+        ScreensTest.inOrder(picker, "silent = r.answered ? silent(followed) : java.util.EnumSet.allOf(Service.class);", "sheet.refreshAtTop();");
         assertTrue(Sources.i18n().contains("\nCouldn't reach %s.\tNo se pudo conectar con %s.\t"));
     }
 

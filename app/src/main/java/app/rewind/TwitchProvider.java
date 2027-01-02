@@ -161,6 +161,15 @@ final class TwitchProvider extends Provider {
 
     /** {@code own}: with the signed-in account's own token (needed for its follows) rather than the app's. */
     private JSONObject helix(String path, boolean own) throws IOException {
+        return signed(own, h -> Http.getJsonObject("https://api.twitch.tv/helix/" + path, h));
+    }
+
+    interface Call {
+        JSONObject with(Map<String, String> headers) throws IOException;
+    }
+
+    /** A request with the token; one Twitch refuses is replaced, once. */
+    JSONObject signed(boolean own, Call call) throws IOException {
         String refused = null;
         while (true) {
             Map<String, String> h = new HashMap<>();
@@ -168,7 +177,7 @@ final class TwitchProvider extends Provider {
             String t = own ? auth().token(refused) : token(refused);
             h.put("Authorization", "Bearer " + t);
             try {
-                return Http.getJsonObject("https://api.twitch.tv/helix/" + path, h);
+                return call.with(h);
             } catch (Http.HttpError e) {
                 if (e.code != 401 || refused != null) throw e;
                 refused = t;

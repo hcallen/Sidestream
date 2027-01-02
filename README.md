@@ -16,7 +16,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 <td valign="top"><b>Live chat:</b> Read along beside the video or over it, with pinned messages, highlights, and stats about the chat</td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/screenshots/groups.jpg" alt="Groups: Cards for Space, Birds &amp; nature, Relax, and Games, each with pictures of its live channels"></td>
+<td width="50%"><img src="docs/screenshots/groups.jpg" alt="Groups: A list with Relax, Space, Birds &amp; nature, and Chess, each with pictures of its channels and how many are live"></td>
 <td width="50%"><img src="docs/screenshots/categories.jpg" alt="Home: The Categories row, six followed categories with their service and how many are live and watching"></td>
 </tr>
 <tr>
@@ -74,6 +74,7 @@ Sidestream was called Rewind until December 2026. It's the same app, so updating
 
 ### Multi-view
 - **Up to four at once:** Live and past streams from any service.
+- **Add or change a stream:** Pick from everyone you follow or from a group, find someone by name, and choose their live stream or a past one.
 - **Grid or Focus:** All the same size, or one large with the rest beside it.
 - **Smooth with four:** Each stream's quality fits its tile and steps down if it stutters.
 - **Select a stream:** Its sound, chat, and controls follow.

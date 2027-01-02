@@ -171,7 +171,7 @@ public class RegressionTest {
      * implicit request (Android still counts it as shown, so nothing appears). Every keyboard Sidestream opens itself.
      */
     @Test public void keyboardIsAskedForExplicitly() throws Exception {
-        String search = DriftTest.src("SearchActivity.java");
+        String search = DriftTest.src("SearchPill.java");
         assertTrue(search.contains("imm.showSoftInput(field, 0)"));
         for (File f : Sources.mainFiles()) {
             String code = Sources.text(f);

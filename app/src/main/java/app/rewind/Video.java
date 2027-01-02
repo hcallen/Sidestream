@@ -11,6 +11,8 @@ final class Video implements Serializable {
     String title = "";
     long durationMs;
     long startedAt; // epoch ms
+    /** How much earlier than {@link #startedAt} it may have been, where its list only says "3 years ago"; 0: that's exact. */
+    long roughBy;
     String category = "";
     String thumb = "";
     String channelId = "";
@@ -45,6 +47,7 @@ final class Video implements Serializable {
         v.title = title;
         v.durationMs = durationMs;
         v.startedAt = startedAt;
+        v.roughBy = roughBy;
         v.category = category;
         v.thumb = thumb;
         v.channelId = channelId;

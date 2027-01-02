@@ -119,10 +119,13 @@ final class Alerts {
     static final class Kept {
         final Set<String> asked;
         final long until;
+        /** When the pop-up that lists who's live asks again by itself, since a service didn't answer; 0: all of them did. */
+        final long again;
 
-        Kept(Set<String> asked, long until) {
+        Kept(Set<String> asked, long until, long again) {
             this.asked = asked;
             this.until = until;
+            this.again = again;
         }
     }
 
@@ -134,6 +137,12 @@ final class Alerts {
     static boolean keepsFresh(List<Store.Followed> channels) {
         Kept k = kept;
         return k != null && enabled() && android.os.SystemClock.elapsedRealtime() < k.until && k.asked.containsAll(usable(channels));
+    }
+
+    /** Whether a service didn't answer the last check, a minute ago or more: a list of who's live shows what there is, and asks again. */
+    static boolean askAgain() {
+        Kept k = kept;
+        return k != null && k.again > 0 && android.os.SystemClock.elapsedRealtime() >= k.again;
     }
 
     /** The channels of services that can be asked now, by key. */
@@ -193,7 +202,7 @@ final class Alerts {
         Set<String> asked = usable(followed);
         long up = android.os.SystemClock.elapsedRealtime(), every = Store.liveCheckSec() * 1000L;
         seen = Seen.after(before, asked, r, up);
-        kept = r.answered ? new Kept(asked, up + nextMs() + CHECK_MS) : null;
+        kept = r.answered ? new Kept(asked, up + nextMs() + CHECK_MS, r.failed.isEmpty() ? 0 : up + CHECK_MS) : null;
         if (before == null) return;
         for (Channel c : before.news(fresh, up, System.currentTimeMillis(), every, alertedAt)) App.MAIN.post(() -> show(c));
     }

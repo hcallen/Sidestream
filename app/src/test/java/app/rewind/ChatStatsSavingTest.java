@@ -141,7 +141,7 @@ public class ChatStatsSavingTest {
         assertFalse(s.contains("ActivityLifecycleCallbacks"));
         assertFalse(s.contains("onActivityStopped"));
         ScreensTest.inOrder(Sources.method(s, "    void flush() {"), "main.removeCallbacks(checkpoint);",
-                "if (!checkpointPending) return;", "save(false, true);");
+                "if (!checkpointPending && !detailOwed) return;", "save(false, true);");
         ScreensTest.inOrder(Sources.method(s, "    void stop() {"), "endSession();");
         ScreensTest.inOrder(Sources.method(s, "    private void endSession() {"), "save(true, false);");
         // The one screen streams (and so chat stats) live on: every pane's stats are saved as the app leaves the screen.

@@ -73,35 +73,64 @@ public class GroupMoveTest {
         live.live = true;
         live.viewers = 1500;
         live.liveCategory = "Chess";
-        assertEquals("LIVE · Chess · 1.5K watching", GroupActivity.rowLine(live, Collections.emptyMap()));
+        assertEquals("LIVE · Chess · 1.5K watching", GroupActivity.rowLine(null, live, null, 5L));
         Channel off = channel(Service.KICK, "o");
-        assertEquals("Offline", GroupActivity.rowLine(off, Collections.emptyMap()));
+        assertEquals("Offline", GroupActivity.rowLine(null, off, null, null));
         Video v = new Video();
         v.title = "Endgame study";
-        Map<String, List<Video>> videos = new HashMap<>();
-        videos.put(LiveState.key(off), Collections.singletonList(v));
-        assertEquals("Offline · Endgame study", GroupActivity.rowLine(off, videos));
+        assertEquals("a stream with no day known", "Offline · Endgame study", GroupActivity.rowLine(null, off, v, null));
+    }
+
+    private static long daysAgo(int days) {
+        java.util.Calendar noon = java.util.Calendar.getInstance();
+        noon.set(java.util.Calendar.HOUR_OF_DAY, 12);
+        noon.add(java.util.Calendar.DAY_OF_YEAR, -days);
+        return noon.getTimeInMillis();
+    }
+
+    /** "I'd like to see when their last stream was in their description line too" (owner, 2027-01-01). */
+    @Test public void aRowSaysWhenTheLastStreamWas() {
+        Channel off = channel(Service.KICK, "o");
+        Video v = new Video();
+        v.title = "Endgame study";
+        v.startedAt = daysAgo(3);
+        assertEquals("Offline · Last live: 3 days ago · Endgame study", GroupActivity.rowLine(null, off, v, null));
+        assertEquals("no past streams to see: what the Following list knows", "Offline · Last live: 2 days ago", GroupActivity.rowLine(null, off, null, daysAgo(2)));
+        assertEquals("the service knows an older one only", "Offline · Last live: 3 days ago · Endgame study", GroupActivity.rowLine(null, off, v, daysAgo(5)));
+        assertEquals("seen live hours into that stream", "Endgame study", GroupActivity.lastTitle(v, v.startedAt + 6 * 3_600_000L));
+        v.startedAt = daysAgo(6);
+        assertEquals("live since: that title was another stream's", "Offline · Last live: 2 days ago", GroupActivity.rowLine(null, off, v, daysAgo(2)));
+        assertEquals("Offline · Never streamed live", GroupActivity.rowLine(null, off, null, 0L));
+    }
+
+    /** The page reads what is known with the group, and asks for what isn't (at most daily, without a pill); the rows on screen are told. */
+    @Test public void aGroupAsksWhenItsChannelsLastStreamed() throws Exception {
+        String page = Sources.main("GroupActivity");
+        assertTrue(Sources.method(page, "    private void reload() {").contains("lastLive = LastLive.known(store);"));
+        ScreensTest.inOrder(Sources.method(page, "    @Override protected void onCreate(Bundle state) {"), "LastLive.ask(store, false, () -> {",
+                "if (isFinishing() || isDestroyed()) return;", "lastLive = LastLive.known(store);", "rebindShown();", "showInfoAt(");
+        assertTrue(page.contains("rowLine(GroupActivity.this, c, GroupSort.latest(c, MainActivity.groupVideos), lastLive.get(LiveState.key(c)))"));
     }
 
     /** Under the picture: when the last stream was, with "Last live:" in front as the Following list has it (owner, 2026-12-26). */
     @Test public void thePaneSaysLastLiveAsTheFollowingListDoes() throws Exception {
         Channel off = channel(Service.KICK, "o");
-        assertEquals("no stream known: just offline", "Offline", GroupActivity.infoLine(null, off, null));
+        assertEquals("no stream known: just offline", "Offline", GroupActivity.infoLine(null, off, null, null));
         Video v = new Video();
         v.title = "Endgame study";
-        assertEquals("a stream with no day known", "Offline", GroupActivity.infoLine(null, off, v));
+        assertEquals("a stream with no day known", "Offline", GroupActivity.infoLine(null, off, v, null));
         java.util.Calendar noon = java.util.Calendar.getInstance();
         noon.set(java.util.Calendar.HOUR_OF_DAY, 12);
         noon.add(java.util.Calendar.DAY_OF_YEAR, -3);
         v.startedAt = noon.getTimeInMillis();
-        assertEquals("Offline · Last live: 3 days ago", GroupActivity.infoLine(null, off, v));
-        assertEquals("the Following list's own words", "Offline · " + LastLive.line(null, v.startedAt), GroupActivity.infoLine(null, off, v));
+        assertEquals("Offline · Last live: 3 days ago", GroupActivity.infoLine(null, off, v, null));
+        assertEquals("the Following list's own words", "Offline · " + LastLive.line(null, v.startedAt), GroupActivity.infoLine(null, off, v, null));
         Channel live = channel(Service.KICK, "l");
         live.live = true;
         live.viewers = 1500;
         live.liveCategory = "Chess";
-        assertEquals("live: no last time", "LIVE · Chess · 1.5K watching", GroupActivity.infoLine(null, live, v));
-        assertTrue("the pane shows that line", Sources.method(Sources.main("GroupActivity"), "    private void showInfo(Channel c) {").contains("page.info(c, GroupFace.picture(c, MainActivity.groupVideos), infoLine(this, c, last), color(c),"));
+        assertEquals("live: no last time", "LIVE · Chess · 1.5K watching", GroupActivity.infoLine(null, live, v, null));
+        assertTrue("the pane shows that line", Sources.method(Sources.main("GroupActivity"), "    private void showInfo(Channel c) {").contains("page.info(c, GroupFace.picture(c, MainActivity.groupVideos), infoLine(this, c, last, known), color(c),"));
     }
 
     @Test public void movingKeysComeBeforeTheMenuAndRefreshesLeaveTheOrderAlone() throws Exception {

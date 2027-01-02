@@ -4,57 +4,38 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
-/** What a group's card on the Groups screen shows: up to three of its pictures, its services, what it holds and how many are live. */
+/** What a group's row on the Groups screen shows: what it holds, how many are live, and the first of its channels and categories by their pictures. */
 final class GroupFace {
-    /** The most pictures and service icons a card has room for. */
-    static final int PICTURES = 3, ICONS = 4;
+    /** The most faces in front of what a group's row says, in Change stream's too. */
+    static final int FACES = 3;
 
     final String name;
-    /** "12 channels · 1 category". */
-    final String holds;
-    /** How many of its channels are live. */
-    final int live;
-    /** Somebody is live in it, in one of its categories too: the others' cards are dimmed. */
-    final boolean lit;
-    final List<Service> services = new ArrayList<>();
-    /** In the group's own order. */
-    final List<Picture> pictures = new ArrayList<>();
+    /** "12 channels · 1 category · 3 live". */
+    final String says;
+    /** {name, picture} each, in the group's own order. */
+    final String[][] faces;
 
-    static final class Picture {
-        /** Its address ("": none), and whose it is. */
-        final String url, name;
-        /** Of a stream, so 16:9 whatever its file is: YouTube's has black bars above and below, which are cut off. */
-        final boolean stream;
-
-        Picture(String url, String name, boolean stream) {
-            this.url = url;
-            this.name = name;
-            this.stream = stream;
-        }
-    }
-
-    /** {@code rows}: the group's channels and categories, in its order ({@link GroupSort#withCategories}); {@code art}: its categories' pictures. */
-    GroupFace(String name, List<Channel> rows, Map<String, String> art, Map<String, List<Video>> videos) {
+    /** {@code rows}: the group's channels and categories, in its order ({@link GroupSort#withCategories}); {@code picture}: each one's. */
+    GroupFace(String name, List<Channel> rows, Function<Channel, String> picture) {
         this.name = name;
         int channels = 0, live = 0;
-        boolean lit = false;
         for (Channel c : rows) {
-            String cat = GroupSort.category(c);
-            lit |= c.live;
-            if (cat == null) {
-                channels++;
-                if (c.live) live++;
-            }
-            if (!services.contains(c.service)) services.add(c.service);
-            if (pictures.size() == PICTURES) continue;
-            String url = cat == null ? picture(c, videos) : J.first(art.get(cat), "");
-            pictures.add(new Picture(url, c.name, cat == null && !url.equals(c.avatar)));
+            if (GroupSort.category(c) != null) continue;
+            channels++;
+            if (c.live) live++;
         }
-        services.sort((a, b) -> a.label.compareToIgnoreCase(b.label));
-        this.holds = Store.holds(channels, rows.size() - channels);
-        this.live = live;
-        this.lit = lit;
+        String holds = Store.holds(channels, rows.size() - channels);
+        says = live == 0 ? holds : holds + " · " + I18n.f("%s live", String.valueOf(live));
+        faces = faces(rows, picture);
+    }
+
+    /** The first few of them, {name, picture} each. */
+    static String[][] faces(List<Channel> who, Function<Channel, String> picture) {
+        String[][] out = new String[Math.min(FACES, who.size())][];
+        for (int i = 0; i < out.length; i++) out[i] = new String[]{who.get(i).name, picture.apply(who.get(i))};
+        return out;
     }
 
     /** A channel's picture where there is room for a wide one: its live stream's, else its last stream's, else its own. */
@@ -64,12 +45,11 @@ final class GroupFace {
         return last != null && !last.thumb.isEmpty() ? last.thumb : c.avatar;
     }
 
-    /** Everything the card shows, its tag first: the same again isn't drawn again ({@link RowKeys#changed}). */
+    /** Everything the row shows, its tag first: the same again isn't drawn again ({@link RowKeys#changed}). */
     List<Object> look() {
         List<Object> out = new ArrayList<>();
-        Collections.addAll(out, tag(name), holds, live, lit);
-        for (Service s : services) out.add(s.name());
-        for (Picture p : pictures) Collections.addAll(out, p.url, p.name);
+        Collections.addAll(out, tag(name), says);
+        for (String[] f : faces) Collections.addAll(out, f[0], f[1]);
         return out;
     }
 

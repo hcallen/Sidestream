@@ -1031,8 +1031,7 @@ final class Emotes {
         if (have != null) return have;
         String id = "";
         try {
-            JSONObject o = Http.getJsonObject(KickProvider.SITE + "/api/v2/channels/" + Http.enc(slug));
-            long n = o.optLong("user_id");
+            long n = KickSupport.channel(slug).optLong("user_id");
             if (n > 0) id = String.valueOf(n);
         } catch (Exception ignored) {
         }
@@ -1239,7 +1238,7 @@ final class Emotes {
     static Map<String, String> kickSubBadges(String slug, boolean wait) {
         if (slug == null || slug.isEmpty()) return Collections.emptyMap();
         return list("kickbadges:" + slug, () -> {
-            JSONArray a = Http.getJsonObject(KickProvider.SITE + "/api/v2/channels/" + Http.enc(slug)).optJSONArray("subscriber_badges");
+            JSONArray a = KickSupport.channel(slug).optJSONArray("subscriber_badges");
             Map<String, String> out = new HashMap<>();
             for (int i = 0; a != null && i < a.length(); i++) {
                 JSONObject b = a.optJSONObject(i), pic = b == null ? null : b.optJSONObject("badge_image");

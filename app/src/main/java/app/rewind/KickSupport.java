@@ -21,6 +21,26 @@ final class KickSupport implements AutoCloseable {
     private static final String RENEWED = "subscription_renewed";
     private static final String CHAT_LINE = "\"App\\\\Events\\\\ChatMessageEvent\"";
 
+    /** What joining a chat takes from a channel's page on Kick: its feed here, its 7TV emotes and its badges in {@link Emotes}. */
+    private static final String[] ABOUT = {"id", "user_id", "chatroom", "subscriber_badges"};
+    /** Those of the channels just joined: one answer for all who ask. */
+    private static final Recent<JSONObject> CHANNELS = new Recent<>(4, 60_000);
+
+    /** What Kick says of a channel ({@link #ABOUT}), asked once for those who want it at about the same time. Off the main thread. */
+    static JSONObject channel(String slug) throws java.io.IOException {
+        return channel(slug, () -> Http.getJsonObject(KickProvider.SITE + "/api/v2/channels/" + Http.enc(slug)));
+    }
+
+    static JSONObject channel(String slug, Cached.Fetch<JSONObject> ask) throws java.io.IOException {
+        return CHANNELS.fetch(slug, System::currentTimeMillis, () -> {
+            try {
+                return new JSONObject(ask.get(), ABOUT);
+            } catch (JSONException e) {
+                throw new java.io.IOException(e);
+            }
+        });
+    }
+
     private final String slug;
     private final ChatStats stats;
     private final BooleanSupplier wanted;
@@ -87,11 +107,14 @@ final class KickSupport implements AutoCloseable {
             try {
                 if (needed()) { // switched off: looked at again in a moment
                     if (room == 0) {
-                        JSONObject o = Http.getJsonObject(KickProvider.SITE + "/api/v2/channels/" + Http.enc(slug));
+                        JSONObject o = channel(slug);
                         JSONObject r = o.optJSONObject("chatroom");
                         channel = o.optLong("id");
                         room = r == null ? 0 : r.optLong("id");
-                        if (room == 0 || channel == 0) throw new java.io.IOException("No chat room");
+                        if (room == 0 || channel == 0) {
+                            CHANNELS.forget(slug); // the next try asks, rather than read the same again
+                            throw new java.io.IOException("No chat room");
+                        }
                     }
                     heard = listen(channel, room, seen);
                 }
@@ -279,12 +302,8 @@ final class KickSupport implements AutoCloseable {
             case "StreamHostedEvent": kind = Kind.HOST; break;
             default: return null;
         }
-        JSONObject d;
-        try {
-            d = data instanceof JSONObject ? (JSONObject) data : new JSONObject(String.valueOf(data));
-        } catch (JSONException e) {
-            return null;
-        }
+        JSONObject d = json(data);
+        if (d == null) return null;
         switch (kind) {
             case GIFT: { // a big gift comes in parts, each with its own names
                 JSONArray to = d.optJSONArray("gifted_usernames");

@@ -232,7 +232,7 @@ final class FollowFilter {
                     of.put(c, e);
                     channels.add(c);
                 }
-                GroupSort.sort(channels, sort, null);
+                GroupSort.sort(channels, sort, null, null);
                 entries.clear();
                 for (Channel c : channels) entries.add(of.get(c));
         }

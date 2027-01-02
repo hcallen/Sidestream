@@ -83,9 +83,9 @@ public class IndependentReviewTest {
     /** Groups: back at the first cards its title shows again, and a picture that didn't load is tried again. */
     @Test public void groupsShowsItsTitleAndMissingPicturesAgain() throws Exception {
         String groups = Sources.main("GroupsActivity");
-        assertTrue(groups.contains("scroll.showsFrom(y -> grid.getChildCount() > 0 && y < grid.getTop() + grid.getChildAt(0).getBottom() ? 0 : y);"));
+        assertTrue(groups.contains("scroll.showsFrom(y -> list.getChildCount() > 0 && y < list.getTop() + list.getChildAt(0).getBottom() ? 0 : y);"));
         ScreensTest.inOrder(Sources.method(groups, "    @Override protected void onRestart() {"), "fill();", "images.retryMissing();");
-        ScreensTest.inOrder(Sources.method(groups, "    private void fill() {"), "images.forget(grid.getChildAt(i));", "FocusHold.swap(", "images.forget(grid);", "grid.removeAllViews();");
+        ScreensTest.inOrder(Sources.method(groups, "    private void fill() {"), "images.forget(list.getChildAt(i));", "FocusHold.swap(", "images.forget(list);", "list.removeAllViews();");
     }
 
     /** A quote cut in the middle of an emote's name, the emote still loading: its picture came for half a name. */
@@ -115,8 +115,8 @@ public class IndependentReviewTest {
 
     /** Channels, categories and streams listed to pick from are names, also when they are words the app has: "Music" was put into the TV's language. */
     @Test public void namesToPickFromStayAsTheyAre() throws Exception {
-        String multi = Sources.main("MultiView");
-        assertTrue(multi.contains("rows.add(Sheet.Row.stream("));
+        String multi = Sources.main("StreamPicker");
+        assertTrue(multi.contains("Sheet.Row.stream(images, c,"));
         ScreensTest.inOrder(Sources.method(Sources.main("SettingsActivity"), "    private void savedChatStats(org.json.JSONObject e) {"), "new Sheet.Row(J.first(J.str(e, \"title\")", "}, true).named());");
     }
 }

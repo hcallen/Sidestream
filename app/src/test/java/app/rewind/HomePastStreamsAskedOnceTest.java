@@ -181,4 +181,24 @@ public class HomePastStreamsAskedOnceTest {
             assertFalse(load.contains(".videos(c)"));
         }
     }
+
+    /** You ask again yourself: the failure kept for the rows doesn't answer. */
+    @Test
+    public void askedAgainByYouTheServiceIsAsked() throws Exception {
+        AtomicInteger asks = new AtomicInteger();
+        PastStreams.Source failing = c -> {
+            asks.incrementAndGet();
+            throw new IOException("down");
+        };
+        for (int i = 0; i < 3; i++) {
+            if (i == 2) PastStreams.again(channel("again"));
+            try {
+                PastStreams.of(channel("again"), failing, 1_000 + i);
+                org.junit.Assert.fail();
+            } catch (IOException expected) {
+                assertEquals("down", expected.getMessage());
+            }
+        }
+        assertEquals("the second look took the kept failure, the third asked", 2, asks.get());
+    }
 }

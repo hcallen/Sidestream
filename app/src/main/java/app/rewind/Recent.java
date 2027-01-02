@@ -87,6 +87,10 @@ final class Recent<V> {
         }
     }
 
+    synchronized void forget(String key) {
+        map.remove(key);
+    }
+
     synchronized void clear() {
         map.clear();
     }

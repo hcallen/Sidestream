@@ -101,7 +101,7 @@ public class ProgressPillTest {
         String[][] begins = {
                 {"SearchActivity", "pill.begin(\"live\", I18n.t(\"Loading live streams…\"))"},
                 {"SearchActivity", "begin(\"channels\", only == null ? I18n.t(\"Searching channels…\") : I18n.f(\"Searching %s…\", only.label))"},
-                {"MultiView", "pickerWait(a, loading[0] ? I18n.t(\"Checking who's live…\") : null);"},
+                {"StreamPicker", "I18n.t(\"Loading…\") : loading ? I18n.t(\"Checking who's live…\") : null);"},
                 {"SeekMaps", "ProgressPill.of(a).begin(key, I18n.t(what));"},
                 {"SettingsActivity", "pill.begin(key, I18n.t(\"Loading…\"));"},
                 {"SettingsActivity", "ProgressPill.of(this).begin(wait, I18n.t(\"Loading…\"));"},
@@ -116,7 +116,7 @@ public class ProgressPillTest {
         String[][] ends = {
                 {"SearchActivity", "if (last) liveLoading(false);"}, {"SearchActivity", "if (last) ProgressPill.of(this).end(\"channels\");"},
                 {"SearchActivity", "ProgressPill.of(this).end(\"channels\"); // an earlier search's"},
-                {"MultiView", ".onClose(() -> {\n            pickerWait(a, null);"}, {"SeekMaps", "if (pillWaits.remove(key)) ProgressPill.of(a).end(key);"},
+                {"StreamPicker", ".onClose(() -> {\n            wait(a, null);"}, {"SeekMaps", "if (pillWaits.remove(key)) ProgressPill.of(a).end(key);"},
                 {"SeekMaps", "for (String key : pillWaits) ProgressPill.of(a).end(key);"},
                 {"SettingsActivity", "pill.end(key);"}, {"SettingsActivity", "readHistory(null, () -> ProgressPill.of(this).end(wait), -1);"},
                 {"TvSync", "ProgressPill.of(a).end(wait);"}, {"StreamView", "ProgressPill.of(a).end(ProgressPill.key(\"carryOn\", this));"},

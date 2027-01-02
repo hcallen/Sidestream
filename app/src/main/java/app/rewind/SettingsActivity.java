@@ -637,16 +637,9 @@ public class SettingsActivity extends Activity implements Screens.Told {
 
     /** A text box, looking the same wherever Settings has one; what's typed in it outlives a rebuild ({@link Drafts}). */
     private EditText textBox(String key, String hint, String saved) {
-        EditText field = new EditText(this);
+        EditText field = Ui.textBox(this, hint, Sp.TEXT, 2, 14, 10);
         field.setText(drafts.show(key, saved));
-        field.setHint(I18n.t(hint));
-        field.setHintTextColor(Ui.MUTED);
-        field.setTextColor(Ui.TEXT);
-        field.setTextSize(Sp.TEXT);
-        field.setSingleLine(true);
         field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
-        field.setBackground(Ui.fieldBg(this, Ui.CARD, 2));
-        field.setPadding(Ui.dp(this, 14), Ui.dp(this, 10), Ui.dp(this, 14), Ui.dp(this, 10));
         boxes.put(key, field);
         return field;
     }
@@ -1776,9 +1769,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
             if (!r.interrupted && LiveState.checkedAt() > drawn) main.post(this::followsNow); // not for the check the list was drawn from
         });
         // On its own thread: a slow service mustn't keep the next look at who's live waiting.
-        Workers.run(() -> {
-            if (LastLive.ask(store)) main.post(this::followsNow);
-        });
+        LastLive.ask(store, true, this::followsNow);
     }
 
     /** When the list was last set against what is known: a check of who's live saved since then has something new for it. */
@@ -1813,6 +1804,7 @@ public class SettingsActivity extends Activity implements Screens.Told {
         List<String> keys = FollowFilter.keys(now.shown);
         List<String> gone = FollowList.gone(followOrder, keys);
         if (gone == null || !now.shows.equals(followShows) || !now.sort.equals(followSorted)
+                || (!gone.isEmpty() && followRows.size() != followOrder.size()) // one listed twice: only one of its rows is known here
                 || (!gone.isEmpty() && (keys.isEmpty() || (FollowFilter.BY_SERVICE.equals(now.sort) && FollowList.emptied(gone, keys))))) {
             build(false);
             return true;

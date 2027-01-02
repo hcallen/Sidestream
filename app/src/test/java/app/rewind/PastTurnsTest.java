@@ -110,7 +110,7 @@ public class PastTurnsTest {
             f.id = g[1];
             list.add(f);
         }
-        Map<Service, List<Store.Followed>> by = MainActivity.byService(list);
+        Map<Service, List<Store.Followed>> by = LiveState.byService(list, null, s -> true);
         assertEquals(Arrays.asList(Service.KICK, Service.RUMBLE, Service.TWITCH), new ArrayList<>(by.keySet()));
         assertEquals("t1", by.get(Service.TWITCH).get(0).id);
         assertEquals("t2", by.get(Service.TWITCH).get(1).id);

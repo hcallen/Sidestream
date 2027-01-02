@@ -175,7 +175,7 @@ public class PlayerAuditTest {
     @Test public void addingAStreamLeavesTheHighlightWhereItIs() throws Exception {
         String mv = Sources.main("MultiView");
         String add = Sources.method(mv, "    private void addPane(");
-        ScreensTest.inOrder(add, "newPane(c, null, 0, false);", "settle();", "beginPane(p.s);");
+        ScreensTest.inOrder(add, "newPane(c, v, startMs, false);", "settle();", "beginPane(p.s);");
         assertFalse(add.contains("active ="));
         assertFalse(add.contains("setActive("));
         assertFalse("nor as the pane is made", Sources.method(mv, "    private Pane newPane(").contains("active ="));

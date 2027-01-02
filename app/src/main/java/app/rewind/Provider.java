@@ -279,12 +279,22 @@ abstract class Provider {
     }
 
     /**
+     * When a past stream from its channel's list ended, in ms since 1970; 0 when it has no date. Twitch, Kick and Rumble
+     * date it by its start; YouTube by when its recording was put up, minutes after its end; Odysee and BitChute by its release.
+     */
+    static long endedAt(Video v) {
+        if (v.startedAt <= 0) return 0;
+        boolean byStart = v.service == Service.TWITCH || v.service == Service.KICK || v.service == Service.RUMBLE;
+        return byStart ? v.startedAt + Math.max(0, v.durationMs) : v.startedAt;
+    }
+
+    /**
      * When the newest of these past streams ended (one still live: now), in ms since 1970; null when none has a date.
      * For a service whose list of past streams says each one's start and length (Twitch, Kick).
      */
     static Long lastEnded(List<Video> past) {
         long last = 0;
-        for (Video v : past) if (v.startedAt > 0) last = Math.max(last, v.startedAt + Math.max(0, v.durationMs));
+        for (Video v : past) last = Math.max(last, endedAt(v));
         return last > 0 ? last : null;
     }
 

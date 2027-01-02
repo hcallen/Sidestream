@@ -182,6 +182,19 @@ final class Ui {
         return g;
     }
 
+    /** A one-line text box as every screen has it; what it is for, its keyboard, and who hears what's typed are the caller's. */
+    static android.widget.EditText textBox(Context c, String hint, float size, int strokeDp, int sideDp, int topDp) {
+        android.widget.EditText t = new android.widget.EditText(c);
+        t.setHint(I18n.t(hint));
+        t.setHintTextColor(MUTED);
+        t.setTextColor(TEXT);
+        t.setTextSize(size);
+        t.setSingleLine(true);
+        t.setBackground(fieldBg(c, CARD, strokeDp));
+        t.setPadding(dp(c, sideDp), dp(c, topDp), dp(c, sideDp), dp(c, topDp));
+        return t;
+    }
+
     /** A text box's background: its fill, with an accent outline (strokeDp wide) while it has focus. */
     static StateListDrawable fieldBg(Context c, int fill, int strokeDp) {
         return ringBg(c, fill, fill, strokeDp, 10);
@@ -190,13 +203,6 @@ final class Ui {
     /** Card background that shows an accent ring when focused. */
     static StateListDrawable cardBg(Context c) {
         return ringBg(c, CARD, CARD_FOCUS, 3, 10);
-    }
-
-    /** A tile that adds something: a dashed outline, a tile's own look while focused. */
-    static StateListDrawable dashedBg(Context c) {
-        GradientDrawable off = rounded(0, dp(c, 10));
-        off.setStroke(dp(c, 1.5f), 0xFF3A4147, dp(c, 6), dp(c, 5));
-        return focusBg(focusRing(c, CARD_FOCUS, 3, 10), off);
     }
 
     private static final int[] FOCUSED = {android.R.attr.state_focused}, SELECTED = {android.R.attr.state_selected}, ANY = {};
@@ -903,10 +909,10 @@ final class Ui {
         return f;
     }
 
-    /** The round picture with its service's icon on the corner (a menu's rows of streams). */
-    static FrameLayout avatarOn(Context c, ImageLoader images, String name, String avatar, int sizeDp, Service service) {
+    /** The round picture with its service's icon on the corner (a menu's rows of streams); {@code live}: in the red ring. */
+    static FrameLayout avatarOn(Context c, ImageLoader images, String name, String avatar, int sizeDp, Service service, boolean live) {
         FrameLayout f = new FrameLayout(c);
-        f.addView(avatarView(c, images, name, avatar, sizeDp, false), new FrameLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
+        f.addView(avatarView(c, images, name, avatar, sizeDp, live), new FrameLayout.LayoutParams(dp(c, sizeDp), dp(c, sizeDp)));
         FrameLayout corner = new FrameLayout(c);
         corner.setBackground(rounded(PANEL, dp(c, 5))); // a thin edge between the two
         corner.setPadding(dp(c, 2), dp(c, 2), dp(c, 2), dp(c, 2));
@@ -1610,7 +1616,7 @@ final class Ui {
 
     /** "Watch live", at the top of a menu: where a stream that's on is now. */
     static Sheet.Row watchLiveRow(Runnable live) {
-        return new Sheet.Row("🔴  Watch live", "Where the stream is now", live, false);
+        return new Sheet.Row("🔴  Watch live", null, live, false);
     }
 
     /** The same choices for a live tile and a video's long-press menu: unavailable live options stay shown greyed out. */
@@ -2002,7 +2008,7 @@ final class Ui {
                 store.addGroup(q);
                 made.accept(q);
             }));
-        }).entry(WebAccess.words("New group name (or type from phone)", "New group name"), text -> {
+        }).small().entry(WebAccess.words("New group name (or type from phone)", "New group name"), text -> {
             typed[0] = text;
             if (ref[0] != null) ref[0].refresh();
         }, null);
@@ -2120,6 +2126,13 @@ final class Ui {
         if (anchor == null) s.named(g.name);
     }
 
+    /** Each followed channel's profile picture: the one saved with the follow, else the one it came with (a live check doesn't always bring it). */
+    static java.util.function.Function<Channel, String> avatars(Store store) {
+        java.util.Map<String, String> saved = new java.util.HashMap<>();
+        for (Store.Followed f : shownFollowed(store)) saved.put(LiveState.key(f), f.avatar);
+        return c -> J.first(saved.get(LiveState.key(c)), c.avatar);
+    }
+
     static java.util.List<Store.Followed> shownFollowed(Store store) {
         java.util.List<Store.Followed> follows = store.allFollowed();
         follows.removeIf(f -> !Provider.shown(f.service));
@@ -2154,11 +2167,9 @@ final class Ui {
         ref[0] = Sheet.show(a, "Add stream", rows -> {
             Store.Group group = store.group(name);
             if (group == null) return;
-            String q = query[0].trim().toLowerCase(java.util.Locale.ROOT);
             for (Channel ch : all) {
                 if (svcFilter[0] != null && ch.service != svcFilter[0]) continue;
-                if (!q.isEmpty() && !ch.name.toLowerCase(java.util.Locale.ROOT).contains(q)
-                        && !ch.login.toLowerCase(java.util.Locale.ROOT).contains(q)) continue;
+                if (!ch.named(query[0])) continue;
                 rows.add(membershipRow(store, ch, group, null, onChange).badge(ch.service, ch.live));
             }
             if (rows.isEmpty()) {
@@ -2293,7 +2304,7 @@ final class Ui {
                     if (trimmed.isEmpty() || g.name.equals(trimmed)) return;
                     if (!renameGroup(store, trimmed, g, selected)) notice(a, I18n.t("A group with this name already exists"));
                     else if (onChange != null) onChange.run();
-                }, false))).search(WebAccess.words("New group name (or type from phone)", "New group name"), text -> name[0] = text);
+                }, false))).small().entry(WebAccess.words("New group name (or type from phone)", "New group name"), text -> name[0] = text, null);
                 sheet.searchBox().setText(g.name);
                 sheet.searchBox().selectAll();
                 sheet.focusSearch();

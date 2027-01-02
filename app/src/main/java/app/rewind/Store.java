@@ -176,13 +176,21 @@ final class Store {
     private static volatile java.util.Set<String> hiddenCache;
     /** Goes up with every change, so a list worked out while one happened isn't kept. */
     private static final java.util.concurrent.atomic.AtomicInteger hiddenGen = new java.util.concurrent.atomic.AtomicInteger();
+    /** Held to change what a list kept in memory ({@link #hiddenCache}, {@link #startedLive}) is from, and to keep one that is still right; never while one is worked out. */
+    private static final Object CACHE_LOCK = new Object();
     static final Object WRITE_LOCK = new Object();
+
+    private static void hiddenChanged() {
+        synchronized (CACHE_LOCK) {
+            hiddenGen.incrementAndGet();
+            hiddenCache = null;
+        }
+    }
 
     /** Clears in-memory caches after a backup restore or sync. */
     static void invalidateCaches() {
         migrated = false; // an old backup may bring old-style data back
-        hiddenGen.incrementAndGet();
-        hiddenCache = null;
+        hiddenChanged();
         unfolded = true;
         progressChanged();
     }
@@ -217,8 +225,7 @@ final class Store {
             if (!hide && !had) return; // none of them was hidden
             if (hide) for (Channel c : channels) list.add(Followed.of(c));
             settings.edit().putString("hidden", toJson(list, settings.getString("hidden", "[]"))).apply();
-            hiddenGen.incrementAndGet();
-            hiddenCache = null;
+            hiddenChanged();
         }
     }
 
@@ -229,7 +236,9 @@ final class Store {
             int gen = hiddenGen.get();
             h = new java.util.HashSet<>();
             for (Followed f : new Store(Provider.app).hiddenChannels()) h.add(f.key().toLowerCase(java.util.Locale.ROOT));
-            if (gen == hiddenGen.get()) hiddenCache = h;
+            synchronized (CACHE_LOCK) {
+                if (gen == hiddenGen.get()) hiddenCache = h;
+            }
         }
         return h;
     }
@@ -1098,8 +1107,10 @@ final class Store {
     private static final java.util.concurrent.atomic.AtomicInteger progressGen = new java.util.concurrent.atomic.AtomicInteger();
 
     private static void progressChanged() {
-        progressGen.incrementAndGet();
-        startedLive = null;
+        synchronized (CACHE_LOCK) {
+            progressGen.incrementAndGet();
+            startedLive = null;
+        }
     }
 
     /** One saved entry rewritten (by a caller holding WRITE_LOCK). */
@@ -1150,7 +1161,9 @@ final class Store {
             } catch (JSONException ignored) {
             }
         }
-        if (gen == progressGen.get()) startedLive = list;
+        synchronized (CACHE_LOCK) {
+            if (gen == progressGen.get()) startedLive = list;
+        }
         return list;
     }
 

@@ -94,10 +94,10 @@ public class LastLiveTest {
         assertEquals(DAY, LastLive.KEEP_MS);
         // The list's own ask: the due ones only, one ask at a time, and whoever isn't followed any more is forgotten.
         String last = Sources.main("LastLive");
-        assertTrue(Sources.method(last, "static boolean ask(Store store)").contains("return !asking.get() && ask(due(store.followed(), LiveState.liveNow().keySet()), true);"));
-        ScreensTest.inOrder(Sources.method(last, "private static boolean ask(List<Channel> due, boolean say)"), "if (due.isEmpty() || !asking.compareAndSet(false, true)) return false;",
+        assertTrue(Sources.method(last, "static void ask(Store store, boolean say, Runnable news)").contains("if (!ask(due(store.followed(), LiveState.liveNow().keySet()), say, news) && ended != before) App.MAIN.post(news);"));
+        ScreensTest.inOrder(Sources.method(last, "private static boolean ask(List<Channel> due, boolean say, Runnable news)"), "if (due.isEmpty() && !asking.get()) return false;", "if (news != null) waiting.add(news);", "if (!asking.compareAndSet(false, true)) return true;",
                 "if (say) Inactive.among(due, Inactive.DEFAULT_DAYS);", "else Inactive.quietly(due, Inactive.DEFAULT_DAYS);",
-                "if (retryLater(kept, due, began, System.currentTimeMillis())) save();", "asking.set(false);");
+                "if (retryLater(kept, due, began, System.currentTimeMillis())) save();", "asking.set(false);", "ended++;", "for (Runnable r : waiting) App.MAIN.post(r);", "waiting.clear();"); // a group opened while another list asked never heard the answer
         // Only the services that can say are asked (BitChute's channels would be due for ever), and who isn't followed any more is forgotten.
         ScreensTest.inOrder(Sources.method(last, "private static List<Channel> due(List<Store.Followed> followed, Set<String> live)"), "if (tells.computeIfAbsent(f.service, LastLive::tells)) all.add(f.channel());",
                 "if (kept.keySet().retainAll(keys)) save();", "return due(all, kept, live, System.currentTimeMillis());");
@@ -155,8 +155,7 @@ public class LastLiveTest {
         // Who's live comes from the check every screen shares (the saved one while it is fresh), never one of its own.
         String check = Sources.method(settings, "private void followCheck()");
         ScreensTest.inOrder(check, "long drawn = followsAt;", "LiveState.check(store.allFollowed(), null, LiveState.freshMs(), 0, null);",
-                "if (!r.interrupted && LiveState.checkedAt() > drawn) main.post(this::followsNow);", "Workers.run(() -> {",
-                "if (LastLive.ask(store)) main.post(this::followsNow);");
+                "if (!r.interrupted && LiveState.checkedAt() > drawn) main.post(this::followsNow);", "LastLive.ask(store, true, this::followsNow);");
         // Back from a channel's screen the rows stay: what changed is taken out or touched, and the checks are asked for again.
         ScreensTest.inOrder(Sources.method(settings, "protected void onResume()"), "if (!built) {",
                 "if (FOLLOWED.equals(section) && followCount != null && followCount.getParent() == pane) {",
@@ -177,7 +176,7 @@ public class LastLiveTest {
         assertTrue(at.contains("return at > System.currentTimeMillis() ? 0 : at;"));
         assertFalse(at.contains("copy"));
         ScreensTest.inOrder(Sources.method(Sources.main("LastLive"), "static boolean inBackground(List<Store.Followed> followed, Set<String> live)"), "if (asking.get()) return true;", "List<Channel> due = due(followed, live);",
-                "if (due.isEmpty()) return false;", "Workers.run(() -> ask(due, false));", "return true;");
+                "if (due.isEmpty()) return false;", "Workers.run(() -> ask(due, false, null));", "return true;");
         String page = Sources.page();
         assertTrue(page.contains("(f.live?\"<span class='tag on-air'>Live now</span>\":\"\")"));
         assertTrue(page.contains("(!f.live&&f.last?\"<p class=fl>\"+esc(f.last)+\"</p>\":\"\")"));
@@ -189,5 +188,85 @@ public class LastLiveTest {
         assertTrue(page.contains("function loadF(again){clearTimeout(againF);if(again===true&&document.hidden){waitF=1;return}waitF=0;fetch("));
         assertTrue(page.contains("document.addEventListener('visibilitychange',function(){if(!document.hidden&&waitF)loadF(true)});"));
         assertTrue("nor does the clean-up's progress", page.contains("chkT=setInterval(function(){if(document.hidden)return;fetch(K+'/follows/checking'"));
+    }
+
+    private static Video past(Service s, String start, double hours) {
+        Video v = new Video();
+        v.service = s;
+        v.title = "Overnight";
+        v.startedAt = J.utc(start);
+        v.durationMs = (long) (hours * 3_600_000);
+        return v;
+    }
+
+    /** "how does last live handle streams that start in one day and end in another" (owner, 2027-01-01): by their end, everywhere. */
+    @Test public void aStreamOverMidnightWasLastLiveWhenItEnded() {
+        for (Service s : new Service[]{Service.TWITCH, Service.KICK, Service.RUMBLE}) {
+            Video v = past(s, "2026-12-29T22:00:00Z", 5);
+            long ended = J.utc("2026-12-30T03:00:00Z");
+            assertEquals("the group's line, " + s, Long.valueOf(ended), GroupActivity.lastAt(v, null));
+            assertEquals("what its service's answer says", Long.valueOf(ended), Provider.lastEnded(Collections.singletonList(v)));
+            assertEquals("found live before its end", Long.valueOf(ended), GroupActivity.lastAt(v, ended - 3_600_000));
+            assertEquals("a long one: still the stream it was last live with", "Overnight", GroupActivity.lastTitle(past(s, "2026-12-27T22:00:00Z", 50), ended));
+        }
+        // YouTube dates a recording by when it was put up, minutes after the end: its length isn't added again.
+        Video v = past(Service.YOUTUBE, "2026-12-30T03:05:00Z", 5);
+        assertEquals(Long.valueOf(J.utc("2026-12-30T03:05:00Z")), GroupActivity.lastAt(v, null));
+        v.startedAt = 0;
+        assertEquals("no date", 0, Provider.endedAt(v));
+    }
+
+    /** SpaceX, last live on Sep 3, 2023, was said to have been live on Jan 2, 2024: its channel page only says "3 years ago". */
+    @Test public void aRoughDateDoesNotReplaceTheRealOne() {
+        long now = System.currentTimeMillis();
+        for (String said : new String[]{"Streamed 3 years ago", "Streamed 11 months ago", "Streamed 2 weeks ago", "Streamed 1 day ago"}) {
+            Video v = new Video();
+            v.service = Service.YOUTUBE;
+            YouTubeWeb.ago(v, said);
+            long unit = said.contains("year") ? 365 * DAY : said.contains("month") ? 30 * DAY : said.contains("week") ? 7 * DAY : DAY;
+            long real = v.startedAt - unit * 9 / 10; // it says whole ones only
+            assertEquals(said, Long.valueOf(real), GroupActivity.lastAt(v, real));
+            assertEquals("nothing better known", Long.valueOf(v.startedAt), GroupActivity.lastAt(v, null));
+            assertEquals("another, older stream", Long.valueOf(v.startedAt), GroupActivity.lastAt(v, real - 2 * unit));
+            assertEquals("live since", Long.valueOf(now), GroupActivity.lastAt(v, now));
+        }
+        Video none = new Video();
+        YouTubeWeb.ago(none, "");
+        assertEquals(0, none.startedAt);
+    }
+
+    /** A check at 20:00 in Chicago is already tomorrow in UTC: the day after, the list still said "Today" or a day too late. */
+    @Test public void theDayAChannelWasFoundLiveIsTheTvsOwn() throws Exception {
+        java.util.TimeZone was = java.util.TimeZone.getDefault();
+        try {
+            String[][] zones = {{"America/Chicago", "2026-12-30T02:00:00Z", "2026-12-30T05:59:59Z"}, {"Asia/Tokyo", "2026-12-29T22:00:00Z", "2026-12-30T14:59:59Z"}, {"UTC", "2026-12-29T22:00:00Z", "2026-12-29T23:59:59Z"},
+                    {"America/Chicago", "2026-07-02T02:00:00Z", "2026-07-02T04:59:59Z"}};
+            for (String[] z : zones) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(z[0]));
+                long end = LiveState.endOf(LiveState.day(J.utc(z[1])));
+                assertEquals(z[0] + ": that day's last second", J.utc(z[2]), end / 1000 * 1000);
+                assertEquals("the same day on the TV", 0, Ui.days(J.utc(z[1]), end));
+            }
+        } finally {
+            java.util.TimeZone.setDefault(was);
+        }
+        assertTrue(Sources.method(Sources.main("LiveState"), "static synchronized Map<String, Long> seenLive()").contains("endOf(e.getValue())"));
+    }
+
+    /** Until 2026.12.24 the days were UTC's: read as the TV's own, an evening stream in America stood a day too late, and nothing put it right. */
+    @Test public void theDaysKeptByTheVersionBeforeAreTurnedIntoTheTvsOwn() throws Exception {
+        java.util.TimeZone was = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/Denver"));
+            int kept = (int) (J.utc("2026-12-30T03:00:00Z") / DAY); // Tuesday 20:00 there
+            assertEquals("that evening", LiveState.day(J.utc("2026-12-30T03:00:00Z")), LiveState.dayOfUtc(kept));
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Tokyo"));
+            assertEquals(LiveState.day(J.utc("2026-12-30T03:00:00Z")), LiveState.dayOfUtc(kept));
+        } finally {
+            java.util.TimeZone.setDefault(was);
+        }
+        String state = Sources.main("LiveState");
+        ScreensTest.inOrder(Sources.method(state, "    private static void load() {"), "boolean utc = !p.contains(SEEN);", "p.getString(utc ? SEEN_UTC : SEEN, ", "seen.put(key, utc ? dayOfUtc(days.optInt(key)) : days.optInt(key));");
+        assertTrue(state.contains("SEEN = \"seenDays\", SEEN_UTC = \"seen\";"));
     }
 }

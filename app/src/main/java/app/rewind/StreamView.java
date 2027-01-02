@@ -1290,6 +1290,12 @@ abstract class StreamView {
             progressAt = now;
         }
 
+        /** It can't go on: as when its reloads are used up. */
+        void gaveUp() {
+            recoveries = TRIES;
+            told = true;
+        }
+
         void reloaded(long now) {
             recoveredAt = progressAt = now;
             recoveries++;
@@ -1834,6 +1840,8 @@ abstract class StreamView {
         g.key = r.key;
         g.images = r.images;
         g.picture = r.picture;
+        g.wide = r.wide;
+        g.large = r.large;
         g.faces = r.faces;
         g.viewers = r.viewers;
         return g;

@@ -80,4 +80,9 @@ public class ReopenAfterUpdateTest {
                 queries > 0 && manifest.indexOf("android.settings.action.MANAGE_OVERLAY_PERMISSION", queries) > queries);
         assertTrue(manifest.contains("android.permission.SYSTEM_ALERT_WINDOW"));
     }
+
+    /** An install that couldn't be handed over left the mark: for an hour, an update put on another way opened Sidestream over whatever was on. */
+    @Test public void anInstallThatFailedLeavesNoMark() throws Exception {
+        ScreensTest.inOrder(Sources.main("Updater"), "if (id >= 0 && !committed) {", "ReopenAfterUpdate.notUpdating(app.getFilesDir());", "pi.abandonSession(id);");
+    }
 }

@@ -295,7 +295,7 @@ final class Http {
     static Object parse(String s) throws IOException {
         try {
             return new JSONTokener(s).nextValue();
-        } catch (JSONException e) {
+        } catch (JSONException | StackOverflowError e) { // nested without end: bad, and no reason to close the app
             throw new IOException("Bad response");
         }
     }

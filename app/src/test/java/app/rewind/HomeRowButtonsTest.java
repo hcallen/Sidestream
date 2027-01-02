@@ -71,7 +71,7 @@ public class HomeRowButtonsTest {
                 "int wantHint = row == hereRow && !hereInBar && hasTiles(row) ? View.VISIBLE : View.INVISIBLE;");
         assertTrue("a row filtered to nothing keeps them, or its filter could never be changed back",
                 home("private static boolean hasTiles(View row) {").contains("strip.getChildCount() > 0 && ((View) strip.getParent()).getVisibility() == View.VISIBLE"));
-        ScreensTest.inOrder(home("protected void onCreate(Bundle b) {"), "super.onLayout(changed, l, t, r, b);", "settleBars();", "if (Ui.isInside(now, col)) {", "barsFollow(now);");
+        ScreensTest.inOrder(home("protected void onCreate(Bundle b) {"), "super.onLayout(changed, l, t, r, b);", "settleBars();", "if (now != col && Ui.isInside(now, col)) {", "barsFollow(now);");
         for (String bars : new String[]{"private void barsFollow(View now) {", "private void showBar(View row) {", "private void settleBars() {", "private void placeClock() {"})
             assertFalse(bars + " runs in a layout: it must not ask for another", home(bars).contains("GONE);") || home(bars).contains("setLayoutParams") || home(bars).contains("requestLayout"));
     }

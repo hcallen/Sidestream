@@ -129,12 +129,12 @@ public class StoppedTest {
         ScreensTest.inOrder(Sources.method(web, "    private void coverSays(String text) {"), "coverText.setText(text);",
                 "coverSpinner.setVisibility(View.VISIBLE);", "stoppedShown = false;");
         // OK tries again, for a past stream and (through the shared live keys) a live one.
-        ScreensTest.inOrder(Sources.method(web, "    boolean retryOnOk() {"), "if (!saysStopped()) return false;", "tryStalledAgain();", "userPaused = false;", "recover();", "return true;");
+        ScreensTest.inOrder(Sources.method(web, "    boolean retryOnOk() {"), "if (!saysStopped()) return false;", "startAfresh();", "userPaused = false;", "recover();", "return true;");
         // ...and so does a play or pause key: a pause under the words would hold the page it loads next on its first picture.
         ScreensTest.inOrder(Sources.method(web, "    private void togglePlay() {"), "if (retried()) return;", "if (video == null) {", "if (loading()) {");
         ScreensTest.inOrder(Sources.method(web, "    void toggleLive() {"), "if (retried()) return;", "if (livePaused) playLive();", "else pauseLive();");
         // Loaded again some other way (a seek, another quality): that load gets its reloads back as well.
-        ScreensTest.inOrder(Sources.method(web, "    private void coverSays(String text) {"), "if (stoppedShown) {", "stoppedShown = false;", "if (stall.stopped()) tryStalledAgain();");
+        ScreensTest.inOrder(Sources.method(web, "    private void coverSays(String text) {"), "if (stoppedShown) {", "stoppedShown = false;", "if (stall.stopped()) startAfresh();");
         // A frozen page that still calls itself playing doesn't keep the TV awake under the words.
         assertTrue(Sources.method(web, "    boolean playingNow() {").contains("return !saysStopped() && playing(found, paused, userPaused, ended);"));
         assertTrue(Sources.method(Sources.main("StreamView"), "    final boolean liveKey(KeyEvent e) {").contains("if (retried()) return true;"));

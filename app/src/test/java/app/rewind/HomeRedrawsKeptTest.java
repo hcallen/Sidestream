@@ -57,7 +57,7 @@ public class HomeRedrawsKeptTest {
         ScreensTest.inOrder(rebind, "int first = list.getFirstVisiblePosition();", "for (int i = 0; i < list.getChildCount(); i++) {",
                 "rows.getView(first + i, list.getChildAt(i), list);");
         assertFalse("only the rows on screen, not the whole list", rebind.contains("notifyDataSetChanged"));
-        assertTrue("a row's line comes from the streams", Sources.method(groups, "    static String rowLine(").contains("GroupSort.latest(c, videos)"));
+        assertTrue("a row's line comes from the streams", groups.contains("rowLine(GroupActivity.this, c, GroupSort.latest(c, MainActivity.groupVideos),"));
     }
 
     /** The channel page built its whole top again on every return, changed or not. */

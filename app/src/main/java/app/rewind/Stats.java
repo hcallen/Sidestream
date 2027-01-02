@@ -207,16 +207,23 @@ final class Stats {
 
         /** "2026-03-08": the name a day's totals are kept under. */
         static String key(long t, java.util.TimeZone tz) {
+            return keys(tz, t)[0];
+        }
+
+        /** Each of these moments' days, by one formatter (making one is the slow part). */
+        static String[] keys(java.util.TimeZone tz, long... at) {
             SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
             f.setTimeZone(tz);
-            return f.format(t);
+            String[] out = new String[at.length];
+            for (int i = 0; i < at.length; i++) out[i] = f.format(at[i]);
+            return out;
         }
 
         /** A moment in each of the last {@code n} days, oldest first and {@code now} last: no day left out or twice. */
         static long[] last(int n, long now, java.util.TimeZone tz) {
             long[] out = new long[n];
+            Calendar cal = Calendar.getInstance(tz);
             for (int i = 0; i < n; i++) {
-                Calendar cal = Calendar.getInstance(tz);
                 cal.setTimeInMillis(now);
                 cal.add(Calendar.DAY_OF_MONTH, -i); // by the calendar, not 24 hours
                 out[n - 1 - i] = cal.getTimeInMillis();
@@ -226,6 +233,11 @@ final class Stats {
 
         static long[] last(int n) {
             return last(n, System.currentTimeMillis(), java.util.TimeZone.getDefault());
+        }
+
+        /** The names of the last {@code n} days, oldest first. */
+        static String[] lastKeys(int n) {
+            return keys(java.util.TimeZone.getDefault(), last(n));
         }
     }
 
@@ -259,8 +271,14 @@ final class Stats {
         }
         // Per service: Kick's "Just Chatting" and Twitch's are told apart ("cat:" alone, from before, has no service).
         if (it.category != null && !it.category.isEmpty()) bump("cats:" + it.service.name() + "|" + it.category, ms);
-        if (pendingSince == 0) pendingSince = now;
-        if (now - pendingSince > 60_000) flush();
+        flushWhenDue();
+    }
+
+    /** What has been added up is saved a minute after the first of it came, by the clock nobody sets. */
+    private static void flushWhenDue() {
+        long up = SystemClock.elapsedRealtime();
+        if (pendingSince == 0) pendingSince = up;
+        if (up - pendingSince > 60_000) flush();
     }
 
     private static void bump(String k, long ms) {
@@ -277,7 +295,7 @@ final class Stats {
         for (Map.Entry<String, String> x : names.entrySet()) e.putString(x.getKey(), x.getValue());
         if (pendingSessions > 0) e.putInt("sessions", p.getInt("sessions", 0) + pendingSessions);
         if (!p.contains("since")) e.putLong("since", System.currentTimeMillis());
-        if (netLast >= 0) e.putLong("net:last", netLast).putLong("net:boot", System.currentTimeMillis() - SystemClock.elapsedRealtime());
+        if (netLast >= 0) sampled(e);
         e.apply();
         pending.clear();
         names.clear();
@@ -367,7 +385,7 @@ final class Stats {
     /** The last {@code n} days' totals (today included) added up. */
     private static long sumDays(String prefix, int n) {
         long sum = 0;
-        for (long t : Days.last(n)) sum += get(prefix + day(t));
+        for (String day : Days.lastKeys(n)) sum += get(prefix + day);
         return sum;
     }
 
@@ -387,9 +405,9 @@ final class Stats {
         int days = since > now ? STREAK_DAYS : (int) Math.min(STREAK_DAYS, (now - since) / 86_400_000L + 2);
         int current = 0, longest = 0, run = 0;
         boolean counting = true;
-        long[] back = Days.last(days);
+        String[] back = Days.lastKeys(days);
         for (int i = 0; i < days; i++) { // today first
-            boolean watched = get("day:" + day(back[days - 1 - i])) >= 60_000;
+            boolean watched = get("day:" + back[days - 1 - i]) >= 60_000;
             if (watched) {
                 run++;
                 if (counting) current++;
@@ -586,15 +604,46 @@ final class Stats {
         watchedAt.put(src, new Object[]{s, weight, SystemClock.elapsedRealtime()});
     }
 
-    /** Reads back the last sample once per run; returns when the TV started. */
-    private static long loadNetLast() {
-        long boot = System.currentTimeMillis() - SystemClock.elapsedRealtime();
-        if (netLast == -2) {
-            netLast = prefs().getLong("net:last", -1);
-            // The counter starts again from zero when the TV restarts: everything since then is new.
-            if (netLast >= 0 && Math.abs(prefs().getLong("net:boot", 0) - boot) > 120_000) netLast = 0;
+    /** When the TV started, as its clock has it now. */
+    private static long boot() {
+        return System.currentTimeMillis() - SystemClock.elapsedRealtime();
+    }
+
+    /** How many times the TV has started, read once per run; 0 when it doesn't say. */
+    private static long boots = -1;
+
+    private static long boots() {
+        if (boots < 0) try {
+            boots = 0;
+            boots = android.provider.Settings.Global.getInt(Provider.app.getContentResolver(), android.provider.Settings.Global.BOOT_COUNT, 0);
+        } catch (RuntimeException ignored) { // not every TV lets it be read
         }
-        return boot;
+        return boots;
+    }
+
+    /** Reads back the last sample once per run. */
+    private static void loadNetLast() {
+        if (netLast != -2) return;
+        SharedPreferences p = prefs();
+        netLast = p.getLong("net:last", -1);
+        // The counter starts again from zero when the TV restarts: everything since then is new.
+        if (netLast >= 0 && restarted(p.getLong("net:boots", 0), boots(), p.getLong("net:boot", 0), boot())) netLast = 0;
+    }
+
+    /**
+     * Whether the TV started again since the last sample: by how many times it has ({@code boots}, 0: not known), else
+     * by when it did ({@code boot}), which a correction of its clock changes too.
+     */
+    static boolean restarted(long bootsThen, long boots, long bootThen, long boot) {
+        return bootsThen > 0 && boots > 0 ? bootsThen != boots : Math.abs(bootThen - boot) > 120_000;
+    }
+
+    /** The last sample's own keys, this TV's alone: never in a backup. */
+    static final List<String> SAMPLE = java.util.Arrays.asList("net:last", "net:boot", "net:boots");
+
+    /** Saves the last sample, and which start of the TV it's from. */
+    private static SharedPreferences.Editor sampled(SharedPreferences.Editor e) {
+        return e.putLong("net:last", netLast).putLong("net:boot", boot()).putLong("net:boots", boots());
     }
 
     private static synchronized void forget(Source src) {
@@ -614,11 +663,11 @@ final class Stats {
         long rx = android.net.TrafficStats.getUidRxBytes(uid), tx = android.net.TrafficStats.getUidTxBytes(uid);
         if (rx < 0 || tx < 0) return; // not counted on this TV
         long now = rx + tx;
-        long boot = loadNetLast();
+        loadNetLast();
         long d = netLast < 0 ? 0 : now >= netLast ? now - netLast : now;
         netLast = now;
         if (d <= 0) {
-            if (!prefs().contains("net:last")) prefs().edit().putLong("net:last", now).putLong("net:boot", boot).apply();
+            if (!prefs().contains("net:last")) sampled(prefs().edit()).apply();
             return;
         }
         long t = System.currentTimeMillis();
@@ -651,8 +700,7 @@ final class Stats {
             if (total == 0) netTo(BROWSE, rest, t);
             else for (Map.Entry<Service, Long> e : share.entrySet()) netTo(e.getKey().name(), (long) (rest * (e.getValue() / (double) total)), t);
         }
-        if (pendingSince == 0) pendingSince = t;
-        if (t - pendingSince > 60_000) flush();
+        flushWhenDue();
     }
 
     /** Not a service: menus, lists and pictures. */

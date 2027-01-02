@@ -7,6 +7,7 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.FutureTask;
 
 /**
  * Sign-in with a code (OAuth device flow), as TV apps do: the TV shows a short code, you enter it
@@ -173,15 +174,44 @@ final class OAuth {
         return token(refused, Http::postFormObject);
     }
 
-    synchronized String token(String refused, Ask ask) throws IOException {
-        long expected = generation();
-        String access = p.getString("access", "");
-        if (!access.equals(refused) && !access.isEmpty() && System.currentTimeMillis() < p.getLong("expiresAt", 0)) return access;
-        String refresh = p.getString("refresh", "");
-        if (refresh.isEmpty()) {
-            if (access.isEmpty()) throw new Http.HttpError(401, "not signed in");
-            return access;
+    String token(String refused, Ask ask) throws IOException {
+        FutureTask<String> on;
+        synchronized (this) {
+            long expected = generation();
+            String access = p.getString("access", "");
+            if (!access.equals(refused) && !access.isEmpty() && System.currentTimeMillis() < p.getLong("expiresAt", 0)) return access;
+            String refresh = p.getString("refresh", "");
+            if (refresh.isEmpty()) {
+                if (access.isEmpty()) throw new Http.HttpError(401, "not signed in");
+                return access;
+            }
+            if (refreshing == null || refreshing.isDone() || refreshingFor != expected) {
+                refreshing = new FutureTask<>(() -> refreshed(expected, refresh, ask));
+                refreshingFor = expected;
+                Thread t = new Thread(refreshing, "sign-in");
+                t.setDaemon(true);
+                t.start();
+            }
+            on = refreshing;
         }
+        try {
+            return on.get();
+        } catch (InterruptedException e) {
+            throw Workers.cancelled();
+        } catch (java.util.concurrent.ExecutionException e) {
+            if (e.getCause() instanceof IOException) throw (IOException) e.getCause();
+            throw new IOException(e.getCause());
+        }
+    }
+
+    /**
+     * The refresh on its way, for everyone who needs it, and the sign-in it is for. On a thread of its own: a service may
+     * take each refresh token only once, so an answer lost because its asker's screen closed meant signing in again.
+     */
+    private FutureTask<String> refreshing;
+    private long refreshingFor;
+
+    private String refreshed(long expected, String refresh, Ask ask) throws IOException {
         Map<String, String> f = new LinkedHashMap<>();
         f.put("client_id", cfg.clientId);
         if (cfg.clientSecret != null && !cfg.clientSecret.isEmpty()) f.put("client_secret", cfg.clientSecret);

@@ -283,6 +283,7 @@ final class Updater {
                 }
             } catch (Exception e) {
                 if (id >= 0 && !committed) {
+                    ReopenAfterUpdate.notUpdating(app.getFilesDir()); // or an update put on another way would open Sidestream
                     try { pi.abandonSession(id); } catch (Exception ignored) {}
                 }
                 main.post(() -> {

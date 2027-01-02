@@ -96,8 +96,8 @@ public class AuditHomeTest {
     }
 
     @Test public void aMenuRowDrawsANameItIsSetToAsItIs() throws Exception {
-        assertTrue(Sources.method(Sources.main("Sheet"), "    private static LinearLayout option(Activity a, Row r)")
-                .contains("r.rawValue ? Ui.rawText(a, r.value, Sp.SMALL, Ui.MUTED, true) : Ui.value(a, r.value, Sp.SMALL)"));
+        assertTrue(Sources.method(Sources.main("Sheet"), "    static LinearLayout option(Activity a, Row r)")
+                .contains("r.rawValue ? Ui.rawText(a, r.value, small, Ui.MUTED, true) : Ui.value(a, r.value, small)"));
     }
 
     @Test public void groupsLineUpsAndHiddenChannelsKeepTheirNames() throws Exception {
@@ -123,9 +123,9 @@ public class AuditHomeTest {
 
     /** "Music" as a stream's whole title came out as "Musik" in the picker, the saved chat stats, and a group's page. */
     @Test public void aStreamsTitleIsNotTranslatedInAMenu() throws Exception {
-        assertTrue("the picker's", Sources.main("Sheet").contains("new Row(c.name, c.liveTitle, action, false).named().namedValue()"));
+        assertTrue("the picker's", Sources.main("Sheet").contains("new Row(c.name, c.liveTitle, action, opens).named().namedValue()"));
         assertTrue(Sources.main("SettingsActivity").contains("Ui.dots(J.str(e, \"title\"), ChatStatsHistory.summary(e))"));
-        assertTrue(Sources.main("GroupActivity").contains("Ui.dots(I18n.t(\"Offline\"), last.title)"));
+        assertTrue(Sources.main("GroupActivity").contains("Ui.dots(infoLine(a, c, last, known), c.live || Planned.next(c) > 0 ? null : lastTitle(last, known))"));
         assertTrue("the next stream's title and channel", Sources.count(Sources.main("Next"), "false).named());") == 1 && Sources.count(Sources.main("Next"), "false).namedValue());") == 1);
         assertEquals("Vergangen · 5:00 · Music", Ui.dots(I18n.t("Past"), "5:00", "Music"));
     }

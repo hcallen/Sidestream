@@ -43,7 +43,7 @@ public class LessGreenTest {
 
     @Test public void settingsAndMenusColourTheirValuesTheSameWay() throws Exception {
         assertTrue(Sources.method(Sources.main("SettingsActivity"), "    private View row(View label, View note, String value, Runnable run) {").contains("Ui.value(this, value, Sp.TEXT)"));
-        assertTrue(Sources.method(Sources.main("Sheet"), "    private static LinearLayout option(Activity a, Row r) {").contains("Ui.value(a, r.value, Sp.SMALL)"));
+        assertTrue(Sources.method(Sources.main("Sheet"), "    static LinearLayout option(Activity a, Row r) {").contains("Ui.value(a, r.value, small)"));
     }
 
     @Test public void titlesAreWhite() throws Exception {

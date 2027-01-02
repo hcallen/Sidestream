@@ -150,13 +150,20 @@ public class AlertsTest {
             java.util.List<Store.Followed> mine = Arrays.asList(Store.Followed.of(channel("a", true)), Store.Followed.of(channel("b", true)));
             assertFalse("no check yet", Alerts.keepsFresh(mine));
             long up = android.os.SystemClock.elapsedRealtime();
-            Alerts.kept = new Alerts.Kept(set(A, B), up + 60_000);
+            Alerts.kept = new Alerts.Kept(set(A, B), up + 60_000, 0);
             assertTrue(Alerts.keepsFresh(mine));
-            Alerts.kept = new Alerts.Kept(set(A), up + 60_000);
+            Alerts.kept = new Alerts.Kept(set(A), up + 60_000, 0);
             assertFalse("one followed since", Alerts.keepsFresh(mine));
-            Alerts.kept = new Alerts.Kept(set(A, B), up);
+            Alerts.kept = new Alerts.Kept(set(A, B), up, 0);
             assertFalse("the next check never came", Alerts.keepsFresh(mine));
-            Alerts.kept = new Alerts.Kept(set(A, B), up + 60_000);
+            Alerts.kept = new Alerts.Kept(set(A, B), up + 600_000, up + 60_000); // a service didn't answer
+            assertTrue("changing channel doesn't ask every time", Alerts.keepsFresh(mine));
+            assertFalse("the pop-up's list: not within the minute", Alerts.askAgain());
+            Alerts.kept = new Alerts.Kept(set(A, B), up + 600_000, up);
+            assertTrue("then it asks, and shows what there is meanwhile", Alerts.askAgain());
+            Alerts.kept = new Alerts.Kept(set(A, B), up + 600_000, 0);
+            assertFalse("all answered", Alerts.askAgain());
+            Alerts.kept = new Alerts.Kept(set(A, B), up + 60_000, 0);
             Provider.app.getSharedPreferences("settings", 0).edit().putBoolean("liveAlerts", false).apply();
             assertFalse("pop-ups off: nothing checks", Alerts.keepsFresh(mine));
         } finally {
@@ -166,6 +173,6 @@ public class AlertsTest {
             else Provider.all.put(Service.YOUTUBE, was);
         }
         String check = Sources.method(Sources.main("Alerts"), "    private static void check() {");
-        ScreensTest.inOrder(check, "if (!App.visible()) {", "kept = null;", "return;", "LiveState.check(", "kept = r.answered ? new Kept(asked, up + nextMs() + CHECK_MS) : null;");
+        ScreensTest.inOrder(check, "if (!App.visible()) {", "kept = null;", "return;", "LiveState.check(", "kept = r.answered ? new Kept(asked, up + nextMs() + CHECK_MS, r.failed.isEmpty() ? 0 : up + CHECK_MS) : null;");
     }
 }

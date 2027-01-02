@@ -133,7 +133,7 @@ public class HomeFocusHeldTest {
     /** With the menu open, a tile drawn again (new viewers) was no longer the one to go back to: → went to the page's first. */
     @Test public void theMenuGoesBackToATileDrawnAgain() throws Exception {
         String home = Sources.main("MainActivity");
-        ScreensTest.inOrder(Sources.method(home, "    protected void onCreate(Bundle b)"), "if (Ui.isInside(now, col)) {", "lastContent = now;",
+        ScreensTest.inOrder(Sources.method(home, "    protected void onCreate(Bundle b)"), "if (now != col && Ui.isInside(now, col)) {", "lastContent = now;",
                 "side.contains(now) && !side.contains(was)) holdFocus(lastContent, col);");
         ScreensTest.inOrder(Sources.method(home, "    private View cameFrom()"), "lastContent.isShown()) return lastContent;", "placeOf(spots.get(col), col);", "firstIn(col)");
         assertTrue(Sources.method(home, "    private void backToContent()").contains("View back = cameFrom();"));

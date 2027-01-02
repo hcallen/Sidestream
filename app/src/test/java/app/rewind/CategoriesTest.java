@@ -631,7 +631,7 @@ public class CategoriesTest {
         // The Groups screen: its list is the group's rows, the categories' among the channels' (GroupSortTest has the order).
         String groupsSrc = Sources.main("GroupActivity");
         ScreensTest.inOrder(Sources.method(groupsSrc, "    private void select(boolean focusBar) {"), "full = ordered();", "List<Category> its = Categories.pictured(store, Store.shownCats(group, store.categories()));",
-                "rowsNow = GroupSort.withCategories(store, full, refs, group.sort, MainActivity.groupVideos, ref -> CategoryLive.counts(ref, asked, catsIn));",
+                "rowsNow = GroupSort.withCategories(store, full, refs, group.sort, MainActivity.groupVideos, lastLive, ref -> CategoryLive.counts(ref, asked, catsIn));",
                 "for (Channel c : rowsNow) if (!groupServices.contains(c.service)) groupServices.add(c.service);",
                 "int rows = updateChannels(channels, filterService(rowsNow, serviceFilter));", "showInfoAt(list.getSelectedItemPosition());",
                 "page.empty(channels.isEmpty() ?", "actions(focusBar, full, GroupSort.channels(channels));");
@@ -645,7 +645,7 @@ public class CategoriesTest {
         // The channels are sorted on their own first (owner, 2026-12-24: "the sorting doesn't work properly when you have a
         // category in a group"): nobody from a category is added among them, here or on Home.
         String orderedSrc = Sources.method(groupsSrc, "    private List<Channel> ordered() {");
-        ScreensTest.inOrder(orderedSrc, "List<Channel> list = members(group, followed);", "GroupSort.order(store, list, group.sort, MainActivity.groupVideos);", "return list;");
+        ScreensTest.inOrder(orderedSrc, "List<Channel> list = members(group, followed);", "GroupSort.order(store, list, group.sort, MainActivity.groupVideos, lastLive);", "return list;");
         assertFalse(orderedSrc.contains("addAll("));
         // Who is live in a category isn't kept any more, only how many: nothing lists them but Search, which asks itself.
         assertEquals(0, Sources.count(Sources.main("CategoryLive"), "List<Channel> channels"));
@@ -654,9 +654,9 @@ public class CategoriesTest {
         // counted for the service pills and filtered by them; each is counted once a drawing.
         ScreensTest.inOrder(home, "List<String> followedCats = store.categories();", "List<String> inGroups = groupCategories(groups, followedCats);",
                 "List<Category> cats = Categories.pictured(store, Store.shownCats(g, followedCats));", "for (Category c : cats) counts.merge(c.service, 1, Integer::sum);",
-                "if (members.isEmpty() && cats.isEmpty()) continue;", "cats.removeIf(c -> c.service != sel);", "GroupSort.order(store, members, g.sort, groupVideos);",
+                "if (members.isEmpty() && cats.isEmpty()) continue;", "cats.removeIf(c -> c.service != sel);", "GroupSort.order(store, members, g.sort, groupVideos, known);",
                 "for (Category c : cats) counted.put(c.ref(), CategoryLive.counts(c.ref(), inGroups, groupsAgain));",
-                "List<Channel> rowOf = GroupSort.withCategories(store, members, Category.refs(cats), g.sort, groupVideos, counted::get);", "for (GroupCard card : GroupCard.row(rowOf, groupVideos, g.sort, total, per)) {",
+                "List<Channel> rowOf = GroupSort.withCategories(store, members, Category.refs(cats), g.sort, groupVideos, known, counted::get);", "for (GroupCard card : GroupCard.row(rowOf, groupVideos, g.sort, total, per)) {",
                 "if (cat != null) tiles.add(categoryTileOf(cats.get(Category.at(cats, cat)), counted.get(cat)));",
                 "else tiles.add(channelTileOf(c, channelStatus(c), null));", "List<Integer> changed = drawn.changed(section, head, looks(tiles));");
         assertFalse("nobody from a category among the group's own tiles", home.contains("liveIn("));
@@ -1403,7 +1403,7 @@ public class CategoriesTest {
     /** Owner, 2026-12-24: the search hints name categories where categories are found; a chosen category has its name over the pop-up's list. */
     @Test public void theSearchHintsNameCategories() throws Exception {
         String search = Sources.main("SearchActivity"), mv = Sources.main("MultiView"), texts = Sources.i18n();
-        assertTrue(search.contains("field.setHint(I18n.t(\"Search channels, categories, or topics\"));"));
+        assertTrue(search.contains("new SearchPill(this, \"Search channels, categories, or topics\","));
         for (String gone : new String[]{"Search channels, games or topics", "Press OK or ▲ to search any streamer", "Followed live & past streams, or search any streamer", "Followed live & past streams, or search streamers and categories"}) {
             assertFalse(gone, texts.contains("\n" + gone + "\t"));
             assertEquals(gone, 0, Sources.count(search + mv, "\"" + gone + "\""));

@@ -99,12 +99,12 @@ public class KeyHintsTest {
         assertEquals("Выбрать", KeyHints.parse("OK  выбрать").get(0)[1]);
         assertEquals("选择", KeyHints.parse("OK  选择").get(0)[1]);
         java.util.Set<String> boxes = new java.util.TreeSet<>(java.util.Arrays.asList("Username, Username", "ChannelName, ChannelName", "Game or category, another one", NameList.HIDDEN.hint, NameList.WORDS.hint));
-        java.util.regex.Pattern given = java.util.regex.Pattern.compile("(?:setHint\\(I18n\\.t\\(|\\.(?:search|entry)\\((?:WebAccess\\.words\\()?)\"([^\"]+)\"(?:, \"([^\"]+)\")?|placeholder='\\{\\{[a-z]:([^}|]+)");
+        java.util.regex.Pattern given = java.util.regex.Pattern.compile("(?:new SearchPill\\(this, |Filter\\.find\\(|\\.(?:search|entry)\\((?:WebAccess\\.words\\()?)\"([^\"]+)\"(?:, \"([^\"]+)\")?|placeholder='\\{\\{[a-z]:([^}|]+)");
         for (java.io.File f : Sources.mainFiles()) {
             java.util.regex.Matcher m = given.matcher(Sources.main(f.getName()));
             while (m.find()) for (int g = 1; g <= 3; g++) if (m.group(g) != null) boxes.add(m.group(g));
         }
-        assertTrue("found " + boxes, boxes.containsAll(java.util.Arrays.asList("Search channels you follow…", "New group name", "Name (optional)", "Search channels, categories, or topics", "One per line…")));
+        assertTrue("found " + boxes, boxes.containsAll(java.util.Arrays.asList("Search channels you follow…", "New group name", "Name (optional)", "Search channels, categories, or topics", "Search by name…", "One per line…")));
         int seen = 0;
         for (String row : (Sources.i18n() + "\n" + Sources.asset("i18n-web.tsv")).split("\n")) {
             String[] c = row.split("\t", -1);
@@ -162,9 +162,16 @@ public class KeyHintsTest {
     /** The search box shows its whole hint in every language (it was cut off after "categories,"). Letters are measured roughly: 7 dp, and 14 dp for Chinese, Japanese, and Korean. */
     @Test
     public void theSearchBoxFitsItsHint() throws Exception {
+        fits("Search channels, categories, or topics", SearchActivity.FIELD_DP);
+        assertTrue(Sources.main("SearchActivity").contains("new LinearLayout.LayoutParams(Ui.dp(this, FIELD_DP),"));
+        fits("Search by name…", 222); // among a menu's pills
+        assertTrue(Sources.main("Sheet").contains("new LinearLayout.LayoutParams(Ui.dp(a, 222),"));
+    }
+
+    private static void fits(String hint, int box) throws Exception {
         String row = null;
         for (String l : Sources.asset("i18n.tsv").split("\n"))
-            if (l.startsWith("Search channels, categories, or topics\t")) row = l;
+            if (l.startsWith(hint + "\t")) row = l;
         assertNotNull(row);
         String[] hints = row.split("\t");
         assertEquals(13, hints.length);
@@ -172,8 +179,7 @@ public class KeyHintsTest {
         for (String h : hints) {
             int wide = 0;
             for (char c : h.toCharArray()) wide += c >= 0x3000 ? 14 : 7;
-            assertTrue(h + " needs " + (wide + icon + sides), wide + icon + sides <= SearchActivity.FIELD_DP);
+            assertTrue(h + " needs " + (wide + icon + sides), wide + icon + sides <= box);
         }
-        assertTrue(Sources.main("SearchActivity").contains("top.addView(field, new LinearLayout.LayoutParams(Ui.dp(this, FIELD_DP),"));
     }
 }

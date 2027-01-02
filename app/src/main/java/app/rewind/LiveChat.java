@@ -52,6 +52,9 @@ final class LiveChat {
     private ChatLines nativePanel;
     private TextView nativeEmpty;
     private View video;
+    /** The stream's view, where the chat page belongs (multi-view moves the panel to its chat column), and its place there. */
+    private FrameLayout pane;
+    private int pageAt;
     private String loaded;
     /** Goes up each time chat starts over or stops (main thread, under {@link #seen}'s lock): a reader of an earlier one stops. */
     private volatile int gen;
@@ -116,6 +119,8 @@ final class LiveChat {
         nativePanel.onMoved(this::drawPin); // its lines go to the merged chat, or come back: its pinned message with them
         nativeEmpty = ChatLines.hint(a, "Live chat");
         nativePanel.note(nativeEmpty);
+        pane = outer;
+        pageAt = outer.getChildCount();
         outer.addView(nativePanel, new FrameLayout.LayoutParams(Ui.dp(a, WIDTH_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
     }
 
@@ -132,8 +137,7 @@ final class LiveChat {
     /** Makes the page the first time it's needed, behind the chat panel. */
     @SuppressLint("SetJavaScriptEnabled")
     private void makePage() {
-        if (web != null || !(nativePanel.getParent() instanceof FrameLayout)) return;
-        FrameLayout outer = (FrameLayout) nativePanel.getParent();
+        if (web != null) return;
         web = WebContext.page(new WebView(new WebContext(a)));
         web.setBackgroundColor(0xFF0E0E10);
         web.setWebViewClient(new RewindWebClient(this::pageGone) {
@@ -149,7 +153,7 @@ final class LiveChat {
         });
         web.setFocusable(false);
         web.setVisibility(View.GONE);
-        outer.addView(web, outer.indexOfChild(nativePanel),
+        pane.addView(web, Math.min(pageAt, pane.getChildCount()),
                 new FrameLayout.LayoutParams(Ui.dp(a, WIDTH_DP), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END));
     }
 
@@ -1047,6 +1051,7 @@ final class LiveChat {
             synchronized (seen) {
                 seen.clear(); // another chat: none of its lines has been shown
                 vaughnShown.clear();
+                odyseeNewest = 0;
             }
         } else showWaiting(); // the same chat again: the lines the reader before had read come first
         ircLogin = key;
@@ -1272,6 +1277,22 @@ final class LiveChat {
         return fresh <= 0 ? 0 : Math.min(most, pollMs / fresh);
     }
 
+    /** When the newest comment handled in this Odysee chat was written. Under {@link #seen}'s lock. */
+    private long odyseeNewest;
+
+    /**
+     * Whether an Odysee comment is a new line of its chat. A pinned one comes with every list, however old: written
+     * before lines already handled it is only marked seen, or it would come back once {@link #seen} has forgotten it.
+     */
+    private boolean odyseeNew(org.json.JSONObject m, int myGen) {
+        synchronized (seen) {
+            long at = m.optLong("timestamp");
+            if (!firstTime(J.str(m, "comment_id"), myGen) || m.optBoolean("is_pinned") && at < odyseeNewest) return false;
+            odyseeNewest = Math.max(odyseeNewest, at);
+            return true;
+        }
+    }
+
     private void runOdysee(Channel c0, int myGen) {
         int failures = 0;
         boolean first = true;
@@ -1299,7 +1320,7 @@ final class LiveChat {
                 for (int i = 0; i < list.size(); i++) {
                     org.json.JSONObject m = list.get(i);
                     String id = J.str(m, "comment_id");
-                    if (id.isEmpty() || !firstTime(id, myGen) || i < skip) continue;
+                    if (id.isEmpty() || !odyseeNew(m, myGen) || i < skip) continue;
                     String user = odyseeName(m);
                     ChatStats cs = statsFor(first);
                     double tip = m.optDouble("support_amount", 0);
@@ -1574,11 +1595,11 @@ final class LiveChat {
                 int fresh = arr.length() - skip;
                 long spacing = first ? 0 : pollSpacing(YOUTUBE_POLL_MS, fresh, 600);
                 int n = 0;
-                for (int i = skip; i < arr.length(); i++) {
+                for (int i = 0; i < arr.length(); i++) {
                     org.json.JSONObject m = arr.optJSONObject(i);
                     if (m == null) continue;
-                    // The page was loaded again (after a pause): its lines from before are there again, and were shown.
-                    if (!firstTime(J.str(m, "id"), myGen)) continue;
+                    // The page was loaded again (after a pause): its lines from before are there again, and were shown or passed over.
+                    if (!firstTime(J.str(m, "id"), myGen) || i < skip) continue;
                     ChatStats cs = statsFor(first);
                     if (cs != null && myGen == gen) cs.youTube(m, 0); // counted here: support, roles and all
                     ChatSource.Message line = youTubeMessage(m);
@@ -1664,7 +1685,10 @@ final class LiveChat {
                     });
                     return;
                 }
-                Emotes.preload(Service.RUMBLE, chatId, this);
+                synchronized (seen) { // with release(): a chat closed while its page was read would stay registered for good
+                    if (myGen != gen) return;
+                    Emotes.preload(Service.RUMBLE, chatId, this);
+                }
                 Emotes.awaitLists(Service.RUMBLE, chatId, FIRST_LISTS_MS); // its emotes, before the feed is opened: nothing waits behind this
                 java.net.HttpURLConnection feed = Http.openFeed(RumbleProvider.chatFeed(chatId), RUMBLE_SILENCE_MS);
                 open = feed::disconnect;

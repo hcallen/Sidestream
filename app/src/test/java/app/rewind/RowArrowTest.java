@@ -76,7 +76,9 @@ public class RowArrowTest {
         assertFalse("drawn again when it changes", plain.sameView(opens));
         assertTrue("kept when the player copies its rows", StreamView.whileOpen(opens, () -> false).opens);
         assertFalse(StreamView.whileOpen(plain, () -> false).opens);
-        ScreensTest.inOrder(Sources.method(Sources.main("Sheet"), "    private static LinearLayout option(Activity a, Row r) {"),
-                "if (r.opens) {", "row.addView(in,", "\"›\"", "IMPORTANT_FOR_ACCESSIBILITY_NO", "row.addView(arrow);", "in.addView(said);");
+        ScreensTest.inOrder(Sources.method(Sources.main("Sheet"), "    static LinearLayout option(Activity a, Row r) {"),
+                "if (r.opens) {", "row.addView(in,", "row.addView(arrow(a));", "in.addView(said);");
+        assertTrue("and of someone not live, or a stream that asks", Sources.method(Sources.main("Sheet"), "    private static LinearLayout stream(Activity a, Row r) {").contains("if (r.opens) row.addView(arrow(a));"));
+        ScreensTest.inOrder(Sources.method(Sources.main("Sheet"), "    private static TextView arrow(Activity a) {"), "\"›\"", "IMPORTANT_FOR_ACCESSIBILITY_NO");
     }
 }

@@ -22,7 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * One group, opened from its card ({@link GroupsActivity}), laid out like WorldTV's: its channels in a numbered list, and beside it the
+ * One group, opened from its row ({@link GroupsActivity}), laid out like WorldTV's: its channels in a numbered list, and beside it the
  * highlighted channel's picture, details and keys. OK starts the stream; in a Custom group, Hold OK → Move up or down.
  */
 public final class GroupActivity extends Activity implements Screens.Told {
@@ -54,7 +54,7 @@ public final class GroupActivity extends Activity implements Screens.Told {
     private final Set<Channel> requestedStarts = Collections.newSetFromMap(new WeakHashMap<>());
     private boolean loadingVideos;
 
-    /** The menu's Groups, chosen on a group's page: back to the cards when they are still under it. */
+    /** The menu's Groups, chosen on a group's page: back to the list of groups when they are still under it. */
     static boolean toCards(Activity a) {
         if (!(a instanceof GroupActivity) || !App.has(GroupsActivity.class)) return false;
         a.finish();
@@ -110,6 +110,14 @@ public final class GroupActivity extends Activity implements Screens.Told {
         setContentView(side.wrap(page.root));
         reload();
         (channels.isEmpty() ? bar.getChildAt(0) : list).requestFocus(); // opened to pick a stream
+        // When the ones not live last streamed, asked at most once a day, as the Following list does.
+        LastLive.ask(store, false, () -> {
+            if (isFinishing() || isDestroyed()) return;
+            lastLive = LastLive.known(store);
+            if (GroupSort.DEFAULT.equals(group.sort) || GroupSort.RECENT.equals(group.sort)) select(false); // the order goes by it too
+            rebindShown();
+            showInfoAt(list.getSelectedItemPosition());
+        });
     }
 
     private void openStream(Channel c) {
@@ -144,6 +152,7 @@ public final class GroupActivity extends Activity implements Screens.Told {
         readAt = System.currentTimeMillis();
         followed.clear();
         followed.putAll(followed(store));
+        lastLive = LastLive.known(store);
         select(false);
     }
 
@@ -203,7 +212,7 @@ public final class GroupActivity extends Activity implements Screens.Told {
         return cat != null && cat.equals(GroupSort.category(now)) && was.live == now.live && was.viewers == now.viewers;
     }
 
-    /** {@code focusBar}: the pills may take the highlight (chosen in one of them). The group as it is saved now. Deleted, or renamed on the phone page: back to the cards. */
+    /** {@code focusBar}: the pills may take the highlight (chosen in one of them). The group as it is saved now. Deleted, or renamed on the phone page: back to the list of groups. */
     private void select(boolean focusBar) {
         Store.Group now = store.group(group.name);
         if (now == null) {
@@ -219,7 +228,7 @@ public final class GroupActivity extends Activity implements Screens.Told {
         List<String> refs = Category.refs(its), asked = CategoryLive.first(refs);
         art.clear();
         for (Category c : its) art.put(c.ref(), c.image);
-        List<Channel> rowsNow = GroupSort.withCategories(store, full, refs, group.sort, MainActivity.groupVideos, ref -> CategoryLive.counts(ref, asked, catsIn));
+        List<Channel> rowsNow = GroupSort.withCategories(store, full, refs, group.sort, MainActivity.groupVideos, lastLive, ref -> CategoryLive.counts(ref, asked, catsIn));
         for (Channel c : rowsNow) if (!groupServices.contains(c.service)) groupServices.add(c.service);
         groupServices.sort((a, b) -> a.label.compareToIgnoreCase(b.label));
         if (serviceFilter != null && !groupServices.contains(serviceFilter)) serviceFilter = null;
@@ -289,7 +298,7 @@ public final class GroupActivity extends Activity implements Screens.Told {
 
     private List<Channel> ordered() {
         List<Channel> list = members(group, followed);
-        GroupSort.order(store, list, group.sort, MainActivity.groupVideos);
+        GroupSort.order(store, list, group.sort, MainActivity.groupVideos, lastLive);
         return list;
     }
 
@@ -413,16 +422,34 @@ public final class GroupActivity extends Activity implements Screens.Told {
                 row.bind(drawn(c), String.valueOf(i + 1), c.name, categoryLine(cat), c.live, color(c));
                 return row;
             }
-            row.bind(c, String.valueOf(i + 1), (c == moving ? Icons.MOVE_HERE + "  " : "") + c.name, rowLine(c, MainActivity.groupVideos), c.live, color(c));
+            row.bind(c, String.valueOf(i + 1), (c == moving ? Icons.MOVE_HERE + "  " : "") + c.name, rowLine(GroupActivity.this, c, GroupSort.latest(c, MainActivity.groupVideos), lastLive.get(LiveState.key(c))), c.live, color(c));
             return row;
         }
     }
 
-    /** A row's second line: live, what and how many watching; or offline and when it last streamed. */
-    static String rowLine(Channel c, Map<String, List<Video>> videos) {
-        if (c.live) return Ui.liveLine(c);
-        Video last = GroupSort.latest(c, videos);
-        return last == null || Planned.next(c) > 0 ? Ui.offline(c) : Ui.dots(I18n.t("Offline"), last.title); // beside a plan it would read as that stream's
+    /** A row's second line: live, what and how many watching; or the panel's line and its last stream's title (owner, 2027-01-01). */
+    static String rowLine(android.content.Context a, Channel c, Video last, Long known) {
+        return Ui.dots(infoLine(a, c, last, known), c.live || Planned.next(c) > 0 ? null : lastTitle(last, known)); // beside a plan it would read as that stream's
+    }
+
+    /** When each followed channel was last live, as the Following list knows it ({@link LastLive#known}): for some there is no past stream to tell by. */
+    private Map<String, Long> lastLive = Collections.emptyMap();
+
+    /**
+     * When a channel was last live: what is known, or the end of its newest past stream when that is later. One dated
+     * only roughly ("3 years ago") counts as later only when it can't be the stream that is known. A check that found
+     * it live says only the day ({@link LiveState#endOf}): a stream that ended that day says when. Null: not known.
+     */
+    static Long lastAt(Video last, Long known) {
+        if (last == null || last.startedAt <= 0) return known;
+        long ended = Provider.endedAt(last);
+        if (known != null && last.roughBy == 0 && known == LiveState.endOf(LiveState.day(ended))) return ended;
+        return known != null && known >= ended - last.roughBy ? known : (Long) ended;
+    }
+
+    /** The newest past stream's title, while it is the last stream: one it has been live long after isn't. */
+    static String lastTitle(Video last, Long known) {
+        return last == null || last.startedAt > 0 && lastAt(last, known) - Provider.endedAt(last) > android.text.format.DateUtils.DAY_IN_MILLIS ? "" : last.title;
     }
 
     // ---------------- the panel beside the list ----------------
@@ -439,8 +466,9 @@ public final class GroupActivity extends Activity implements Screens.Told {
             return;
         }
         Video last = c.live ? null : GroupSort.latest(c, MainActivity.groupVideos);
+        Long known = lastLive.get(LiveState.key(c));
         long watched = Stats.channel(c);
-        page.info(c, GroupFace.picture(c, MainActivity.groupVideos), infoLine(this, c, last), color(c), c.live ? c.liveTitle : last == null ? "" : last.title,
+        page.info(c, GroupFace.picture(c, MainActivity.groupVideos), infoLine(this, c, last, known), color(c), c.live ? c.liveTitle : lastTitle(last, known),
                 watched >= 60_000 ? Icons.STATS_HERE + " " + I18n.f("You've watched %s", Stats.time(watched)) : "");
     }
 
@@ -448,9 +476,9 @@ public final class GroupActivity extends Activity implements Screens.Told {
      * The line under the picture: live, what and how many watching; or when it next goes live; or offline and when its
      * last stream was, worded as the Following list says it ("Offline · Last live: 3 days ago").
      */
-    static String infoLine(android.content.Context a, Channel c, Video last) {
-        return c.live ? Ui.liveLine(c) : last == null || Planned.next(c) > 0 ? Ui.offline(c)
-                : Ui.dots(I18n.t("Offline"), last.startedAt > 0 ? LastLive.line(a, last.startedAt) : null);
+    static String infoLine(android.content.Context a, Channel c, Video last, Long known) {
+        return c.live ? Ui.liveLine(c) : Planned.next(c) > 0 ? Ui.offline(c)
+                : Ui.dots(I18n.t("Offline"), LastLive.line(a, lastAt(last, known)));
     }
 
     /** The keys, one per line, for what the list can do right now; what anyone would try (OK, the arrows, Back) isn't said (owner, 2026-12-31). */
@@ -594,6 +622,12 @@ public final class GroupActivity extends Activity implements Screens.Told {
         // Keep vertical navigation inside the page, even while a pill changes width.
         if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN && bar.hasFocus()) {
             if (event.getAction() == KeyEvent.ACTION_DOWN && !channels.isEmpty()) list.requestFocus(View.FOCUS_DOWN);
+            return true;
+        }
+        // Up from the first row goes to the first pill (the services), not to the one that happens to be above the row's middle (owner, 2027-01-01).
+        if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP && event.getAction() == KeyEvent.ACTION_DOWN && list.hasFocus()
+                && list.getSelectedItemPosition() <= 0 && bar.getChildCount() > 0) {
+            bar.getChildAt(0).requestFocus();
             return true;
         }
         if (rowKeys.key(this, event)) return true; // OK, hold OK and Menu on a row

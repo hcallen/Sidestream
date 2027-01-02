@@ -104,13 +104,13 @@ public class GroupSortTest {
                     .putLong("ch:KICK:Delta", 120000).putLong("ch:KICK:Bravo", 30000)
                     .putLong("ch:KICK:alpha", 150000).putLong("ch:KICK:Charlie", 150000).apply();
             List<Channel> list = Arrays.asList(c, d, b, a);
-            GroupSort.sort(list, "own", java.util.Collections.emptyMap());
+            GroupSort.sort(list, "own", java.util.Collections.emptyMap(), java.util.Collections.emptyMap());
             assertEquals(Arrays.asList(c, d, b, a), list);
-            GroupSort.sort(list, "often", java.util.Collections.emptyMap());
+            GroupSort.sort(list, "often", java.util.Collections.emptyMap(), java.util.Collections.emptyMap());
             assertEquals(Arrays.asList(d, b, a, c), list);
-            GroupSort.sort(list, "longest", java.util.Collections.emptyMap());
+            GroupSort.sort(list, "longest", java.util.Collections.emptyMap(), java.util.Collections.emptyMap());
             assertEquals(Arrays.asList(a, c, d, b), list);
-            GroupSort.sort(list, "az", java.util.Collections.emptyMap());
+            GroupSort.sort(list, "az", java.util.Collections.emptyMap(), java.util.Collections.emptyMap());
             assertEquals(Arrays.asList(a, b, c, d), list);
         } finally {
             Provider.app = before;
@@ -123,17 +123,17 @@ public class GroupSortTest {
         live.live = true;
         List<Channel> members = new java.util.ArrayList<>(Arrays.asList(unknown, older, newer, live));
         java.util.Map<String, List<Video>> cache = new java.util.HashMap<>();
-        GroupSort.order(store, members, "default", cache);
+        GroupSort.order(store, members, "default", cache, java.util.Collections.emptyMap());
         assertEquals(Arrays.asList(live, unknown, older, newer), members);
         Video first = new Video(), last = new Video();
         first.startedAt = 100;
         last.startedAt = 200;
         cache.put(LiveState.key(older), Arrays.asList(first));
         cache.put(LiveState.key(newer), Arrays.asList(last));
-        GroupSort.order(store, members, "default", cache);
+        GroupSort.order(store, members, "default", cache, java.util.Collections.emptyMap());
         assertEquals(Arrays.asList(live, newer, older, unknown), members);
         live.live = false;
-        GroupSort.order(store, members, "default", cache);
+        GroupSort.order(store, members, "default", cache, java.util.Collections.emptyMap());
         assertEquals(Arrays.asList(newer, older, live, unknown), members);
     }
 
@@ -145,13 +145,13 @@ public class GroupSortTest {
         zed.liveStartedAt = 10; amy.liveStartedAt = 20; max.liveStartedAt = 30;
         List<Channel> members = new java.util.ArrayList<>(Arrays.asList(off, amy, max, zed));
         java.util.Map<String, List<Video>> none = new java.util.HashMap<>();
-        GroupSort.order(store, members, "default", none); // viewers unless set
+        GroupSort.order(store, members, "default", none, java.util.Collections.emptyMap()); // viewers unless set
         assertEquals(Arrays.asList(zed, max, amy, off), members);
         store.setLiveSort("newest");
-        GroupSort.order(store, members, "default", none);
+        GroupSort.order(store, members, "default", none, java.util.Collections.emptyMap());
         assertEquals(Arrays.asList(max, amy, zed, off), members);
         store.setLiveSort("name"); // ignoring case
-        GroupSort.order(store, members, "default", none);
+        GroupSort.order(store, members, "default", none, java.util.Collections.emptyMap());
         assertEquals(Arrays.asList(amy, max, zed, off), members);
         List<Channel> liveOnly = new java.util.ArrayList<>(Arrays.asList(zed, max, amy));
         store.setLiveSort("newest");
@@ -172,11 +172,11 @@ public class GroupSortTest {
         java.util.Map<String,List<Video>> videos = java.util.Collections.singletonMap(
                 LiveState.key(past), java.util.Collections.singletonList(v));
         List<Channel> list = Arrays.asList(off, old, unknown, fresh, past);
-        GroupSort.sort(list, "recent", videos);
+        GroupSort.sort(list, "recent", videos, java.util.Collections.emptyMap());
         assertEquals(Arrays.asList(fresh, old, unknown, past, off), list);
-        GroupSort.sort(list, "duration", videos);
+        GroupSort.sort(list, "duration", videos, java.util.Collections.emptyMap());
         assertEquals(Arrays.asList(old, fresh, unknown, off, past), list);
-        GroupSort.sort(list, "viewers", videos);
+        GroupSort.sort(list, "viewers", videos, java.util.Collections.emptyMap());
         assertEquals(Arrays.asList(unknown, old, fresh, off, past), list);
     }
 
@@ -214,7 +214,7 @@ public class GroupSortTest {
         java.util.Map<String, List<Video>> none = new java.util.HashMap<>();
         java.util.function.Function<String, List<String>> names = sort -> {
             List<String> out = new java.util.ArrayList<>();
-            for (Channel c : GroupSort.withCategories(store, channels, refs, sort, none, counts::get)) out.add(c.name);
+            for (Channel c : GroupSort.withCategories(store, channels, refs, sort, none, java.util.Collections.emptyMap(), counts::get)) out.add(c.name);
             return out;
         };
         assertEquals("live first, the most watched before the less, then the rest as they were",
@@ -236,9 +236,9 @@ public class GroupSortTest {
         assertFalse(GroupSort.face(music, counts.get(music)).live);
         assertFalse("not counted yet", GroupSort.face(slots, null).live);
         assertNotEquals("its own row, never a channel's", LiveState.key(face), LiveState.key(GroupSort.face(music, null)));
-        List<Channel> rows = GroupSort.withCategories(store, channels, refs, GroupSort.A_TO_Z, none, counts::get);
+        List<Channel> rows = GroupSort.withCategories(store, channels, refs, GroupSort.A_TO_Z, none, java.util.Collections.emptyMap(), counts::get);
         assertEquals("what's played, moved and counted", Arrays.asList(alpha, bravo, delta), GroupSort.channels(rows));
-        assertSame("a group without categories: its channels as they are", channels, GroupSort.withCategories(store, channels, java.util.Collections.emptyList(), GroupSort.A_TO_Z, none, counts::get));
+        assertSame("a group without categories: its channels as they are", channels, GroupSort.withCategories(store, channels, java.util.Collections.emptyList(), GroupSort.A_TO_Z, none, java.util.Collections.emptyMap(), counts::get));
         assertEquals("the group's own list isn't touched", Arrays.asList(delta, alpha, bravo), channels);
         // One piece orders them wherever a group is listed: Home's row and the Groups screen.
         for (String screen : Arrays.asList("MainActivity", "GroupActivity"))
@@ -255,7 +255,7 @@ public class GroupSortTest {
         last.name = "echo";
         last.login = "echo";
         List<Channel> members = new java.util.ArrayList<>(Arrays.asList(last, unnamed, named));
-        GroupSort.sort(members, GroupSort.A_TO_Z, new java.util.HashMap<>());
+        GroupSort.sort(members, GroupSort.A_TO_Z, new java.util.HashMap<>(), java.util.Collections.emptyMap());
         assertEquals(Arrays.asList(named, unnamed, last), members);
         assertTrue(GroupSort.byName(unnamed, last) < 0 && GroupSort.byName(last, unnamed) > 0 && GroupSort.byName(named, named) == 0);
     }
@@ -314,5 +314,62 @@ public class GroupSortTest {
         assertNull(store.group("Chess"));
         assertTrue(Sources.method(Sources.main("Ui"), "    static void editGroup(").contains("renameGroup(store, trimmed, g, selected)"));
         ScreensTest.inOrder(Sources.method(Sources.main("GroupActivity"), "    private void actions("), "group.name = g.name;", "getIntent().putExtra(EXTRA_NAME, g.name);", "select(true);");
+    }
+
+    /** The order is that of the dates the rows show: a channel without past streams seen live yesterday came last, under ones from weeks ago. */
+    @Test public void theOrderGoesByTheDatesShown() {
+        long now = System.currentTimeMillis(), day = 86_400_000L;
+        Channel seen = new Channel(), old = new Channel(), rough = new Channel();
+        Channel[] all = {old, rough, seen};
+        String[] names = {"old", "rough", "seen"};
+        java.util.Map<String, List<Video>> videos = new java.util.HashMap<>();
+        for (int i = 0; i < 3; i++) {
+            all[i].service = Service.YOUTUBE;
+            all[i].id = all[i].name = names[i];
+            if (all[i] == seen) continue;
+            Video v = new Video();
+            v.service = Service.YOUTUBE;
+            v.startedAt = now - 10 * day;
+            videos.put(LiveState.key(all[i]), Arrays.asList(v));
+        }
+        videos.get(LiveState.key(rough)).get(0).roughBy = 5 * day;
+        java.util.Map<String, Long> known = new java.util.HashMap<>();
+        known.put(LiveState.key(seen), now - day);
+        known.put(LiveState.key(rough), now - 12 * day); // known exactly: "about 10 days ago" is that stream
+        for (String sort : new String[]{GroupSort.RECENT, GroupSort.DEFAULT}) {
+            List<Channel> list = new java.util.ArrayList<>(Arrays.asList(all));
+            GroupSort.order(new Store(new FakePrefs.App()), list, sort, videos, known);
+            assertEquals(sort, Arrays.asList(seen, old, rough), list);
+        }
+    }
+
+    /** A check that found it live says only the day, as its end: two streams of one day stood by name, whichever ended last. */
+    @Test public void oneDaysStreamsGoByWhenTheyEnded() throws Exception {
+        long noon = J.utc("2026-12-29T18:00:00Z");
+        java.util.TimeZone was = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/Chicago"));
+            Channel first = new Channel(), last = new Channel();
+            java.util.Map<String, List<Video>> videos = new java.util.HashMap<>();
+            java.util.Map<String, Long> known = new java.util.HashMap<>();
+            for (Channel c : new Channel[]{first, last}) {
+                c.service = Service.TWITCH;
+                c.id = c.name = c == first ? "a" : "b";
+                Video v = new Video();
+                v.service = Service.TWITCH;
+                v.startedAt = c == first ? noon : noon + 3 * 3_600_000;
+                v.durationMs = 3_600_000;
+                videos.put(LiveState.key(c), Arrays.asList(v));
+                known.put(LiveState.key(c), LiveState.endOf(LiveState.day(noon)));
+            }
+            List<Channel> list = new java.util.ArrayList<>(Arrays.asList(first, last));
+            GroupSort.sort(list, GroupSort.RECENT, videos, known);
+            assertEquals("the one that ended last", Arrays.asList(last, first), list);
+            Video v = videos.get(LiveState.key(first)).get(0);
+            assertEquals("seen the day after: that is later", known.get(LiveState.key(first)) + 86_400_000L, (long) GroupActivity.lastAt(v, known.get(LiveState.key(first)) + 86_400_000L));
+        } finally {
+            java.util.TimeZone.setDefault(was);
+        }
+        ScreensTest.inOrder(Sources.main("GroupActivity"), "LastLive.ask(store, false, () -> {", "lastLive = LastLive.known(store);", "|| GroupSort.RECENT.equals(group.sort)) select(false);", "rebindShown();");
     }
 }

@@ -670,4 +670,84 @@ public class ServiceAnswersTest {
             Provider.app = before;
         }
     }
+
+    /**
+     * Twitch takes a refresh token once: an answer dropped because the screen that asked had closed left the old one
+     * here, and the next refresh signed the TV out. It is saved whoever is still waiting, and asked for once.
+     */
+    @Test
+    public void aRefreshIsSavedThoughItsAskerIsGone() throws Exception {
+        android.content.Context before = Provider.app;
+        Provider.app = new FakePrefs.App();
+        try {
+            OAuth.Config cfg = new OAuth.Config();
+            cfg.clientId = "id";
+            OAuth auth = new OAuth("test", cfg);
+            OAuth.DeviceCode d = new OAuth.DeviceCode();
+            d.generation = auth.generation();
+            assertTrue(auth.poll(d, (url, form) -> Http.object(Http.parse("{\"access_token\":\"old\",\"refresh_token\":\"r\"}"))));
+            java.util.concurrent.CountDownLatch asked = new java.util.concurrent.CountDownLatch(1), answers = new java.util.concurrent.CountDownLatch(1);
+            AtomicInteger refreshes = new AtomicInteger();
+            OAuth.Ask slow = (url, form) -> {
+                refreshes.incrementAndGet();
+                asked.countDown();
+                try {
+                    answers.await();
+                } catch (InterruptedException e) {
+                    throw Workers.cancelled();
+                }
+                return answer("new");
+            };
+            Object[] got = new Object[2];
+            Thread[] askers = new Thread[2];
+            for (int i = 0; i < 2; i++) {
+                int at = i;
+                askers[i] = new Thread(() -> {
+                    try {
+                        got[at] = auth.token("old", slow);
+                    } catch (IOException e) {
+                        got[at] = e;
+                    }
+                });
+                askers[i].start();
+                asked.await();
+            }
+            askers[0].interrupt(); // its screen closed
+            askers[0].join(5_000);
+            assertTrue("it stops waiting", got[0] instanceof java.io.InterruptedIOException);
+            answers.countDown();
+            askers[1].join(5_000);
+            assertEquals("the other has the answer", "new", got[1]);
+            assertEquals("and it is kept", "new", auth.token("old", slow));
+            assertEquals(1, refreshes.get());
+        } finally {
+            Provider.app = before;
+        }
+    }
+
+    /** A reply nested without end closed the app, from any thread. */
+    @Test
+    public void aReplyNestedWithoutEndIsOnlyABadOne() throws Exception {
+        assertTrue("Android's own reader has no limit, as the one in these tests has", Sources.method(Sources.main("Http"), "    static Object parse(String s) throws IOException {").contains("catch (JSONException | StackOverflowError e)"));
+        StringBuilder deep = new StringBuilder();
+        for (int i = 0; i < 300_000; i++) deep.append("{\"a\":");
+        assertThrows(IOException.class, () -> Http.parse(deep.toString()));
+        assertThrows(IOException.class, () -> YouTubeWeb.data("ytInitialData = " + deep));
+        assertThrows(IOException.class, () -> YouTubeWeb.data("ytInitialData = '" + deep + "'"));
+        assertTrue("its quoted form goes the same way", Sources.main("YouTubeWeb").contains("return Http.object(Http.parse(unescape(html.substring(i + 1, end))));"));
+    }
+
+    /** The raid listener takes a connection for working once Twitch took a subscription, and replaces a token it refuses. */
+    @Test
+    public void aRaidListenerNobodyListensToWaitsLonger() throws Exception {
+        String raids = Sources.main("Raids");
+        String run = Sources.method(raids, "    private static void runTwitch() {");
+        ScreensTest.inOrder(run, "if (subscribe(session, id)) {", "backoff.worked();", "else retryAt.put(");
+        assertEquals(1, Sources.count(run, "backoff.worked()"));
+        assertTrue(Sources.method(raids, "    private static boolean subscribe(String session, String broadcasterId) {").contains(".signed(true, h -> Http.postJson("));
+        ScreensTest.inOrder(Sources.method(Sources.main("TwitchProvider"), "    JSONObject signed(boolean own, Call call) throws IOException {"), "auth().token(refused)", "return call.with(h);", "if (e.code != 401 || refused != null) throw e;", "refused = t;");
+        String kick = Sources.method(Sources.main("KickProvider"), "    private void loadCategories() throws IOException {");
+        ScreensTest.inOrder(kick, "askingCats.lockInterruptibly();", "categoriesIfDue();", "askingCats.unlock();");
+        assertEquals("looked in while it's filled, neither list is ever half there", 2, Sources.count(Sources.main("KickProvider"), "        take(") ); // waiting on a slow Kick can be given up
+    }
 }

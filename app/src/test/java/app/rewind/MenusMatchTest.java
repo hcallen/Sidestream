@@ -180,7 +180,7 @@ public class MenusMatchTest {
         assertTrue(method(settings, "private View row(View label").contains("Ui.rowBg(this)"));
         assertTrue(method(sheet, "private View rowView(").contains("option(a, r)"));
         assertTrue(method(sheet, "private static void showDropdown(").contains("option(a, r)"));
-        assertTrue(method(sheet, "private static LinearLayout option(").contains("Ui.optionBg(a)"));
+        assertTrue(method(sheet, "static LinearLayout option(").contains("Ui.optionBg(a)"));
         assertTrue(method(Sources.main("GroupBar"), "static TextView iconPill(").contains("Ui.chip(tv, Ui.ACCENT, false, false)"));
         assertTrue(method(sheet, "private void styleChips()").contains("Ui.chip("));
         assertTrue(method(Sources.main("CompactChip"), "static void active(").contains("Ui.chip(chip, Ui.ACCENT, active, false)"));

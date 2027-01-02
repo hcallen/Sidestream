@@ -70,8 +70,9 @@ public class ChatFlowTest {
         assertTrue(s.contains("return myGen == gen && seen.first(id);"));
         // Kick, Odysee, YouTube and Rumble
         assertTrue(s.contains("if (id.isEmpty() || !firstTime(id, myGen)) continue;"));
-        assertTrue(s.contains("if (id.isEmpty() || !firstTime(id, myGen) || i < skip) continue;"));
-        assertTrue(s.contains("if (!firstTime(J.str(m, \"id\"), myGen)) continue;"));
+        assertTrue(s.contains("if (id.isEmpty() || !odyseeNew(m, myGen) || i < skip) continue;"));
+        assertTrue(s.contains("if (!firstTime(J.str(m, \"comment_id\"), myGen) || "));
+        assertTrue(s.contains("if (!firstTime(J.str(m, \"id\"), myGen) || i < skip) continue;"));
         assertTrue(s.contains("if (m == null || !firstTime(J.str(m, \"id\"), myGen)) continue;"));
         // No reader keeps a set of its own that a pause would empty.
         assertFalse(s.contains("LinkedHashSet<String> seen = new"));

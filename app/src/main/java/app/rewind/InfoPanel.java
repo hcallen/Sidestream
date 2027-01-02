@@ -131,13 +131,18 @@ final class InfoPanel {
             } else if (p[1].indexOf(':') < 0) { // an emoji
                 b.append(p[1]);
                 b.setSpan(new RelativeSizeSpan(PIC_LINES), from, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            } else loading = true; // a picture still loading shows nothing yet
+            } else { // a picture still loading shows nothing yet
+                loading = true;
+                missing.add(url);
+            }
         }
         return b;
     }
 
     /** A picture a value shows was still loading when it was styled: its row is filled again next time, to show it. */
     private boolean loading;
+    /** Those pictures: a panel whose rows say the same is filled again only once one of them is here. */
+    private final java.util.Set<String> missing = new java.util.HashSet<>();
 
     /** Every picture an item shows in its text (a profile picture's without its {@link #ROUND} mark). */
     static java.util.Set<String> pictures(String[] it) {
@@ -277,7 +282,9 @@ final class InfoPanel {
 
     void end(boolean small, boolean compact) {
         float sp = compact ? (small ? 9.5f : 11) : (small ? 10 : 12);
-        if (same(items, shownItems) && builtSp == sp) return;
+        int width = widest();
+        boolean arrived = missing.removeIf(url -> Emotes.cached(url) != null);
+        if (same(items, shownItems) && builtSp == sp && width == filledWidth && !arrived) return;
         boolean layoutSame = items.size() == shownItems.size();
         for (int i = 0; layoutSame && i < items.size(); i++) {
             String[] a = items.get(i), b = shownItems.get(i);
@@ -288,10 +295,12 @@ final class InfoPanel {
         boolean all = !layoutSame || sp != builtSp;
         if (all) build(sp, compact); // new rows, or the pane changed size
         builtSp = sp;
-        int width = widest();
         all |= width != filledWidth; // a multi-view pane can change size without new rows
         filledWidth = width;
-        if (all) loadingRows.clear();
+        if (all) {
+            loadingRows.clear();
+            missing.clear();
+        }
         // Only the rows that changed are filled again (each is measured and styled anew): most refreshes change one or two.
         java.util.BitSet refilled = new java.util.BitSet(items.size());
         for (int i = 0; i < items.size(); i++) {

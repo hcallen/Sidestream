@@ -30,7 +30,7 @@ final class LiveState {
     /** The channels the last check got an answer about (live or not): it says nothing about any other. */
     private static Set<String> answered = new HashSet<>();
     /**
-     * The day (in days since 1970) each channel was last found live by a check, by key: so the clean-up of inactive
+     * The day ({@link #day}) each channel was last found live by a check, by key: so the clean-up of inactive
      * channels ({@link Inactive}) never lists a streamer whose service keeps none of their past streams.
      */
     private static Map<String, Integer> seen = new HashMap<>();
@@ -704,8 +704,8 @@ final class LiveState {
         long now = System.currentTimeMillis();
         SharedPreferences.Editor e = prefs().edit();
         // Written only when somebody is live for the first time that day, not at every check.
-        boolean newlySeen = seenAfter(seen, checked, (int) (now / DAY_MS));
-        if (newlySeen) e.putString("seen", new JSONObject(seen).toString());
+        boolean newlySeen = seenAfter(seen, checked, day(now));
+        if (newlySeen) e.putString(SEEN, new JSONObject(seen).toString()).remove(SEEN_UTC);
         boolean goneChanged = goneAfter(gone, checked, only == null ? wanted : null);
         if (goneChanged) e.putString("gone", new JSONArray(gone).toString());
         if (only == null) { // one service's check isn't a new check of everything: the others weren't asked
@@ -717,6 +717,29 @@ final class LiveState {
         }
         if (newlySeen || goneChanged || only == null) e.apply(); // one service's check with nobody new: nothing to write
         return only == null ? at : 0;
+    }
+
+    /** The calendar day of a moment where the TV is, in days since 1970: an evening stream counts for that evening, not for UTC's next day. */
+    static int day(long at) {
+        return (int) Math.floorDiv(at + java.util.TimeZone.getDefault().getOffset(at), DAY_MS);
+    }
+
+    /** The days channels were found live, by the TV's own calendar; and as they were kept until 2026.12.24, by UTC's. */
+    private static final String SEEN = "seenDays", SEEN_UTC = "seen";
+
+    /**
+     * The {@link #day} for one of UTC's: the one it began on here. An evening in America was kept as the next day. One
+     * too early is put right by what the channel's service says; one too late would count over it.
+     */
+    static int dayOfUtc(int day) {
+        return day(day * DAY_MS);
+    }
+
+    /** The last moment of a {@link #day}. */
+    static long endOf(int day) {
+        long end = (day + 1) * DAY_MS - 1;
+        java.util.TimeZone here = java.util.TimeZone.getDefault();
+        return end - here.getOffset(end - here.getRawOffset());
     }
 
     /**
@@ -737,7 +760,7 @@ final class LiveState {
     static synchronized Map<String, Long> seenLive() {
         load();
         Map<String, Long> out = new HashMap<>();
-        for (Map.Entry<String, Integer> e : seen.entrySet()) out.put(e.getKey(), (e.getValue() + 1) * DAY_MS);
+        for (Map.Entry<String, Integer> e : seen.entrySet()) out.put(e.getKey(), endOf(e.getValue()));
         return out;
     }
 
@@ -777,10 +800,11 @@ final class LiveState {
                 Channel c = fromJson(a.optJSONObject(i));
                 if (c != null) live.put(key(c), c);
             }
-            JSONObject days = new JSONObject(p.getString("seen", "{}"));
+            boolean utc = !p.contains(SEEN);
+            JSONObject days = new JSONObject(p.getString(utc ? SEEN_UTC : SEEN, "{}"));
             for (java.util.Iterator<String> it = days.keys(); it.hasNext(); ) {
                 String key = it.next();
-                seen.put(key, days.optInt(key));
+                seen.put(key, utc ? dayOfUtc(days.optInt(key)) : days.optInt(key));
             }
         } catch (JSONException e) {
             at = 0;

@@ -170,7 +170,7 @@ final class YouTubeWeb {
         if (i < 0) throw new IOException("YouTube page without data");
         i += "ytInitialData = ".length();
         try {
-            if (html.charAt(i) == '{') return (JSONObject) new JSONTokener(html.substring(i)).nextValue();
+            if (html.charAt(i) == '{') return Http.object(Http.parse(html.substring(i)));
             if (html.charAt(i) != '\'') throw new IOException("YouTube page without data");
             int end = -1;
             for (int j = i + 1; j < html.length(); j++) {
@@ -183,7 +183,7 @@ final class YouTubeWeb {
                 }
             }
             if (end < 0) throw new IOException("YouTube page without data");
-            return new JSONObject(unescape(html.substring(i + 1, end)));
+            return Http.object(Http.parse(unescape(html.substring(i + 1, end))));
         } catch (IOException e) {
             throw e;
         } catch (Exception e) {
@@ -299,10 +299,10 @@ final class YouTubeWeb {
     private static final Pattern SUBSCRIBERS = Pattern.compile("\"([\\d.,]+[KMB]?) subscribers\"");
     private static final Pattern BROWSE_ID = Pattern.compile("\"browseId\":\"(UC[\\w-]{22})\"");
 
-    /** "Streamed 3 days ago" → roughly when. */
-    private static long ago(String s) {
+    /** "Streamed 3 days ago" → roughly when: the latest it can have been, and by how much it may have been earlier. */
+    static void ago(Video x, String s) {
         Matcher m = AGO.matcher(s.toLowerCase(Locale.ROOT));
-        if (!m.find() || m.group(1).length() > 6) return 0;
+        if (!m.find() || m.group(1).length() > 6) return;
         long n = Long.parseLong(m.group(1));
         long unit;
         switch (m.group(2)) {
@@ -314,7 +314,8 @@ final class YouTubeWeb {
             case "month": unit = 30 * 86_400_000L; break;
             default: unit = 365 * 86_400_000L;
         }
-        return System.currentTimeMillis() - n * unit;
+        x.startedAt = System.currentTimeMillis() - n * unit;
+        x.roughBy = unit + n * unit / 30; // it says whole ones only; and a month or year may be longer than counted here
     }
 
     private static String channelIdOf(JSONObject v) {
@@ -491,7 +492,7 @@ final class YouTubeWeb {
             x.durationMs = J.clock(text(v.optJSONObject("lengthText")));
             if (x.durationMs > 0 && x.durationMs < 61_000) continue; // Shorts
             x.category = category(vid); // only one whose page was read: the list doesn't say
-            x.startedAt = ago(text(v.optJSONObject("publishedTimeText")));
+            ago(x, text(v.optJSONObject("publishedTimeText")));
             p.videos.add(x);
         }
         p.channel = c;
@@ -552,7 +553,7 @@ final class YouTubeWeb {
         int i = h.indexOf(VIEW_COUNT);
         if (i < 0) return h.contains("\"isLiveNow\":true");
         try {
-            return ((JSONObject) new JSONTokener(h.substring(i + VIEW_COUNT.length() - 1)).nextValue()).optBoolean("isLive");
+            return Http.object(Http.parse(h.substring(i + VIEW_COUNT.length() - 1))).optBoolean("isLive");
         } catch (Exception e) {
             return false;
         }
@@ -567,7 +568,7 @@ final class YouTubeWeb {
         JSONObject d = null;
         for (int i = h.indexOf("\"videoDetails\":{"); i >= 0 && d == null; i = h.indexOf("\"videoDetails\":{", i + 16)) {
             try {
-                JSONObject o = (JSONObject) new JSONTokener(h.substring(i + 15)).nextValue();
+                JSONObject o = Http.object(Http.parse(h.substring(i + 15)));
                 if (!J.str(o, "videoId").isEmpty()) d = o;
             } catch (Exception ignored) {
             }

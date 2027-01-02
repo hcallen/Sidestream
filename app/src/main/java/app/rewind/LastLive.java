@@ -35,6 +35,8 @@ final class LastLive {
     /** By channel key ({@link LiveState#key}): {when its service says it last streamed (0: never, {@link #UNTOLD}), when that was asked}. */
     private static Map<String, long[]> kept;
     private static final AtomicBoolean asking = new AtomicBoolean();
+    /** Who wants to hear when the ask that is running ends: every screen that asked meanwhile, not only the one that began it. */
+    private static final List<Runnable> waiting = new ArrayList<>();
 
     /** Keeps what a service said of the channels asked about ({@code ids}); hands the answer back as it came. */
     static Map<String, Long> noted(Service s, List<String> ids, Map<String, Long> last, long now) {
@@ -117,7 +119,7 @@ final class LastLive {
         if (asking.get()) return true;
         List<Channel> due = due(followed, live);
         if (due.isEmpty()) return false;
-        Workers.run(() -> ask(due, false));
+        Workers.run(() -> ask(due, false, null));
         return true;
     }
 
@@ -144,16 +146,27 @@ final class LastLive {
     }
 
     /**
-     * Asks the services about the followed channels that are due, saying how far it is as the clean-up does. False
-     * when none were, or another list is asking already: there is nothing new to show. Network.
+     * Asks the services, on a worker, about the followed channels that are due. {@code say}: with the clean-up's pill on
+     * the TV (its own Following list asked); without, nothing shows there. {@code news}: run on the screen's thread once
+     * there may be something new, also when another list was asking already; never when none were due.
      */
-    static boolean ask(Store store) {
-        return !asking.get() && ask(due(store.followed(), LiveState.liveNow().keySet()), true);
+    static void ask(Store store, boolean say, Runnable news) {
+        int before = ended;
+        Workers.run(() -> {
+            if (!ask(due(store.followed(), LiveState.liveNow().keySet()), say, news) && ended != before) App.MAIN.post(news);
+        });
     }
 
-    /** {@code say}: with the clean-up's pill on the TV (its own Following list asked); without, nothing shows there. */
-    private static boolean ask(List<Channel> due, boolean say) {
-        if (due.isEmpty() || !asking.compareAndSet(false, true)) return false;
+    /** How many asks have ended: one that did between a screen's look at what is known and its turn here is news to it. */
+    private static volatile int ended;
+
+    /** False when there was nothing to ask and nobody asking: {@code news} isn't run. */
+    private static boolean ask(List<Channel> due, boolean say, Runnable news) {
+        synchronized (waiting) {
+            if (due.isEmpty() && !asking.get()) return false;
+            if (news != null) waiting.add(news);
+            if (!asking.compareAndSet(false, true)) return true;
+        }
         try {
             long began = System.currentTimeMillis();
             try {
@@ -165,13 +178,17 @@ final class LastLive {
                     if (retryLater(kept, due, began, System.currentTimeMillis())) save();
                 }
             }
-            return true;
         } catch (java.io.InterruptedIOException stopped) {
             Thread.currentThread().interrupt();
-            return false;
         } finally {
-            asking.set(false);
+            synchronized (waiting) {
+                asking.set(false);
+                ended++;
+                for (Runnable r : waiting) App.MAIN.post(r);
+                waiting.clear();
+            }
         }
+        return true;
     }
 
     /** Forgets what was read, so it's read again (another TV's data, or a test's). */

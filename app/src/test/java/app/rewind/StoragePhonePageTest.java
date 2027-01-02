@@ -623,9 +623,9 @@ public class StoragePhonePageTest {
                 Sources.count(Sources.main("SettingsActivity") + Sources.main("PhoneLink") + Sources.main("Diagnostics") + Sources.page(), "Startup diagnostics")
                         + Sources.count(Sources.main("Diagnostics"), "Timings on this TV") + Sources.count(Sources.page(), "summary .sub"));
         assertTrue(Sources.main("PhoneLink").contains("WebPage.rows(Diagnostics.rows(about), about)"));
-        String option = Sources.method(Sources.main("Sheet"), "private static LinearLayout option(Activity a, Row r)");
+        String option = Sources.method(Sources.main("Sheet"), "static LinearLayout option(Activity a, Row r)");
         ScreensTest.inOrder(option, "in.addView(said);", "if (about) in.addView(Ui.text(a, r.about, Sp.SMALL, Ui.MUTED, false));",
-                "Ui.value(a, r.value, Sp.SMALL);");
+                "Ui.value(a, r.value, small);");
     }
 
     /** On the TV the switch comes first, as on the page, and the rows for typing names have their own title (owner, 2026-12-22). */

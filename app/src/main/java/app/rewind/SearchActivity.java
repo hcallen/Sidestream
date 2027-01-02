@@ -7,14 +7,12 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
-import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
-import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.GridLayout;
 import android.widget.HorizontalScrollView;
@@ -65,7 +63,8 @@ public class SearchActivity extends Activity implements Screens.Told {
 
     private LinearLayout top, pillRow;
     private EditText field;
-    private TextView searchChip, clearBtn;
+    private SearchPill search;
+    private TextView clearBtn;
     private SideBar side;
     private TextView langBtn;
     private TextView serviceBtn, categoryBtn, followCatBtn, recentBtn, randomBtn;
@@ -123,20 +122,9 @@ public class SearchActivity extends Activity implements Screens.Told {
         top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 8), 0);
-        field = new EditText(this);
-        field.setHint(I18n.t("Search channels, categories, or topics"));
-        field.setHintTextColor(Ui.MUTED);
-        field.setTextColor(Ui.TEXT);
-        field.setTextSize(Sp.TEXT);
-        field.setSingleLine(true);
-        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        field.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        field.setShowSoftInputOnFocus(false);
+        search = new SearchPill(this, "Search channels, categories, or topics", "Search & browse", Sp.TEXT, null);
+        field = search.field;
         field.setOnClickListener(v -> showKeyboard());
-        field.setBackground(Ui.fieldBg(this, Ui.CARD, 2)); // outlined while it has focus, like every text box
-        field.setPadding(Ui.dp(this, 12), Ui.dp(this, 6), Ui.dp(this, 12), Ui.dp(this, 6));
-        field.setCompoundDrawablesRelative(Icons.drawable(this, Icons.SEARCH, 18), null, null, null);
-        field.setCompoundDrawablePadding(Ui.dp(this, 6));
         Ui.onKeyboardAction(field, () -> keyboardOpen = false, (v, id, e) -> {
             if (id == EditorInfo.IME_ACTION_SEARCH || id == EditorInfo.IME_ACTION_DONE
                     || (e != null && e.getKeyCode() == KeyEvent.KEYCODE_ENTER && e.getAction() == KeyEvent.ACTION_DOWN)) {
@@ -157,23 +145,11 @@ public class SearchActivity extends Activity implements Screens.Told {
             @Override public void afterTextChanged(Editable s) {
                 main.removeCallbacks(runSearch);
                 main.postDelayed(runSearch, Ui.TYPING_MS);
-                syncSearchChip();
                 if (clearBtn != null) clearShown();
             }
         });
-        // Collapsed search pill at rest (lit while a query is active); focusing it expands the text box.
-        searchChip = GroupBar.iconPill(this, Icons.SEARCH);
-        searchChip.setContentDescription(I18n.t("Search & browse"));
-        searchChip.setOnFocusChangeListener((v, focused) -> {
-            if (focused) focusSearch();
-        });
-        searchChip.setOnClickListener(v -> focusSearch());
-        top.addView(searchChip);
-        field.setVisibility(View.GONE);
-        top.addView(field, new LinearLayout.LayoutParams(Ui.dp(this, FIELD_DP), ViewGroup.LayoutParams.WRAP_CONTENT));
-        field.setOnFocusChangeListener((v, focused) -> {
-            if (!focused) setSearchExpanded(false);
-        });
+        search.addTo(top, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+                new LinearLayout.LayoutParams(Ui.dp(this, FIELD_DP), ViewGroup.LayoutParams.WRAP_CONTENT));
         HorizontalScrollView strip = new HorizontalScrollView(this);
         strip.setHorizontalScrollBarEnabled(false);
         strip.setFocusable(false);
@@ -268,24 +244,8 @@ public class SearchActivity extends Activity implements Screens.Told {
         }
     }
 
-    private void syncSearchChip() {
-        if (searchChip != null) CompactChip.active(searchChip, !query().isEmpty());
-    }
-
-    private void setSearchExpanded(boolean expanded) {
-        if (expanded) {
-            if (field.getVisibility() != View.VISIBLE) field.setVisibility(View.VISIBLE);
-        } else {
-            syncSearchChip();
-            if (field.getVisibility() != View.GONE) field.setVisibility(View.GONE);
-            if (searchChip.getVisibility() != View.VISIBLE) searchChip.setVisibility(View.VISIBLE);
-        }
-    }
-
     private void focusSearch() {
-        setSearchExpanded(true);
-        field.requestFocus();
-        if (searchChip.getVisibility() != View.GONE) searchChip.setVisibility(View.GONE);
+        search.focus();
     }
 
     private TextView button(String icon) {
@@ -299,7 +259,7 @@ public class SearchActivity extends Activity implements Screens.Told {
     }
 
     private String query() {
-        return field.getText().toString().trim();
+        return search.query();
     }
 
     private TextView label(LinearLayout col, String text) {
@@ -348,7 +308,6 @@ public class SearchActivity extends Activity implements Screens.Told {
         cats.selected = null;
         cats.pending = null;
         setFilter(null);
-        syncSearchChip();
         focusSearch();
     }
 
@@ -465,7 +424,7 @@ public class SearchActivity extends Activity implements Screens.Told {
         if (want == null) return;
         // Back from a category: the highlight on its tile again, unless it has been moved into the results meanwhile.
         View tile = catRow.findViewWithTag(want), at = getCurrentFocus();
-        if (tile != null && (at == null || at == field || at == searchChip || at.getParent() == pillRow)) tile.requestFocus();
+        if (tile != null && (at == null || at == field || at == search.chip || at.getParent() == pillRow)) tile.requestFocus();
     }
 
     /** A category's tile was chosen: its live streams on its service, with nothing typed any more. */
@@ -489,7 +448,6 @@ public class SearchActivity extends Activity implements Screens.Told {
         trail.chose(q, was, had, ref);
         if (!q.isEmpty()) field.setText("");
         main.removeCallbacks(runSearch);
-        syncSearchChip();
         refreshAll();
         clearShown();
         focusCategory();
@@ -517,7 +475,6 @@ public class SearchActivity extends Activity implements Screens.Told {
             field.setSelection(from.query.length());
         }
         main.removeCallbacks(runSearch); // not after a typing pause: now
-        syncSearchChip();
         refreshAll();
         clearShown();
         return true;
@@ -817,8 +774,7 @@ public class SearchActivity extends Activity implements Screens.Told {
      * ones down, while Android still counts the keyboard as shown.
      */
     private void showKeyboard() {
-        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-        if (imm != null) imm.showSoftInput(field, 0);
+        search.showKeyboard();
         keyboardOpen = true;
     }
 

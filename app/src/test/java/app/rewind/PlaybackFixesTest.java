@@ -49,14 +49,15 @@ public class PlaybackFixesTest {
         // whileOpen copies a row field by field: a field added to Row must be copied there too
         int fields = 0;
         for (java.lang.reflect.Field f : Sheet.Row.class.getDeclaredFields()) if (!f.isSynthetic() && !java.lang.reflect.Modifier.isStatic(f.getModifiers())) fields++;
-        assertEquals("Sheet.Row has a new field: copy it in StreamView.whileOpen", 25, fields);
+        assertEquals("Sheet.Row has a new field: copy it in StreamView.whileOpen", 27, fields);
         assertTrue("a sentence still wraps", StreamView.whileOpen(new Sheet.Row("X", null, () -> {}, false).wraps(), () -> false).wraps);
         String[][] faces = {{"Ann", "a.jpg"}};
-        assertSame("a group's pictures", faces, StreamView.whileOpen(Sheet.Row.group(null, "Relax", 1, faces, () -> {}), () -> false).faces);
+        assertTrue("a past stream's picture is wide", StreamView.whileOpen(Sheet.Row.video(null, new Video(), "Title", "Today", () -> {}, false), () -> false).wide);
+        assertSame("a group's pictures", faces, StreamView.whileOpen(Sheet.Row.group(null, "Relax", "1 live", faces, () -> {}), () -> false).faces);
         Channel c = new Channel();
         c.service = Service.KICK;
         c.viewers = 12;
-        Sheet.Row stream = Sheet.Row.stream(null, c, "a.jpg", null), same = StreamView.whileOpen(stream, () -> false);
+        Sheet.Row stream = Sheet.Row.stream(null, c, "a.jpg", null, false), same = StreamView.whileOpen(stream, () -> false);
         assertEquals("a stream's picture and viewers", "a.jpg 12", same.picture + " " + same.viewers);
         assertTrue(same.sameView(stream));
         assertEquals("a color's swatch keeps its color", 0xFF5EA8E3,

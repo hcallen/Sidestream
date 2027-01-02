@@ -81,4 +81,10 @@ final class Channel implements Serializable {
         c.hasPastStreams = hasPastStreams;
         return c;
     }
+
+    /** Whether {@code typed} is in its name or its link name; nothing typed is in every one. */
+    boolean named(String typed) {
+        String q = typed.trim().toLowerCase(java.util.Locale.ROOT);
+        return name.toLowerCase(java.util.Locale.ROOT).contains(q) || login.toLowerCase(java.util.Locale.ROOT).contains(q);
+    }
 }

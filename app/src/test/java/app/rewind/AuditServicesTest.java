@@ -270,7 +270,7 @@ public class AuditServicesTest {
             Provider.app = before;
             LiveState.reload();
         }
-        assertTrue(Sources.main("MultiView").contains("followedOrder(r.liveToShow())"));
+        assertTrue(Sources.main("StreamPicker").contains("followedOrder(r.liveToShow())"));
     }
 
     // ---------------- answers without their list ----------------

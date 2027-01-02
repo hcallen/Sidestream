@@ -499,8 +499,9 @@ public class PlannedTest {
         assertTrue("in words, which change at midnight, not the time alone", Sources.method(Sources.main("ChannelActivity"), "    private static String nextStream(Channel c)").contains("Ui.plannedAt(at)"));
         assertTrue(Sources.method(Sources.main("ChannelActivity"), "    private List<Object> headerFrom()").contains("nextStream(c)"));
         assertTrue(Sources.method(Sources.main("GroupActivity"), "    private String shownFrom()").contains("Planned.changes()"));
-        String groups = Sources.main("GroupActivity"), alone = "last == null || Planned.next(c) > 0 ? Ui.offline(c)";
-        assertEquals("the row and the pane: a planned time stands without the last stream's title or day", 3, groups.split(java.util.regex.Pattern.quote(alone), -1).length);
+        String groups = Sources.main("GroupActivity");
+        assertTrue("the row and the pane: a planned time stands without the last stream's day", Sources.method(groups, "    static String infoLine(").contains("Planned.next(c) > 0 ? Ui.offline(c)"));
+        assertTrue("and the row without its title", Sources.method(groups, "    static String rowLine(").contains("Planned.next(c) > 0 ? null : lastTitle(last, known)"));
         assertTrue("1.5.7 kept one time without a title: asked for again", Planned.fromJson("{\"kick:a\":[" + NOW + "," + NOW + "]}").isEmpty());
         assertNull("a saved answer isn't the live check's", Planned.fromJson("not json").get("x"));
     }

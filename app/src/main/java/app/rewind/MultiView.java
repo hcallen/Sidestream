@@ -43,7 +43,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     static final int MAX = 4;
     private static final long HUD_MS = 5000;
     /** Line-ups: web players start one after another so the TV isn't loading four pages at once. */
-    private static final long WEB_STAGGER_MS = 1200;
+    static final long WEB_STAGGER_MS = 1200;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private Store store;
@@ -64,229 +64,8 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     private DevicePanel device;
     private TextView hint;
 
-    /**
-     * What the stream picker lists: the followed channels that are live, of a service, in the order chosen for live
-     * streams; or a group's, in the order chosen for that group, as its own page and Home have it.
-     */
-    static List<Channel> pickerList(Store store, List<Channel> live, Service service, Store.Group group) {
-        List<Channel> out = new ArrayList<>();
-        if (group != null) {
-            Map<String, Channel> by = new java.util.HashMap<>();
-            for (Channel c : live) by.put(LiveState.key(c), c);
-            for (String k : group.keys) if (by.get(k) != null) out.add(by.get(k)); // as its custom order has them
-            GroupSort.order(store, out, group.sort, MainActivity.groupVideos);
-            return out;
-        }
-        for (Channel c : live) if (service == null || c.service == service) out.add(c);
-        GroupSort.sortLive(store, out);
-        return out;
-    }
-
-    /** How many of a group's live channels its row in the picker shows by their pictures. */
-    private static final int GROUP_FACES = 3;
-
-    /** The groups with someone live who isn't on screen already: what the picker's Groups tab lists. */
-    static List<Store.Group> liveGroups(List<Store.Group> groups, List<Channel> live, Set<String> onScreen) {
-        Set<String> keys = new HashSet<>();
-        for (Channel c : without(live, onScreen)) keys.add(LiveState.key(c));
-        List<Store.Group> out = new ArrayList<>();
-        for (Store.Group g : groups) if (!Collections.disjoint(g.keys, keys)) out.add(g);
-        return out;
-    }
-
-    /** Those that aren't on screen already. */
-    static List<Channel> without(List<Channel> live, Set<String> onScreen) {
-        List<Channel> out = new ArrayList<>();
-        for (Channel c : live) if (!onScreen.contains(LiveState.key(c))) out.add(c);
-        return out;
-    }
-
-    /**
-     * What the picker says with nothing to list. {@code looked}: the followed channels it looked among.
-     * {@code silent}: services that gave no answer. {@code playing}: one that would be listed is on screen already; with
-     * a service or a group chosen that says nothing about the others.
-     */
-    static String pickerNone(List<Store.Followed> looked, Set<Service> silent, boolean playing, Store.Group group, Service service) {
-        if (looked.isEmpty() && group == null && service == null) return I18n.t("Follow channels to see them here");
-        String why = unasked(looked, silent);
-        if (why != null) return why;
-        if (playing) return I18n.t(service != null || group != null ? "Nobody else here is live right now." : "Nobody else you follow is live right now.");
-        return group != null ? I18n.t("Nobody in this group is live right now.") : Browse.noneFollowed(service);
-    }
-
-    /** What kept these channels from being looked at: their services gave no answer, or all of them need signing in first; null: nothing. */
-    private static String unasked(List<Store.Followed> looked, Set<Service> silent) {
-        Set<Service> ready = java.util.EnumSet.noneOf(Service.class), gone = java.util.EnumSet.noneOf(Service.class);
-        for (Store.Followed f : looked) {
-            if (Provider.usable(f.service)) ready.add(f.service);
-            if (silent.contains(f.service)) gone.add(f.service);
-        }
-        if (ready.isEmpty() && !looked.isEmpty()) return I18n.t(Provider.of(looked.get(0).service).notReadyReason());
-        gone.retainAll(ready);
-        return gone.isEmpty() ? null : gone.size() > 1 && gone.equals(ready) ? Ui.unreachable((Service) null) : Ui.unreachable(gone);
-    }
-
-    /** The followed channels a service and a group narrow the picker to (null: all of them). */
-    private static List<Store.Followed> lookedAt(List<Store.Followed> followed, Service service, Store.Group group) {
-        List<Store.Followed> out = new ArrayList<>(followed);
-        out.removeIf(f -> service != null && f.service != service || group != null && !group.keys.contains(LiveState.key(f)));
-        return out;
-    }
-
-    /** The services the last check got no answer from about these; every one when there was none. */
-    private static Set<Service> silent(List<Store.Followed> followed) {
-        LiveState.Snapshot last = LiveState.read();
-        return last == null ? java.util.EnumSet.allOf(Service.class) : last.silent(followed);
-    }
-
-    /** The stream picker's wait on the screen's pill: this text, or none (null). */
-    private static void pickerWait(Activity a, String text) {
-        ProgressPill pill = ProgressPill.of(a);
-        if (text == null) pill.end("picker");
-        else pill.begin("picker", text);
-    }
-
     /** Dedicated background pool for live-stream picker fetches so single-thread player executors never block. */
-    private static final ExecutorService pickerPool = Executors.newCachedThreadPool();
-
-    /**
-     * The stream picker (Add stream, Change stream, and Switch channel): the people you follow who are live now, and
-     * nobody else (owner, 2026-12-31), so it opens from what the last check of who's live found and loads nothing more
-     * (but when YouTube's streams started, for the orders that go by it). Everyone live and the groups have a tab each
-     * (owner, 2027-01-01); with nobody live in a group there is only the one list, and no tabs.
-     */
-    private static Sheet openStreamPicker(Activity a, String title, Store store, Set<String> excludeKeys, Handler main,
-                                          java.util.function.Consumer<Channel> onPick) {
-        // While the pop-ups' check keeps who's live up to date, its answer is the list: nothing is asked again (owner, 2026-12-31).
-        final boolean kept = Alerts.keepsFresh(store.allFollowed());
-        List<Channel> cached = savedFollowedLive(store, kept);
-        // Else what there is shows at once, then is checked again when that's due (owner, 2026-12-21: adding a stream while
-        // watching one showed the list kept from the last check, with nothing saying it was out of date or checking).
-        final boolean[] loading = {cached == null || !kept && LiveState.due()};
-        final List<Channel>[] followedRef = new List[]{cached != null ? cached : new ArrayList<>()};
-        final Service[] service = {null};
-        final Store.Group[] group = {null}; // the one opened from the Groups tab
-        final List<Store.Group> groups = new ArrayList<>(), saved = store.groups();
-        final boolean[] groupsTab = {false};
-        final Runnable found = () -> {
-            groups.clear();
-            groups.addAll(liveGroups(saved, followedRef[0], excludeKeys));
-            if (groups.isEmpty()) groupsTab[0] = false; // the last one's people went
-        };
-        found.run();
-        final List<Store.Followed> followed = Ui.shownFollowed(store);
-        final List<Set<Service>> silent = new ArrayList<>(Collections.singletonList(silent(followed)));
-        final List<Service> services = new ArrayList<>();
-        final Map<String, String> pictures = new java.util.HashMap<>();
-        for (Store.Followed f : followed) {
-            pictures.put(LiveState.key(f), f.avatar);
-            if (Provider.usable(f.service) && !services.contains(f.service)) services.add(f.service);
-        }
-        final ImageLoader images = new ImageLoader();
-        final java.util.function.Function<Channel, String> picture = c -> J.first(pictures.get(LiveState.key(c)), c.avatar);
-        services.sort((x, y) -> x.label.compareToIgnoreCase(y.label));
-        final Set<Channel> startsAsked = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-        final Sheet[] sheetRef = {null};
-        final java.util.function.BooleanSupplier open = () -> !a.isFinishing() && sheetRef[0] != null && sheetRef[0].getParent() != null;
-        sheetRef[0] = Sheet.show(a, title, rows -> {
-            pickerWait(a, loading[0] ? I18n.t("Checking who's live…") : null);
-            // By when they started: YouTube's lists don't say, so those are asked for (once), as on Home.
-            GroupSort.fetchStarts(pickerPool, GroupSort.missingStarts(store, group[0] == null ? followedRef[0] : pickerList(store, followedRef[0], null, group[0]), group[0] == null ? GroupSort.DEFAULT : group[0].sort, startsAsked), () -> {
-                if (open.getAsBoolean()) sheetRef[0].refresh();
-            });
-            if (groupsTab[0] && group[0] == null) { // each a page of its own (owner, 2026-12-31)
-                for (Store.Group g : groups) {
-                    List<Channel> in = without(pickerList(store, followedRef[0], null, g), excludeKeys);
-                    String[][] faces = new String[Math.min(GROUP_FACES, in.size())][];
-                    for (int i = 0; i < faces.length; i++) faces[i] = new String[]{in.get(i).name, picture.apply(in.get(i))};
-                    rows.add(Sheet.Row.group(images, g.name, in.size(), faces, () -> {
-                        group[0] = g;
-                        sheetRef[0].page(g.name, null);
-                    }));
-                }
-                return;
-            }
-            final Service only = group[0] == null ? service[0] : null; // the service is a filter of everyone live, not of a group (owner, 2026-12-31)
-            List<Channel> all = pickerList(store, followedRef[0], only, group[0]), shown = without(all, excludeKeys);
-            for (Channel c : shown) rows.add(Sheet.Row.stream(images, c, picture.apply(c), () -> onPick.accept(c)));
-            if (shown.isEmpty() && !loading[0]) {
-                rows.add(new Sheet.Row(pickerNone(lookedAt(followed, only, group[0]), silent.get(0), !all.isEmpty(), group[0], only), null, () -> {}, true).wraps());
-            }
-        }).filters(pickerFilters(store, services, service, group, groupsTab, () -> {
-            Map<Service, Integer> n = new java.util.EnumMap<>(Service.class);
-            for (Channel c : without(pickerList(store, followedRef[0], null, group[0]), excludeKeys)) n.merge(c.service, 1, Integer::sum);
-            return n;
-        })).tabs(new String[]{"Everyone live", "Groups"}, () -> group[0] != null || groups.isEmpty() ? null
-                : new int[]{without(followedRef[0], excludeKeys).size(), groups.size()}, () -> groupsTab[0] ? 1 : 0, to -> groupsTab[0] = to == 1).backFirst(() -> {
-            if (group[0] == null) return false;
-            String from = "group:" + group[0].name;
-            group[0] = null;
-            sheetRef[0].page(I18n.t(title), from);
-            return true;
-        }).onClose(() -> {
-            pickerWait(a, null);
-            images.shutdown();
-        });
-
-        if (loading[0]) {
-            Runnable[] load = new Runnable[1];
-            load[0] = () -> {
-                LiveState.Result r = checkFollowedLive(store);
-                List<Channel> fresh = followedOrder(r.liveToShow());
-                main.post(() -> {
-                    // Out of time while another screen's check is on its way: what the last check said (if anything)
-                    // stays shown, still "checking", and that check's answer is taken when it ends (not a second check).
-                    loading[0] = r.pending != null;
-                    if (!open.getAsBoolean()) return;
-                    if (r.pending == null || r.answered) followedRef[0] = fresh;
-                    found.run();
-                    silent.set(0, r.answered ? silent(followed) : java.util.EnumSet.allOf(Service.class));
-                    sheetRef[0].refresh();
-                    if (r.pending != null) r.pending.thenRun(() -> main.post(() -> {
-                        if (open.getAsBoolean()) pickerPool.execute(load[0]);
-                    }));
-                });
-            };
-            pickerPool.execute(load[0]);
-        }
-        return sheetRef[0];
-    }
-
-    /** Whether there are streams to put in order: two or more, as on Home. */
-    static boolean sortable(Map<Service, Integer> counts) {
-        int n = 0;
-        for (int one : counts.values()) n += one;
-        return n >= 2;
-    }
-
-    /**
-     * The picker's pills: the service (with how many are live on each), where there's one to choose, and the order, which
-     * is Home's. They are about everyone live; in a group ({@code group}) there is only the order, and it is that group's.
-     * The list of groups ({@code groupsTab}) has neither.
-     */
-    private static List<Sheet.Filter> pickerFilters(Store store, List<Service> services, Service[] service, Store.Group[] group, boolean[] groupsTab,
-                                                    java.util.function.Supplier<Map<Service, Integer>> counts) {
-        List<Sheet.Filter> out = new ArrayList<>();
-        if (services.size() > 1) {
-            Sheet.Filter f = Ui.serviceFilter(services, service, counts);
-            java.util.function.BooleanSupplier everyone = () -> !groupsTab[0] && group[0] == null; // a group stays open when its last one ends, and the Groups tab goes then
-            out.add(new Sheet.Filter(f.icon, () -> everyone.getAsBoolean() ? f.label.get() : null, () -> everyone.getAsBoolean() && f.active.getAsBoolean(), f.choices, f.reset, f.serviceIcon));
-        }
-        RowOption order = RowOption.liveSort(store);
-        java.util.function.IntSupplier at = () -> group[0] == null ? Math.max(0, order.current()) : GroupSort.ALL.indexOf(group[0].sort);
-        java.util.function.Supplier<String[]> names = () -> group[0] == null ? order.names : Ui.labels(GroupSort.ALL, GroupSort::label);
-        out.add(new Sheet.Filter(Icons.SORT, () -> (!groupsTab[0] || group[0] != null) && sortable(counts.get()) ? I18n.t(names.get()[at.getAsInt()]) + " ▾" : null, () -> at.getAsInt() != 0, rows -> {
-            String[] all = names.get();
-            for (int i = 0; i < all.length; i++) {
-                int to = i;
-                rows.add(new Sheet.Row(Sheet.tick(i == at.getAsInt()) + I18n.t(all[i]), null, () -> {
-                    if (group[0] == null) order.set.accept(order.values[to]);
-                    else if (store.setGroupSort(group[0].name, GroupSort.ALL.get(to))) group[0].sort = GroupSort.ALL.get(to);
-                }, false));
-            }
-        }, null)); // a setting: Clear leaves it
-        return out;
-    }
+    static final ExecutorService pickerPool = Executors.newCachedThreadPool();
 
     /** Followed channels that are currently live, sorted by viewers across all usable services. */
     static List<Channel> loadFollowedLive(Store store) {
@@ -310,7 +89,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     }
 
     /** {@code partly}: also when it didn't answer for every one (asking again right away would hardly find out more). */
-    private static List<Channel> savedFollowedLive(Store store, boolean partly) {
+    static List<Channel> savedFollowedLive(Store store, boolean partly) {
         LiveState.Snapshot s = LiveState.read();
         if (s == null) return null;
         List<String> keys = new ArrayList<>();
@@ -325,7 +104,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     }
 
     /** Most watched first, hidden channels left out, each once. */
-    private static List<Channel> followedOrder(List<Channel> fl) {
+    static List<Channel> followedOrder(List<Channel> fl) {
         Collections.sort(fl, (a, b) -> Long.compare(b.viewers, a.viewers));
         fl = Store.dropHidden(fl);
         List<Channel> out = new ArrayList<>();
@@ -976,11 +755,11 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
     }
 
     /** Adds a stream beside the others. The highlight, and with it the sound, the keys and the chat, stays where it is: only you move it (owner, 2026-12-31). */
-    private void addPane(Channel c) {
+    private void addPane(Channel c, Video v, long startMs) {
         if (panes.size() >= MAX) return;
         Pane old = activePane();
         if (old != null) old.s.hideOverlays();
-        Pane p = newPane(c, null, 0, false);
+        Pane p = newPane(c, v, startMs, false);
         settle();
         beginPane(p.s);
     }
@@ -1657,16 +1436,16 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
 
     // ---------------- choosing streams ----------------
 
-    /** Picks someone you follow who is live: for a new pane (add) or in place of the highlighted one. */
+    /** Picks a stream of someone you follow, live or past: for a new pane (add) or in place of the highlighted one. */
     void pick(boolean add) {
         if (add && panes.size() >= MAX) return;
         Set<String> showing = showing();
         Pane cur = activePane();
         if (cur != null) cur.s.hideOverlays();
-        openStreamPicker(this, add ? "Add a stream" : "Change stream", store, showing, main, c -> {
-            if (add) addPane(c);
-            else playHere(c, null, 0, false);
-        });
+        new StreamPicker(this, add ? "Add a stream" : "Change stream", store, showing, (c, v, startMs) -> {
+            if (add) addPane(c, v, startMs);
+            else playHere(c, v, startMs, false);
+        }).show();
     }
 
     private String saveName = "";
@@ -1690,7 +1469,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
                 store.saveLineup(lineupNow(name));
                 Ui.notice(this, I18n.f("Saved line-up \"%s\"", name));
             }, false));
-        }).entry(WebAccess.words("Name (optional — or type from phone)", "Name (optional)"), text -> {
+        }).small().entry(WebAccess.words("Name (optional — or type from phone)", "Name (optional)"), text -> {
             saveName = text;
             if (saveSheet != null) saveSheet.refresh();
         }, null).onClose(() -> saveSheet = null);
@@ -1852,7 +1631,7 @@ public class MultiView extends Activity implements StreamView.Host, App.Backgrou
         if (does == CardKeys.EAT) return true;
         Channel c = alertChannel;
         dismissAlert();
-        if (does == CardKeys.ADD) addPane(c);
+        if (does == CardKeys.ADD) addPane(c, null, 0);
         else if (does == CardKeys.WATCH) playHere(c, null, 0, false);
         return true;
     }

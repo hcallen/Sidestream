@@ -207,7 +207,7 @@ public class RendererGoneTest {
         assertTrue("where the old one was", gone.contains("show(web, dead.getLayoutParams());"));
         assertTrue("its live chat sits beside the new one", gone.contains("liveChat.video(web)"));
         assertTrue("paused: a past video you paused (paused live is livePaused)",
-                gone.contains("carryOnAfterGone(afterGone(livePaused, video != null && userPaused, resumed));"));
+                Sources.method(ws, "    private void carryOnAfterGone() {").contains("carryOnAfterGone(afterGone(livePaused, video != null && userPaused, resumed));"));
         String carry = Sources.method(ws, "    private void carryOnAfterGone(int how) {");
         assertTrue("loads again as after a stall", carry.contains("case GONE_LOADS_NOW:\n                recover();"));
         int pausedCase = carry.indexOf("case GONE_LOADS_PAUSED:"), reload = carry.indexOf("recover();", pausedCase);
@@ -295,5 +295,30 @@ public class RendererGoneTest {
         assertTrue(take.indexOf("WebContext.isGone(web)") < take.indexOf("WebView w = web;"));
         assertTrue("and not said to be ready", Sources.method(ready, "static boolean has(").contains("WebContext.isGone(web)"));
         assertTrue("the freeing marks it", Sources.method(Sources.main("WebContext.java"), "static void gone(android.webkit.WebView w)").contains("markGone(w);"));
+    }
+
+    /** A page that keeps going was loaded again for good, several of them at once: after three in a row it says so, and they take turns. */
+    @Test
+    public void aPageThatKeepsGoingIsLeftAfterThree() throws Exception {
+        long now = 5_000_000;
+        int n = WebStream.lostInARow(0, 0, now);
+        assertEquals("the first", 1, n);
+        for (int i = 0; i < WebStream.MOST_LOST; i++) n = WebStream.lostInARow(n, now, now += 20_000);
+        assertEquals("the fourth, each soon after the other", 4, n);
+        assertTrue(n > WebStream.MOST_LOST);
+        assertEquals("one it played a while before", 1, WebStream.lostInARow(n, now, now + WebStream.LOST_APART_MS));
+        StreamView.Stall stall = new StreamView.Stall(now);
+        stall.gaveUp();
+        assertTrue("OK tries again", stall.stopped());
+        assertFalse("nothing reloads it meanwhile", stall.due(now + 600_000, 1, 1));
+        assertFalse("nor says it twice", stall.spent(now + 600_000, 1, 1));
+        stall.again(now);
+        assertFalse(stall.stopped());
+        ScreensTest.inOrder(Sources.method(Sources.main("WebStream"), "    private void playerGone("), "if (lost > MOST_LOST && resumed && !livePaused) {", "stall.gaveUp();", "stopped();", "return;",
+                "loadsFrom = now + wait + MultiView.WEB_STAGGER_MS;", "waitsToLoad = wait > 0;", "if (wait == 0) carryOnAfterGone();", "if (resumed && !livePaused) loadingCover();",
+                "if (released || web != mine) return;", "waitsToLoad = false;", "if (load == loadGeneration) carryOnAfterGone();");
+        assertTrue("one still waiting for its turn did nothing wrong", Sources.main("WebStream").contains("if (!waitsToLoad) lost = lostInARow(lost, lostAt, now);"));
+        ScreensTest.inOrder(Sources.method(Sources.main("WebStream"), "    private void startAfresh() {"), "tryStalledAgain();", "lost = 0;");
+        assertEquals("however you load it again", 1, Sources.count(Sources.main("WebStream"), "tryStalledAgain();"));
     }
 }

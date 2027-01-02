@@ -18,6 +18,8 @@ final class LineSpeed {
     /** Kept within what a stream can need and a wrong measure can do: 1 to 50 Mb/s. */
     private static final long LEAST = 1_000_000, MOST = 50_000_000;
     private static BandwidthMeter meter;
+    /** What the measure started from: it says so again after the network was gone, which isn't a measure. */
+    static long from;
 
     private LineSpeed() {
     }
@@ -32,7 +34,9 @@ final class LineSpeed {
         DefaultBandwidthMeter.Builder b = new DefaultBandwidthMeter.Builder(c.getApplicationContext());
         long last = last(c);
         if (last > 0) b.setInitialBitrateEstimate(last);
-        return meter = b.build();
+        meter = b.build();
+        from = meter.getBitrateEstimate();
+        return meter;
     }
 
     /** What was kept; 0: nothing. */
@@ -43,7 +47,7 @@ final class LineSpeed {
 
     /** Keeps what is measured now, when it has changed by a tenth or more. */
     static void keep(Context c, long bitsPerSecond) {
-        if (bitsPerSecond <= 0 || !worthKeeping(kept(c).getLong(KEY, 0), bitsPerSecond)) return;
+        if (bitsPerSecond <= 0 || bitsPerSecond == from || !worthKeeping(kept(c).getLong(KEY, 0), bitsPerSecond)) return;
         kept(c).edit().putLong(KEY, bitsPerSecond).apply();
     }
 

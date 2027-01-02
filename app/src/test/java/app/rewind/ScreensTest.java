@@ -212,7 +212,7 @@ public class ScreensTest {
         assertTrue(hide.title, hide.title.endsWith("Hide channel"));
         // Where to undo it is short and on a line of its own (owner, 2026-12-29), with room for both in the longer languages.
         assertEquals("Not shown in lists or pop-ups\nUnhide in Settings ▶ Services", hide.value);
-        assertTrue(Sources.method(Sources.main("Sheet"), "    private static LinearLayout option(Activity a, Row r) {").contains("v.setMaxLines(linesFor(r.value));"));
+        assertTrue(Sources.method(Sources.main("Sheet"), "    static LinearLayout option(Activity a, Row r) {").contains("v.setMaxLines(linesFor(r.value));"));
         assertEquals(4, Sheet.linesFor(hide.value));
         store.setHidden(c, true);
         Sheet.Row show = Ui.hideRow(null, store, c, null);

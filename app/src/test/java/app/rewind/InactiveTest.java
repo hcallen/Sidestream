@@ -359,7 +359,7 @@ public class InactiveTest {
         assertTrue("longer than the longest choice", LiveState.SEEN_DAYS > 365);
         for (int d : Inactive.DAYS) assertTrue(d < LiveState.SEEN_DAYS);
         String save = Sources.method(Sources.main("LiveState"), "private static synchronized long save(");
-        ScreensTest.inOrder(save, "boolean newlySeen = seenAfter(seen, checked, (int) (now / DAY_MS));", "if (newlySeen) e.putString(\"seen\", new JSONObject(seen).toString());");
+        ScreensTest.inOrder(save, "boolean newlySeen = seenAfter(seen, checked, day(now));", "if (newlySeen) e.putString(SEEN, new JSONObject(seen).toString()).remove(SEEN_UTC);");
         assertEquals("one write for the check, with or without it", 1, Sources.count(save, ".apply()"));
     }
 

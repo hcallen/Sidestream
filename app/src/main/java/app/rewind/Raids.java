@@ -99,7 +99,10 @@ final class Raids {
                         for (String id : want) {
                             long now = android.os.SystemClock.elapsedRealtime();
                             if (subscribed.contains(id) || now < retryAt.getOrDefault(id, 0L)) continue;
-                            if (subscribe(session, id)) subscribed.add(id);
+                            if (subscribe(session, id)) {
+                                subscribed.add(id);
+                                backoff.worked(); // not at the welcome: Twitch ends a connection that subscribes to nothing
+                            }
                             else retryAt.put(id, now + 30_000);
                         }
                     }
@@ -109,7 +112,6 @@ final class Raids {
                     String type = meta == null ? "" : J.str(meta, "message_type");
                     if ("session_welcome".equals(type) && pay != null && pay.optJSONObject("session") != null) {
                         session = J.str(pay.optJSONObject("session"), "id");
-                        backoff.worked();
                     } else if ("notification".equals(type) && pay != null && pay.optJSONObject("event") != null) {
                         org.json.JSONObject ev = pay.optJSONObject("event");
                         note(Service.TWITCH, J.str(ev, "to_broadcaster_user_id"), // Twitch looks channels up by id
@@ -132,16 +134,12 @@ final class Raids {
 
     private static boolean subscribe(String session, String broadcasterId) {
         try {
-            TwitchProvider tp = (TwitchProvider) Provider.of(Service.TWITCH);
-            Map<String, String> h = new HashMap<>();
-            h.put("Client-Id", Keys.get(Keys.TWITCH_CLIENT_ID));
-            h.put("Authorization", "Bearer " + tp.auth().token(null));
             org.json.JSONObject body = new org.json.JSONObject()
                     .put("type", "channel.raid").put("version", "1")
                     .put("condition", new org.json.JSONObject().put("from_broadcaster_user_id", broadcasterId))
                     .put("transport", new org.json.JSONObject().put("method", "websocket").put("session_id", session));
-            org.json.JSONArray data = Http.postJson("https://api.twitch.tv/helix/eventsub/subscriptions", h, body)
-                    .optJSONArray("data");
+            org.json.JSONArray data = ((TwitchProvider) Provider.of(Service.TWITCH))
+                    .signed(true, h -> Http.postJson("https://api.twitch.tv/helix/eventsub/subscriptions", h, body)).optJSONArray("data");
             return data != null && data.length() > 0 && "enabled".equals(data.getJSONObject(0).optString("status"));
         } catch (Exception e) {
             Crashes.warn("Raids: Twitch subscription failed, will retry", null);

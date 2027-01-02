@@ -184,8 +184,8 @@ public class SettingsPagesTest {
         String popUp = Sources.method(Sources.main("ChatMenu"), "    private void names(NameList list, java.util.Collection<Service> services, Runnable onBack) {");
         ScreensTest.inOrder(popUp, ".entry(list.hint, text -> {", "else if (addTyped(v.store, list, services.iterator().next(), typed[0], changed)) sheet[0].refresh();",
                 ".onBack(onBack);", "sheet[0].focusSearch();");
-        assertTrue(Sources.main("Ui").contains("}).entry(WebAccess.words(\"New group name (or type from phone)\", \"New group name\"), text -> {"));
-        assertTrue(Sources.main("MultiView").contains("}).entry(WebAccess.words(\"Name (optional — or type from phone)\", \"Name (optional)\"), text -> {"));
+        assertTrue(Sources.main("Ui").contains(").entry(WebAccess.words(\"New group name (or type from phone)\", \"New group name\"), text -> {"));
+        assertTrue(Sources.main("MultiView").contains("}).small().entry(WebAccess.words(\"Name (optional — or type from phone)\", \"Name (optional)\"), text -> {"));
 
         FakePrefs.App app = new FakePrefs.App();
         Store store = FakePrefs.store(app);

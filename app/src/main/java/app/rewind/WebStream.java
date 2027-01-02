@@ -1101,7 +1101,52 @@ final class WebStream extends StreamView {
         prepared = false; // a new page: nothing loaded ahead in it, and no player to switch channel in
         warm = false;
         embedUp = false;
+        long now = SystemClock.uptimeMillis();
+        if (!waitsToLoad) lost = lostInARow(lost, lostAt, now); // else the one before, still waiting for its turn: it had nothing to do with it
+        lostAt = now;
+        if (lost > MOST_LOST && resumed && !livePaused) { // it would go on for good, with "Loading…" on the screen
+            stall.gaveUp();
+            stopped();
+            return;
+        }
+        long wait = Math.max(0, loadsFrom - now);
+        loadsFrom = now + wait + MultiView.WEB_STAGGER_MS;
+        waitsToLoad = wait > 0;
+        if (wait == 0) carryOnAfterGone();
+        else {
+            if (resumed && !livePaused) loadingCover();
+            WebView mine = web;
+            int load = loadGeneration;
+            main.postDelayed(() -> {
+                if (released || web != mine) return;
+                waitsToLoad = false;
+                if (load == loadGeneration) carryOnAfterGone(); // else you went elsewhere in it meanwhile, which loaded it
+            }, wait);
+        }
+    }
+
+    private void carryOnAfterGone() {
         carryOnAfterGone(afterGone(livePaused, video != null && userPaused, resumed));
+    }
+
+    /** You load it again after it said it stopped: its reloads and its lost pages are counted from none. */
+    private void startAfresh() {
+        tryStalledAgain();
+        lost = 0;
+    }
+
+    /** Pages lost one soon after another before it's left to you, as with reloads that don't help ({@link Stall}). */
+    static final int MOST_LOST = 3;
+    static final long LOST_APART_MS = 60_000;
+    private int lost;
+    private long lostAt;
+    /** The new page is there, but waits for its turn to load ({@link #loadsFrom}). */
+    private boolean waitsToLoad;
+    /** When the next lost page may load: several go together when memory is short, and loading together would take it all again. */
+    private static long loadsFrom;
+
+    static int lostInARow(int before, long lastAt, long now) {
+        return before > 0 && now - lastAt < LOST_APART_MS ? before + 1 : 1;
     }
 
     /** Carries on in the player's new page, as {@link #afterGone} says. */
@@ -1314,10 +1359,14 @@ final class WebStream extends StreamView {
         }
         found = false;
         warm = false; // stuck: a whole new page, not just another channel in the same player
-        cover.setVisibility(View.VISIBLE);
-        coverSays(I18n.t("Loading…"));
+        loadingCover();
         openedAt = SystemClock.uptimeMillis();
         load(0);
+    }
+
+    private void loadingCover() {
+        cover.setVisibility(View.VISIBLE);
+        coverSays(I18n.t("Loading…"));
     }
 
     /** Sends a real tap to the middle of the player (Twitch's embed sometimes waits for one before it plays). */
@@ -2440,7 +2489,7 @@ final class WebStream extends StreamView {
         if (stoppedShown) {
             stoppedShown = false;
             // Loaded again some other way than OK (a seek, another quality): that load gets its three reloads too.
-            if (stall.stopped()) tryStalledAgain();
+            if (stall.stopped()) startAfresh();
         }
     }
 
@@ -2481,7 +2530,7 @@ final class WebStream extends StreamView {
             return true;
         }
         if (!saysStopped()) return false;
-        tryStalledAgain();
+        startAfresh();
         userPaused = false;
         recover();
         return true;

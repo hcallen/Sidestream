@@ -70,7 +70,7 @@ public class SizesTest {
         }
         // What is read as a picture: two codes to copy off the TV, the letters in a missing picture's place, and the
         // signs Badges and ServiceIcons draw, as big as the picture they stand for.
-        assertEquals(Arrays.asList("Badges px * (n <= 1 ? 0.55f : n == 2 ? 0.42f : 0.32f)", "Badges text.length() > 1 ? 14 : 18", "ChannelPage 72", "CodeLogin 44", "GroupsActivity i == 0 ? 40 : 22",
+        assertEquals(Arrays.asList("Badges px * (n <= 1 ? 0.55f : n == 2 ? 0.42f : 0.32f)", "Badges text.length() > 1 ? 14 : 18", "ChannelPage 72", "CodeLogin 44",
                 "ServiceIcons Math.max(9, sizeDp * 0.5f)", "Sheet 30", "Ui sizeDp / 2.6f"), loose);
         assertEquals("none is there for nothing", new TreeSet<>(Arrays.asList("LABEL", "SMALL", "TEXT", "NAME", "HEAD", "TITLE")), used);
     }

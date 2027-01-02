@@ -54,6 +54,15 @@ public class MainActivity extends Activity implements Screens.Told {
         final Map<String, Long> retryAt = new HashMap<>();
         /** Where each service's channels carry on at the next load: more than a load's worth of follows take turns. */
         final Map<Service, Integer> turn = new EnumMap<>(Service.class);
+
+        /** No channel is asked about any more: what they had goes, and so does an answer still on its way. */
+        void empty() {
+            gen++;
+            videos.clear();
+            byChannel.clear();
+            retryAt.clear();
+            lastKeys = "";
+        }
     }
     private TextView liveStatus;
     private boolean followLoading;
@@ -301,7 +310,7 @@ public class MainActivity extends Activity implements Screens.Told {
         scroll.getViewTreeObserver().addOnGlobalFocusChangeListener((was, now) -> {
             side.focusChanged(now);
             if (now == null) return;
-            if (Ui.isInside(now, col)) {
+            if (now != col && Ui.isInside(now, col)) { // the page itself only holds it while its rows are moved
                 lastContent = now;
                 barsFollow(now);
                 spots.remove(col);
@@ -456,11 +465,14 @@ public class MainActivity extends Activity implements Screens.Told {
         return l;
     }
 
-    /** Puts the rows in the order chosen in Settings and leaves out hidden ones. */
+    /** Puts the rows in the order chosen in Settings and leaves out hidden ones. The highlight stays on its tile, or goes to the first when its row is hidden now. */
     private void applyLayout() {
         String key = store.homeLayoutKey();
         if (key.equals(lastLayout)) return;
         lastLayout = key;
+        View focused = getCurrentFocus();
+        LinearLayout had = sections.values().stream().filter(l -> holdFocus(focused, l)).findFirst().orElse(null);
+        FocusHold.take(col); // it waits on the page while the rows are out of it, not on the menu
         for (LinearLayout l : sections.values()) col.removeView(l);
         for (String id : store.homeRows()) {
             LinearLayout l = sections.get(id);
@@ -468,6 +480,13 @@ public class MainActivity extends Activity implements Screens.Told {
             l.setVisibility(store.homeRowShown(id) ? View.VISIBLE : View.GONE);
             col.addView(l);
         }
+        FocusHold.release(col, () -> {
+            if (had != null && had.getVisibility() == View.VISIBLE) restoreFocus(had, null);
+            else focusTopLeft();
+            // A row that only moved isn't laid out again, and then Android gives the highlight back to the page's first button.
+            View now = getCurrentFocus();
+            if (now != null) now.requestLayout();
+        });
     }
 
     /** While home is on screen: look again for who's live, as often as Settings says. */
@@ -1812,6 +1831,7 @@ public class MainActivity extends Activity implements Screens.Told {
         List<String> inGroups = groupCategories(groups, followedCats);
         List<Channel> missingStarts = new ArrayList<>();
         int total = store.groupTotal(), per = store.groupPerStreamer();
+        Map<String, Long> known = groups.isEmpty() ? java.util.Collections.emptyMap() : LastLive.known(store);
         for (Store.Group g : groups) {
             List<Channel> members = new ArrayList<>();
             Map<Service, Integer> counts = new EnumMap<>(Service.class);
@@ -1846,7 +1866,7 @@ public class MainActivity extends Activity implements Screens.Told {
                 cats.removeIf(c -> c.service != sel);
             }
             missingStarts.addAll(GroupSort.missingStarts(store, members, g.sort, requestedStarts));
-            GroupSort.order(store, members, g.sort, groupVideos);
+            GroupSort.order(store, members, g.sort, groupVideos, known);
             List<Channel> playable = Store.dropHidden(members);
             List<Channel> together = new ArrayList<>();
             for (Channel c : playable) if (c.live) together.add(c);
@@ -1863,7 +1883,7 @@ public class MainActivity extends Activity implements Screens.Told {
             List<Tile> tiles = new ArrayList<>();
             Map<String, CategoryLive.Counts> counted = new HashMap<>();
             for (Category c : cats) counted.put(c.ref(), CategoryLive.counts(c.ref(), inGroups, groupsAgain)); // the group rows are drawn again with the answer
-            List<Channel> rowOf = GroupSort.withCategories(store, members, Category.refs(cats), g.sort, groupVideos, counted::get);
+            List<Channel> rowOf = GroupSort.withCategories(store, members, Category.refs(cats), g.sort, groupVideos, known, counted::get);
             for (GroupCard card : GroupCard.row(rowOf, groupVideos, g.sort, total, per)) {
                 Channel c = card.channel;
                 String cat = GroupSort.category(c);
@@ -1957,17 +1977,6 @@ public class MainActivity extends Activity implements Screens.Told {
             if (have != null) all.addAll(have);
         }
         return all;
-    }
-
-    /** Follows grouped by service, in the services' order. */
-    static Map<Service, List<Store.Followed>> byService(List<Store.Followed> list) {
-        Map<Service, List<Store.Followed>> bySvc = new EnumMap<>(Service.class);
-        for (Store.Followed f : list) {
-            List<Store.Followed> l = bySvc.get(f.service);
-            if (l == null) bySvc.put(f.service, l = new ArrayList<>());
-            l.add(f);
-        }
-        return bySvc;
     }
 
     /** How many followed channels one Past streams load asks. */
@@ -2259,8 +2268,7 @@ public class MainActivity extends Activity implements Screens.Told {
             followLoading = false;
             showLiveClock();
             startup.checked();
-            pastAll.videos.clear();
-            pastAll.lastKeys = "";
+            pastAll.empty();
             fillFollowing();
             fillPast();
             releaseKeys();
@@ -2378,10 +2386,7 @@ public class MainActivity extends Activity implements Screens.Told {
         keys.append(store.pastSettingsKey());
         String keyStr = keys.toString();
         if (list.isEmpty()) {
-            st.videos.clear();
-            st.byChannel.clear();
-            st.retryAt.clear();
-            st.lastKeys = "";
+            st.empty();
             fillPast(st);
             return;
         }
@@ -2393,7 +2398,7 @@ public class MainActivity extends Activity implements Screens.Told {
         final List<Channel> targets = new ArrayList<>();
         final List<String> tkeys = new ArrayList<>();
         // Round-robin across services so followed channels on smaller-count services (e.g. Kick/YouTube) are always included.
-        Map<Service, List<Store.Followed>> bySvc = byService(list);
+        Map<Service, List<Store.Followed>> bySvc = LiveState.byService(list, null, s -> true);
         List<Service> svcs = new ArrayList<>(bySvc.keySet());
         List<List<Store.Followed>> lists = new ArrayList<>();
         int[] start = new int[svcs.size()];

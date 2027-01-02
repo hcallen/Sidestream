@@ -108,7 +108,7 @@ final class Backup {
                         e.putStringSet(k, s);
                         break;
                     }
-                    default: e.putString(k, v.getString("v"));
+                    default: e.putString(k, f.equals("follows") && k.equals("local") ? once((String) raw) : (String) raw);
                 }
                 n++;
             }
@@ -139,6 +139,17 @@ final class Backup {
             Crashes.prune();
         });
         return n;
+    }
+
+    /** The channels followed, each once (the first of them): one listed twice would have two rows in every list. */
+    static String once(String follows) throws org.json.JSONException {
+        JSONArray all = new JSONArray(follows), out = new JSONArray();
+        Set<String> keys = new java.util.HashSet<>();
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject f = all.optJSONObject(i);
+            if (f == null || keys.add((f.optString("service") + ":" + f.optString("id")).toLowerCase(java.util.Locale.ROOT))) out.put(all.get(i));
+        }
+        return out.toString();
     }
 
     /** One part of the file; null when it may be missing (keys are optional, and older backups had no stats or reminders). */
@@ -224,7 +235,7 @@ final class Backup {
     private static JSONObject dump(SharedPreferences p) throws Exception {
         JSONObject o = new JSONObject();
         for (Map.Entry<String, ?> e : p.getAll().entrySet()) {
-            if (e.getKey().equals("net:last") || e.getKey().equals("net:boot")) continue; // this TV's traffic counter
+            if (Stats.SAMPLE.contains(e.getKey())) continue; // this TV's traffic counter
             Object v = e.getValue();
             JSONObject x = new JSONObject();
             if (v instanceof Boolean) x.put("t", "b");

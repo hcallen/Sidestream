@@ -52,7 +52,8 @@ public class ClearSearchTest {
             assertTrue(step, body.contains(step));
         assertTrue(s.contains("clearBtn = button(Icons.CLEAR)"));
         // The search box shows when it has focus (it had no outline), drawn like every other text box.
-        assertTrue(s.contains("field.setBackground(Ui.fieldBg(this, Ui.CARD, 2))"));
+        assertTrue(DriftTest.src("SearchPill.java").contains("field = Ui.textBox("));
+        assertTrue(Sources.method(Sources.main("Ui"), "    static android.widget.EditText textBox(").contains("t.setBackground(fieldBg(c, CARD, strokeDp));"));
         for (String f : new String[]{"SettingsActivity.java", "Sheet.java", "SearchActivity.java"})
             assertTrue(f, !DriftTest.src(f).contains("bg.addState(new int[]{android.R.attr.state_focused}, f);"));
     }
@@ -99,7 +100,7 @@ public class ClearSearchTest {
         assertTrue(main.contains("GroupBar.servicePill(this, current, "));
         assertTrue(Sources.method(Sources.main("GroupBar"), "static TextView servicePill(Activity a, Service service, String label").contains("action(a, Icons.TV, label, service != null, action)"));
         String mv = DriftTest.src("MultiView.java");
-        assertTrue(mv.contains(".filters(pickerFilters("));
+        assertTrue(DriftTest.src("StreamPicker.java").contains(".filters(pills())"));
         assertFalse(mv.contains(".chips("));
         String ui = DriftTest.src("Ui.java");
         assertTrue(ui.contains(".filters("));

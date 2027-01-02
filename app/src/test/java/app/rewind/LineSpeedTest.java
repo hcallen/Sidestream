@@ -42,4 +42,18 @@ public class LineSpeedTest {
         assertTrue(Sources.main("LineSpeed").contains("if (last > 0) b.setInitialBitrateEstimate(last);"));
         assertTrue("not in backups or sync", Sources.main("Backup").contains("FILES = {\"settings\", \"follows\", \"progress\", \"stats\", \"reminders\"};"));
     }
+
+    /** The network gone and back, the measure says what it started from: kept, it replaced a much better one. */
+    @Test public void whatItStartedFromIsNoMeasure() {
+        FakePrefs.App app = new FakePrefs.App();
+        long was = LineSpeed.from;
+        try {
+            LineSpeed.from = 1_000_000;
+            LineSpeed.keep(app, 30_000_000);
+            LineSpeed.keep(app, 1_000_000);
+            assertEquals(30_000_000, LineSpeed.last(app));
+        } finally {
+            LineSpeed.from = was;
+        }
+    }
 }

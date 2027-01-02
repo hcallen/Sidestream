@@ -346,9 +346,8 @@ public class ServicesCheckTest {
     /** Multi-view's picker keeps "Checking who's live…" up after such an answer, and takes the running check's when it ends. */
     @Test
     public void thePickerWaitsForTheRunningCheck() throws Exception {
-        String picker = Sources.method(Sources.main("MultiView"), "    private static Sheet openStreamPicker(");
-        ScreensTest.inOrder(picker, "if (loading[0]) {", "LiveState.Result r = checkFollowedLive(store);", "loading[0] = r.pending != null;",
-                "if (r.pending == null || r.answered) followedRef[0] = fresh;", "r.pending.thenRun(", "pickerPool.execute(load[0])");
+        ScreensTest.inOrder(Sources.method(Sources.main("StreamPicker"), "    private void check() {"), "LiveState.Result r = MultiView.checkFollowedLive(store);", "loading = r.pending != null;",
+                "if (r.pending == null || r.answered) live = fresh;", "r.pending.thenRun(", "MultiView.pickerPool.execute(this::check)");
         assertTrue(Sources.method(Sources.main("MultiView"), "    static LiveState.Result checkFollowedLive(Store store)")
                 .contains("LiveState.check(store.allFollowed(), null, LiveState.freshMs(), 6000, null)"));
     }

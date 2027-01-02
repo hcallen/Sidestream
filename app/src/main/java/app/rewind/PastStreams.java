@@ -55,6 +55,11 @@ final class PastStreams {
         return new ArrayList<>(got); // each asker's own list: one may sort or trim it
     }
 
+    /** You asked again: the channel's last failure doesn't answer for it. */
+    static void again(Channel c) {
+        FAILED.forget(LiveState.key(c));
+    }
+
     /** The streams that are over, as many as a row can show. */
     static List<Video> past(List<Video> all) {
         List<Video> out = new ArrayList<>();

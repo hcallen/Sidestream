@@ -88,7 +88,22 @@ class KickProvider extends Provider { // not final: a test answers its searches 
     java.util.function.LongSupplier clock = System::currentTimeMillis;
 
     /** Kick's own categories and its popular ones, with their address names: asked for together, when they're due. */
-    private synchronized void loadCategories() throws IOException {
+    private void loadCategories() throws IOException {
+        try {
+            askingCats.lockInterruptibly(); // whoever waits while Kick is slow can still give up
+        } catch (InterruptedException e) {
+            throw Workers.cancelled();
+        }
+        try {
+            categoriesIfDue();
+        } finally {
+            askingCats.unlock();
+        }
+    }
+
+    private final java.util.concurrent.locks.ReentrantLock askingCats = new java.util.concurrent.locks.ReentrantLock();
+
+    private void categoriesIfDue() throws IOException {
         long now = clock.getAsLong(), age = now - catsAskedAt;
         if (age >= 0 && age < catsKeepMs) return;
         try {
@@ -108,14 +123,15 @@ class KickProvider extends Provider { // not final: a test answers its searches 
             Object raw = web.get(SITE + "/api/v1/categories");
             if (raw instanceof JSONArray) {
                 JSONArray pa = (JSONArray) raw;
-                parentCats.clear();
+                Map<String, String> found = new HashMap<>();
                 for (int i = 0; i < pa.length(); i++) {
                     JSONObject c = pa.optJSONObject(i);
                     if (c == null) continue;
                     String name = J.str(c, "name"), slug = J.str(c, "slug");
-                    if (!name.isEmpty() && !slug.isEmpty()) parentCats.put(name.toLowerCase(Locale.ROOT), slug);
+                    if (!name.isEmpty() && !slug.isEmpty()) found.put(name.toLowerCase(Locale.ROOT), slug);
                 }
-                if (parentCats.containsKey("games")) parentCats.put("gaming", parentCats.get("games"));
+                if (found.containsKey("games")) found.put("gaming", found.get("games"));
+                take(parentCats, found);
                 whole = true;
             }
         } catch (IOException e) {
@@ -124,15 +140,22 @@ class KickProvider extends Provider { // not final: a test answers its searches 
         JSONObject o = json(SITE + "/api/v1/subcategories?limit=60&page=1");
         JSONArray data = o.optJSONArray("data");
         if (data == null) return false;
-        catSlugs.clear();
+        Map<String, String> found = new HashMap<>();
         for (int i = 0; i < data.length(); i++) {
             JSONObject sc = data.optJSONObject(i);
             if (sc == null) continue;
             String name = J.str(sc, "name"), slug = J.str(sc, "slug");
             if (name.isEmpty() || slug.isEmpty()) continue;
-            catSlugs.put(name.toLowerCase(Locale.ROOT), slug);
+            found.put(name.toLowerCase(Locale.ROOT), slug);
         }
+        take(catSlugs, found);
         return whole;
+    }
+
+    /** The new list in the old one's place, in one step for those looking in it. */
+    private synchronized void take(Map<String, String> cats, Map<String, String> found) {
+        cats.clear();
+        cats.putAll(found);
     }
 
     /**

@@ -110,6 +110,8 @@ final class ChatStats implements Support.Counter {
     private boolean chattersFull;
     /** When the detail was last saved (uptime; 0: not in this session). */
     private long detailAt;
+    /** The last save had only the counts: chatters, emotes and roles counted since {@link #detailAt} aren't saved yet. */
+    private boolean detailOwed;
     private final PaidChat paidChat = new PaidChat();
     /** Super Stickers' amounts (Super Chats' are in paidChat, which also keeps the ids seen for both). */
     private final PaidChat paidStickers = new PaidChat();
@@ -178,12 +180,13 @@ final class ChatStats implements Support.Counter {
 
     /**
      * The app went to the background (where Android may close it; its screen tells, see {@link App.Background}): a
-     * checkpoint that's waiting is made now, with everything (the detail too); with none waiting, nothing new was counted.
+     * checkpoint that's waiting is made now, with everything (the detail too), as it is when the last one saved only the
+     * counts; else nothing new was counted.
      */
     void flush() {
         main.removeCallbacks(checkpoint);
         synchronized (this) {
-            if (!checkpointPending) return;
+            if (!checkpointPending && !detailOwed) return;
             checkpointPending = false;
             save(false, true);
         }
@@ -853,7 +856,7 @@ final class ChatStats implements Support.Counter {
 
     /** A moderator's action, by its label ("Timed out", "Banned", "Deleted by a moderator", "Chat cleared …"). */
     synchronized void removal(String label) {
-        sinceClear();
+        scheduleCheckpoint();
         if ("Timed out".equals(label)) timeouts++;
         else if ("Banned".equals(label)) bans++;
         else if ("Deleted by a moderator".equals(label)) deleted++;
@@ -1268,6 +1271,7 @@ final class ChatStats implements Support.Counter {
         JSONObject d = e.optJSONObject("data");
         if (d == null) return;
         stitchedId = e.optLong("id");
+        detailAt = 0; // the next save takes that entry's place, and its detail's: written with the detail, whenever the last was
         JSONArray ss = e.optJSONArray("sessions");
         if (ss != null) {
             earlier = new JSONArray();
@@ -1552,6 +1556,7 @@ final class ChatStats implements Support.Counter {
             long up = SystemClock.uptimeMillis();
             final boolean detail = withDetail || detailDue(ending, detailAt, up);
             if (detail) detailAt = up;
+            detailOwed = !detail;
             // Ending: the counts are handed over now (they're about to start over) and made into the detail on the
             // history's own thread. A checkpoint's copy is made there too, under the same lock, so the main thread never
             // walks every chatter.
